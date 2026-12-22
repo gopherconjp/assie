@@ -4,7 +4,7 @@
 
 必要なものは [README](README.md#入れ方) と同じです。ツールは `mise install` で揃います。
 
-クローン後に `git config --local core.hooksPath .githooks` を設定する。コミット前は lint、push 前はテストが動く。
+クローン後に `git config --local core.hooksPath .githooks` を設定する。コミット前は lint、push 前はテストが動く。 PR では CI（`.github/workflows/ci.yml`）でも lint とテストが動き、通らないと main にマージできない。
 
 ## コマンド
 

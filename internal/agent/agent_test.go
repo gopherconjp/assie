@@ -610,8 +610,8 @@ func TestRunAgentRereadsPermissions(t *testing.T) {
 	if got := llm.reqs[0]; !slices.Equal(got.AllowedTools, []string{"Read", "Grep"}) || got.PermissionMode != "acceptEdits" {
 		t.Errorf("reread: %v %q", got.AllowedTools, got.PermissionMode)
 	}
-	if got := llm.reqs[1].AllowedTools; !slices.Equal(got, []string{"Read"}) {
-		t.Errorf("broken config falls back: %v", got)
+	if got := llm.reqs[1]; !slices.Equal(got.AllowedTools, []string{"Read", "Grep"}) || got.PermissionMode != "acceptEdits" {
+		t.Errorf("broken config keeps last good: %v %q", got.AllowedTools, got.PermissionMode)
 	}
 }
 

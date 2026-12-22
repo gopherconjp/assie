@@ -66,6 +66,11 @@ type Agent struct {
 	pendMu  sync.Mutex
 	force   bool
 	retryAt time.Time
+
+	permMu      sync.Mutex
+	permLoaded  bool
+	permAllowed []string
+	permMode    string
 }
 
 func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log *slog.Logger) *Agent {
@@ -689,15 +694,21 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 }
 
 func (a *Agent) permissions() ([]string, string) {
+	a.permMu.Lock()
+	defer a.permMu.Unlock()
+	if !a.permLoaded {
+		a.permAllowed, a.permMode, a.permLoaded = a.cfg.Claude.AllowedTools, a.cfg.Claude.PermissionMode, true
+	}
 	if a.cfg.Path == "" {
-		return a.cfg.Claude.AllowedTools, a.cfg.Claude.PermissionMode
+		return a.permAllowed, a.permMode
 	}
 	c, err := config.Load(a.cfg.Path)
 	if err != nil {
 		a.log.Warn("reload config", "err", err)
-		return a.cfg.Claude.AllowedTools, a.cfg.Claude.PermissionMode
+		return a.permAllowed, a.permMode
 	}
-	return c.Claude.AllowedTools, c.Claude.PermissionMode
+	a.permAllowed, a.permMode = c.Claude.AllowedTools, c.Claude.PermissionMode
+	return a.permAllowed, a.permMode
 }
 
 func (a *Agent) secretRules() []string {

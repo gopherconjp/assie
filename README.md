@@ -95,22 +95,8 @@ discord-agent   # 設定ファイルと同じディレクトリの env も読む
 
 ## 開発
 
-クローン後に `git config --local core.hooksPath .githooks` を設定する。コミット前は lint、push 前はテストが動く。
+開発に参加する人は [CONTRIBUTING.md](CONTRIBUTING.md) を読んでください。
 
-コードにコメントは書かない。設計の判断は [docs/adr](docs/adr/README.md) に残す。
+## ライセンス
 
-```sh
-mise run test   # go test -race ./...
-mise run lint   # nocomment 入りの golangci-lint・go-arch-lint check・go fix -diff
-mise run fmt    # go fix・golangci-lint fmt
-mise run e2e    # 本物の claude で読み手・内省役・権限の確認を通す（利用枠を使う）
-```
-
-| パッケージ | 役目 |
-| --- | --- |
-| `internal/agent` | 通知の消化・ボード・会話・ルーティン（Discord とモデルはインターフェース越し） |
-| `internal/discordbot` | gateway・取り込み・DM のボタンとモーダル |
-| `internal/claude` | `claude -p --output-format json` の呼び出し |
-| `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
-| `internal/store` | `state.json` の読み書き |
-| `internal/schedule` | ルーティンの時刻判定 |
+[MIT](LICENSE)

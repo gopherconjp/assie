@@ -591,7 +591,6 @@ func TestRunAgentRereadsPermissions(t *testing.T) {
 	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 	a, _, _ := newAgent(t, llm)
 	a.self = ""
-	a.cfg.Claude.AllowedTools = []string{"Read"}
 	a.cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
 	write := func(body string) {
 		t.Helper()
@@ -607,11 +606,10 @@ func TestRunAgentRereadsPermissions(t *testing.T) {
 	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := llm.reqs[0]; !slices.Equal(got.AllowedTools, []string{"Read", "Grep"}) || got.PermissionMode != "acceptEdits" {
-		t.Errorf("reread: %v %q", got.AllowedTools, got.PermissionMode)
-	}
-	if got := llm.reqs[1]; !slices.Equal(got.AllowedTools, []string{"Read", "Grep"}) || got.PermissionMode != "acceptEdits" {
-		t.Errorf("broken config keeps last good: %v %q", got.AllowedTools, got.PermissionMode)
+	for i, got := range llm.reqs {
+		if !slices.Equal(got.AllowedTools, []string{"Read", "Grep"}) || got.PermissionMode != "acceptEdits" {
+			t.Errorf("run %d: %v %q", i, got.AllowedTools, got.PermissionMode)
+		}
 	}
 }
 

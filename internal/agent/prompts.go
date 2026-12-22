@@ -89,7 +89,7 @@ type eventView struct {
 }
 
 func localTime(t time.Time) string {
-	return t.Local().Format("01/02 15:04")
+	return t.Local().Format("01/02 15:04 -07:00")
 }
 
 func eventViews(events []store.Event) []eventView {

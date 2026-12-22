@@ -66,7 +66,7 @@ func TestFetchShowsLocalTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, `"time": "12/23 05:00"`) {
+	if !strings.Contains(out, `"time": "12/23 05:00 +09:00"`) {
 		t.Errorf("fetch must show local time: %s", out)
 	}
 }

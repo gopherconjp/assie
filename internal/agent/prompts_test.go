@@ -25,7 +25,7 @@ func TestPromptsShowLocalTime(t *testing.T) {
 		"fetch":     FormatEvents([]store.Event{ev}),
 	}
 	for name, p := range prompts {
-		if !strings.Contains(p, `"time": "12/23 05:00"`) {
+		if !strings.Contains(p, `"time": "12/23 05:00 +09:00"`) {
 			t.Errorf("%s must show local time: %s", name, p)
 		}
 	}

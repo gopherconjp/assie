@@ -96,3 +96,7 @@ discord-agent   # 設定ファイルと同じディレクトリの env も読む
 ## 開発
 
 開発に参加する人は [CONTRIBUTING.md](CONTRIBUTING.md) を読んでください。
+
+## ライセンス
+
+[MIT](LICENSE)

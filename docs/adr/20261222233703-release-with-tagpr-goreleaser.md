@@ -11,7 +11,7 @@
 - main への push で tagpr がリリース PR を作る。リリース PR のマージでタグが付いたら、同じ job で GoReleaser が Release を作る。GITHUB_TOKEN で付けたタグは別の workflow を起動しないので、job を分けない。
 - バージョンはファイルに持たず、タグだけで決める（`versionFile = -`）。バイナリにバージョンを出す仕組みは、使う場面が出るまで持たない。
 - 配るのは darwin・arm64 だけ。cgo を使わないので ubuntu の runner でクロスコンパイルする。
-- 入れ方は `go install` と mise の github backend の 2 つにする。リポジトリは private のままにする。`go install` は `GOPRIVATE` と SSH での取得を設定すれば、タグのバージョンで入る。mise は `gh` のトークンを読むので、Release を取るのに設定が増えない。
+- 入れ方は `go install` と mise の github backend の 2 つにする。リポジトリは private のままにする。`go install` は `GOPRIVATE` と SSH での取得を設定すれば、タグのバージョンで入る。mise は `github.credential_command` に `gh auth token` を入れ、`use_versions_host` を切れば、private の Release を取れる。既定ではバージョンをまず mise-versions.jdx.dev に問い合わせ、private のリポジトリは 404 になる。
 
 ## 結果
 

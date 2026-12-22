@@ -39,6 +39,7 @@ func newChat() *ChatMock {
 		UpdateItemFunc: func(context.Context, store.Item) error { return nil },
 		SendFunc:       func(context.Context, string, string, string) error { return nil },
 		AckFunc:        func(context.Context, string, string) error { return nil },
+		TypingFunc:     func(context.Context, string) error { return nil },
 		BeforeFunc:     func(context.Context, string, string, int) ([]store.Event, error) { return nil, nil },
 	}
 }
@@ -395,8 +396,8 @@ func TestConverseResumesSession(t *testing.T) {
 			t.Errorf("session=%q", s.Sessions[""])
 		}
 	})
-	if len(chat.AckCalls()) != 2 || len(sent(chat)) != 2 {
-		t.Errorf("acks=%v sent=%v", chat.AckCalls(), sent(chat))
+	if len(chat.AckCalls()) != 2 || len(chat.TypingCalls()) != 2 || len(sent(chat)) != 2 {
+		t.Errorf("acks=%v typing=%v sent=%v", chat.AckCalls(), chat.TypingCalls(), sent(chat))
 	}
 }
 

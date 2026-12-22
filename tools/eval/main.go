@@ -299,6 +299,7 @@ func (*chat) PostItem(context.Context, store.Item) (string, error) { return "boa
 func (*chat) UpdateItem(context.Context, store.Item) error         { return nil }
 func (*chat) Send(context.Context, string, string, string) error   { return nil }
 func (*chat) Ack(context.Context, string, string) error            { return nil }
+func (*chat) Typing(context.Context, string) error                 { return nil }
 func (c *chat) Before(_ context.Context, _, _ string, limit int) ([]store.Event, error) {
 	c.served = c.before[max(len(c.before)-limit, 0):]
 	return c.served, nil

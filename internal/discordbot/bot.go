@@ -271,6 +271,9 @@ func (b *Bot) events(msgs []*discordgo.Message, ch *discordgo.Channel) []store.E
 	parent := b.parentName(ch)
 	var evs []store.Event
 	for _, m := range slices.Backward(msgs) {
+		if m.Type == discordgo.MessageTypeThreadStarterMessage && m.ReferencedMessage != nil {
+			m = m.ReferencedMessage
+		}
 		if m.Author != nil {
 			evs = append(evs, b.toEvent(m, ch, parent))
 		}
@@ -484,6 +487,10 @@ func (b *Bot) Send(_ context.Context, channelID, replyTo, text string) error {
 
 func (b *Bot) Ack(_ context.Context, channelID, messageID string) error {
 	return b.s.MessageReactionAdd(b.to(channelID), messageID, "👀")
+}
+
+func (b *Bot) Typing(ctx context.Context, channelID string) error {
+	return b.s.ChannelTyping(b.to(channelID), discordgo.WithContext(ctx))
 }
 
 func (b *Bot) Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error) {

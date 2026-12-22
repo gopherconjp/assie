@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
@@ -74,7 +76,9 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	if session != "" {
 		handoff = ""
 	}
+	stop := a.typing(ctx, where)
 	res, err := a.runAgent(ctx, conversePrompt(where != "", handoff, msgs), session)
+	stop()
 	if err != nil {
 		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error())
 		return
@@ -90,6 +94,31 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	a.send(ctx, where, last.ID, reply)
 	if res.ContextUsed >= a.cfg.Claude.RotateAt {
 		a.rotate(ctx, where, res.SessionID)
+	}
+}
+
+const typingEvery = 8 * time.Second
+
+func (a *Agent) typing(ctx context.Context, channelID string) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		tick := time.NewTicker(typingEvery)
+		defer tick.Stop()
+		for {
+			if err := a.chat.Typing(ctx, channelID); err != nil && ctx.Err() == nil {
+				a.log.Debug("typing", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	})
+	return func() {
+		cancel()
+		wg.Wait()
 	}
 }
 

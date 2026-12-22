@@ -1,23 +1,49 @@
 [tools]
 go = "1.27.5"
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = { version = "2.16.0", install_env = { CGO_ENABLED = "0" } }
+"go:github.com/fe3dback/go-arch-lint" = "1.19.3"
 
 [tasks.build]
 description = "Build the discord-agent binary"
 run = "go build -o bin/discord-agent ./cmd/discord-agent"
 
 [tasks.test]
-description = "Run the Go test suite"
+description = "Run the Go test suites"
+depends = ["test:app", "test:nocomment"]
+
+[tasks."test:app"]
 run = "go test -race ./..."
+
+[tasks."test:nocomment"]
+dir = "tools/nocomment"
+run = "go test ./..."
 
 [tasks.e2e]
 description = "Run the reader, reflector and permission prompt against the real claude CLI (uses quota)"
 run = "DISCORD_AGENT_E2E=1 go test ./internal/agent ./internal/permission -run E2E -count=1 -v"
 
 [tasks.lint]
-description = "Lint Go and check for go fix modernizations"
-run = ["golangci-lint run", "go fix -diff ./..."]
+description = "Lint Go (with the nocomment plugin), check package dependencies and check for go fix modernizations"
+depends = ["lint:golangci", "lint:arch", "lint:fix"]
+
+[tasks."lint:golangci"]
+depends = ["lint-build"]
+run = "bin/golangci-lint-custom run"
+
+[tasks."lint:arch"]
+run = "go-arch-lint check"
+
+[tasks."lint:fix"]
+run = "go fix -diff ./..."
+
+[tasks.lint-build]
+description = "Build golangci-lint with the nocomment plugin (tools/nocomment)"
+sources = [".custom-gcl.yml", "tools/nocomment/**/*.go", "tools/nocomment/go.mod"]
+outputs = ["bin/golangci-lint-custom"]
+env = { CGO_ENABLED = "0" }
+run = "golangci-lint custom"
 
 [tasks.fmt]
 description = "Format Go and apply go fix"
-run = ["go fix ./...", "golangci-lint fmt"]
+depends = ["lint-build"]
+run = ["go fix ./...", "bin/golangci-lint-custom fmt"]

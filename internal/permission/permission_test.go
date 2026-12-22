@@ -15,7 +15,6 @@ import (
 	"time"
 )
 
-// TestMain は、環境変数で頼まれたときだけ、このテストのバイナリを MCP サーバーとして動かす（E2E で claude から起動する）。
 func TestMain(m *testing.M) {
 	if socket := os.Getenv("PERMISSION_TEST_MCP_SOCKET"); socket != "" {
 		if err := ServeMCP(context.Background(), os.Stdin, os.Stdout, socket); err != nil {
@@ -41,7 +40,6 @@ func (f *fakeAsker) AskPermission(_ context.Context, req Request) (Decision, err
 
 func listen(t *testing.T, asker Asker) string {
 	t.Helper()
-	// unix socket のパスは短くないと作れないので、TempDir ではなく /tmp 直下に作る。
 	dir, err := os.MkdirTemp("/tmp", "perm")
 	if err != nil {
 		t.Fatal(err)
@@ -114,8 +112,6 @@ func TestAllowKeepsInput(t *testing.T) {
 	}
 }
 
-// TestE2EClaudeAsksThroughTool は本物の claude が、許可されていない道具を使う前にこの MCP の道具を呼ぶことを確かめる。
-// DISCORD_AGENT_E2E=1 のときだけ動く。
 func TestE2EClaudeAsksThroughTool(t *testing.T) {
 	if os.Getenv("DISCORD_AGENT_E2E") == "" {
 		t.Skip("DISCORD_AGENT_E2E=1 で動く")

@@ -62,3 +62,10 @@ func TestArgsPermissionTool(t *testing.T) {
 		t.Errorf("prompt tool: %v", args)
 	}
 }
+
+func TestArgsDisallowedTools(t *testing.T) {
+	args := Args(Request{DisallowedTools: []string{"Read(//a/**)", "Edit(//a/**)"}})
+	if i := slices.Index(args, "--disallowed-tools"); i < 0 || args[i+1] != "Read(//a/**),Edit(//a/**)" {
+		t.Errorf("disallowed tools: %v", args)
+	}
+}

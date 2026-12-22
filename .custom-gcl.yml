@@ -1,0 +1,7 @@
+version: v2.16.0
+name: golangci-lint-custom
+destination: ./bin
+plugins:
+  - module: github.com/gopherconjp/discord-agent/tools/nocomment
+    import: github.com/gopherconjp/discord-agent/tools/nocomment
+    path: ./tools/nocomment

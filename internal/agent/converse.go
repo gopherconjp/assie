@@ -8,24 +8,16 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-// Msg はオーナーからの依頼1通。
 type Msg struct {
-	// ChannelID は依頼を受けた場所。DM なら空、チャンネルで呼ばれたらそのチャンネル（スレッド）の ID。
-	// 返事はそこへ送り、会話もそこごとに続ける。
 	ChannelID string
 	ID        string
 	Text      string
-	// ReplyTo はオーナーが返信した先の発言。ボードの項目への返信なら、その項目の内容。
-	ReplyTo *store.Event
-	// Recent はチャンネルで呼ばれたときの、そのチャンネルの直近の発言（古い順）。
-	Recent []store.Event
+	ReplyTo   *store.Event
+	Recent    []store.Event
 }
 
 const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!skip` 消化が止まっている発言を飛ばす\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）"
 
-// Converse はオーナーからの依頼を扱う。コマンドはその場で返し、それ以外は作業列に積んで本体に渡す。
-// 前の作業を待つあいだに同じ場所へ届いた依頼は、1回にまとめて返す。外すと、続けて送った依頼に1通ずつ返事が来て、
-// 古い前提の返事と新しい返事が続けて届く。
 func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	switch strings.TrimSpace(m.Text) {
 	case "!help":
@@ -46,7 +38,6 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		a.RequestReflect()
 		return a.chat.Ack(ctx, m.ChannelID, m.ID)
 	case "!reset":
-		// 作業列に積み、動いている会話が終わってから消す。外すと、終わった会話が古い会話 ID を書き戻す。
 		a.submitOrLog(ctx, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) {
 				delete(s.Sessions, m.ChannelID)
@@ -56,7 +47,6 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		})
 		return nil
 	}
-	// 作業に入る前に、受け取ったことを返す。
 	if err := a.chat.Ack(ctx, m.ChannelID, m.ID); err != nil {
 		a.log.Warn("ack", "err", err)
 	}
@@ -70,7 +60,6 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	return nil
 }
 
-// converse は where で待っている依頼をまとめて本体に渡し、最後の依頼に返事をする。作業列（work）の中から呼ぶ。
 func (a *Agent) converse(ctx context.Context, where string) {
 	a.convMu.Lock()
 	msgs := a.conv[where]
@@ -87,7 +76,6 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	}
 	res, err := a.runAgent(ctx, conversePrompt(where != "", handoff, msgs), session)
 	if err != nil {
-		// やり直しは自動でしない。途中まで外へ手を動かしていると、二重に実行してしまう。
 		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error())
 		return
 	}
@@ -111,7 +99,6 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 - まだ答えていない依頼・確認待ちのこと
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
-// rotate は会話に引き継ぎを書かせ、次の依頼から新しい会話にする。書けなければ今の会話を続ける。
 func (a *Agent) rotate(ctx context.Context, where, session string) {
 	res, err := a.runAgent(ctx, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)

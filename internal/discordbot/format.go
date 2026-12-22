@@ -27,22 +27,21 @@ var statusColor = map[store.Status]int{
 	store.StatusFailed:   0xF23F43,
 }
 
-// itemEmbed は項目を埋め込みにする。合計が Discord の上限（6000 字）に収まるよう各欄を切る。
 func itemEmbed(it store.Item) *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{
-		Title:       truncate(fmt.Sprintf("#%d %s", it.ID, it.Title), 256),
-		Description: truncate(it.Detail, 2000),
+		Title:       store.Clip(fmt.Sprintf("#%d %s", it.ID, it.Title), 256),
+		Description: store.Clip(it.Detail, store.MaxDetail),
 		Color:       statusColor[it.Status],
 		Footer:      &discordgo.MessageEmbedFooter{Text: kindLabel[it.Kind] + " ・ " + agent.StatusLabel(it.Status)},
 	}
 	if strings.TrimSpace(it.Action) != "" {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: truncate(it.Action, 1000)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: store.Clip(it.Action, store.MaxAction)})
 	}
 	if len(it.Links) > 0 {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "根拠", Value: truncate(strings.Join(it.Links, "\n"), 1000)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "根拠", Value: store.Clip(strings.Join(it.Links, "\n"), 1000)})
 	}
 	if strings.TrimSpace(it.Result) != "" {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: truncate(it.Result, 1000)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: store.Clip(it.Result, 1000)})
 	}
 	return e
 }
@@ -51,7 +50,6 @@ func button(id int, act agent.Action, label string, style discordgo.ButtonStyle)
 	return discordgo.Button{CustomID: customID(id, act), Label: label, Style: style}
 }
 
-// itemComponents は項目の状態に応じたボタンを返す。閉じた項目にはボタンを付けない。
 func itemComponents(it store.Item) []discordgo.MessageComponent {
 	var btns []discordgo.MessageComponent
 	switch {
@@ -76,7 +74,6 @@ func itemComponents(it store.Item) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
 }
 
-// SplitMessage は text を n 文字以下に分ける。なるべく改行で切る。
 func SplitMessage(text string, n int) []string {
 	r := []rune(text)
 	if len(r) == 0 {
@@ -97,14 +94,6 @@ func SplitMessage(text string, n int) []string {
 	return append(out, string(r))
 }
 
-func truncate(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
-}
-
 func displayName(m *discordgo.Message) string {
 	if m.Member != nil && m.Member.Nick != "" {
 		return m.Member.Nick
@@ -112,7 +101,6 @@ func displayName(m *discordgo.Message) string {
 	return m.Author.DisplayName()
 }
 
-// messageText は本文に、添付と埋め込みの名前を足す（本文が空の発言も中身が分かるように）。
 func messageText(m *discordgo.Message) string {
 	var b strings.Builder
 	b.WriteString(m.Content)
@@ -121,27 +109,35 @@ func messageText(m *discordgo.Message) string {
 	}
 	for _, e := range m.Embeds {
 		if e.Title != "" || e.Description != "" {
-			fmt.Fprintf(&b, "\n[埋め込み: %s %s]", e.Title, truncate(e.Description, 300))
+			fmt.Fprintf(&b, "\n[埋め込み: %s %s]", e.Title, store.Clip(e.Description, 300))
 		}
 		for _, f := range e.Fields {
-			fmt.Fprintf(&b, "\n[%s: %s]", f.Name, truncate(f.Value, 300))
+			fmt.Fprintf(&b, "\n[%s: %s]", f.Name, store.Clip(f.Value, 300))
 		}
 	}
 	return b.String()
 }
 
-// permissionEmbed は権限の確認を埋め込みにする。
-func permissionEmbed(req permission.Request) *discordgo.MessageEmbed {
+const maxPermissionInput = 3800
+
+func permissionMessage(req permission.Request) (*discordgo.MessageEmbed, []*discordgo.File) {
 	input := string(req.Input)
 	var pretty bytes.Buffer
 	if json.Indent(&pretty, req.Input, "", "  ") == nil {
 		input = pretty.String()
 	}
-	return &discordgo.MessageEmbed{
-		Title:       truncate("道具を使う許可: "+req.ToolName, 256),
-		Description: "```json\n" + truncate(strings.ReplaceAll(input, "```", "'''"), 3800) + "\n```",
+	escaped := strings.ReplaceAll(input, "```", "'''")
+	shown := store.Clip(escaped, maxPermissionInput)
+	embed := &discordgo.MessageEmbed{
+		Title:       store.Clip("道具を使う許可: "+req.ToolName, 256),
+		Description: "```json\n" + shown + "\n```",
 		Color:       statusColor[store.StatusRunning],
 	}
+	if shown != escaped {
+		embed.Description += "\n全文は添付の input.json"
+		return embed, []*discordgo.File{{Name: "input.json", ContentType: "application/json", Reader: strings.NewReader(input)}}
+	}
+	return embed, nil
 }
 
 func permissionComponents(key string) []discordgo.MessageComponent {

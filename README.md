@@ -25,7 +25,7 @@ flowchart LR
 - 発言の本文を読むのは**読み手だけ**。道具・MCP・設定を持たない `claude -p` で動く。
 - 内省役が受け取るのは読み手の要旨だけで、こちらも道具を持たない。ボードへの反映はプログラムが行う。
 - 外へ手を動かすのは、オーナーが「する」を押した項目と、オーナーの依頼（DM・メンション）・ルーティンだけ。`allowed_tools` にない道具は、使う前に DM で許可を尋ねる。
-- 本体は `discord-agent fetch` で Discord の発言を読める（読み取りだけ）。承認された項目は、実行の前に根拠のスレッドを読み直し、済んでいないかを確かめる。
+- 本体は `discord-agent fetch` で Discord の発言を読める（読み取りだけ）。fetch は常駐プロセスに socket で頼んで読み、bot トークンは常駐プロセスだけが持つ。承認された項目は、実行の前に根拠のスレッドを読み直し、済んでいないかを確かめる。
 - 「しない」の理由・「不要」は `notes.md`（知見メモ）に残り、次から読み手と内省役の判断材料になる。本体も会話の中でこのメモを書き直せる。
 - 発言は 15 秒静かになったら（続いていても 5 分たったら）まとめて消化する。止まっていた間の発言は、起動時にチャンネルごとのカーソルから取り込む。
 
@@ -47,7 +47,7 @@ flowchart LR
 go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest
 mkdir -p ~/.config/discord-agent
 cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
-printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env
+printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env   # 本体はこのディレクトリを読めない
 set -a; . ~/.config/discord-agent/env; discord-agent
 ```
 
@@ -88,6 +88,7 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 | ファイル | 中身 |
 | --- | --- |
 | `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
+| `fetch.sock` | 本体が Discord を読む `discord-agent fetch` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `discord-agent permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |
@@ -96,9 +97,11 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 
 クローン後に `git config --local core.hooksPath .githooks` を設定する。コミット前は lint、push 前はテストが動く。
 
+コードにコメントは書かない。設計の判断は [docs/adr](docs/adr/README.md) に残す。
+
 ```sh
 mise run test   # go test -race ./...
-mise run lint   # golangci-lint run・go fix -diff
+mise run lint   # nocomment 入りの golangci-lint・go-arch-lint check・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
 mise run e2e    # 本物の claude で読み手・内省役・権限の確認を通す（利用枠を使う）
 ```

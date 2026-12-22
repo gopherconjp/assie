@@ -1,0 +1,24 @@
+# 0013 パッケージの依存の向きを go-arch-lint で固定する
+
+状態: 採用
+
+## 状況
+
+パッケージの役目（README の表）は決まっているが、依存の向きを守る仕組みがなかった。外部の発言を扱う層とモデルを呼ぶ層が混ざると、隔離（0002）や秘密の扱い（0004）を追いにくくなる。
+
+## 判断
+
+- `.go-arch-lint.yml` に依存の向きを書き、`mise run lint` で `go-arch-lint check` を動かす。
+- 許す依存は次のとおり。標準ライブラリはどこからでも使える。
+  - `cmd/discord-agent` → agent・claude・config・discordbot・permission・store
+  - `discordbot` → agent・config・permission・socket・store、外部は discordgo だけ
+  - `agent` → claude・config・permission・schedule・store
+  - `config` → 外部は yaml.v3 だけ
+  - `permission` → socket（常駐プロセスの unix socket の開き方と呼び方を、fetch と共有する）
+  - `claude`・`schedule`・`socket`・`store` → 内部のパッケージに依存しない
+- Discord（discordgo）を知るのは discordbot だけ。agent は `Chat` インターフェース越しに Discord を使い、テストでは偽物に差し替える。
+- インターフェース越しの注入（`permission.Listen` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。
+
+## 結果
+
+- 新しいパッケージや依存を足すときは `.go-arch-lint.yml` も直す。

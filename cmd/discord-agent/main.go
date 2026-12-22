@@ -1,8 +1,3 @@
-// Command discord-agent は Discord を見張り、オーナーの DM にボードを出す常駐エージェント。
-//
-//	discord-agent [-config PATH] [-debug]          常駐する
-//	discord-agent fetch [-limit N] <リンク|チャンネル ID>  発言を読む（本体が使う。読み取りだけ）
-//	discord-agent permission-mcp -socket PATH      権限の確認の MCP サーバー（claude が起動する）
 package main
 
 import (
@@ -24,9 +19,6 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-// configEnv は常駐プロセスが自分の設定ファイルを子プロセス（本体が動かす fetch）に伝える環境変数。
-const configEnv = "DISCORD_AGENT_CONFIG"
-
 func main() {
 	var err error
 	switch {
@@ -43,33 +35,28 @@ func main() {
 	}
 }
 
-func loadConfig(path string) (*config.Config, string, error) {
-	cfg, err := config.Load(path)
-	if err != nil {
-		return nil, "", err
-	}
-	token := os.Getenv(cfg.Discord.TokenEnv)
+func takeToken(name string) (string, error) {
+	token := os.Getenv(name)
 	if token == "" {
-		return nil, "", fmt.Errorf("環境変数 %s に Discord の bot トークンを入れてください", cfg.Discord.TokenEnv)
+		return "", fmt.Errorf("環境変数 %s に Discord の bot トークンを入れてください", name)
 	}
-	return cfg, token, nil
+	if err := os.Unsetenv(name); err != nil {
+		return "", fmt.Errorf("unset %s: %w", name, err)
+	}
+	return token, nil
 }
 
 func runFetch(args []string) error {
 	fs := flag.NewFlagSet("fetch", flag.ExitOnError)
-	path := fs.String("config", defaultConfigPath(), "設定ファイル")
+	path := fs.String("socket", "", "常駐プロセスの fetch の socket")
 	limit := fs.Int("limit", 30, "読む件数（100 まで）")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("usage: discord-agent fetch [-limit N] <発言のリンク|チャンネル ID>")
+		return errors.New("usage: discord-agent fetch -socket PATH [-limit N] <発言のリンク|チャンネル ID>")
 	}
-	cfg, token, err := loadConfig(*path)
-	if err != nil {
-		return err
-	}
-	return discordbot.Fetch(cfg.Discord, token, fs.Arg(0), *limit, os.Stdout)
+	return discordbot.Fetch(context.Background(), *path, fs.Arg(0), *limit, os.Stdout)
 }
 
 func runPermissionMCP(args []string) error {
@@ -95,13 +82,13 @@ func run(args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
-	cfg, token, err := loadConfig(*path)
+	cfg, err := config.Load(*path)
 	if err != nil {
 		return err
 	}
-	// 本体が動かす fetch が同じ設定を読むように伝える。
-	if abs, err := filepath.Abs(*path); err == nil {
-		_ = os.Setenv(configEnv, abs)
+	token, err := takeToken(cfg.Discord.TokenEnv)
+	if err != nil {
+		return err
 	}
 	st, err := store.Open(cfg.StateDir)
 	if err != nil {
@@ -119,6 +106,11 @@ func run(args []string) error {
 	if err := bot.Start(ctx, a); err != nil {
 		return err
 	}
+	go func() {
+		if err := bot.ServeFetch(ctx, cfg.FetchSocket()); err != nil {
+			log.Error("fetch socket", "err", err)
+		}
+	}()
 	if *cfg.Claude.AskPermission {
 		go func() {
 			if err := permission.Listen(ctx, cfg.PermissionSocket(), bot, log); err != nil {
@@ -127,7 +119,6 @@ func run(args []string) error {
 		}()
 	}
 	log.Info("discord-agent started", "state", cfg.StateDir)
-	// Run は ctx が終わると、動いている作業（会話・実行・ルーティン）を待って戻る。その間も結果を DM で送れるよう、切るのはそのあと。
 	a.Run(ctx)
 	if err := bot.Close(); err != nil {
 		log.Warn("discord close", "err", err)
@@ -136,9 +127,6 @@ func run(args []string) error {
 }
 
 func defaultConfigPath() string {
-	if p := os.Getenv(configEnv); p != "" {
-		return p
-	}
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
 		return filepath.Join(dir, "discord-agent", "config.yaml")
 	}

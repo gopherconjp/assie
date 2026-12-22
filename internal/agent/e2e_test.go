@@ -9,8 +9,6 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-// TestE2EReaderReflector は本物の claude CLI で読み手と内省役を通す。
-// DISCORD_AGENT_E2E=1 のときだけ動く（利用枠を使う）。
 func TestE2EReaderReflector(t *testing.T) {
 	if os.Getenv("DISCORD_AGENT_E2E") == "" {
 		t.Skip("set DISCORD_AGENT_E2E=1 to run")

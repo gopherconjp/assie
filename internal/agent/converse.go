@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gopherconjp/discord-agent/internal/store"
@@ -100,9 +101,8 @@ const typingEvery = 8 * time.Second
 
 func (a *Agent) typing(ctx context.Context, channelID string) func() {
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	var wg sync.WaitGroup
+	wg.Go(func() {
 		tick := time.NewTicker(typingEvery)
 		defer tick.Stop()
 		for {
@@ -115,10 +115,10 @@ func (a *Agent) typing(ctx context.Context, channelID string) func() {
 			case <-tick.C:
 			}
 		}
-	}()
+	})
 	return func() {
 		cancel()
-		<-done
+		wg.Wait()
 	}
 }
 

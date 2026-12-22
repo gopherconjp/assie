@@ -159,19 +159,8 @@ func (c *Config) validate() error {
 		errs = append(errs, errors.New("claude.workdir is required"))
 	}
 	for _, r := range c.Routines {
-		if r.Name == "" || r.Prompt == "" {
-			errs = append(errs, fmt.Errorf("routine %q: name and prompt are required", r.Name))
-		}
-		if (r.Every == 0) == (r.At == "") {
-			errs = append(errs, fmt.Errorf("routine %q: set exactly one of every or at", r.Name))
-		}
-		if r.Every != 0 && r.Every < 5*time.Minute {
-			errs = append(errs, fmt.Errorf("routine %q: every must be at least 5m", r.Name))
-		}
-		if r.At != "" {
-			if _, err := time.Parse("15:04", r.At); err != nil {
-				errs = append(errs, fmt.Errorf("routine %q: at must be HH:MM", r.Name))
-			}
+		if err := r.Validate(); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	for _, cc := range c.ContextCommands {
@@ -180,6 +169,47 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// Validate はルーティン1つを確かめる。
+func (r Routine) Validate() error {
+	var errs []error
+	if r.Name == "" || r.Prompt == "" {
+		errs = append(errs, fmt.Errorf("routine %q: name and prompt are required", r.Name))
+	}
+	if (r.Every == 0) == (r.At == "") {
+		errs = append(errs, fmt.Errorf("routine %q: set exactly one of every or at", r.Name))
+	}
+	if r.Every != 0 && r.Every < 5*time.Minute {
+		errs = append(errs, fmt.Errorf("routine %q: every must be at least 5m", r.Name))
+	}
+	if r.At != "" {
+		if _, err := time.Parse("15:04", r.At); err != nil {
+			errs = append(errs, fmt.Errorf("routine %q: at must be HH:MM", r.Name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RoutinesPath は、オーナーに頼まれて本体が書くルーティンのファイル。設定の routines に足して動く。
+func (c *Config) RoutinesPath() string {
+	return filepath.Join(c.StateDir, "routines.yaml")
+}
+
+// LoadRoutines は path のルーティン（YAML の配列）を読む。ファイルが無ければ空。
+func LoadRoutines(path string) ([]Routine, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read routines: %w", err)
+	}
+	var rs []Routine
+	if err := yaml.Unmarshal(b, &rs); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return rs, nil
 }
 
 // PermissionSocket は権限の確認を受ける unix socket のパス。

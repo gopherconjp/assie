@@ -725,7 +725,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 	defer cancel()
 	req := claude.Request{
 		Model:          a.cfg.Claude.AgentModel,
-		AppendSystem:   agentSystem(a.principles(), a.notesPath, a.fetchCommand()),
+		AppendSystem:   agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), a.fetchCommand()),
 		Prompt:         prompt,
 		AllowedTools:   a.cfg.Claude.AllowedTools,
 		PermissionMode: a.cfg.Claude.PermissionMode,
@@ -788,7 +788,7 @@ func StatusLabel(s store.Status) string {
 // runRoutines は時刻になったルーティンを動かす。作業列（work）の中から呼ぶ。
 func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
-	for _, r := range a.cfg.Routines {
+	for _, r := range a.routines() {
 		var last time.Time
 		a.st.View(func(s store.State) { last = s.RoutineLast[r.Name] })
 		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
@@ -801,6 +801,29 @@ func (a *Agent) runRoutines(ctx context.Context) {
 		}
 		a.runRoutine(ctx, r)
 	}
+}
+
+// routines は設定のルーティンと、本体が routines.yaml に書いたルーティンを返す。
+// 書いたものは毎回読み直すので、再起動せずに効く。壊れたもの・設定と名前が重なるものは飛ばす。
+func (a *Agent) routines() []config.Routine {
+	rs := slices.Clone(a.cfg.Routines)
+	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
+	if err != nil {
+		a.log.Warn("routines file", "err", err)
+		return rs
+	}
+	for _, r := range extra {
+		if err := r.Validate(); err != nil {
+			a.log.Warn("routines file", "err", err)
+			continue
+		}
+		if slices.ContainsFunc(rs, func(c config.Routine) bool { return c.Name == r.Name }) {
+			a.log.Warn("routines file: duplicate name", "name", r.Name)
+			continue
+		}
+		rs = append(rs, r)
+	}
+	return rs
 }
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {

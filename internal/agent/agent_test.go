@@ -571,3 +571,22 @@ func TestSnowflakeLess(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutinesFileIsReadEachTime(t *testing.T) {
+	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{Text: noReport}, nil }}
+	a, _, _ := newAgent(t, llm)
+	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
+	a.runRoutines(context.Background())
+	yaml := "- name: 朝の確認\n  every: 1h\n  prompt: 予定を見る\n- name: mail\n  every: 1h\n  prompt: 重複\n- name: 壊れた\n  every: 1m\n  prompt: x\n"
+	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.runRoutines(context.Background())
+	var prompts []string
+	for _, r := range llm.reqs {
+		prompts = append(prompts, r.Prompt)
+	}
+	if len(prompts) != 2 || !strings.Contains(prompts[1], "予定を見る") {
+		t.Errorf("prompts=%q", prompts)
+	}
+}

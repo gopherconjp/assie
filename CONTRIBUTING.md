@@ -28,13 +28,13 @@ mise run generate  # mimic でモックを作り直す
 | `internal/store` | `state.json` の読み書き |
 | `internal/schedule` | ルーティンの時刻判定 |
 
-依存の向きは `.go-arch-lint.yml` で固定している（[ADR 0013](docs/adr/0013-package-dependencies.md)）。
+依存の向きは `.go-arch-lint.yml` で固定している（[ADR 20261222210631](docs/adr/20261222210631-package-dependencies.md)）。
 
 ## コメントと ADR
 
-コードにはコメントを書かない（`mise run lint` が検査する）。なぜそう作ったかは [docs/adr](docs/adr/) に1判断1ファイルで残す（[ADR 0001](docs/adr/0001-no-code-comments.md)）。
+コードにはコメントを書かない（`mise run lint` が検査する）。なぜそう作ったかは [docs/adr](docs/adr/) に1判断1ファイルで残す（[ADR 20261222210619](docs/adr/20261222210619-no-code-comments.md)）。
 
-- ファイル名は `NNNN-<短い英語の名前>.md`。番号は最後の番号の次を使う。
-- 1行目は `# NNNN <判断を1文で>`、次に `状態: 採用` を書く。
-- 本文は「状況」「判断」「結果」の3節。
-- 判断を変えたら、元の ADR の状態を「置き換え: NNNN」にして、新しい番号で書く。古い ADR は消さない。
+- ファイル名は `YYYYMMDDHHMMSS-<短い英語の名前>.md`。時刻は書き始めたときの手元の時刻（`date +%Y%m%d%H%M%S`）。
+- 1行目は `# <判断を1文で>`、次に `状態: 採用` を書く。
+- 本文は「状況」「判断」「結果」の3節。ほかの ADR はファイルへのリンクで指す（例: `（[20261222210621](20261222210621-permission-prompt-via-dm.md)）`）。
+- 判断を変えたら、元の ADR の状態を「置き換え: <新しい ADR へのリンク>」にして、新しい ADR を書く。古い ADR は消さない。

@@ -22,6 +22,7 @@ mise run generate  # mimic でモックを作り直す
 main にマージすると、tagpr が次のバージョンのリリース PR を作るか更新する。リリース PR をマージするとタグが付き、同じ workflow で GoReleaser が darwin・arm64 のバイナリを Release に載せる（[ADR 20261222233703](docs/adr/20261222233703-release-with-tagpr-goreleaser.md)）。
 
 - 既定は patch を上げる。minor・major を上げたいときは、リリース PR に `tagpr:minor`・`tagpr:major` のラベルを付ける。
+- ドキュメント・テスト・CI・開発用の道具だけを変える PR には、labeler が `skip-release-note` を付ける。このラベルの PR はリリースノートに載らない。対象のパスは `.github/labeler.yml` にある。
 - 手元で確かめるときは `CGO_ENABLED=0 go run github.com/goreleaser/goreleaser/v2@v2.20.6 release --snapshot --clean`。
 
 ## パッケージ

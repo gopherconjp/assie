@@ -68,7 +68,7 @@ discord-agent   # 設定ファイルと同じディレクトリの env も読む
 
 ### 4. 更新する
 
-入れ直して、常駐を再起動します。`discord-agent version` で今のバージョンを確かめられます。
+入れ直して、常駐を再起動します。
 
 ```sh
 go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest   # または mise up github:gopherconjp/discord-agent

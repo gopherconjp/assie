@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime/debug"
 	"syscall"
 
 	"github.com/gopherconjp/discord-agent/internal/agent"
@@ -20,23 +19,9 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-var version string
-
-func currentVersion() string {
-	if version != "" {
-		return version
-	}
-	if bi, ok := debug.ReadBuildInfo(); ok {
-		return bi.Main.Version
-	}
-	return "(devel)"
-}
-
 func main() {
 	var err error
 	switch {
-	case len(os.Args) > 1 && os.Args[1] == "version":
-		fmt.Println(currentVersion())
 	case len(os.Args) > 1 && os.Args[1] == "fetch":
 		err = runFetch(os.Args[2:])
 	case len(os.Args) > 1 && os.Args[1] == "permission-mcp":
@@ -136,7 +121,7 @@ func run(args []string) error {
 			}
 		}()
 	}
-	log.Info("discord-agent started", "version", currentVersion(), "state", cfg.StateDir)
+	log.Info("discord-agent started", "state", cfg.StateDir)
 	a.Run(ctx)
 	if err := bot.Close(); err != nil {
 		log.Warn("discord close", "err", err)

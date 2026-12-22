@@ -3,6 +3,7 @@ package discordbot
 import (
 	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -141,5 +142,22 @@ func TestPermissionLongInputIsAttached(t *testing.T) {
 	b, _ := io.ReadAll(files[0].Reader)
 	if !strings.Contains(string(b), "cat ~/.config/discord-agent/env") {
 		t.Error("attachment must hold the whole input")
+	}
+}
+
+func TestLastReadSkipsBotAndIgnoredAuthors(t *testing.T) {
+	st := discordgo.NewState()
+	st.User = &discordgo.User{ID: "bot"}
+	b := &Bot{cfg: config.Discord{IgnoreAuthors: []string{"notifier"}}, s: &discordgo.Session{State: st}}
+	var evs []store.Event
+	for _, author := range []string{"alice", "bob", "notifier", "bot", "carol", "notifier"} {
+		evs = append(evs, store.Event{AuthorID: author})
+	}
+	var got []string
+	for _, ev := range b.lastRead(evs, 2) {
+		got = append(got, ev.AuthorID)
+	}
+	if !slices.Equal(got, []string{"bob", "carol"}) {
+		t.Errorf("got %v", got)
 	}
 }

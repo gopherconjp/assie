@@ -47,6 +47,7 @@ const (
 	maxMaterial    = 20000
 	reflectTimeout = 10 * time.Minute
 	contextLimit   = 5
+	contextTimeout = 30 * time.Second
 )
 
 type Agent struct {
@@ -413,19 +414,18 @@ func (a *Agent) read(ctx context.Context, notes string, open []store.Item, batch
 }
 
 func (a *Agent) contextFor(ctx context.Context, batch []store.Event) []store.Event {
-	first := map[string]string{}
-	var order []string
-	for _, ev := range batch {
-		if _, ok := first[ev.ChannelID]; !ok {
-			first[ev.ChannelID] = ev.ID
-			order = append(order, ev.ChannelID)
-		}
-	}
+	ctx, cancel := context.WithTimeout(ctx, contextTimeout)
+	defer cancel()
+	seen := map[string]bool{}
 	var out []store.Event
-	for _, ch := range order {
-		evs, err := a.chat.Before(ctx, ch, first[ch], contextLimit)
+	for _, ev := range batch {
+		if seen[ev.ChannelID] {
+			continue
+		}
+		seen[ev.ChannelID] = true
+		evs, err := a.chat.Before(ctx, ev.ChannelID, ev.ID, contextLimit)
 		if err != nil {
-			a.log.Warn("reader context", "channel", ch, "err", err)
+			a.log.Warn("reader context", "channel", ev.ChannelID, "err", err)
 			continue
 		}
 		out = append(out, evs...)

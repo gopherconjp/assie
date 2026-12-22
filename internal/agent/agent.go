@@ -709,7 +709,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 	allowed, mode := a.permissions()
 	req := claude.Request{
 		Model:           a.cfg.Claude.AgentModel,
-		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), fetch),
+		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), fetch) + routinesSection(a.routineViews()),
 		Prompt:          prompt,
 		AllowedTools:    allowed,
 		PermissionMode:  mode,
@@ -826,6 +826,21 @@ func (a *Agent) routines() []config.Routine {
 		rs = append(rs, r)
 	}
 	return rs
+}
+
+func (a *Agent) routineViews() []routineView {
+	rs := a.routines()
+	views := make([]routineView, len(rs))
+	a.st.View(func(s store.State) {
+		for i, r := range rs {
+			source := "routines.yaml"
+			if i < len(a.cfg.Routines) {
+				source = "設定ファイル"
+			}
+			views[i] = routineView{Routine: r, Source: source, Last: s.RoutineLast[r.Name]}
+		}
+	})
+	return views
 }
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {

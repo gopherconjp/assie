@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/gopherconjp/discord-agent/internal/config"
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
@@ -215,6 +217,44 @@ const noReport = "NO_REPORT"
 
 func routinePrompt(name, prompt string) string {
 	return fmt.Sprintf("定期のルーティン「%s」です。\n\n%s\n\nオーナーに知らせることがなければ %s とだけ返してください。", name, prompt, noReport)
+}
+
+type routineView struct {
+	config.Routine
+	Source string
+	Last   time.Time
+}
+
+func (r routineView) when() string {
+	if r.Every > 0 {
+		s := r.Every.String()
+		if strings.HasSuffix(s, "m0s") {
+			s = strings.TrimSuffix(s, "0s")
+		}
+		if strings.HasSuffix(s, "h0m") {
+			s = strings.TrimSuffix(s, "0m")
+		}
+		return "every " + s
+	}
+	if len(r.Days) > 0 {
+		return fmt.Sprintf("at %s days %v", r.At, r.Days)
+	}
+	return "at " + r.At
+}
+
+func routinesSection(routines []routineView) string {
+	var list strings.Builder
+	for _, r := range routines {
+		last := "まだ動いていない"
+		if !r.Last.IsZero() {
+			last = r.Last.Local().Format("01/02 15:04")
+		}
+		fmt.Fprintf(&list, "- %s: %s（前回: %s、登録先: %s）\n", oneLine(r.Name), r.when(), last, r.Source)
+	}
+	var b strings.Builder
+	b.WriteString("\n")
+	section(&b, "登録済みのルーティン（設定ファイルと routines.yaml の両方。同じ名前では足せない）", list.String())
+	return b.String()
 }
 
 func WrapExternal(v any) string {

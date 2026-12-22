@@ -602,6 +602,56 @@ func TestRoutinesFileIsReadEachTime(t *testing.T) {
 	}
 }
 
+func TestRunAgentListsRoutines(t *testing.T) {
+	old := time.Local
+	time.Local = time.FixedZone("JST", 9*60*60)
+	t.Cleanup(func() { time.Local = old })
+	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
+	a, st, _ := newAgent(t, llm)
+	run := func() string {
+		t.Helper()
+		if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
+			t.Fatal(err)
+		}
+		calls := reqs(llm)
+		return calls[len(calls)-1].AppendSystem
+	}
+	if got := run(); !strings.Contains(got, "（なし）") {
+		t.Errorf("empty list must be explicit: %s", got)
+	}
+	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
+	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n"
+	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	last := time.Date(2026, 12, 22, 20, 0, 0, 0, time.UTC)
+	if err := st.Update(func(s *store.State) error { s.RoutineLast["mail"] = last; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	got := run()
+	for _, want := range []string{
+		"- mail: every 4h（前回: 12/23 05:00、登録先: 設定ファイル）",
+		"- 朝の確認: at 09:00 days [1 5]（前回: まだ動いていない、登録先: routines.yaml）",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q: %s", want, got)
+		}
+	}
+}
+
+func TestRoutineViewWhen(t *testing.T) {
+	for every, want := range map[time.Duration]string{
+		10 * time.Minute:               "every 10m",
+		20 * time.Hour:                 "every 20h",
+		90 * time.Minute:               "every 1h30m",
+		5*time.Minute + 30*time.Second: "every 5m30s",
+	} {
+		if got := (routineView{Every: every}).when(); got != want {
+			t.Errorf("%v: got %q want %q", every, got, want)
+		}
+	}
+}
+
 func TestRunAgentRereadsPermissions(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 	a, _, _ := newAgent(t, llm)

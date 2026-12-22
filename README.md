@@ -31,7 +31,7 @@ flowchart LR
 
 ## 入れ方
 
-必要なもの: Go 1.27 以上（`mise install`）、Claude Code（`claude` が PATH にあり、ログイン済み）、`gh`（材料コマンドと本体が使う）。
+必要なもの: Claude Code（`claude` が PATH にあり、ログイン済み）、`gh`（ログイン済み。バイナリの取得・材料コマンド・本体が使う）。
 
 ### 1. Discord の bot を用意する
 
@@ -44,7 +44,8 @@ flowchart LR
 ### 2. 設定して動かす
 
 ```sh
-go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest
+mkdir -p ~/go/bin
+gh release download --repo gopherconjp/discord-agent --pattern 'discord-agent_darwin_arm64.tar.gz' -O - | tar -xz -C ~/go/bin discord-agent   # Intel Mac は amd64
 mkdir -p ~/.config/discord-agent
 cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
 printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env   # 本体はこのディレクトリを読めない
@@ -52,6 +53,15 @@ discord-agent   # 設定ファイルと同じディレクトリの env も読む
 ```
 
 常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。
+
+### 3. 更新する
+
+最新の Release を取り直して、常駐を再起動します。`discord-agent version` で今のバージョンを確かめられます。
+
+```sh
+gh release download --repo gopherconjp/discord-agent --pattern 'discord-agent_darwin_arm64.tar.gz' -O - | tar -xz -C ~/go/bin discord-agent
+launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
+```
 
 ## 使い方
 

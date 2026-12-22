@@ -13,7 +13,7 @@ func init() {
 
 var Analyzer = &analysis.Analyzer{
 	Name: "nocomment",
-	Doc:  "forbids comments except //go: directives and //nolint (docs/adr/0001-no-code-comments.md)",
+	Doc:  "forbids comments except //go: directives and //nolint (docs/adr/20261222210619-no-code-comments.md)",
 	Run:  run,
 }
 

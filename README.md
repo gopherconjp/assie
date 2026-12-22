@@ -31,7 +31,7 @@ flowchart LR
 
 ## 入れ方
 
-必要なもの: Go 1.27 以上（`mise install`）、Claude Code（`claude` が PATH にあり、ログイン済み）、`gh`（材料コマンドと本体が使う）。
+必要なもの: Claude Code（`claude` が PATH にあり、ログイン済み）、`gh`（ログイン済み。材料コマンドと本体が使う）、入れるための Go 1.27 以上か mise。
 
 ### 1. Discord の bot を用意する
 
@@ -41,17 +41,39 @@ flowchart LR
 4. 読ませたいチャンネル（非公開チャンネル含む）で、bot のロールに閲覧権限を付ける。
 5. オーナーが bot と同じサーバーにいて、サーバーのメンバーからの DM を受け取れる設定にする。
 
-### 2. 設定して動かす
+### 2. 入れる
+
+どちらかで入れます。リポジトリは private なので、`go install` には `GOPRIVATE` の設定が要ります。mise は `gh` のトークンで Release を取ります。
 
 ```sh
+# go install（~/go/bin に入る）
+go env -w GOPRIVATE=github.com/gopherconjp/*
+git config --global url."git@github.com:".insteadOf "https://github.com/"
 go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest
+
+# mise（Release のバイナリを入れる）
+mise use -g github:gopherconjp/discord-agent
+```
+
+### 3. 設定して動かす
+
+```sh
 mkdir -p ~/.config/discord-agent
 cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
 printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env   # 本体はこのディレクトリを読めない
 discord-agent   # 設定ファイルと同じディレクトリの env も読む
 ```
 
-常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。
+常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/shims/discord-agent` にします。
+
+### 4. 更新する
+
+入れ直して、常駐を再起動します。
+
+```sh
+go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest   # または mise up github:gopherconjp/discord-agent
+launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
+```
 
 ## 使い方
 

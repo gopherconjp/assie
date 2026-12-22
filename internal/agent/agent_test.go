@@ -107,7 +107,7 @@ func event(id, content string) store.Event {
 	return store.Event{ID: id, ChannelID: "c1", ChannelName: "core", AuthorName: "alice", Content: content, Link: "https://discord.com/channels/g/c1/" + id}
 }
 
-func TestEnqueueSkipsSeen(t *testing.T) {
+func TestEnqueueDedupesAndKeepsCursorMax(t *testing.T) {
 	a, st, _ := newAgent(t, &fakeLLM{})
 	for _, id := range []string{"100", "100", "99"} {
 		if err := a.Enqueue(event(id, "x")); err != nil {
@@ -115,7 +115,7 @@ func TestEnqueueSkipsSeen(t *testing.T) {
 		}
 	}
 	st.View(func(s store.State) {
-		if len(s.Inbox) != 1 || s.Cursors["c1"] != "100" {
+		if len(s.Inbox) != 2 || s.Cursors["c1"] != "100" {
 			t.Fatalf("inbox=%v cursor=%q", s.Inbox, s.Cursors["c1"])
 		}
 	})

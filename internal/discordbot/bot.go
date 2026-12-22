@@ -62,25 +62,26 @@ func (b *Bot) Close() error { return b.s.Close() }
 
 func (b *Bot) onReady(_ *discordgo.Session, r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
-	go b.backfill()
+	// これより新しい発言は gateway で届くので、取り込むのはここまで。
+	go b.backfill(snowflakeAt(time.Now()))
 }
 
-// backfill は止まっていた間の発言を、チャンネルごとのカーソルから取り込む。
-func (b *Bot) backfill() {
+// backfill は止まっていた間の発言（until より前）を、チャンネルごとのカーソルから取り込む。
+func (b *Bot) backfill(until string) {
 	chans, err := b.watchedChannels()
 	if err != nil {
 		b.log.Error("list channels", "err", err)
 		return
 	}
 	for _, ch := range chans {
-		if err := b.backfillChannel(ch); err != nil {
+		if err := b.backfillChannel(ch, until); err != nil {
 			b.log.Debug("backfill", "channel", ch.Name, "err", err)
 		}
 	}
 	b.log.Info("backfill done", "channels", len(chans))
 }
 
-func (b *Bot) backfillChannel(ch *discordgo.Channel) error {
+func (b *Bot) backfillChannel(ch *discordgo.Channel, until string) error {
 	after := b.agent.Cursor(ch.ID)
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
@@ -92,35 +93,35 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel) error {
 		}
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
-	for range 20 {
+	for {
 		msgs, err := b.s.ChannelMessages(ch.ID, 100, "", after, "")
 		if err != nil {
 			return err
 		}
-		if len(msgs) == 0 {
-			return nil
-		}
 		sort.Slice(msgs, func(i, j int) bool { return agent.SnowflakeLess(msgs[i].ID, msgs[j].ID) })
 		for _, m := range msgs {
+			if !agent.SnowflakeLess(m.ID, until) {
+				return nil
+			}
 			if err := b.enqueue(m); err != nil {
 				return err
 			}
 		}
-		after = msgs[len(msgs)-1].ID
 		if len(msgs) < 100 {
 			return nil
 		}
+		after = msgs[len(msgs)-1].ID
 	}
-	return nil
 }
 
 func (b *Bot) watchedChannels() ([]*discordgo.Channel, error) {
-	g, err := b.s.State.Guild(b.cfg.GuildID)
+	// Ready の時点では State にチャンネルがまだ無いので、REST で取る。
+	chans, err := b.s.GuildChannels(b.cfg.GuildID)
 	if err != nil {
-		return nil, fmt.Errorf("guild %s: %w", b.cfg.GuildID, err)
+		return nil, fmt.Errorf("guild %s channels: %w", b.cfg.GuildID, err)
 	}
 	var out []*discordgo.Channel
-	for _, ch := range g.Channels {
+	for _, ch := range chans {
 		if (ch.Type == discordgo.ChannelTypeGuildText || ch.Type == discordgo.ChannelTypeGuildNews) && b.watched(ch) {
 			out = append(out, ch)
 		}

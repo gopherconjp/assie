@@ -67,11 +67,38 @@ type reflectorOutput struct {
 	Ops []op `json:"ops"`
 }
 
-// wrapExternal は外部由来の本文を、指示ではないと分かる形で囲む。
-// 外すと、発言中の「〜して」がモデルへの指示として読まれる。
-func wrapExternal(s string) string {
-	s = strings.ReplaceAll(s, "</external_event>", "</external_event_>")
-	return "<external_event>\n" + s + "\n</external_event>"
+// wrapExternal は外部由来のデータを JSON にして、指示ではないと分かる形で囲む。
+// JSON は < > をエスケープし、改行も文字列の中に閉じ込めるので、本文から囲みや区切りを偽装できない。
+func wrapExternal(v any) string {
+	b, err := json.MarshalIndent(v, "", " ")
+	if err != nil {
+		b = []byte(`"（外部データを読めませんでした）"`)
+	}
+	return "<external_event>\n" + string(b) + "\n</external_event>"
+}
+
+type eventView struct {
+	ID      string `json:"id"`
+	Where   string `json:"where"`
+	Author  string `json:"author"`
+	Time    string `json:"time"`
+	Content string `json:"content"`
+}
+
+type summaryView struct {
+	Where      string `json:"where"`
+	Author     string `json:"author"`
+	Time       string `json:"time"`
+	Summary    string `json:"summary"`
+	Suggestion string `json:"suggestion"`
+	Link       string `json:"link"`
+}
+
+func where(e store.Event) string {
+	if e.ParentName != "" {
+		return "#" + e.ParentName + " > " + e.ChannelName
+	}
+	return "#" + e.ChannelName
 }
 
 func readerPrompt(purpose, notes string, board []store.Item, events []store.Event) string {
@@ -79,15 +106,11 @@ func readerPrompt(purpose, notes string, board []store.Item, events []store.Even
 	section(&b, "目的", purpose)
 	section(&b, "知見メモとオーナーの好み", notes)
 	section(&b, "ボードの開いている項目", boardText(board))
-	var ev strings.Builder
-	for _, e := range events {
-		where := "#" + e.ChannelName
-		if e.ParentName != "" {
-			where = "#" + e.ParentName + " > " + e.ChannelName
-		}
-		fmt.Fprintf(&ev, "--- id=%s %s %s %s\n%s\n", e.ID, where, e.AuthorName, e.Timestamp.Format("01/02 15:04"), e.Content)
+	views := make([]eventView, len(events))
+	for i, e := range events {
+		views[i] = eventView{ID: e.ID, Where: where(e), Author: e.AuthorName, Time: e.Timestamp.Format("01/02 15:04"), Content: e.Content}
 	}
-	section(&b, "発言（古い順）", wrapExternal(ev.String()))
+	section(&b, "発言（古い順）", wrapExternal(views))
 	b.WriteString("すべての発言の id について判定を返してください。\n")
 	return b.String()
 }
@@ -104,11 +127,11 @@ func reflectorPrompt(purpose, notes string, board []store.Item, materials string
 	section(&b, "知見メモとオーナーの好み", notes)
 	section(&b, "ボード（開いている項目と、最近閉じた項目）", boardText(board))
 	section(&b, "材料（読み取り専用のコマンドの出力）", materials)
-	var ev strings.Builder
-	for _, s := range sums {
-		fmt.Fprintf(&ev, "- [%s #%s %s] %s\n  案: %s\n  link: %s\n", s.Timestamp.Format("01/02 15:04"), s.ChannelName, s.AuthorName, s.Summary, s.Suggestion, s.Link)
+	views := make([]summaryView, len(sums))
+	for i, s := range sums {
+		views[i] = summaryView{Where: where(s.Event), Author: s.AuthorName, Time: s.Timestamp.Format("01/02 15:04"), Summary: s.Summary, Suggestion: s.Suggestion, Link: s.Link}
 	}
-	section(&b, "読み手の要旨", wrapExternal(ev.String()))
+	section(&b, "読み手の要旨", wrapExternal(views))
 	return b.String()
 }
 

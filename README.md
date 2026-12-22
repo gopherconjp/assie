@@ -84,6 +84,8 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 
 ## 開発
 
+クローン後に `git config --local core.hooksPath .githooks` を設定する。コミット前は lint、push 前はテストが動く。
+
 ```sh
 mise run test   # go test -race ./...
 mise run lint   # golangci-lint run

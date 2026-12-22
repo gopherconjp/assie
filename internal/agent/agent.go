@@ -60,6 +60,8 @@ const (
 	recentClosed = 3 * 24 * time.Hour
 	// maxMaterial は材料コマンド1つの出力の上限（文字）。
 	maxMaterial = 20000
+	// reflectTimeout は1回の消化（読み手・材料・内省役）の上限。外すと、止まった claude 1つで消化が止まり続ける。
+	reflectTimeout = 10 * time.Minute
 )
 
 // Agent は本体。
@@ -107,7 +109,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 	return a
 }
 
-// Wait は裏で動かした承認後の実行が終わるのを待つ。
+// Wait は裏で動かした承認後の実行とルーティンが終わるのを待つ。
 func (a *Agent) Wait() { a.wg.Wait() }
 
 // Cursor は channelID で最後に取り込んだメッセージ ID を返す。
@@ -127,14 +129,14 @@ func (a *Agent) SetCursor(channelID, messageID string) error {
 	})
 }
 
-// Enqueue は発言を未処理の通知に積む。取り込み済みの発言は無視する。
+// Enqueue は発言を未処理の通知に積み、カーソルを進める。積んである発言は無視する。
+// 取り込み済みかをカーソルで弾かないのは、起動時の取り込みが、先に届いた新しい発言より古い発言を積むため。
 func (a *Agent) Enqueue(ev store.Event) error {
 	added := false
 	err := a.st.Update(func(s *store.State) error {
-		if !SnowflakeLess(s.Cursors[ev.ChannelID], ev.ID) {
-			return nil
+		if SnowflakeLess(s.Cursors[ev.ChannelID], ev.ID) {
+			s.Cursors[ev.ChannelID] = ev.ID
 		}
-		s.Cursors[ev.ChannelID] = ev.ID
 		if slices.ContainsFunc(s.Inbox, func(e store.Event) bool { return e.ID == ev.ID }) {
 			return nil
 		}
@@ -153,6 +155,15 @@ func (a *Agent) Enqueue(ev store.Event) error {
 	a.lastPending = now
 	a.pendMu.Unlock()
 	return nil
+}
+
+// retryLater は消化に失敗した通知を、max_wait のあとにもう一度消化させる。
+func (a *Agent) retryLater() {
+	a.pendMu.Lock()
+	if a.firstPending.IsZero() {
+		a.firstPending = a.now()
+	}
+	a.pendMu.Unlock()
 }
 
 // RequestReflect は次の見回りで、間合いを待たずに消化させる。
@@ -180,22 +191,37 @@ func (a *Agent) shouldReflect() bool {
 
 // Run は通知の消化とルーティンを ctx が終わるまで回す。
 func (a *Agent) Run(ctx context.Context) {
-	reflectTick := time.NewTicker(2 * time.Second)
-	defer reflectTick.Stop()
-	routineTick := time.NewTicker(time.Minute)
-	defer routineTick.Stop()
+	// ルーティンは別のループで1つずつ動かす。外すと、本体が動く間（最長 timeout）通知の消化が止まる。
+	a.wg.Go(func() {
+		tick := time.NewTicker(time.Minute)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				a.RunRoutines(ctx)
+			}
+		}
+	})
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-reflectTick.C:
-			if a.shouldReflect() {
-				if err := a.Reflect(ctx); err != nil {
-					a.log.Error("reflect", "err", err)
-				}
+		case <-tick.C:
+			a.postUnposted(ctx)
+			if !a.shouldReflect() {
+				continue
 			}
-		case <-routineTick.C:
-			a.RunRoutines(ctx)
+			rctx, cancel := context.WithTimeout(ctx, reflectTimeout)
+			err := a.Reflect(rctx)
+			cancel()
+			if err != nil {
+				a.log.Error("reflect", "err", err)
+				a.retryLater()
+			}
 		}
 	}
 }
@@ -294,6 +320,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 			return errors.Join(err, a.markAttempt(batch))
 		}
 		a.apply(ctx, ops)
+		a.postUnposted(ctx)
 	}
 	return a.resolve(batch)
 }
@@ -365,7 +392,7 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 	for _, o := range ops {
 		switch o.Op {
 		case "add":
-			a.addItem(ctx, o)
+			a.addItem(o)
 		case "update":
 			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Closed() || it.Status == store.StatusRunning {
@@ -396,32 +423,44 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 	}
 }
 
-func (a *Agent) addItem(ctx context.Context, o op) {
+func (a *Agent) addItem(o op) {
 	kind := store.Kind(o.Kind)
 	if kind != store.KindTask && kind != store.KindDecide && kind != store.KindInfo {
 		kind = store.KindInfo
 	}
-	var it store.Item
 	err := a.st.Update(func(s *store.State) error {
-		it = *s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: o.Links}, a.now())
+		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: o.Links}, a.now())
 		return nil
 	})
 	if err != nil {
 		a.log.Error("add item", "err", err)
-		return
 	}
-	msgID, err := a.chat.PostItem(ctx, it)
-	if err != nil {
-		a.log.Error("post item", "id", it.ID, "err", err)
-		return
-	}
-	if err := a.st.Update(func(s *store.State) error {
-		if p := s.Item(it.ID); p != nil {
-			p.MessageID = msgID
+}
+
+// postUnposted は、まだ DM に出ていない項目を出す。出せなかった項目は次の見回りでもう一度出す。
+func (a *Agent) postUnposted(ctx context.Context) {
+	var pending []store.Item
+	a.st.View(func(s store.State) {
+		for _, it := range s.Items {
+			if it.MessageID == "" && !it.Closed() {
+				pending = append(pending, it)
+			}
 		}
-		return nil
-	}); err != nil {
-		a.log.Error("save message id", "id", it.ID, "err", err)
+	})
+	for _, it := range pending {
+		msgID, err := a.chat.PostItem(ctx, it)
+		if err != nil {
+			a.log.Error("post item", "id", it.ID, "err", err)
+			return
+		}
+		if err := a.st.Update(func(s *store.State) error {
+			if p := s.Item(it.ID); p != nil {
+				p.MessageID = msgID
+			}
+			return nil
+		}); err != nil {
+			a.log.Error("save message id", "id", it.ID, "err", err)
+		}
 	}
 }
 
@@ -531,7 +570,9 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 }
 
 func (a *Agent) execute(ctx context.Context, it store.Item) {
+	a.agentMu.Lock()
 	res, err := a.runAgent(ctx, executePrompt(it), "")
+	a.agentMu.Unlock()
 	status, text := store.StatusDone, strings.TrimSpace(res.Text)
 	if err != nil {
 		status, text = store.StatusFailed, "実行に失敗しました: "+err.Error()
@@ -550,9 +591,8 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 	}
 }
 
+// runAgent は本体を1回動かす。呼ぶ側が agentMu を持つ。
 func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
-	a.agentMu.Lock()
-	defer a.agentMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
 	return a.llm.Run(ctx, claude.Request{
@@ -589,15 +629,15 @@ func (a *Agent) Converse(ctx context.Context, messageID, text string) error {
 	if err := a.chat.Ack(ctx, messageID); err != nil {
 		a.log.Warn("ack", "err", err)
 	}
+	// 会話 ID の読み出しから保存までを1つずつ行う。外すと、続けて送った DM が古い会話を続けて上書きする。
+	a.agentMu.Lock()
+	defer a.agentMu.Unlock()
 	var session string
 	a.st.View(func(s store.State) { session = s.AgentSession })
 	res, err := a.runAgent(ctx, text, session)
-	if err != nil && session != "" {
-		// 会話が消えていたら、新しい会話でやり直す。
-		res, err = a.runAgent(ctx, text, "")
-	}
 	if err != nil {
-		return errors.Join(err, a.chat.Send(ctx, messageID, "うまく動きませんでした: "+err.Error()))
+		// やり直しは自動でしない。途中まで外へ手を動かしていると、二重に実行してしまう。
+		return errors.Join(err, a.chat.Send(ctx, messageID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error()))
 	}
 	if err := a.st.Update(func(s *store.State) error { s.AgentSession = res.SessionID; return nil }); err != nil {
 		a.log.Error("save session", "err", err)
@@ -657,13 +697,14 @@ func (a *Agent) RunRoutines(ctx context.Context) {
 			a.log.Error("routine", "name", r.Name, "err", err)
 			continue
 		}
-		// 裏で動かす。外すと、本体が動いている間（最長 timeout）通知の消化が止まる。
-		a.wg.Go(func() { a.runRoutine(ctx, r) })
+		a.runRoutine(ctx, r)
 	}
 }
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
+	a.agentMu.Lock()
 	res, err := a.runAgent(ctx, routinePrompt(r.Name, r.Prompt), "")
+	a.agentMu.Unlock()
 	text := strings.TrimSpace(res.Text)
 	if err != nil {
 		text = "実行に失敗しました: " + err.Error()

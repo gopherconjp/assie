@@ -27,6 +27,7 @@ claude:
     - Read
     - Grep
     - Glob
+    - Agent   # 重い調べものをサブエージェントに任せ、本体の会話を短く保つ
     - Bash(gh issue view *)
     - Bash(gh issue list *)
     - Bash(gh issue create *)

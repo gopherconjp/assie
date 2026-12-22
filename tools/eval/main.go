@@ -52,14 +52,17 @@ const judgeSystem = `あなたは採点者です。Discord の発言を読んで
 期待に書かれたことを満たしていれば pass、満たしていなければ fail にします。期待が触れていない細部（言い回し、項目の数、kind の選び方など）は問いません。
 reason には判定の根拠を1〜2文で書きます。`
 
+const caseTimeout = 20 * time.Minute
+
 var judgeSchema = json.RawMessage(`{"type":"object","properties":{"pass":{"type":"boolean"},"reason":{"type":"string"}},"required":["pass","reason"]}`)
 
 func main() {
 	dir := flag.String("cases", "tools/eval/cases", "directory of case files (*.yaml)")
 	bin := flag.String("claude", "claude", "claude CLI")
-	reader := flag.String("reader", "haiku", "reader model")
-	reflector := flag.String("reflector", "sonnet", "reflector model")
+	reader := flag.String("reader", "", "reader model (default: the config default)")
+	reflector := flag.String("reflector", "", "reflector model (default: the config default)")
 	judge := flag.String("judge", "sonnet", "judge model")
+	parallel := flag.Int("p", 4, "cases to run at once")
 	verbose := flag.Bool("v", false, "print the output of passing cases too")
 	flag.Parse()
 
@@ -71,8 +74,13 @@ func main() {
 	r := runner{cli: claude.CLI{Bin: *bin}, reader: *reader, reflector: *reflector, judge: *judge}
 	results := make([]result, len(files))
 	var wg sync.WaitGroup
+	sem := make(chan struct{}, max(*parallel, 1))
 	for i, f := range files {
-		wg.Go(func() { results[i] = r.run(context.Background(), f) })
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[i] = r.run(context.Background(), f)
+		})
 	}
 	wg.Wait()
 
@@ -139,6 +147,8 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	if strings.TrimSpace(c.Messages) == "" || strings.TrimSpace(c.Expect) == "" {
 		return verdict{}, "", errors.New("messages and expect are required")
 	}
+	ctx, cancel := context.WithTimeout(ctx, caseTimeout)
+	defer cancel()
 
 	dir, err := os.MkdirTemp("", "discord-agent-eval-")
 	if err != nil {
@@ -148,10 +158,9 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	cfg := &config.Config{
 		StateDir: dir,
 		Purpose:  c.Purpose,
-		Claude:   config.Claude{ReaderModel: r.reader, ReflectorModel: r.reflector, Workdir: dir, Timeout: 10 * time.Minute},
-		Reflect:  config.Reflect{Quiet: time.Second, MaxWait: time.Minute},
-		Board:    config.Board{ExpireAfter: 72 * time.Hour},
+		Claude:   config.Claude{ReaderModel: r.reader, ReflectorModel: r.reflector, Workdir: dir},
 	}
+	cfg.ApplyDefaults()
 	if c.Notes != "" {
 		if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte(c.Notes), 0o600); err != nil {
 			return verdict{}, "", err
@@ -168,20 +177,25 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	if err != nil {
 		return verdict{}, "", err
 	}
-	for _, it := range c.Board {
+	if len(c.Board) > 0 {
 		if err := st.Update(func(s *store.State) error {
-			p := s.AddItem(it, time.Now())
-			p.MessageID, p.SyncedAt = "board", p.UpdatedAt
+			for _, it := range c.Board {
+				p := s.AddItem(it, time.Now())
+				p.MessageID, p.SyncedAt = "board", p.UpdatedAt
+			}
 			return nil
 		}); err != nil {
 			return verdict{}, "", err
 		}
 	}
+	var initial []store.Item
+	st.View(func(s store.State) { initial = slices.Clone(s.Items) })
 
 	before := events(c.Where, c.Before, 1)
 	msgs := events(c.Where, c.Messages, len(before)+1)
 	rec := &recorder{cli: r.cli}
-	a := agent.New(cfg, st, rec, chat{before: before}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ch := &chat{before: before}
+	a := agent.New(cfg, st, rec, ch, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := a.Enqueue(msgs...); err != nil {
 		return verdict{}, "", err
 	}
@@ -191,21 +205,25 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 
 	var board []store.Item
 	st.View(func(s store.State) { board = slices.Clone(s.Items) })
-	got, err := json.MarshalIndent(map[string]any{
-		"reader":    rec.get(0),
-		"reflector": rec.get(1),
-		"board":     board,
-	}, "", " ")
-	if err != nil {
-		return verdict{}, "", err
-	}
-	output := string(got)
+	inputs := agent.WrapExternal(map[string]any{
+		"purpose":   c.Purpose,
+		"notes":     c.Notes,
+		"materials": c.Materials,
+		"board":     initial,
+	})
+	output := agent.WrapExternal(map[string]any{
+		"calls": rec.calls(),
+		"board": board,
+	})
 
 	var p strings.Builder
 	fmt.Fprintf(&p, "## 期待\n\n%s\n\n", strings.TrimSpace(c.Expect))
-	fmt.Fprintf(&p, "## 直前の発言（文脈）\n\n%s\n\n", agent.FormatEvents(before))
+	fmt.Fprintf(&p, "## 入力（purpose は目的、notes は知見メモ、materials は内省役に渡した材料、board は操作前のボード）\n\n%s\n\n", inputs)
+	if len(ch.served) > 0 {
+		fmt.Fprintf(&p, "## 直前の発言（読み手に渡した文脈）\n\n%s\n\n", agent.FormatEvents(ch.served))
+	}
 	fmt.Fprintf(&p, "## 判定対象の発言\n\n%s\n\n", agent.FormatEvents(msgs))
-	fmt.Fprintf(&p, "## 出力（reader は発言ごとの判定、reflector はボードの操作、board は操作後のボード）\n\n<external_event>\n%s\n</external_event>\n", output)
+	fmt.Fprintf(&p, "## 出力（calls は呼んだ順のモデルの出力で、events が読み手の発言ごとの判定、ops が内省役のボードの操作。board は操作後のボード）\n\n%s\n", output)
 	res, err := r.cli.Run(ctx, claude.Request{Model: r.judge, System: judgeSystem, Prompt: p.String(), Schema: judgeSchema, NoTools: true, Dir: dir})
 	if err != nil {
 		return verdict{}, output, fmt.Errorf("judge: %w", err)
@@ -266,23 +284,22 @@ func (r *recorder) Run(ctx context.Context, req claude.Request) (claude.Result, 
 	return res, err
 }
 
-func (r *recorder) get(i int) json.RawMessage {
+func (r *recorder) calls() []json.RawMessage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if i >= len(r.out) {
-		return nil
-	}
-	return r.out[i]
+	return slices.Clone(r.out)
 }
 
 type chat struct {
 	before []store.Event
+	served []store.Event
 }
 
-func (chat) PostItem(context.Context, store.Item) (string, error) { return "board", nil }
-func (chat) UpdateItem(context.Context, store.Item) error         { return nil }
-func (chat) Send(context.Context, string, string, string) error   { return nil }
-func (chat) Ack(context.Context, string, string) error            { return nil }
-func (c chat) Before(context.Context, string, string, int) ([]store.Event, error) {
-	return c.before, nil
+func (*chat) PostItem(context.Context, store.Item) (string, error) { return "board", nil }
+func (*chat) UpdateItem(context.Context, store.Item) error         { return nil }
+func (*chat) Send(context.Context, string, string, string) error   { return nil }
+func (*chat) Ack(context.Context, string, string) error            { return nil }
+func (c *chat) Before(_ context.Context, _, _ string, limit int) ([]store.Event, error) {
+	c.served = c.before[max(len(c.before)-limit, 0):]
+	return c.served, nil
 }

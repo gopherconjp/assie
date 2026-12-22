@@ -21,20 +21,16 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-func reqs(m *RunnerMock) []claude.Request {
-	var out []claude.Request
-	for _, c := range m.RunCalls() {
-		out = append(out, c.Req)
+func pluck[C, T any](calls []C, f func(C) T) []T {
+	out := make([]T, len(calls))
+	for i, c := range calls {
+		out[i] = f(c)
 	}
 	return out
 }
 
-func models(m *RunnerMock) []string {
-	var out []string
-	for _, r := range reqs(m) {
-		out = append(out, r.Model)
-	}
-	return out
+func reqs(m *RunnerMock) []claude.Request {
+	return pluck(m.RunCalls(), func(c RunnerMockRunCall) claude.Request { return c.Req })
 }
 
 func newChat() *ChatMock {
@@ -48,35 +44,19 @@ func newChat() *ChatMock {
 }
 
 func posted(c *ChatMock) []store.Item {
-	var out []store.Item
-	for _, call := range c.PostItemCalls() {
-		out = append(out, call.It)
-	}
-	return out
+	return pluck(c.PostItemCalls(), func(c ChatMockPostItemCall) store.Item { return c.It })
 }
 
 func updated(c *ChatMock) []store.Item {
-	var out []store.Item
-	for _, call := range c.UpdateItemCalls() {
-		out = append(out, call.It)
-	}
-	return out
+	return pluck(c.UpdateItemCalls(), func(c ChatMockUpdateItemCall) store.Item { return c.It })
 }
 
 func sent(c *ChatMock) []string {
-	var out []string
-	for _, call := range c.SendCalls() {
-		out = append(out, call.Text)
-	}
-	return out
+	return pluck(c.SendCalls(), func(c ChatMockSendCall) string { return c.Text })
 }
 
 func sentTo(c *ChatMock) []string {
-	var out []string
-	for _, call := range c.SendCalls() {
-		out = append(out, call.ChannelID+"/"+call.ReplyTo)
-	}
-	return out
+	return pluck(c.SendCalls(), func(c ChatMockSendCall) string { return c.ChannelID + "/" + c.ReplyTo })
 }
 
 func structured(t *testing.T, v any) claude.Result {
@@ -201,8 +181,8 @@ func TestReflectAddsItemAndResolves(t *testing.T) {
 	if err := a.Reflect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(posted(chat)) != 1 || posted(chat)[0].Title != "フォームを共有" {
-		t.Fatalf("posted=%v", posted(chat))
+	if got := posted(chat); len(got) != 1 || got[0].Title != "フォームを共有" {
+		t.Fatalf("posted=%v", got)
 	}
 	st.View(func(s store.State) {
 		if len(s.Inbox) != 0 {
@@ -253,7 +233,7 @@ func TestReflectSkipsReflectorWhenNothingRelevant(t *testing.T) {
 	if err := a.Reflect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := models(llm); len(got) != 1 || got[0] != "haiku" {
+	if got := reqs(llm); len(got) != 1 || got[0].Model != "haiku" {
 		t.Fatalf("calls=%v", got)
 	}
 	st.View(func(s store.State) {
@@ -287,8 +267,8 @@ func TestReflectStuckEventNotifiesAndSkips(t *testing.T) {
 			t.Errorf("events must not be dropped automatically: %+v", s.Inbox)
 		}
 	})
-	if len(sent(chat)) != 1 || !strings.Contains(sent(chat)[0], "!skip") {
-		t.Errorf("want one stuck notice: %v", sent(chat))
+	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "!skip") {
+		t.Errorf("want one stuck notice: %v", got)
 	}
 	if err := a.Converse(context.Background(), Msg{ID: "m", Text: "!skip"}); err != nil {
 		t.Fatal(err)
@@ -318,8 +298,8 @@ func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
 	})
 	b.syncItems(context.Background())
 	b.syncItems(context.Background())
-	if len(updated(chat)) != 1 || updated(chat)[0].Status != store.StatusFailed {
-		t.Errorf("updated=%v", updated(chat))
+	if got := updated(chat); len(got) != 1 || got[0].Status != store.StatusFailed {
+		t.Errorf("updated=%v", got)
 	}
 }
 
@@ -371,8 +351,8 @@ func TestDecideApproveExecutesAndRecords(t *testing.T) {
 			t.Errorf("item=%+v", it)
 		}
 	})
-	if len(sent(chat)) != 1 || sent(chat)[0] != "反映しました: #70 を作りました" {
-		t.Errorf("sent=%v", sent(chat))
+	if got := sent(chat); len(got) != 1 || got[0] != "反映しました: #70 を作りました" {
+		t.Errorf("sent=%v", got)
 	}
 	if err := a.Decide(context.Background(), id, ActionApprove, ""); err == nil {
 		t.Error("approved a closed item twice")
@@ -407,8 +387,8 @@ func TestConverseResumesSession(t *testing.T) {
 		}
 		runJobs(a)
 	}
-	if reqs(llm)[0].Resume != "" || reqs(llm)[1].Resume != "s-" {
-		t.Errorf("resume=%q,%q", reqs(llm)[0].Resume, reqs(llm)[1].Resume)
+	if got := reqs(llm); got[0].Resume != "" || got[1].Resume != "s-" {
+		t.Errorf("resume=%q,%q", got[0].Resume, got[1].Resume)
 	}
 	st.View(func(s store.State) {
 		if s.Sessions[""] != "s-s-" {
@@ -431,8 +411,8 @@ func TestRoutineNoReportIsSilent(t *testing.T) {
 	if len(llm.RunCalls()) != 1 {
 		t.Errorf("routine ran %d times", len(llm.RunCalls()))
 	}
-	if len(sent(chat)) != 0 {
-		t.Errorf("sent=%v", sent(chat))
+	if got := sent(chat); len(got) != 0 {
+		t.Errorf("sent=%v", got)
 	}
 	st.View(func(s store.State) {
 		if s.RoutineLast["mail"].IsZero() {
@@ -444,15 +424,22 @@ func TestRoutineNoReportIsSilent(t *testing.T) {
 func TestSyncItemsRetriesFailedEdit(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	id := addOpenItem(t, st, store.Item{Kind: store.KindInfo, Title: "お知らせ"})
-	chat.UpdateItemFunc = func(context.Context, store.Item) error { return errors.New("discord is down") }
+	var ok []store.Item
+	down := true
+	chat.UpdateItemFunc = func(_ context.Context, it store.Item) error {
+		if down {
+			return errors.New("discord is down")
+		}
+		ok = append(ok, it)
+		return nil
+	}
 	if err := a.Decide(context.Background(), id, ActionAck, ""); err != nil {
 		t.Fatal(err)
 	}
-	failed := len(chat.UpdateItemCalls())
-	chat.UpdateItemFunc = func(context.Context, store.Item) error { return nil }
+	down = false
 	a.syncItems(context.Background())
 	a.syncItems(context.Background())
-	if got := updated(chat)[failed:]; len(got) != 1 || got[0].Status != store.StatusDone {
+	if got := ok; len(got) != 1 || got[0].Status != store.StatusDone {
 		t.Errorf("updated=%v", got)
 	}
 }
@@ -549,8 +536,8 @@ func TestExpireOpenItems(t *testing.T) {
 			t.Errorf("items=%+v", s.Items)
 		}
 	})
-	if len(updated(chat)) != 1 {
-		t.Errorf("updated=%v", updated(chat))
+	if got := updated(chat); len(got) != 1 {
+		t.Errorf("updated=%v", got)
 	}
 	notes, err := os.ReadFile(filepath.Join(a.cfg.StateDir, "notes.md"))
 	if err != nil || !strings.Contains(string(notes), "「古い候補」→ 反応なし") {

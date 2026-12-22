@@ -217,6 +217,10 @@ func routinePrompt(name, prompt string) string {
 	return fmt.Sprintf("定期のルーティン「%s」です。\n\n%s\n\nオーナーに知らせることがなければ %s とだけ返してください。", name, prompt, noReport)
 }
 
+func WrapExternal(v any) string {
+	return wrapExternal(v)
+}
+
 func FormatEvents(evs []store.Event) string {
 	return wrapExternal(eventViews(evs))
 }

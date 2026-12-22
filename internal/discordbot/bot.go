@@ -234,12 +234,12 @@ func (b *Bot) channelMsg(m *discordgo.Message) agent.Msg {
 		b.log.Warn("channel", "err", err)
 		return msg
 	}
-	recent, err := b.s.ChannelMessages(m.ChannelID, 20, m.ID, "", "")
+	recent, err := b.messages(b.ctx, ch, 20, m.ID, "")
 	if err != nil {
 		b.log.Warn("recent messages", "err", err)
 		return msg
 	}
-	msg.Recent = b.events(recent, ch, b.parentName(ch))
+	msg.Recent = recent
 	return msg
 }
 
@@ -267,7 +267,8 @@ func (b *Bot) parentName(ch *discordgo.Channel) string {
 	return ""
 }
 
-func (b *Bot) events(msgs []*discordgo.Message, ch *discordgo.Channel, parent string) []store.Event {
+func (b *Bot) events(msgs []*discordgo.Message, ch *discordgo.Channel) []store.Event {
+	parent := b.parentName(ch)
 	var evs []store.Event
 	for _, m := range slices.Backward(msgs) {
 		if m.Author != nil {
@@ -289,10 +290,14 @@ func (b *Bot) enqueue(m *discordgo.Message) error {
 }
 
 func (b *Bot) event(m *discordgo.Message, ch *discordgo.Channel, parent string) (store.Event, bool) {
-	if m.Author == nil || m.Author.ID == b.s.State.User.ID || slices.Contains(b.cfg.IgnoreAuthors, m.Author.ID) || !b.watched(ch) {
+	if m.Author == nil || b.ignored(m.Author.ID) || !b.watched(ch) {
 		return store.Event{}, false
 	}
 	return b.toEvent(m, ch, parent), true
+}
+
+func (b *Bot) ignored(authorID string) bool {
+	return authorID == b.s.State.User.ID || slices.Contains(b.cfg.IgnoreAuthors, authorID)
 }
 
 func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string) store.Event {
@@ -481,16 +486,31 @@ func (b *Bot) Ack(_ context.Context, channelID, messageID string) error {
 	return b.s.MessageReactionAdd(b.to(channelID), messageID, "👀")
 }
 
-func (b *Bot) Before(_ context.Context, channelID, messageID string, limit int) ([]store.Event, error) {
+func (b *Bot) Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error) {
 	ch, err := b.channel(channelID)
 	if err != nil {
 		return nil, err
 	}
-	msgs, err := b.s.ChannelMessages(ch.ID, limit, messageID, "", "")
+	evs, err := b.messages(ctx, ch, min(limit*beforeOverfetch, 100), messageID, "")
 	if err != nil {
-		return nil, fmt.Errorf("messages before %s: %w", messageID, err)
+		return nil, err
 	}
-	return b.events(msgs, ch, b.parentName(ch)), nil
+	return b.lastRead(evs, limit), nil
+}
+
+const beforeOverfetch = 4
+
+func (b *Bot) lastRead(evs []store.Event, limit int) []store.Event {
+	evs = slices.DeleteFunc(evs, func(ev store.Event) bool { return b.ignored(ev.AuthorID) })
+	return evs[max(len(evs)-limit, 0):]
+}
+
+func (b *Bot) messages(ctx context.Context, ch *discordgo.Channel, limit int, before, around string) ([]store.Event, error) {
+	msgs, err := b.s.ChannelMessages(ch.ID, limit, before, "", around, discordgo.WithContext(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("messages in %s: %w", ch.ID, err)
+	}
+	return b.events(msgs, ch), nil
 }
 
 func (b *Bot) to(channelID string) string {

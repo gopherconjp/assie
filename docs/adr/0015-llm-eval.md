@@ -9,7 +9,7 @@
 ## 判断
 
 - 場面は `tools/eval/cases/*.yaml` に 1 ファイル 1 場面で書く。必須は `messages`（判定対象の発言）と `expect`（期待を自然文で書く）だけ。`where`・`before`（直前の発言）・`notes`・`materials`・`board`・`purpose` は必要なときに足す。発言は 1 行 1 件で「名前: 本文」と書く。
-- 評価は `tools/eval` のコマンドにし、本体のテストとは分ける。`mise run eval` で全ケースを並列に動かす。名前を渡すと 1 件だけ動かす（`mise run eval short-progress-report`）。本物の claude で読み手と内省役を動かし、その出力（読み手の判定、内省役の ops、操作後のボード）と `expect` を採点役のモデル（既定は sonnet、`-judge` で変更）に渡して、pass か fail かを判定させる。fail があれば終了コード 1 で終わる。
+- 評価は `tools/eval` のコマンドにし、本体のテストとは分ける。`mise run eval` で全ケースを並列に動かす。名前を渡すと 1 件だけ動かす（`mise run eval short-progress-report`）。本物の claude で読み手と内省役を動かし、ケースの入力（目的・知見メモ・材料・操作前のボード・読み手に渡した直前の発言）と、その出力（読み手の判定、内省役の ops、操作後のボード）と `expect` を採点役のモデル（既定は sonnet、`-judge` で変更）に渡して、pass か fail かを判定させる。1 ケースは 20 分で打ち切る。fail があれば終了コード 1 で終わる。
 - 利用枠を使うので、CI では動かさない。
 - 単体テストのモックは sivchari/mimic で `Chat` と `claude.Runner` から生成する（`mise run generate`）。手書きの偽物は持たない。
 

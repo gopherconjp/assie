@@ -18,6 +18,7 @@ import (
 
 	"github.com/gopherconjp/discord-agent/internal/claude"
 	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/discord-agent/internal/permission"
 	"github.com/gopherconjp/discord-agent/internal/schedule"
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
@@ -28,10 +29,10 @@ type Chat interface {
 	PostItem(ctx context.Context, it store.Item) (string, error)
 	// UpdateItem は出した項目のメッセージを今の状態に書き直す。
 	UpdateItem(ctx context.Context, it store.Item) error
-	// Send はオーナーへ DM を送る。replyTo が空でなければ、そのメッセージへの返信にする。
-	Send(ctx context.Context, replyTo, text string) error
-	// Ack は受け取ったことをリアクションで示す。
-	Ack(ctx context.Context, messageID string) error
+	// Send は channelID（空ならオーナーとの DM）へ送る。replyTo が空でなければ、そのメッセージへの返信にする。
+	Send(ctx context.Context, channelID, replyTo, text string) error
+	// Ack は channelID（空なら DM）の messageID に、受け取ったことをリアクションで示す。
+	Ack(ctx context.Context, channelID, messageID string) error
 }
 
 // Action はボードのボタン。
@@ -79,6 +80,11 @@ type Agent struct {
 	// jobs は本体（会話・承認後の実行）の作業列。Run の worker が1つずつ動かし、ルーティンもそこで動く。
 	// 外すと、同じ作業ディレクトリと会話を2つの claude が同時に触る。
 	jobs chan func(context.Context)
+	// convMu と conv は、作業列で順番を待っている依頼を会話の場所ごとに持つ。待つ間に届いた依頼は1回にまとめて返す。
+	convMu sync.Mutex
+	conv   map[string][]Msg
+	// self は discord-agent 自身の実行ファイル。本体に Discord を読ませる fetch と、権限の確認の MCP に使う。
+	self string
 	// syncMu は DM のメッセージを項目に合わせる処理を1つずつにする。外すと、同じ項目を2回出す。
 	syncMu sync.Mutex
 
@@ -101,6 +107,10 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		notesPath:      filepath.Join(cfg.StateDir, "notes.md"),
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
+		conv:           map[string][]Msg{},
+	}
+	if self, err := os.Executable(); err == nil {
+		a.self = self
 	}
 	a.recoverRunning()
 	return a
@@ -238,8 +248,9 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			// DM に出せなかった・書き直せなかった項目は 1 分おきにやり直す。
+			// 1 分おきに、反応のない項目を閉じ、DM に出せなかった・書き直せなかった項目をやり直す。
 			if n%30 == 0 {
+				a.expireOpen()
 				a.syncItems(ctx)
 			}
 			if !a.shouldReflect() {
@@ -254,6 +265,34 @@ func (a *Agent) Run(ctx context.Context) {
 				a.retryAt = a.now().Add(a.cfg.Reflect.MaxWait)
 				a.pendMu.Unlock()
 			}
+		}
+	}
+}
+
+// expireOpen は、反応がないまま board.expire_after たった項目を「反応なし」で閉じ、知見メモに残す。
+// 外すと、上げても答えのない項目がボードに残り続け、内省役も「上げなくてよい種類」を学べない。
+func (a *Agent) expireOpen() {
+	now := a.now()
+	var expired []store.Item
+	err := a.st.Update(func(s *store.State) error {
+		for i := range s.Items {
+			if it := &s.Items[i]; it.Status == store.StatusOpen && now.Sub(it.CreatedAt) >= a.cfg.Board.ExpireAfter {
+				it.Status, it.Result, it.UpdatedAt = store.StatusRejected, "反応なし", now
+				expired = append(expired, *it)
+			}
+		}
+		if len(expired) == 0 {
+			return store.ErrNoChange
+		}
+		return nil
+	})
+	if err != nil {
+		a.log.Error("expire items", "err", err)
+		return
+	}
+	for _, it := range expired {
+		if err := a.AppendNote(fmt.Sprintf("%s「%s」→ 反応なし", it.Kind, it.Title)); err != nil {
+			a.log.Error("note", "err", err)
 		}
 	}
 }
@@ -577,7 +616,7 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event) erro
 	})
 	if stuck != nil {
 		msg := fmt.Sprintf("通知の消化が %d 回続けて失敗しています（%s）。止まっている発言: %s\nこの発言を飛ばすなら `!skip` と送ってください。", maxAttempts, oneLine(err.Error()), stuck.Link)
-		if serr := a.chat.Send(ctx, "", msg); serr != nil {
+		if serr := a.chat.Send(ctx, "", "", msg); serr != nil {
 			a.log.Error("send stuck notice", "err", serr)
 		}
 	}
@@ -675,7 +714,7 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 	if status == store.StatusFailed {
 		prefix = ""
 	}
-	if err := a.chat.Send(ctx, it.MessageID, prefix+text); err != nil {
+	if err := a.chat.Send(ctx, "", it.MessageID, prefix+text); err != nil {
 		a.log.Error("send result", "id", it.ID, "err", err)
 	}
 }
@@ -684,88 +723,32 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
-	return a.llm.Run(ctx, claude.Request{
+	req := claude.Request{
 		Model:          a.cfg.Claude.AgentModel,
-		AppendSystem:   agentSystem(a.principles(), a.notesPath),
+		AppendSystem:   agentSystem(a.principles(), a.notesPath, a.fetchCommand()),
 		Prompt:         prompt,
 		AllowedTools:   a.cfg.Claude.AllowedTools,
 		PermissionMode: a.cfg.Claude.PermissionMode,
 		Resume:         resume,
 		Persist:        true,
 		Dir:            a.cfg.Claude.Workdir,
-	})
+	}
+	if fetch := a.fetchCommand(); fetch != "" {
+		req.AllowedTools = append(slices.Clone(req.AllowedTools), "Bash("+fetch+" *)")
+	}
+	if *a.cfg.Claude.AskPermission && a.self != "" {
+		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket())
+		req.PermissionTool = permission.PromptTool
+	}
+	return a.llm.Run(ctx, req)
 }
 
-const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!skip` 消化が止まっている発言を飛ばす\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります"
-
-// Converse はオーナーからの DM を扱う。
-func (a *Agent) Converse(ctx context.Context, messageID, text string) error {
-	switch strings.TrimSpace(text) {
-	case "!help":
-		return a.chat.Send(ctx, messageID, help)
-	case "!board":
-		return a.chat.Send(ctx, messageID, a.boardSummary())
-	case "!skip":
-		link, err := a.skip()
-		if err != nil {
-			return err
-		}
-		if link == "" {
-			return a.chat.Send(ctx, messageID, "止まっている発言はありません。")
-		}
-		a.RequestReflect()
-		return a.chat.Send(ctx, messageID, "飛ばしました: "+link)
-	case "!reflect":
-		a.RequestReflect()
-		return a.chat.Ack(ctx, messageID)
-	case "!reset":
-		// 作業列に積み、動いている会話が終わってから消す。外すと、終わった会話が古い会話 ID を書き戻す。
-		a.submitOrLog(ctx, func(ctx context.Context) {
-			a.saveSession("")
-			a.send(ctx, messageID, "会話を新しく始めます。")
-		})
-		return nil
+// fetchCommand は本体が Discord の発言を読むコマンド（読み取りだけ）。
+func (a *Agent) fetchCommand() string {
+	if a.self == "" {
+		return ""
 	}
-	// 作業に入る前に、受け取ったことを返す。
-	if err := a.chat.Ack(ctx, messageID); err != nil {
-		a.log.Warn("ack", "err", err)
-	}
-	// 会話 ID の読み出しから保存までを作業列の中で行う。外すと、続けて送った DM が古い会話を続けて上書きする。
-	a.submitOrLog(ctx, func(ctx context.Context) {
-		var session string
-		a.st.View(func(s store.State) { session = s.AgentSession })
-		res, err := a.runAgent(ctx, text, session)
-		if err != nil {
-			// やり直しは自動でしない。途中まで外へ手を動かしていると、二重に実行してしまう。
-			a.send(ctx, messageID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error())
-			return
-		}
-		a.saveSession(res.SessionID)
-		reply := strings.TrimSpace(res.Text)
-		if reply == "" {
-			reply = "（返事が空でした）"
-		}
-		a.send(ctx, messageID, reply)
-	})
-	return nil
-}
-
-func (a *Agent) submitOrLog(ctx context.Context, job func(context.Context)) {
-	if !a.submit(ctx, job) {
-		a.log.Warn("shutting down; dropped a conversation")
-	}
-}
-
-func (a *Agent) saveSession(id string) {
-	if err := a.st.Update(func(s *store.State) error { s.AgentSession = id; return nil }); err != nil {
-		a.log.Error("save session", "err", err)
-	}
-}
-
-func (a *Agent) send(ctx context.Context, replyTo, text string) {
-	if err := a.chat.Send(ctx, replyTo, text); err != nil {
-		a.log.Error("send", "err", err)
-	}
+	return a.self + " fetch"
 }
 
 func (a *Agent) boardSummary() string {
@@ -829,7 +812,7 @@ func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
 	if text == "" || text == noReport {
 		return
 	}
-	if err := a.chat.Send(ctx, "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
+	if err := a.chat.Send(ctx, "", "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
 		a.log.Error("routine send", "name", r.Name, "err", err)
 	}
 }

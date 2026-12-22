@@ -75,12 +75,15 @@ func (i Item) Closed() bool {
 
 // State は永続化する状態のすべて。
 type State struct {
-	Inbox        []Event              `json:"inbox"`
-	Items        []Item               `json:"items"`
-	NextItemID   int                  `json:"next_item_id"`
-	Cursors      map[string]string    `json:"cursors"`
-	AgentSession string               `json:"agent_session,omitempty"`
-	RoutineLast  map[string]time.Time `json:"routine_last"`
+	Inbox      []Event           `json:"inbox"`
+	Items      []Item            `json:"items"`
+	NextItemID int               `json:"next_item_id"`
+	Cursors    map[string]string `json:"cursors"`
+	// Sessions は会話の場所（DM は ""、チャンネルはその ID）ごとの claude の session ID。
+	Sessions map[string]string `json:"sessions"`
+	// Handoffs は会話を新しくしたときの引き継ぎ。次の会話の始めに渡して消す。
+	Handoffs    map[string]string    `json:"handoffs,omitempty"`
+	RoutineLast map[string]time.Time `json:"routine_last"`
 }
 
 // Item は id の項目へのポインタを返す。無ければ nil。
@@ -144,6 +147,12 @@ func Open(dir string) (*Store, error) {
 	}
 	if s.st.RoutineLast == nil {
 		s.st.RoutineLast = map[string]time.Time{}
+	}
+	if s.st.Sessions == nil {
+		s.st.Sessions = map[string]string{}
+	}
+	if s.st.Handoffs == nil {
+		s.st.Handoffs = map[string]string{}
 	}
 	return s, nil
 }

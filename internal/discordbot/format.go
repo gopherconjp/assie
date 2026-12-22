@@ -1,12 +1,15 @@
 package discordbot
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/discord-agent/internal/agent"
+	"github.com/gopherconjp/discord-agent/internal/permission"
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
@@ -120,6 +123,48 @@ func messageText(m *discordgo.Message) string {
 		if e.Title != "" || e.Description != "" {
 			fmt.Fprintf(&b, "\n[埋め込み: %s %s]", e.Title, truncate(e.Description, 300))
 		}
+		for _, f := range e.Fields {
+			fmt.Fprintf(&b, "\n[%s: %s]", f.Name, truncate(f.Value, 300))
+		}
 	}
 	return b.String()
+}
+
+// permissionEmbed は権限の確認を埋め込みにする。
+func permissionEmbed(req permission.Request) *discordgo.MessageEmbed {
+	input := string(req.Input)
+	var pretty bytes.Buffer
+	if json.Indent(&pretty, req.Input, "", "  ") == nil {
+		input = pretty.String()
+	}
+	return &discordgo.MessageEmbed{
+		Title:       truncate("道具を使う許可: "+req.ToolName, 256),
+		Description: "```json\n" + truncate(strings.ReplaceAll(input, "```", "'''"), 3800) + "\n```",
+		Color:       statusColor[store.StatusRunning],
+	}
+}
+
+func permissionComponents(key string) []discordgo.MessageComponent {
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: "許可", Style: discordgo.SuccessButton, CustomID: "perm:" + key + ":allow"},
+		discordgo.Button{Label: "断る", Style: discordgo.DangerButton, CustomID: "perm:" + key + ":deny"},
+	}}}
+}
+
+func parsePermissionID(s string) (key string, allow, ok bool) {
+	parts := strings.Split(s, ":")
+	if len(parts) != 3 || parts[0] != "perm" || (parts[2] != "allow" && parts[2] != "deny") {
+		return "", false, false
+	}
+	return parts[1], parts[2] == "allow", true
+}
+
+func permissionResult(d permission.Decision, timedOut bool) string {
+	switch {
+	case d.Allow:
+		return "許可しました"
+	case timedOut:
+		return "時間切れ（断りました）"
+	}
+	return "断りました"
 }

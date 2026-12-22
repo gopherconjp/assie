@@ -5,7 +5,8 @@
 | 人間がやること | エージェントがやること |
 | --- | --- |
 | DM に届く項目をボタンで答える（する／しない／既読／不要） | Discord を見張る・Issue と見比べる・承認された作業を実行する |
-| DM で頼む | 調べる・書く・直す・定期の見回り |
+| DM で頼む・チャンネルで bot をメンションして頼む | 調べる・書く・直す・定期の見回り |
+| 道具の許可を DM のボタンで答える | 許されていない道具を使う前に尋ねる |
 
 ## しくみ
 
@@ -17,13 +18,14 @@ flowchart LR
   C[材料コマンド<br/>gh project item-list] --> F
   F --> B[ボード = オーナーへの DM<br/>ボタン付き]
   B -->|する| A[本体 opus<br/>claude -p・workdir]
-  H((オーナー)) -->|DM| A
+  H((オーナー)) -->|DM・メンション| A
   A -->|結果| B
 ```
 
 - 発言の本文を読むのは**読み手だけ**。道具・MCP・設定を持たない `claude -p` で動く。
 - 内省役が受け取るのは読み手の要旨だけで、こちらも道具を持たない。ボードへの反映はプログラムが行う。
-- 外へ手を動かすのは、オーナーが「する」を押した項目と、オーナーの DM での依頼・ルーティンだけ（本体の道具は `allowed_tools` で絞る）。
+- 外へ手を動かすのは、オーナーが「する」を押した項目と、オーナーの依頼（DM・メンション）・ルーティンだけ。`allowed_tools` にない道具は、使う前に DM で許可を尋ねる。
+- 本体は `discord-agent fetch` で Discord の発言を読める（読み取りだけ）。承認された項目は、実行の前に根拠のスレッドを読み直し、済んでいないかを確かめる。
 - 「しない」の理由・「不要」は `notes.md`（知見メモ）に残り、次から読み手と内省役の判断材料になる。本体も会話の中でこのメモを書き直せる。
 - 発言は 15 秒静かになったら（続いていても 5 分たったら）まとめて消化する。止まっていた間の発言は、起動時にチャンネルごとのカーソルから取り込む。
 
@@ -35,7 +37,7 @@ flowchart LR
 
 1. [Developer Portal](https://discord.com/developers/applications) でアプリを作り、Bot のトークンを控える。
 2. **Bot → Privileged Gateway Intents → Message Content Intent を ON**（OFF だと本文が空で届く）。
-3. OAuth2 → URL Generator で scope `bot`、権限 `View Channels`・`Read Message History` を選び、サーバーに招待する。bot はチャンネルには書き込まない（書くのはオーナーへの DM だけ）。
+3. OAuth2 → URL Generator で scope `bot` を選び、サーバーに招待する。権限は `View Channels`・`Read Message History`・`Send Messages`・`Send Messages in Threads`・`Add Reactions`。チャンネルに書くのは、オーナーがメンションした依頼への返信だけ。
 4. 読ませたいチャンネル（非公開チャンネル含む）で、bot のロールに閲覧権限を付ける。
 5. オーナーが bot と同じサーバーにいて、サーバーのメンバーからの DM を受け取れる設定にする。
 
@@ -56,12 +58,16 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 | いつ | やること |
 | --- | --- |
 | 項目が届いたら | 「する」で本体が実行して結果を返信、「しない」で理由（任意）を残す。お知らせは「既読」「不要」 |
-| 頼みたいとき | bot に DM する。👀 が付いたら受け取り済みで、終わったら返事が来る |
+| 頼みたいとき | bot に DM する。返信で送ると、返信先（ボードの項目など）も本体に渡る。👀 が付いたら受け取り済みで、終わったら返事が来る |
+| チャンネルで頼みたいとき | bot（か bot のロール）をメンションして書く。そのチャンネルの直近の発言を添えて本体に渡り、返事はそこに返る |
+| 許可を聞かれたら | 「許可」か「断る」。答えないまま本体の時間切れになると断ったことになる |
 | 一覧を見たい | `!board`（開いている項目）・`!reflect`（今すぐ消化）・`!skip`（消化が止まっている発言を飛ばす）・`!reset`（会話をやり直す）・`!help` |
 
 ボタンはオーナー（`owner_id`）だけが押せます。実行に失敗した項目には「もう一度」が出ます。
 
-本体（DM の依頼・承認後の実行・ルーティン）は1本の列で1つずつ動きます。前の作業が終わるまで、次の依頼は待ちます。
+本体（依頼・承認後の実行・ルーティン）は1本の列で1つずつ動きます。前の作業が終わるまで、次の依頼は待ちます。待つ間に同じ場所へ続けて送った依頼は、まとめて1通で返ります。
+
+会話は DM とチャンネルごとに続きます。会話が長くなったら（`rotate_at`）、本体が引き継ぎを書いて新しい会話に移ります。反応のない項目は 3 日（`board.expire_after`）で「反応なし」として閉じます。
 
 ## 設定
 
@@ -72,7 +78,7 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 | `purpose` | 拾うものの基準。読み手と内省役に渡る |
 | `context_commands` | 内省役に渡す材料（読み取りだけのコマンド。Issue の一覧など）。すでに扱っている話を上げないために使う |
 | `routines` | `every`（5 分以上）か `at`（`HH:MM`、`days` で曜日）で本体に届ける指示。報告がなければ DM は来ない |
-| `claude.allowed_tools` | 本体に許す道具。`claude -p` では、ここと settings.json で許していない道具は拒否される |
+| `claude.allowed_tools` | 本体に確認なしで許す道具。ほかの道具は `ask_permission` が真なら DM で尋ねる |
 
 ## データの置き場所
 
@@ -80,7 +86,8 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 
 | ファイル | 中身 |
 | --- | --- |
-| `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID |
+| `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
+| `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `discord-agent permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |
 
@@ -92,7 +99,7 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 mise run test   # go test -race ./...
 mise run lint   # golangci-lint run・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
-mise run e2e    # 本物の claude で読み手と内省役を通す（利用枠を使う）
+mise run e2e    # 本物の claude で読み手・内省役・権限の確認を通す（利用枠を使う）
 ```
 
 | パッケージ | 役目 |
@@ -100,5 +107,6 @@ mise run e2e    # 本物の claude で読み手と内省役を通す（利用枠
 | `internal/agent` | 通知の消化・ボード・会話・ルーティン（Discord とモデルはインターフェース越し） |
 | `internal/discordbot` | gateway・取り込み・DM のボタンとモーダル |
 | `internal/claude` | `claude -p --output-format json` の呼び出し |
+| `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
 | `internal/store` | `state.json` の読み書き |
 | `internal/schedule` | ルーティンの時刻判定 |

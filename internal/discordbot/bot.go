@@ -9,12 +9,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/discord-agent/internal/agent"
 	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/discord-agent/internal/permission"
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
@@ -31,6 +33,12 @@ type Bot struct {
 	// ingest は取り込みの列。gateway の発言と Ready での取り込みの指示（nil）を届いた順に1つずつ処理する。
 	// 外すと、起動時の取り込みと gateway の発言が競い、カーソルが先に進んで止まっていた間の発言を取りこぼす。
 	ingest chan *discordgo.Message
+	// roles は bot のサーバーでのロール。ロールへのメンションも bot を呼んだとみなす。
+	roles []string
+
+	// permMu と perms は、DM で答えを待っている権限の確認（ボタンの key ごと）。
+	permMu sync.Mutex
+	perms  map[string]chan permission.Decision
 }
 
 // New は token で Discord のセッションを作る（まだ接続しない）。
@@ -46,7 +54,7 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	// 発言や DM の順番が入れ替わる（新しい発言が先に入ると、古い発言はカーソルで弾かれて消える）。
 	// ハンドラは重い処理をせず、取り込みは ingest、本体の作業は agent の作業列に渡す。
 	s.SyncEvents = true
-	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000)}, nil
+	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000), perms: map[string]chan permission.Decision{}}, nil
 }
 
 // Start は agent をつなぎ、gateway に接続する。
@@ -92,6 +100,11 @@ func (b *Bot) Close() error { return b.s.Close() }
 
 func (b *Bot) onReady(_ *discordgo.Session, r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
+	if m, err := b.s.GuildMember(b.cfg.GuildID, r.User.ID); err == nil {
+		b.roles = m.Roles
+	} else {
+		b.log.Warn("bot member", "err", err)
+	}
 	b.ingest <- nil
 }
 
@@ -227,18 +240,92 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 		return
 	}
 	if m.GuildID == "" {
-		if m.Author.ID != b.cfg.OwnerID {
-			return
-		}
-		if err := b.agent.Converse(b.ctx, m.ID, m.Content); err != nil {
-			b.log.Error("converse", "err", err)
+		if m.Author.ID == b.cfg.OwnerID {
+			b.converse(agent.Msg{ID: m.ID, Text: m.Content, ReplyTo: b.replied(m.Message)})
 		}
 		return
 	}
 	if m.GuildID != b.cfg.GuildID {
 		return
 	}
+	// チャンネルでオーナーに呼ばれたら、そのチャンネルで返す依頼として扱う（ボードの材料には入れない）。
+	if m.Author.ID == b.cfg.OwnerID && b.mentioned(m.Message) {
+		b.converse(b.channelMsg(m.Message))
+		return
+	}
 	b.ingest <- m.Message
+}
+
+func (b *Bot) converse(m agent.Msg) {
+	if err := b.agent.Converse(b.ctx, m); err != nil {
+		b.log.Error("converse", "err", err)
+	}
+}
+
+// mentioned は m が bot（または bot のロール）をメンションしているかを返す。
+func (b *Bot) mentioned(m *discordgo.Message) bool {
+	self := b.s.State.User.ID
+	return slices.ContainsFunc(m.Mentions, func(u *discordgo.User) bool { return u.ID == self }) ||
+		containsAny(b.roles, m.MentionRoles)
+}
+
+// channelMsg はチャンネルでの依頼に、返信先とチャンネルの直近の発言を添える。
+func (b *Bot) channelMsg(m *discordgo.Message) agent.Msg {
+	text := m.Content
+	for _, id := range append([]string{b.s.State.User.ID}, b.roles...) {
+		for _, form := range []string{"<@" + id + ">", "<@!" + id + ">", "<@&" + id + ">"} {
+			text = strings.ReplaceAll(text, form, "")
+		}
+	}
+	msg := agent.Msg{ChannelID: m.ChannelID, ID: m.ID, Text: strings.TrimSpace(text), ReplyTo: b.replied(m)}
+	ch, err := b.channel(m.ChannelID)
+	if err != nil {
+		b.log.Warn("channel", "err", err)
+		return msg
+	}
+	recent, err := b.s.ChannelMessages(m.ChannelID, 20, m.ID, "", "")
+	if err != nil {
+		b.log.Warn("recent messages", "err", err)
+		return msg
+	}
+	msg.Recent = b.events(recent, ch, b.parentName(ch))
+	return msg
+}
+
+// replied はオーナーが返信した先の発言を返す。返信でなければ nil。
+func (b *Bot) replied(m *discordgo.Message) *store.Event {
+	ref := m.ReferencedMessage
+	if ref == nil || ref.Author == nil {
+		return nil
+	}
+	ch := &discordgo.Channel{ID: ref.ChannelID, Name: "DM"}
+	if ref.ChannelID != b.dm {
+		if c, err := b.channel(ref.ChannelID); err == nil {
+			ch = c
+		}
+	}
+	ev := b.toEvent(ref, ch, b.parentName(ch))
+	return &ev
+}
+
+func (b *Bot) parentName(ch *discordgo.Channel) string {
+	if p := parentID(ch); p != "" {
+		if pc, err := b.channel(p); err == nil {
+			return pc.Name
+		}
+	}
+	return ""
+}
+
+// events は新しい順に返る ChannelMessages の結果を、古い順の store.Event にする（絞り込みはしない）。
+func (b *Bot) events(msgs []*discordgo.Message, ch *discordgo.Channel, parent string) []store.Event {
+	var evs []store.Event
+	for _, m := range slices.Backward(msgs) {
+		if m.Author != nil {
+			evs = append(evs, b.toEvent(m, ch, parent))
+		}
+	}
+	return evs
 }
 
 // enqueue は gateway から届いた発言を取り込む。
@@ -247,13 +334,7 @@ func (b *Bot) enqueue(m *discordgo.Message) error {
 	if err != nil {
 		return err
 	}
-	parent := ""
-	if p := parentID(ch); p != "" {
-		if pc, err := b.channel(p); err == nil {
-			parent = pc.Name
-		}
-	}
-	if ev, ok := b.event(m, ch, parent); ok {
+	if ev, ok := b.event(m, ch, b.parentName(ch)); ok {
 		return b.agent.Enqueue(ev)
 	}
 	return nil
@@ -264,6 +345,15 @@ func (b *Bot) event(m *discordgo.Message, ch *discordgo.Channel, parent string) 
 	if m.Author == nil || m.Author.ID == b.s.State.User.ID || slices.Contains(b.cfg.IgnoreAuthors, m.Author.ID) || !b.watched(ch) {
 		return store.Event{}, false
 	}
+	return b.toEvent(m, ch, parent), true
+}
+
+// toEvent は発言を store.Event にする。スレッドを始めた発言には、そのスレッドを書き添える。
+func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string) store.Event {
+	text := messageText(m)
+	if m.Thread != nil {
+		text += fmt.Sprintf("\n[スレッド: %s %s]", m.Thread.ID, m.Thread.Name)
+	}
 	return store.Event{
 		ID:          m.ID,
 		ChannelID:   m.ChannelID,
@@ -271,10 +361,18 @@ func (b *Bot) event(m *discordgo.Message, ch *discordgo.Channel, parent string) 
 		ParentName:  parent,
 		AuthorID:    m.Author.ID,
 		AuthorName:  displayName(m),
-		Content:     messageText(m),
-		Link:        fmt.Sprintf("https://discord.com/channels/%s/%s/%s", b.cfg.GuildID, m.ChannelID, m.ID),
+		Content:     text,
+		Link:        b.link(m),
 		Timestamp:   m.Timestamp,
-	}, true
+	}
+}
+
+func (b *Bot) link(m *discordgo.Message) string {
+	guild := b.cfg.GuildID
+	if m.ChannelID == b.dm {
+		guild = "@me"
+	}
+	return fmt.Sprintf("https://discord.com/channels/%s/%s/%s", guild, m.ChannelID, m.ID)
 }
 
 func (b *Bot) channel(id string) (*discordgo.Channel, error) {
@@ -299,6 +397,14 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 	}
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
+		if key, allow, ok := parsePermissionID(i.MessageComponentData().CustomID); ok {
+			if !b.answerPermission(key, allow) {
+				b.respondEphemeral(i, "この確認はもう終わっています。")
+				return
+			}
+			b.deferUpdate(i)
+			return
+		}
 		id, act, ok := parseCustomID(i.MessageComponentData().CustomID)
 		if !ok {
 			return
@@ -415,14 +521,15 @@ func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
 }
 
 // Send は agent.Chat の実装。2000 字を超える文は分けて送る。
-func (b *Bot) Send(_ context.Context, replyTo, text string) error {
+func (b *Bot) Send(_ context.Context, channelID, replyTo, text string) error {
+	to := b.to(channelID)
 	var errs []error
 	for n, chunk := range SplitMessage(text, 1900) {
 		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
 		if n == 0 && replyTo != "" {
-			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: b.dm, FailIfNotExists: new(false)}
+			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: to, FailIfNotExists: new(false)}
 		}
-		if _, err := b.s.ChannelMessageSendComplex(b.dm, send); err != nil {
+		if _, err := b.s.ChannelMessageSendComplex(to, send); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -430,8 +537,67 @@ func (b *Bot) Send(_ context.Context, replyTo, text string) error {
 }
 
 // Ack は agent.Chat の実装。
-func (b *Bot) Ack(_ context.Context, messageID string) error {
-	return b.s.MessageReactionAdd(b.dm, messageID, "👀")
+func (b *Bot) Ack(_ context.Context, channelID, messageID string) error {
+	return b.s.MessageReactionAdd(b.to(channelID), messageID, "👀")
+}
+
+// to は送り先のチャンネル。空ならオーナーとの DM。
+func (b *Bot) to(channelID string) string {
+	if channelID == "" {
+		return b.dm
+	}
+	return channelID
+}
+
+// AskPermission は permission.Asker の実装。DM に許可・拒否のボタンを出し、押されるか ctx が終わるまで待つ。
+func (b *Bot) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
+	key := strconv.FormatInt(time.Now().UnixNano(), 36)
+	answer := make(chan permission.Decision, 1)
+	b.permMu.Lock()
+	b.perms[key] = answer
+	b.permMu.Unlock()
+	defer func() {
+		b.permMu.Lock()
+		delete(b.perms, key)
+		b.permMu.Unlock()
+	}()
+	embed := permissionEmbed(req)
+	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
+		Embeds:          []*discordgo.MessageEmbed{embed},
+		Components:      permissionComponents(key),
+		AllowedMentions: noMentions,
+	})
+	if err != nil {
+		return permission.Decision{}, fmt.Errorf("post permission request: %w", err)
+	}
+	var d permission.Decision
+	select {
+	case d = <-answer:
+	case <-ctx.Done():
+		d = permission.Decision{Message: "時間内にオーナーの答えがありませんでした"}
+	}
+	embed.Footer = &discordgo.MessageEmbedFooter{Text: permissionResult(d, ctx.Err() != nil)}
+	embeds := []*discordgo.MessageEmbed{embed}
+	comps := []discordgo.MessageComponent{}
+	if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msg.ID, Channel: b.dm, Embeds: &embeds, Components: &comps}); err != nil {
+		b.log.Warn("edit permission request", "err", err)
+	}
+	return d, nil
+}
+
+// answerPermission は権限の確認のボタンの答えを、待っている AskPermission に渡す。待っていなければ false。
+func (b *Bot) answerPermission(key string, allow bool) bool {
+	b.permMu.Lock()
+	answer, ok := b.perms[key]
+	b.permMu.Unlock()
+	if !ok {
+		return false
+	}
+	select {
+	case answer <- permission.Decision{Allow: allow}:
+	default:
+	}
+	return true
 }
 
 func customID(id int, act agent.Action) string {

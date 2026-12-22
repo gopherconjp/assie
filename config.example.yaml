@@ -22,7 +22,7 @@ claude:
   agent_model: opus         # DM での会話・承認後の実行・ルーティン
   # 本体を動かすディレクトリ（CLAUDE.md・スキル・gh の認証がここで効く）
   workdir: ~/workspace/gopherconjp
-  # 本体に許す道具。-p では、ここと settings.json で許していない道具は拒否される
+  # 本体に確認なしで許す道具。ほかの道具は ask_permission で DM に尋ねる（Discord を読む fetch は自動で足される）
   allowed_tools:
     - Read
     - Grep
@@ -38,10 +38,17 @@ claude:
     - Edit(~/.local/state/discord-agent/notes.md)
   permission_mode: default
   timeout: 20m
+  # allowed_tools にない道具を使う前に、DM の「許可／断る」ボタンで尋ねる（false なら黙って断る）
+  ask_permission: true
+  # 会話が context window をこの割合より多く使ったら、引き継ぎを書かせて新しい会話にする
+  rotate_at: 0.5
 
 reflect:
   quiet: 15s      # 最後の発言からこれだけ静かなら消化する
   max_wait: 5m    # 発言が続いていても、これだけたったら消化する
+
+board:
+  expire_after: 72h   # 反応がないまま、これだけたった項目は「反応なし」で閉じ、知見メモに残す
 
 # 拾うものの基準。読み手と内省役に渡る
 purpose: |

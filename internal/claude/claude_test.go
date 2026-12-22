@@ -42,3 +42,23 @@ func TestParse(t *testing.T) {
 		t.Fatalf("null structured: %+v %v", res, err)
 	}
 }
+
+func TestParseContextUsed(t *testing.T) {
+	res, err := Parse([]byte(`{"result":"x","usage":{"iterations":[{"input_tokens":1,"cache_read_input_tokens":9,"cache_creation_input_tokens":0},{"input_tokens":10,"cache_read_input_tokens":80000,"cache_creation_input_tokens":19990}]},"modelUsage":{"claude-haiku":{"contextWindow":200000},"claude-opus":{"contextWindow":1000000}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ContextUsed != 0.1 {
+		t.Errorf("context used=%v", res.ContextUsed)
+	}
+}
+
+func TestArgsPermissionTool(t *testing.T) {
+	args := Args(Request{MCPConfig: `{"mcpServers":{}}`, PermissionTool: "mcp__x__approve"})
+	if i := slices.Index(args, "--mcp-config"); i < 0 || args[i+1] != `{"mcpServers":{}}` {
+		t.Errorf("mcp config: %v", args)
+	}
+	if i := slices.Index(args, "--permission-prompt-tool"); i < 0 || args[i+1] != "mcp__x__approve" {
+		t.Errorf("prompt tool: %v", args)
+	}
+}

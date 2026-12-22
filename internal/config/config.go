@@ -17,6 +17,7 @@ type Config struct {
 	Discord         Discord          `yaml:"discord"`
 	Claude          Claude           `yaml:"claude"`
 	Reflect         Reflect          `yaml:"reflect"`
+	Board           Board            `yaml:"board"`
 	Purpose         string           `yaml:"purpose"`
 	ContextCommands []ContextCommand `yaml:"context_commands"`
 	Routines        []Routine        `yaml:"routines"`
@@ -50,6 +51,10 @@ type Claude struct {
 	PermissionMode string   `yaml:"permission_mode"`
 	// Timeout は本体 1 回の実行の上限。
 	Timeout time.Duration `yaml:"timeout"`
+	// AskPermission が真なら、allowed_tools にない道具を使う前に DM のボタンでオーナーに尋ねる。既定は真。
+	AskPermission *bool `yaml:"ask_permission"`
+	// RotateAt は会話が context window をこの割合より多く使ったら、引き継ぎを書かせて新しい会話にする。既定は 0.5。
+	RotateAt float64 `yaml:"rotate_at"`
 }
 
 // Reflect は通知を消化する間合い。
@@ -58,6 +63,12 @@ type Reflect struct {
 	Quiet time.Duration `yaml:"quiet"`
 	// MaxWait は最初の通知からこの時間たったら、新着が続いていても消化する。
 	MaxWait time.Duration `yaml:"max_wait"`
+}
+
+// Board は DM のボード。
+type Board struct {
+	// ExpireAfter は開いた項目に反応がないまま、この時間がたったら「反応なし」で閉じる。既定は 72h。
+	ExpireAfter time.Duration `yaml:"expire_after"`
 }
 
 // ContextCommand は内省役に渡す読み取り専用の材料を作るコマンド。
@@ -114,6 +125,15 @@ func (c *Config) applyDefaults() {
 	if c.Claude.Timeout == 0 {
 		c.Claude.Timeout = 20 * time.Minute
 	}
+	if c.Claude.AskPermission == nil {
+		c.Claude.AskPermission = new(true)
+	}
+	if c.Claude.RotateAt == 0 {
+		c.Claude.RotateAt = 0.5
+	}
+	if c.Board.ExpireAfter == 0 {
+		c.Board.ExpireAfter = 72 * time.Hour
+	}
 	if c.Reflect.Quiet == 0 {
 		c.Reflect.Quiet = 15 * time.Second
 	}
@@ -160,6 +180,11 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// PermissionSocket は権限の確認を受ける unix socket のパス。
+func (c *Config) PermissionSocket() string {
+	return filepath.Join(c.StateDir, "permission.sock")
 }
 
 func expandHome(p string) string {

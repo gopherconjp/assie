@@ -30,6 +30,9 @@ type Request struct {
 	// Persist が false なら会話をディスクに残さない。
 	Persist bool
 	Dir     string
+	// MCPConfig は足す MCP サーバーの設定（JSON）。PermissionTool は権限の確認を任せる MCP の道具。
+	MCPConfig      string
+	PermissionTool string
 }
 
 // Result は呼び出しの結果。
@@ -37,6 +40,8 @@ type Result struct {
 	Text       string
 	Structured json.RawMessage
 	SessionID  string
+	// ContextUsed は最後の呼び出しで context window をどれだけ使ったか（0〜1）。分からなければ 0。
+	ContextUsed float64
 }
 
 // Runner は claude を呼び出すもの。テストでは偽物に差し替える。
@@ -81,6 +86,12 @@ func Args(req Request) []string {
 	if !req.Persist {
 		args = append(args, "--no-session-persistence")
 	}
+	if req.MCPConfig != "" {
+		args = append(args, "--mcp-config", req.MCPConfig)
+	}
+	if req.PermissionTool != "" {
+		args = append(args, "--permission-prompt-tool", req.PermissionTool)
+	}
 	return args
 }
 
@@ -90,6 +101,31 @@ type output struct {
 	SessionID        string          `json:"session_id"`
 	IsError          bool            `json:"is_error"`
 	Subtype          string          `json:"subtype"`
+	Usage            struct {
+		Iterations []tokens `json:"iterations"`
+	} `json:"usage"`
+	ModelUsage map[string]struct {
+		ContextWindow int `json:"contextWindow"`
+	} `json:"modelUsage"`
+}
+
+type tokens struct {
+	Input         int `json:"input_tokens"`
+	CacheRead     int `json:"cache_read_input_tokens"`
+	CacheCreation int `json:"cache_creation_input_tokens"`
+}
+
+// contextUsed は最後の API 呼び出しの入力（＝会話の長さ）を、いちばん大きい context window で割る。
+func (o output) contextUsed() float64 {
+	window := 0
+	for _, m := range o.ModelUsage {
+		window = max(window, m.ContextWindow)
+	}
+	if window == 0 || len(o.Usage.Iterations) == 0 {
+		return 0
+	}
+	last := o.Usage.Iterations[len(o.Usage.Iterations)-1]
+	return float64(last.Input+last.CacheRead+last.CacheCreation) / float64(window)
 }
 
 // Run は claude を1回動かし、JSON の結果を読む。
@@ -120,7 +156,7 @@ func Parse(b []byte) (Result, error) {
 	if err := json.Unmarshal(bytes.TrimSpace(b), &o); err != nil {
 		return Result{}, fmt.Errorf("claude: parse output: %w", err)
 	}
-	res := Result{Text: o.Result, SessionID: o.SessionID}
+	res := Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed()}
 	if len(o.StructuredOutput) > 0 && string(o.StructuredOutput) != "null" {
 		res.Structured = o.StructuredOutput
 	}

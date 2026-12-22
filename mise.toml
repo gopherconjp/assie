@@ -11,8 +11,8 @@ description = "Run the Go test suite"
 run = "go test -race ./..."
 
 [tasks.e2e]
-description = "Run the reader and reflector against the real claude CLI (uses quota)"
-run = "DISCORD_AGENT_E2E=1 go test ./internal/agent -run E2E -v"
+description = "Run the reader, reflector and permission prompt against the real claude CLI (uses quota)"
+run = "DISCORD_AGENT_E2E=1 go test ./internal/agent ./internal/permission -run E2E -count=1 -v"
 
 [tasks.lint]
 description = "Lint Go and check for go fix modernizations"

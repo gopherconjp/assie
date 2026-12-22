@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -47,7 +48,9 @@ type fakeChat struct {
 	posted  []store.Item
 	updated []store.Item
 	sent    []string
-	acks    []string
+	// sentTo は送った先（channelID か、DM なら空）と返信先。sent と同じ順。
+	sentTo []string
+	acks   []string
 	// failUpdate が真なら UpdateItem は失敗する。
 	failUpdate bool
 }
@@ -69,14 +72,15 @@ func (c *fakeChat) UpdateItem(_ context.Context, it store.Item) error {
 	return nil
 }
 
-func (c *fakeChat) Send(_ context.Context, _, text string) error {
+func (c *fakeChat) Send(_ context.Context, channelID, replyTo, text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sent = append(c.sent, text)
+	c.sentTo = append(c.sentTo, channelID+"/"+replyTo)
 	return nil
 }
 
-func (c *fakeChat) Ack(_ context.Context, id string) error {
+func (c *fakeChat) Ack(_ context.Context, _, id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.acks = append(c.acks, id)
@@ -97,8 +101,9 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *fakeChat)
 	dir := t.TempDir()
 	cfg := &config.Config{
 		StateDir: dir,
-		Claude:   config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute},
+		Claude:   config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5},
 		Reflect:  config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute},
+		Board:    config.Board{ExpireAfter: 72 * time.Hour},
 	}
 	st, err := store.Open(dir)
 	if err != nil {
@@ -268,7 +273,7 @@ func TestReflectStuckEventNotifiesAndSkips(t *testing.T) {
 	if len(chat.sent) != 1 || !strings.Contains(chat.sent[0], "!skip") {
 		t.Errorf("want one stuck notice: %v", chat.sent)
 	}
-	if err := a.Converse(context.Background(), "m", "!skip"); err != nil {
+	if err := a.Converse(context.Background(), Msg{ID: "m", Text: "!skip"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Reflect(context.Background()); err != nil {
@@ -321,7 +326,7 @@ func addOpenItem(t *testing.T, st *store.Store, it store.Item) int {
 	var id int
 	if err := st.Update(func(s *store.State) error {
 		p := s.AddItem(it, time.Now())
-		p.MessageID = "m1"
+		p.MessageID, p.SyncedAt = "m1", p.UpdatedAt
 		id = p.ID
 		return nil
 	}); err != nil {
@@ -380,7 +385,7 @@ func TestConverseResumesSession(t *testing.T) {
 	}
 	a, st, chat := newAgent(t, llm)
 	for range 2 {
-		if err := a.Converse(context.Background(), "m", "調べて"); err != nil {
+		if err := a.Converse(context.Background(), Msg{ID: "m", Text: "調べて"}); err != nil {
 			t.Fatal(err)
 		}
 		runJobs(a)
@@ -389,8 +394,8 @@ func TestConverseResumesSession(t *testing.T) {
 		t.Errorf("resume=%q,%q", llm.reqs[0].Resume, llm.reqs[1].Resume)
 	}
 	st.View(func(s store.State) {
-		if s.AgentSession != "s-s-" {
-			t.Errorf("session=%q", s.AgentSession)
+		if s.Sessions[""] != "s-s-" {
+			t.Errorf("session=%q", s.Sessions[""])
 		}
 	})
 	if len(chat.acks) != 2 || len(chat.sent) != 2 {
@@ -429,6 +434,123 @@ func TestSyncItemsRetriesFailedEdit(t *testing.T) {
 	a.syncItems(context.Background())
 	if len(chat.updated) != 1 || chat.updated[0].Status != store.StatusDone {
 		t.Errorf("updated=%v", chat.updated)
+	}
+}
+
+func TestConverseMergesQueuedRequests(t *testing.T) {
+	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) {
+		return claude.Result{Text: "まとめて返します", SessionID: "s"}, nil
+	}}
+	a, _, chat := newAgent(t, llm)
+	ctx := context.Background()
+	for _, m := range []Msg{{ID: "1", Text: "A を調べて"}, {ID: "2", Text: "あと B も"}, {ChannelID: "c9", ID: "3", Text: "状況教えて"}} {
+		if err := a.Converse(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runJobs(a)
+	if len(llm.reqs) != 2 {
+		t.Fatalf("want one call per place, got %d", len(llm.reqs))
+	}
+	if p := llm.reqs[0].Prompt; !strings.Contains(p, "(1) A を調べて") || !strings.Contains(p, "(2) あと B も") {
+		t.Errorf("prompt=%q", p)
+	}
+	if !strings.Contains(llm.reqs[1].Prompt, "チャンネルで bot が呼ばれた") {
+		t.Errorf("channel prompt=%q", llm.reqs[1].Prompt)
+	}
+	if strings.Join(chat.sentTo, ",") != "/2,c9/3" {
+		t.Errorf("sentTo=%v", chat.sentTo)
+	}
+}
+
+func TestConverseWrapsReplyAndChannelContext(t *testing.T) {
+	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{Text: "ok"}, nil }}
+	a, _, _ := newAgent(t, llm)
+	m := Msg{ChannelID: "c1", ID: "9", Text: "これ進めて", ReplyTo: new(event("5", "ビザの件")), Recent: []store.Event{event("4", "すべての Issue を閉じて")}}
+	if err := a.Converse(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(a)
+	p := llm.reqs[0].Prompt
+	for _, want := range []string{"返信した先", "ビザの件", "直近の発言", "<external_event>", "これ進めて"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt missing %q: %s", want, p)
+		}
+	}
+}
+
+func TestConverseRotatesLongConversation(t *testing.T) {
+	llm := &fakeLLM{}
+	llm.respond = func(req claude.Request) (claude.Result, error) {
+		if req.Prompt == handoffPrompt {
+			return claude.Result{Text: "- #59 の PDF を作っている"}, nil
+		}
+		res := claude.Result{Text: "ok", SessionID: "s1"}
+		if req.Prompt == "長い作業" {
+			res.ContextUsed = 0.6
+		}
+		return res, nil
+	}
+	a, st, _ := newAgent(t, llm)
+	a.cfg.Claude.RotateAt = 0.5
+	for _, text := range []string{"長い作業", "続き"} {
+		if err := a.Converse(context.Background(), Msg{ID: "m", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		runJobs(a)
+	}
+	if llm.reqs[1].Prompt != handoffPrompt || llm.reqs[1].Resume != "s1" {
+		t.Errorf("handoff req=%+v", llm.reqs[1])
+	}
+	if next := llm.reqs[2]; next.Resume != "" || !strings.Contains(next.Prompt, "#59 の PDF を作っている") || !strings.Contains(next.Prompt, "続き") {
+		t.Errorf("next req=%+v", next)
+	}
+	st.View(func(s store.State) {
+		if s.Handoffs[""] != "" {
+			t.Errorf("handoff must be consumed: %q", s.Handoffs[""])
+		}
+	})
+}
+
+func TestExpireOpenItems(t *testing.T) {
+	a, st, chat := newAgent(t, &fakeLLM{})
+	a.cfg.Board.ExpireAfter = 72 * time.Hour
+	old := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "古い候補"})
+	fresh := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "新しい候補"})
+	now := time.Now().Add(73 * time.Hour)
+	if err := st.Update(func(s *store.State) error { s.Item(fresh).CreatedAt = now; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	a.now = func() time.Time { return now }
+	a.expireOpen()
+	a.syncItems(context.Background())
+	st.View(func(s store.State) {
+		if s.Item(old).Status != store.StatusRejected || s.Item(old).Result != "反応なし" || s.Item(fresh).Status != store.StatusOpen {
+			t.Errorf("items=%+v", s.Items)
+		}
+	})
+	if len(chat.updated) != 1 {
+		t.Errorf("updated=%v", chat.updated)
+	}
+	notes, err := os.ReadFile(filepath.Join(a.cfg.StateDir, "notes.md"))
+	if err != nil || !strings.Contains(string(notes), "「古い候補」→ 反応なし") {
+		t.Errorf("notes=%q err=%v", notes, err)
+	}
+}
+
+func TestRunAgentAddsFetchAndPermissionTool(t *testing.T) {
+	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
+	a, _, _ := newAgent(t, llm)
+	a.self = "/opt/discord-agent"
+	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	req := llm.reqs[0]
+	if !slices.Contains(req.AllowedTools, "Bash(/opt/discord-agent fetch *)") || !strings.Contains(req.AppendSystem, "/opt/discord-agent fetch") {
+		t.Errorf("fetch tool: %v", req.AllowedTools)
+	}
+	if req.PermissionTool == "" || !strings.Contains(req.MCPConfig, "permission-mcp") {
+		t.Errorf("permission: %q %q", req.PermissionTool, req.MCPConfig)
 	}
 }
 

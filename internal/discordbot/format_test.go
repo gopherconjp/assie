@@ -88,3 +88,38 @@ func TestWatched(t *testing.T) {
 		t.Error("thread of ignored channel watched")
 	}
 }
+
+func TestParseTarget(t *testing.T) {
+	cases := []struct{ in, ch, msg string }{
+		{"https://discord.com/channels/1/22/333", "22", "333"},
+		{"https://ptb.discord.com/channels/1/22", "22", ""},
+		{"22", "22", ""},
+	}
+	for _, c := range cases {
+		ch, msg, err := parseTarget(c.in)
+		if err != nil || ch != c.ch || msg != c.msg {
+			t.Errorf("parseTarget(%q)=%q,%q,%v", c.in, ch, msg, err)
+		}
+	}
+	if _, _, err := parseTarget("general; rm -rf"); err == nil {
+		t.Error("want error")
+	}
+}
+
+func TestPermissionID(t *testing.T) {
+	comps := permissionComponents("k1")
+	row := comps[0].(discordgo.ActionsRow)
+	for _, c := range row.Components {
+		id := c.(discordgo.Button).CustomID
+		key, _, ok := parsePermissionID(id)
+		if !ok || key != "k1" {
+			t.Errorf("parsePermissionID(%q)=%q,%v", id, key, ok)
+		}
+		if _, _, ok := parseCustomID(id); ok {
+			t.Errorf("%q must not parse as an item button", id)
+		}
+	}
+	if _, _, ok := parsePermissionID("item:1:approve"); ok {
+		t.Error("item button parsed as permission")
+	}
+}

@@ -32,6 +32,9 @@ type Bot struct {
 	dmID string
 	// dms はオーナーの DM を届いた順に1つずつ処理する列。
 	dms chan *discordgo.Message
+	// ingest は取り込みの列。gateway の発言と Ready での取り込みの指示（nil）を届いた順に1つずつ処理する。
+	// 外すと、起動時の取り込みと gateway の発言が競い、カーソルが先に進んで止まっていた間の発言を取りこぼす。
+	ingest chan *discordgo.Message
 }
 
 // New は token で Discord のセッションを作る（まだ接続しない）。
@@ -41,12 +44,9 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 		return nil, fmt.Errorf("discord session: %w", err)
 	}
 	// MessageContent は特権 intent。Developer Portal で有効にしないと本文が空で届く。
-	// ハンドラを届いた順に1つずつ動かす。外すと、起動時の取り込みと gateway の発言が競い、
-	// カーソルが先に進んで止まっていた間の発言を取りこぼす。重い処理はハンドラから goroutine に出す。
-	s.SyncEvents = true
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
-	return &Bot{cfg: cfg, s: s, log: log, dms: make(chan *discordgo.Message, 100)}, nil
+	return &Bot{cfg: cfg, s: s, log: log, dms: make(chan *discordgo.Message, 100), ingest: make(chan *discordgo.Message, 1000)}, nil
 }
 
 // Start は agent をつなぎ、gateway に接続する。
@@ -57,10 +57,30 @@ func (b *Bot) Start(ctx context.Context, a *agent.Agent) error {
 	b.s.AddHandler(b.onMessage)
 	b.s.AddHandler(b.onInteraction)
 	go b.converseLoop()
+	go b.ingestLoop()
 	if err := b.s.Open(); err != nil {
 		return fmt.Errorf("discord open: %w", err)
 	}
 	return nil
+}
+
+// ingestLoop は取り込みの列を順に処理する。取り込みの指示が来たら、カーソルから今までの発言を取り込んでから、
+// 後ろに並んだ gateway の発言に進む。取り込み済みの発言はカーソルで弾かれる。
+func (b *Bot) ingestLoop() {
+	for {
+		select {
+		case <-b.ctx.Done():
+			return
+		case m := <-b.ingest:
+			if m == nil {
+				b.backfill()
+				continue
+			}
+			if err := b.enqueue(m); err != nil {
+				b.log.Error("enqueue", "err", err)
+			}
+		}
+	}
 }
 
 // converseLoop はオーナーの DM を順に本体へ渡す。外すと、続けて送った DM の順番が入れ替わる。
@@ -82,8 +102,7 @@ func (b *Bot) Close() error { return b.s.Close() }
 
 func (b *Bot) onReady(_ *discordgo.Session, r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
-	// 取り込みが終わるまで、gateway の発言は待たされる（SyncEvents）。
-	b.backfill()
+	b.ingest <- nil
 }
 
 // backfill は止まっていた間の発言を、チャンネルごとのカーソルから取り込む。
@@ -210,9 +229,7 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	if m.GuildID != b.cfg.GuildID {
 		return
 	}
-	if err := b.enqueue(m.Message); err != nil {
-		b.log.Error("enqueue", "err", err)
-	}
+	b.ingest <- m.Message
 }
 
 func (b *Bot) enqueue(m *discordgo.Message) error {
@@ -278,7 +295,7 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			return
 		}
 		b.deferUpdate(i)
-		go b.decide(id, act, "")
+		b.decide(id, act, "")
 	case discordgo.InteractionModalSubmit:
 		data := i.ModalSubmitData()
 		id, act, ok := parseCustomID(data.CustomID)
@@ -286,7 +303,7 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			return
 		}
 		b.deferUpdate(i)
-		go b.decide(id, act, modalValue(data))
+		b.decide(id, act, modalValue(data))
 	default:
 	}
 }

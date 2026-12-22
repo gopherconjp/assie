@@ -67,7 +67,7 @@ func run() error {
 		log.Warn("discord close", "err", err)
 	}
 	log.Info("shutting down; waiting for running tasks")
-	a.Wait()
+	a.Shutdown()
 	return nil
 }
 

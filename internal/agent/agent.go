@@ -85,7 +85,12 @@ type Agent struct {
 	lastPending  time.Time
 	force        bool
 
-	wg sync.WaitGroup
+	// closeMu と closing は、停止を始めたあとに承認後の実行を始めないためのもの。
+	closeMu sync.Mutex
+	closing bool
+	wg      sync.WaitGroup
+	// stale は起動時に失敗にした、DM の書き直しが要る項目。
+	stale []store.Item
 }
 
 // New は Agent を作る。
@@ -106,11 +111,28 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 			a.force = true
 		}
 	})
+	a.recoverRunning()
 	return a
 }
 
-// Wait は裏で動かした承認後の実行とルーティンが終わるのを待つ。
-func (a *Agent) Wait() { a.wg.Wait() }
+// Shutdown は新しい実行を受け付けないようにして、動いている承認後の実行とルーティンが終わるのを待つ。
+func (a *Agent) Shutdown() {
+	a.closeMu.Lock()
+	a.closing = true
+	a.closeMu.Unlock()
+	a.wg.Wait()
+}
+
+// goTask は停止中でなければ fn を裏で動かす。
+func (a *Agent) goTask(fn func()) bool {
+	a.closeMu.Lock()
+	defer a.closeMu.Unlock()
+	if a.closing {
+		return false
+	}
+	a.wg.Go(fn)
+	return true
+}
 
 // Cursor は channelID で最後に取り込んだメッセージ ID を返す。
 func (a *Agent) Cursor(channelID string) string {
@@ -202,9 +224,15 @@ func (a *Agent) shouldReflect() bool {
 
 // Run は通知の消化とルーティンを ctx が終わるまで回す。
 func (a *Agent) Run(ctx context.Context) {
-	a.recoverRunning(ctx)
+	for _, it := range a.stale {
+		if it.MessageID != "" {
+			if err := a.chat.UpdateItem(ctx, it); err != nil {
+				a.log.Error("edit item message", "id", it.ID, "err", err)
+			}
+		}
+	}
 	// ルーティンは別のループで1つずつ動かす。外すと、本体が動く間（最長 timeout）通知の消化が止まる。
-	a.wg.Go(func() {
+	a.goTask(func() {
 		tick := time.NewTicker(time.Minute)
 		defer tick.Stop()
 		for {
@@ -242,21 +270,22 @@ func (a *Agent) Run(ctx context.Context) {
 }
 
 // recoverRunning は、実行中に止まった項目を失敗にして「もう一度」を押せるようにする。
-func (a *Agent) recoverRunning(ctx context.Context) {
-	var ids []int
-	a.st.View(func(s store.State) {
-		for _, it := range s.Items {
-			if it.Status == store.StatusRunning {
-				ids = append(ids, it.ID)
+// ボタンを受け付ける前（New）に行う。外すと、起動直後に押された実行を、動いているのに失敗にしてしまう。
+// DM のメッセージは Run の始めに書き直す（stale に入れておく）。
+func (a *Agent) recoverRunning() {
+	err := a.st.Update(func(s *store.State) error {
+		for i := range s.Items {
+			if it := &s.Items[i]; it.Status == store.StatusRunning {
+				it.Status = store.StatusFailed
+				it.Result = "実行の途中で止まりました"
+				it.UpdatedAt = a.now()
+				a.stale = append(a.stale, *it)
 			}
 		}
+		return nil
 	})
-	for _, id := range ids {
-		a.changeItem(ctx, id, func(it *store.Item) bool {
-			it.Status = store.StatusFailed
-			it.Result = "実行の途中で止まりました"
-			return true
-		})
+	if err != nil {
+		a.log.Error("recover running items", "err", err)
 	}
 }
 
@@ -421,6 +450,7 @@ func (a *Agent) materials(ctx context.Context) map[string]string {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		cmd := exec.CommandContext(cctx, cc.Run[0], cc.Run[1:]...)
 		cmd.Dir = a.cfg.Claude.Workdir
+		cmd.WaitDelay = 5 * time.Second // 孫プロセスが出力をつかんでいても待ち続けない
 		b, err := cmd.Output()
 		cancel()
 		text := string(b)
@@ -473,7 +503,7 @@ func (a *Agent) addItem(o op) {
 		kind = store.KindInfo
 	}
 	err := a.st.Update(func(s *store.State) error {
-		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: o.Links}, a.now())
+		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
 		return nil
 	})
 	if err != nil {
@@ -534,29 +564,42 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 	return it, changed
 }
 
-// failed は消化の失敗を、残っている中で一番古い発言1件にだけ数える。数えた発言があるあいだは1件ずつ消化するので、
-// 壊れた発言1件が他の発言を道連れにせず、maxAttempts 回で飛ばされる。外すと、壊れた発言1件で消化が止まり続ける。
+// failed は消化の失敗を、残っている中で一番古い発言1件に数える。数えた発言があるあいだは1件ずつ消化する。
+// 発言のせいか障害のせいかは見分けられないので、自動では捨てない。maxAttempts 回続いたら一度だけ知らせ、
+// 飛ばすかはオーナーが `!skip` で決める（障害なら、待てばそのまま進む）。
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event) error {
-	var dropped *store.Event
+	var stuck *store.Event
 	uerr := a.st.Update(func(s *store.State) error {
 		if len(s.Inbox) == 0 || s.Inbox[0].ID != batch[0].ID {
 			return nil
 		}
 		s.Inbox[0].Attempts++
-		if s.Inbox[0].Attempts >= maxAttempts {
+		if s.Inbox[0].Attempts == maxAttempts {
 			e := s.Inbox[0]
-			dropped = &e
+			stuck = &e
+		}
+		return nil
+	})
+	if stuck != nil {
+		msg := fmt.Sprintf("通知の消化が %d 回続けて失敗しています（%s）。止まっている発言: %s\nこの発言を飛ばすなら `!skip` と送ってください。", maxAttempts, oneLine(err.Error()), stuck.Link)
+		if serr := a.chat.Send(ctx, "", msg); serr != nil {
+			a.log.Error("send stuck notice", "err", serr)
+		}
+	}
+	return errors.Join(err, uerr)
+}
+
+// skip は未処理の通知の先頭（消化が止まっている発言）を捨てる。
+func (a *Agent) skip() (string, error) {
+	var link string
+	err := a.st.Update(func(s *store.State) error {
+		if len(s.Inbox) > 0 && s.Inbox[0].Attempts > 0 {
+			link = s.Inbox[0].Link
 			s.Inbox = s.Inbox[1:]
 		}
 		return nil
 	})
-	if dropped != nil {
-		a.log.Warn("drop unreadable event", "id", dropped.ID, "link", dropped.Link, "err", err)
-		if serr := a.chat.Send(ctx, "", "読めなかった発言を飛ばしました: "+dropped.Link); serr != nil {
-			a.log.Error("send drop notice", "err", serr)
-		}
-	}
-	return errors.Join(err, uerr)
+	return link, err
 }
 
 func (a *Agent) resolve(batch []store.Event) error {
@@ -570,8 +613,11 @@ func (a *Agent) resolve(batch []store.Event) error {
 
 // Decide はボードのボタンが押されたときの処理。
 func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	a.closeMu.Lock()
+	closing := a.closing
+	a.closeMu.Unlock()
+	if closing || ctx.Err() != nil {
+		return errors.New("shutting down")
 	}
 	it, ok := a.changeItem(ctx, id, func(it *store.Item) bool {
 		if it.Status != store.StatusOpen && it.Status != store.StatusFailed {
@@ -611,7 +657,13 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 			a.log.Error("note", "err", err)
 		}
 		if it.Status == store.StatusRunning {
-			a.wg.Go(func() { a.execute(context.WithoutCancel(ctx), it) })
+			if !a.goTask(func() { a.execute(context.WithoutCancel(ctx), it) }) {
+				// 停止と重なったら、もう一度押せるようにしておく。
+				a.changeItem(ctx, it.ID, func(p *store.Item) bool {
+					p.Status, p.Result = store.StatusFailed, "停止と重なったので実行していません"
+					return true
+				})
+			}
 		}
 	case ActionReject, ActionDismiss:
 		if err := a.AppendNote(fmt.Sprintf("%s「%s」→ %s", it.Kind, it.Title, it.Result)); err != nil {
@@ -660,7 +712,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 	})
 }
 
-const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります"
+const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!skip` 消化が止まっている発言を飛ばす\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります"
 
 // Converse はオーナーからの DM を扱う。
 func (a *Agent) Converse(ctx context.Context, messageID, text string) error {
@@ -669,6 +721,16 @@ func (a *Agent) Converse(ctx context.Context, messageID, text string) error {
 		return a.chat.Send(ctx, messageID, help)
 	case "!board":
 		return a.chat.Send(ctx, messageID, a.boardSummary())
+	case "!skip":
+		link, err := a.skip()
+		if err != nil {
+			return err
+		}
+		if link == "" {
+			return a.chat.Send(ctx, messageID, "止まっている発言はありません。")
+		}
+		a.RequestReflect()
+		return a.chat.Send(ctx, messageID, "飛ばしました: "+link)
 	case "!reflect":
 		a.RequestReflect()
 		return a.chat.Ack(ctx, messageID)
@@ -784,7 +846,7 @@ func eventIDs(evs []store.Event) []string {
 func mergeLinks(a, b []string) []string {
 	out := slices.Clone(a)
 	for _, l := range b {
-		if !slices.Contains(out, l) {
+		if l = strings.TrimSpace(l); l != "" && !slices.Contains(out, l) {
 			out = append(out, l)
 		}
 	}

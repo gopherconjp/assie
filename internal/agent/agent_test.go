@@ -207,7 +207,7 @@ func TestReflectSkipsReflectorWhenNothingRelevant(t *testing.T) {
 	})
 }
 
-func TestReflectDropsOnlyTheFailingOldestEvent(t *testing.T) {
+func TestReflectStuckEventNotifiesAndSkips(t *testing.T) {
 	llm := &fakeLLM{}
 	llm.respond = func(req claude.Request) (claude.Result, error) {
 		if strings.Contains(req.Prompt, "壊れた") {
@@ -221,18 +221,21 @@ func TestReflectDropsOnlyTheFailingOldestEvent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for range maxAttempts {
+	for range maxAttempts + 2 {
 		if err := a.Reflect(context.Background()); err == nil {
 			t.Fatal("want error")
 		}
 	}
 	st.View(func(s store.State) {
-		if len(s.Inbox) != 1 || s.Inbox[0].ID != "2" || s.Inbox[0].Attempts != 0 {
-			t.Errorf("inbox=%+v", s.Inbox)
+		if len(s.Inbox) != 2 || s.Inbox[1].Attempts != 0 {
+			t.Errorf("events must not be dropped automatically: %+v", s.Inbox)
 		}
 	})
-	if len(chat.sent) != 1 || !strings.Contains(chat.sent[0], "読めなかった発言を飛ばしました") {
-		t.Errorf("sent=%v", chat.sent)
+	if len(chat.sent) != 1 || !strings.Contains(chat.sent[0], "!skip") {
+		t.Errorf("want one stuck notice: %v", chat.sent)
+	}
+	if err := a.Converse(context.Background(), "m", "!skip"); err != nil {
+		t.Fatal(err)
 	}
 	if err := a.Reflect(context.Background()); err != nil {
 		t.Fatal(err)
@@ -244,21 +247,35 @@ func TestReflectDropsOnlyTheFailingOldestEvent(t *testing.T) {
 	})
 }
 
-func TestRecoverRunningMarksFailed(t *testing.T) {
-	a, st, chat := newAgent(t, &fakeLLM{})
+func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
+	a, st, _ := newAgent(t, &fakeLLM{})
 	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	if err := st.Update(func(s *store.State) error { s.Item(id).Status = store.StatusRunning; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	a.recoverRunning(context.Background())
+	b := New(a.cfg, st, a.llm, a.chat, a.log)
 	st.View(func(s store.State) {
 		if s.Item(id).Status != store.StatusFailed {
 			t.Errorf("status=%s", s.Item(id).Status)
 		}
 	})
-	if len(chat.updated) != 1 {
-		t.Errorf("message not updated: %v", chat.updated)
+	if len(b.stale) != 1 {
+		t.Errorf("stale=%v", b.stale)
 	}
+}
+
+func TestDecideRefusedAfterShutdown(t *testing.T) {
+	a, st, _ := newAgent(t, &fakeLLM{})
+	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: "y"})
+	a.Shutdown()
+	if err := a.Decide(context.Background(), id, ActionApprove, ""); err == nil {
+		t.Fatal("want error")
+	}
+	st.View(func(s store.State) {
+		if s.Item(id).Status != store.StatusOpen {
+			t.Errorf("status=%s", s.Item(id).Status)
+		}
+	})
 }
 
 func addOpenItem(t *testing.T, st *store.Store, it store.Item) int {
@@ -287,7 +304,7 @@ func TestDecideApproveExecutesAndRecords(t *testing.T) {
 	if err := a.Decide(context.Background(), id, ActionApprove, ""); err != nil {
 		t.Fatal(err)
 	}
-	a.Wait()
+	a.Shutdown()
 	st.View(func(s store.State) {
 		it := s.Item(id)
 		if it.Status != store.StatusDone || it.Result != "#70 を作りました" {
@@ -348,7 +365,7 @@ func TestRoutineNoReportIsSilent(t *testing.T) {
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
 	a.RunRoutines(context.Background())
 	a.RunRoutines(context.Background())
-	a.Wait()
+	a.Shutdown()
 	if len(llm.reqs) != 1 {
 		t.Errorf("routine ran %d times", len(llm.reqs))
 	}

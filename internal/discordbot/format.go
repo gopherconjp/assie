@@ -32,13 +32,13 @@ func itemEmbed(it store.Item) *discordgo.MessageEmbed {
 		Color:       statusColor[it.Status],
 		Footer:      &discordgo.MessageEmbedFooter{Text: kindLabel[it.Kind] + " ・ " + agent.StatusLabel(it.Status)},
 	}
-	if it.Action != "" {
+	if strings.TrimSpace(it.Action) != "" {
 		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: truncate(it.Action, 1000)})
 	}
 	if len(it.Links) > 0 {
 		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "根拠", Value: truncate(strings.Join(it.Links, "\n"), 1000)})
 	}
-	if it.Result != "" {
+	if strings.TrimSpace(it.Result) != "" {
 		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: truncate(it.Result, 1000)})
 	}
 	return e

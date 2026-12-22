@@ -15,9 +15,9 @@ description = "Run the reader and reflector against the real claude CLI (uses qu
 run = "DISCORD_AGENT_E2E=1 go test ./internal/agent -run E2E -v"
 
 [tasks.lint]
-description = "Lint Go"
-run = "golangci-lint run"
+description = "Lint Go and check for go fix modernizations"
+run = ["golangci-lint run", "go fix -diff ./..."]
 
 [tasks.fmt]
-description = "Format Go"
-run = "golangci-lint fmt"
+description = "Format Go and apply go fix"
+run = ["go fix ./...", "golangci-lint fmt"]

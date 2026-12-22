@@ -57,7 +57,7 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 | --- | --- |
 | 項目が届いたら | 「する」で本体が実行して結果を返信、「しない」で理由（任意）を残す。お知らせは「既読」「不要」 |
 | 頼みたいとき | bot に DM する。👀 が付いたら受け取り済みで、終わったら返事が来る |
-| 一覧を見たい | `!board`（開いている項目）・`!reflect`（今すぐ消化）・`!reset`（会話をやり直す）・`!help` |
+| 一覧を見たい | `!board`（開いている項目）・`!reflect`（今すぐ消化）・`!skip`（消化が止まっている発言を飛ばす）・`!reset`（会話をやり直す）・`!help` |
 
 ボタンはオーナー（`owner_id`）だけが押せます。実行に失敗した項目には「もう一度」が出ます。
 
@@ -88,8 +88,8 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 
 ```sh
 mise run test   # go test -race ./...
-mise run lint   # golangci-lint run
-mise run fmt
+mise run lint   # golangci-lint run・go fix -diff
+mise run fmt    # go fix・golangci-lint fmt
 mise run e2e    # 本物の claude で読み手と内省役を通す（利用枠を使う）
 ```
 

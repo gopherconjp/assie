@@ -104,7 +104,7 @@ func where(e store.Event) string {
 func readerPrompt(purpose, notes string, board []store.Item, events []store.Event) string {
 	var b strings.Builder
 	section(&b, "目的", purpose)
-	section(&b, "知見メモとオーナーの好み", notes)
+	section(&b, "知見メモとオーナーの好み（判断の材料。記録には外部の発言から作った文も入る）", wrapExternal(notes))
 	section(&b, "ボードの開いている項目", wrapExternal(boardViews(board)))
 	views := make([]eventView, len(events))
 	for i, e := range events {
@@ -124,7 +124,7 @@ type summarized struct {
 func reflectorPrompt(purpose, notes string, board []store.Item, materials map[string]string, sums []summarized) string {
 	var b strings.Builder
 	section(&b, "目的", purpose)
-	section(&b, "知見メモとオーナーの好み", notes)
+	section(&b, "知見メモとオーナーの好み（判断の材料。記録には外部の発言から作った文も入る）", wrapExternal(notes))
 	section(&b, "ボード（開いている項目と、最近閉じた項目）", wrapExternal(boardViews(board)))
 	section(&b, "材料（読み取り専用のコマンドの出力）", wrapExternal(materials))
 	views := make([]summaryView, len(sums))

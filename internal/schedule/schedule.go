@@ -27,7 +27,9 @@ func Due(spec Spec, last, now time.Time) bool {
 	if len(spec.Days) > 0 && !slices.Contains(spec.Days, int(now.Weekday())) {
 		return false
 	}
+	// 時刻から catchUp までなら動かす。外すと、時刻ちょうどに眠っていたマシンで取りこぼす。
+	// 長くすると、遅く起きた日や登録した直後に、朝のルーティンが夜に動く。
+	const catchUp = time.Hour
 	target := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, now.Location())
-	// 時刻を過ぎていれば、その日のうちはいつでも動かす（眠っていた・本体が塞がっていたときも取りこぼさない）。
-	return !now.Before(target) && last.Before(target)
+	return !now.Before(target) && now.Sub(target) <= catchUp && last.Before(target)
 }

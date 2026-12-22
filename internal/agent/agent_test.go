@@ -107,21 +107,15 @@ func event(id, content string) store.Event {
 	return store.Event{ID: id, ChannelID: "c1", ChannelName: "core", AuthorName: "alice", Content: content, Link: "https://discord.com/channels/g/c1/" + id}
 }
 
-func TestEnqueueGatesReplaysButBackfillDoesNot(t *testing.T) {
+func TestEnqueueSkipsSeen(t *testing.T) {
 	a, st, _ := newAgent(t, &fakeLLM{})
 	for _, id := range []string{"100", "100", "99"} {
 		if err := a.Enqueue(event(id, "x")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// 起動時の取り込みは、gateway の発言より古い発言も積む（同じ発言は積まない）。
-	for _, id := range []string{"99", "99", "100"} {
-		if err := a.Backfill(event(id, "x")); err != nil {
-			t.Fatal(err)
-		}
-	}
 	st.View(func(s store.State) {
-		if len(s.Inbox) != 2 || s.Cursors["c1"] != "100" {
+		if len(s.Inbox) != 1 || s.Cursors["c1"] != "100" {
 			t.Fatalf("inbox=%v cursor=%q", s.Inbox, s.Cursors["c1"])
 		}
 	})
@@ -213,15 +207,26 @@ func TestReflectSkipsReflectorWhenNothingRelevant(t *testing.T) {
 	})
 }
 
-func TestReflectRetriesThenDrops(t *testing.T) {
-	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{}, errors.New("boom") }}
+func TestReflectKeepsEventsOnRunErrorAndDropsBadOutput(t *testing.T) {
+	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{}, errors.New("rate limited") }}
 	a, st, _ := newAgent(t, llm)
 	if err := a.Enqueue(event("1", "x")); err != nil {
 		t.Fatal(err)
 	}
-	for i := range maxAttempts {
+	for range maxAttempts + 1 {
 		if err := a.Reflect(context.Background()); err == nil {
-			t.Fatalf("attempt %d: want error", i)
+			t.Fatal("want error")
+		}
+	}
+	st.View(func(s store.State) {
+		if len(s.Inbox) != 1 || s.Inbox[0].Attempts != 0 {
+			t.Errorf("run errors must not count against events: %v", s.Inbox)
+		}
+	})
+	llm.respond = func(claude.Request) (claude.Result, error) { return claude.Result{Structured: []byte(`"oops"`)}, nil }
+	for range maxAttempts {
+		if err := a.Reflect(context.Background()); err == nil {
+			t.Fatal("want error")
 		}
 	}
 	st.View(func(s store.State) {

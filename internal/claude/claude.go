@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Request は1回の呼び出し。
@@ -100,6 +101,8 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	}
 	cmd := exec.CommandContext(ctx, bin, Args(req)...)
 	cmd.Dir = req.Dir
+	// 殺したあと、子プロセスが出力をつかんだままでも待ち続けない。外すと、時間切れが効かず本体が止まる。
+	cmd.WaitDelay = 10 * time.Second
 	// プロンプトは引数でなく stdin で渡す（長さの上限と ps への露出を避ける）。
 	cmd.Stdin = strings.NewReader(req.Prompt)
 	var stdout, stderr bytes.Buffer

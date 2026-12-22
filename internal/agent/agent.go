@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,10 +112,10 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 // Wait は裏で動かした承認後の実行とルーティンが終わるのを待つ。
 func (a *Agent) Wait() { a.wg.Wait() }
 
-// Cursors はチャンネルごとに最後に取り込んだメッセージ ID の写しを返す。
-func (a *Agent) Cursors() map[string]string {
-	var c map[string]string
-	a.st.View(func(s store.State) { c = maps.Clone(s.Cursors) })
+// Cursor は channelID で最後に取り込んだメッセージ ID を返す。
+func (a *Agent) Cursor(channelID string) string {
+	var c string
+	a.st.View(func(s store.State) { c = s.Cursors[channelID] })
 	return c
 }
 
@@ -130,26 +129,15 @@ func (a *Agent) SetCursor(channelID, messageID string) error {
 	})
 }
 
-// Enqueue は gateway で届いた発言を未処理の通知に積む。カーソル以前の発言（再送）は無視する。
-func (a *Agent) Enqueue(ev store.Event) error { return a.enqueue(ev, true) }
-
-// Backfill は起動時に取り込んだ発言を積む。gateway の発言が先にカーソルを進めていても積む。
-// 取り込む範囲は Ready 前に控えたカーソルから Ready までなので、gateway の発言とは重ならない。
-func (a *Agent) Backfill(ev store.Event) error { return a.enqueue(ev, false) }
-
-func (a *Agent) enqueue(ev store.Event, gate bool) error {
+// Enqueue は発言を未処理の通知に積み、カーソルを進める。カーソル以前の発言（取り込み済み・再送）は無視する。
+// 発言は起動時の取り込みのあとに gateway から古い順に届く前提（discordbot は SyncEvents で順に処理する）。
+func (a *Agent) Enqueue(ev store.Event) error {
 	added := false
 	err := a.st.Update(func(s *store.State) error {
 		if !SnowflakeLess(s.Cursors[ev.ChannelID], ev.ID) {
-			if gate {
-				return nil
-			}
-		} else {
-			s.Cursors[ev.ChannelID] = ev.ID
-		}
-		if slices.ContainsFunc(s.Inbox, func(e store.Event) bool { return e.ID == ev.ID }) {
 			return nil
 		}
+		s.Cursors[ev.ChannelID] = ev.ID
 		s.Inbox = append(s.Inbox, ev)
 		added = true
 		return nil
@@ -312,14 +300,11 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if len(batch) == 0 {
 		return nil
 	}
-	if len(batch) == maxBatch {
-		a.RequestReflect()
-	}
 	notes := a.notes()
 
 	read, err := a.read(ctx, notes, open, batch)
 	if err != nil {
-		return errors.Join(err, a.markAttempt(batch))
+		return a.failed(err, batch)
 	}
 	var sums []summarized
 	for _, ev := range batch {
@@ -330,12 +315,30 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if len(sums) > 0 {
 		ops, err := a.reflect(ctx, notes, recent, sums)
 		if err != nil {
-			return errors.Join(err, a.markAttempt(batch))
+			return a.failed(err, batch)
 		}
 		a.apply(ctx, ops)
 		a.postUnposted(ctx)
 	}
-	return a.resolve(batch)
+	if err := a.resolve(batch); err != nil {
+		return err
+	}
+	if len(batch) == maxBatch {
+		a.RequestReflect()
+	}
+	return nil
+}
+
+// errBadOutput は、モデルは動いたが結果を読めなかったこと。
+var errBadOutput = errors.New("bad output")
+
+// failed は消化の失敗を扱う。結果を読めなかったときだけ、発言ごとに失敗を数える。
+// 時間切れや利用制限は発言のせいではないので数えない（数えると、短い障害で通知を捨ててしまう）。
+func (a *Agent) failed(err error, batch []store.Event) error {
+	if errors.Is(err, errBadOutput) {
+		return errors.Join(err, a.markAttempt(batch))
+	}
+	return err
 }
 
 func (a *Agent) read(ctx context.Context, notes string, open []store.Item, batch []store.Event) (map[string]readEvent, error) {
@@ -352,7 +355,7 @@ func (a *Agent) read(ctx context.Context, notes string, open []store.Item, batch
 	}
 	var out readerOutput
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
-		return nil, fmt.Errorf("reader: decode: %w", err)
+		return nil, fmt.Errorf("reader: %w: %w", errBadOutput, err)
 	}
 	m := make(map[string]readEvent, len(out.Events))
 	for _, e := range out.Events {
@@ -375,7 +378,7 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 	}
 	var out reflectorOutput
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
-		return nil, fmt.Errorf("reflector: decode: %w", err)
+		return nil, fmt.Errorf("reflector: %w: %w", errBadOutput, err)
 	}
 	return out.Ops, nil
 }
@@ -633,6 +636,9 @@ func (a *Agent) Converse(ctx context.Context, messageID, text string) error {
 		a.RequestReflect()
 		return a.chat.Ack(ctx, messageID)
 	case "!reset":
+		// 動いている会話が終わってから消す。外すと、終わった会話が古い会話 ID を書き戻す。
+		a.agentMu.Lock()
+		defer a.agentMu.Unlock()
 		if err := a.st.Update(func(s *store.State) error { s.AgentSession = ""; return nil }); err != nil {
 			return err
 		}

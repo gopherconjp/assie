@@ -43,7 +43,7 @@ flowchart LR
 
 ### 2. 入れる
 
-どちらかで入れます。リポジトリは private なので、`go install` には `GOPRIVATE` の設定が要ります。mise は `gh` のトークンで Release を取ります。
+どちらかで入れます。リポジトリは private なので、`go install` には `GOPRIVATE` の設定が要ります。mise には、`gh` のトークンで GitHub に直接問い合わせる設定が要ります。
 
 ```sh
 # go install（~/go/bin に入る）
@@ -52,6 +52,8 @@ git config --global url."git@github.com:".insteadOf "https://github.com/"
 go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest
 
 # mise（Release のバイナリを入れる）
+mise settings set github.credential_command 'gh auth token'
+mise settings set use_versions_host false
 mise use -g github:gopherconjp/discord-agent
 ```
 

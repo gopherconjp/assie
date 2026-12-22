@@ -1,4 +1,4 @@
-# 0016 バイナリは tagpr と GoReleaser で Release に載せ、go install か mise で入れる
+# バイナリは tagpr と GoReleaser で Release に載せ、go install か mise で入れる
 
 状態: 採用
 

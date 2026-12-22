@@ -8,15 +8,10 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-func setLocal(t *testing.T, loc *time.Location) {
-	t.Helper()
-	old := time.Local
-	time.Local = loc
-	t.Cleanup(func() { time.Local = old })
-}
-
 func TestPromptsShowLocalTime(t *testing.T) {
-	setLocal(t, time.FixedZone("JST", 9*60*60))
+	old := time.Local
+	time.Local = time.FixedZone("JST", 9*60*60)
+	t.Cleanup(func() { time.Local = old })
 	ev := event("1", "明日の朝に集合")
 	ev.Timestamp = time.Date(2026, 12, 22, 20, 0, 0, 0, time.UTC)
 	prompts := map[string]string{

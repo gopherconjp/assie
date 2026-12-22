@@ -124,8 +124,8 @@ func (b *Bot) backfill() {
 	b.log.Info("backfill done", "channels", len(chans))
 }
 
-// maxBackfillPages は1チャンネルで遡るページ数（100件ずつ）。長く止まっていたときは新しい側だけを取り込む。
-const maxBackfillPages = 5
+// backfillLimit は1チャンネルで取り込む発言の上限。長く止まっていたときは新しい側だけを取り込む。
+const backfillLimit = 100
 
 // backfillChannel は ch のカーソルから取り込む。parent はスレッドの親チャンネルの名前、
 // lastSeen はどこかのチャンネルで最後に取り込んだ発言の ID。
@@ -151,35 +151,16 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	if !agent.SnowflakeLess(after, ch.LastMessageID) {
 		return nil // 新しい発言はない
 	}
-	// 新しい側から after まで遡る。
-	var got []*discordgo.Message
-	before := ""
-	for range maxBackfillPages {
-		msgs, err := b.s.ChannelMessages(ch.ID, 100, before, "", "")
-		if err != nil {
-			return err
-		}
-		reached := len(msgs) < 100
-		for _, m := range msgs {
-			if agent.SnowflakeLess(after, m.ID) {
-				got = append(got, m)
-			} else {
-				reached = true
-			}
-		}
-		if reached {
-			break
-		}
-		before = msgs[len(msgs)-1].ID
+	// 新しい側から backfillLimit 件を取り、after より後の発言を古い順に積む。
+	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "")
+	if err != nil {
+		return err
 	}
-	slices.SortFunc(got, func(x, y *discordgo.Message) int {
-		if agent.SnowflakeLess(x.ID, y.ID) {
-			return -1
-		}
-		return 1
-	})
 	var evs []store.Event
-	for _, m := range got {
+	for _, m := range slices.Backward(msgs) {
+		if !agent.SnowflakeLess(after, m.ID) {
+			continue
+		}
 		if ev, ok := b.event(m, ch, parent); ok {
 			evs = append(evs, ev)
 		}

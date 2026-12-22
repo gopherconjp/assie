@@ -1,5 +1,7 @@
 # Changelog
 
+## [v0.1.1](https://github.com/gopherconjp/discord-agent/compare/v0.1.0...v0.1.1) - 2026-12-22
+
 ## [v0.1.0](https://github.com/gopherconjp/discord-agent/commits/v0.1.0) - 2026-12-22
 
 - golangci-lint と go-arch-lint を入れ、bot トークンの漏えい経路と承認画面の切り詰めを直す by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/2

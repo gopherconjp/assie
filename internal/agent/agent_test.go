@@ -48,6 +48,8 @@ type fakeChat struct {
 	updated []store.Item
 	sent    []string
 	acks    []string
+	// failUpdate が真なら UpdateItem は失敗する。
+	failUpdate bool
 }
 
 func (c *fakeChat) PostItem(_ context.Context, it store.Item) (string, error) {
@@ -60,6 +62,9 @@ func (c *fakeChat) PostItem(_ context.Context, it store.Item) (string, error) {
 func (c *fakeChat) UpdateItem(_ context.Context, it store.Item) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.failUpdate {
+		return errors.New("discord is down")
+	}
 	c.updated = append(c.updated, it)
 	return nil
 }
@@ -103,6 +108,18 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *fakeChat)
 	return New(cfg, st, llm, chat, slog.New(slog.NewTextHandler(io.Discard, nil))), st, chat
 }
 
+// runJobs は作業列に積まれた作業を、空になるまで動かす。
+func runJobs(a *Agent) {
+	for {
+		select {
+		case job := <-a.jobs:
+			job(context.Background())
+		default:
+			return
+		}
+	}
+}
+
 func event(id, content string) store.Event {
 	return store.Event{ID: id, ChannelID: "c1", ChannelName: "core", AuthorName: "alice", Content: content, Link: "https://discord.com/channels/g/c1/" + id}
 }
@@ -114,8 +131,12 @@ func TestEnqueueSkipsSeen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 本文が空の発言はカーソルだけ進める。
+	if err := a.Enqueue(event("101", " ")); err != nil {
+		t.Fatal(err)
+	}
 	st.View(func(s store.State) {
-		if len(s.Inbox) != 1 || s.Cursors["c1"] != "100" {
+		if len(s.Inbox) != 1 || s.Cursors["c1"] != "101" {
 			t.Fatalf("inbox=%v cursor=%q", s.Inbox, s.Cursors["c1"])
 		}
 	})
@@ -125,18 +146,31 @@ func TestShouldReflectWaitsForQuiet(t *testing.T) {
 	a, _, _ := newAgent(t, &fakeLLM{})
 	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return now }
+	if a.shouldReflect() {
+		t.Fatal("reflected with empty inbox")
+	}
 	if err := a.Enqueue(event("1", "x")); err != nil {
 		t.Fatal(err)
 	}
+	now = now.Add(10 * time.Second)
+	if err := a.Enqueue(event("2", "x")); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(10 * time.Second)
 	if a.shouldReflect() {
 		t.Fatal("reflected before quiet")
 	}
-	now = now.Add(16 * time.Second)
+	now = now.Add(6 * time.Second)
 	if !a.shouldReflect() {
 		t.Fatal("did not reflect after quiet")
 	}
+	a.retryAt = now.Add(time.Minute)
 	if a.shouldReflect() {
-		t.Fatal("reflected twice")
+		t.Fatal("reflected before retryAt")
+	}
+	a.RequestReflect()
+	if !a.shouldReflect() {
+		t.Fatal("!reflect must override retryAt")
 	}
 }
 
@@ -253,22 +287,26 @@ func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
 	if err := st.Update(func(s *store.State) error { s.Item(id).Status = store.StatusRunning; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, st, a.llm, a.chat, a.log)
+	chat := &fakeChat{}
+	b := New(a.cfg, st, a.llm, chat, a.log)
 	st.View(func(s store.State) {
 		if s.Item(id).Status != store.StatusFailed {
 			t.Errorf("status=%s", s.Item(id).Status)
 		}
 	})
-	if len(b.stale) != 1 {
-		t.Errorf("stale=%v", b.stale)
+	b.syncItems(context.Background())
+	b.syncItems(context.Background())
+	if len(chat.updated) != 1 || chat.updated[0].Status != store.StatusFailed {
+		t.Errorf("updated=%v", chat.updated)
 	}
 }
 
 func TestDecideRefusedAfterShutdown(t *testing.T) {
 	a, st, _ := newAgent(t, &fakeLLM{})
 	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: "y"})
-	a.Shutdown()
-	if err := a.Decide(context.Background(), id, ActionApprove, ""); err == nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := a.Decide(ctx, id, ActionApprove, ""); err == nil {
 		t.Fatal("want error")
 	}
 	st.View(func(s store.State) {
@@ -304,7 +342,7 @@ func TestDecideApproveExecutesAndRecords(t *testing.T) {
 	if err := a.Decide(context.Background(), id, ActionApprove, ""); err != nil {
 		t.Fatal(err)
 	}
-	a.Shutdown()
+	runJobs(a)
 	st.View(func(s store.State) {
 		it := s.Item(id)
 		if it.Status != store.StatusDone || it.Result != "#70 を作りました" {
@@ -345,6 +383,7 @@ func TestConverseResumesSession(t *testing.T) {
 		if err := a.Converse(context.Background(), "m", "調べて"); err != nil {
 			t.Fatal(err)
 		}
+		runJobs(a)
 	}
 	if llm.reqs[0].Resume != "" || llm.reqs[1].Resume != "s-" {
 		t.Errorf("resume=%q,%q", llm.reqs[0].Resume, llm.reqs[1].Resume)
@@ -363,9 +402,8 @@ func TestRoutineNoReportIsSilent(t *testing.T) {
 	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{Text: noReport}, nil }}
 	a, st, chat := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
-	a.RunRoutines(context.Background())
-	a.RunRoutines(context.Background())
-	a.Shutdown()
+	a.runRoutines(context.Background())
+	a.runRoutines(context.Background())
 	if len(llm.reqs) != 1 {
 		t.Errorf("routine ran %d times", len(llm.reqs))
 	}
@@ -377,6 +415,21 @@ func TestRoutineNoReportIsSilent(t *testing.T) {
 			t.Error("last run not recorded")
 		}
 	})
+}
+
+func TestSyncItemsRetriesFailedEdit(t *testing.T) {
+	a, st, chat := newAgent(t, &fakeLLM{})
+	id := addOpenItem(t, st, store.Item{Kind: store.KindInfo, Title: "お知らせ"})
+	chat.failUpdate = true
+	if err := a.Decide(context.Background(), id, ActionAck, ""); err != nil {
+		t.Fatal(err)
+	}
+	chat.failUpdate = false
+	a.syncItems(context.Background())
+	a.syncItems(context.Background())
+	if len(chat.updated) != 1 || chat.updated[0].Status != store.StatusDone {
+		t.Errorf("updated=%v", chat.updated)
+	}
 }
 
 func TestSnowflakeLess(t *testing.T) {

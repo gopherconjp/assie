@@ -61,13 +61,11 @@ func run() error {
 		return err
 	}
 	log.Info("discord-agent started", "state", cfg.StateDir)
+	// Run は ctx が終わると、動いている作業（会話・実行・ルーティン）を待って戻る。その間も結果を DM で送れるよう、切るのはそのあと。
 	a.Run(ctx)
-	// 先に切って、新しいボタンや DM を受けないようにしてから、動いている実行を待つ。
 	if err := bot.Close(); err != nil {
 		log.Warn("discord close", "err", err)
 	}
-	log.Info("shutting down; waiting for running tasks")
-	a.Shutdown()
 	return nil
 }
 

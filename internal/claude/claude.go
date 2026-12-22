@@ -37,7 +37,6 @@ type Result struct {
 	Text       string
 	Structured json.RawMessage
 	SessionID  string
-	CostUSD    float64
 }
 
 // Runner は claude を呼び出すもの。テストでは偽物に差し替える。
@@ -47,6 +46,7 @@ type Runner interface {
 
 // CLI は claude コマンドを子プロセスで動かす Runner。
 type CLI struct {
+	// Bin は claude コマンドのパス（config の claude.bin、既定は claude）。
 	Bin string
 }
 
@@ -90,16 +90,11 @@ type output struct {
 	SessionID        string          `json:"session_id"`
 	IsError          bool            `json:"is_error"`
 	Subtype          string          `json:"subtype"`
-	TotalCostUSD     float64         `json:"total_cost_usd"`
 }
 
 // Run は claude を1回動かし、JSON の結果を読む。
 func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
-	bin := c.Bin
-	if bin == "" {
-		bin = "claude"
-	}
-	cmd := exec.CommandContext(ctx, bin, Args(req)...)
+	cmd := exec.CommandContext(ctx, c.Bin, Args(req)...)
 	cmd.Dir = req.Dir
 	// 殺したあと、子プロセスが出力をつかんだままでも待ち続けない。外すと、時間切れが効かず本体が止まる。
 	cmd.WaitDelay = 10 * time.Second
@@ -125,7 +120,7 @@ func Parse(b []byte) (Result, error) {
 	if err := json.Unmarshal(bytes.TrimSpace(b), &o); err != nil {
 		return Result{}, fmt.Errorf("claude: parse output: %w", err)
 	}
-	res := Result{Text: o.Result, SessionID: o.SessionID, CostUSD: o.TotalCostUSD}
+	res := Result{Text: o.Result, SessionID: o.SessionID}
 	if len(o.StructuredOutput) > 0 && string(o.StructuredOutput) != "null" {
 		res.Structured = o.StructuredOutput
 	}

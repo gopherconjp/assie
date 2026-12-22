@@ -15,7 +15,7 @@ func TestE2EReaderReflector(t *testing.T) {
 	if os.Getenv("DISCORD_AGENT_E2E") == "" {
 		t.Skip("set DISCORD_AGENT_E2E=1 to run")
 	}
-	a, st, chat := newAgent(t, claude.CLI{})
+	a, st, chat := newAgent(t, claude.CLI{Bin: "claude"})
 	for _, ev := range []store.Event{
 		event("1001", "Laravel 側に旅費支援の申請フォームを共有しておいてもらえる？追加で聞きたい項目があるか確認したい"),
 		event("1002", "おはようございます！"),

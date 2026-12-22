@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -28,10 +26,8 @@ type Bot struct {
 	log   *slog.Logger
 	ctx   context.Context
 
-	dmMu sync.Mutex
-	dmID string
-	// dms はオーナーの DM を届いた順に1つずつ処理する列。
-	dms chan *discordgo.Message
+	// dm はオーナーとの DM チャンネル。ボードと返事はここに出す。
+	dm string
 	// ingest は取り込みの列。gateway の発言と Ready での取り込みの指示（nil）を届いた順に1つずつ処理する。
 	// 外すと、起動時の取り込みと gateway の発言が競い、カーソルが先に進んで止まっていた間の発言を取りこぼす。
 	ingest chan *discordgo.Message
@@ -46,17 +42,25 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	// MessageContent は特権 intent。Developer Portal で有効にしないと本文が空で届く。
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
-	return &Bot{cfg: cfg, s: s, log: log, dms: make(chan *discordgo.Message, 100), ingest: make(chan *discordgo.Message, 1000)}, nil
+	// イベントを届いた順に1つずつ処理させる。外すと discordgo はハンドラを goroutine で動かし、
+	// 発言や DM の順番が入れ替わる（新しい発言が先に入ると、古い発言はカーソルで弾かれて消える）。
+	// ハンドラは重い処理をせず、取り込みは ingest、本体の作業は agent の作業列に渡す。
+	s.SyncEvents = true
+	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000)}, nil
 }
 
 // Start は agent をつなぎ、gateway に接続する。
 func (b *Bot) Start(ctx context.Context, a *agent.Agent) error {
 	b.ctx = ctx
 	b.agent = a
+	dm, err := b.s.UserChannelCreate(b.cfg.OwnerID)
+	if err != nil {
+		return fmt.Errorf("open DM with owner: %w", err)
+	}
+	b.dm = dm.ID
 	b.s.AddHandler(b.onReady)
 	b.s.AddHandler(b.onMessage)
 	b.s.AddHandler(b.onInteraction)
-	go b.converseLoop()
 	go b.ingestLoop()
 	if err := b.s.Open(); err != nil {
 		return fmt.Errorf("discord open: %w", err)
@@ -83,20 +87,6 @@ func (b *Bot) ingestLoop() {
 	}
 }
 
-// converseLoop はオーナーの DM を順に本体へ渡す。外すと、続けて送った DM の順番が入れ替わる。
-func (b *Bot) converseLoop() {
-	for {
-		select {
-		case <-b.ctx.Done():
-			return
-		case m := <-b.dms:
-			if err := b.agent.Converse(b.ctx, m.ID, m.Content); err != nil {
-				b.log.Error("converse", "err", err)
-			}
-		}
-	}
-}
-
 // Close は gateway を切る。
 func (b *Bot) Close() error { return b.s.Close() }
 
@@ -107,14 +97,14 @@ func (b *Bot) onReady(_ *discordgo.Session, r *discordgo.Ready) {
 
 // backfill は止まっていた間の発言を、チャンネルごとのカーソルから取り込む。
 func (b *Bot) backfill() {
-	chans, err := b.watchedChannels()
+	chans, names, err := b.watchedChannels()
 	if err != nil {
 		b.log.Error("list channels", "err", err)
 		return
 	}
 	lastSeen := b.agent.LastSeen()
 	for _, ch := range chans {
-		if err := b.backfillChannel(ch, lastSeen); err != nil {
+		if err := b.backfillChannel(ch, names[ch.ParentID], lastSeen); err != nil {
 			b.log.Debug("backfill", "channel", ch.Name, "err", err)
 		}
 	}
@@ -124,8 +114,9 @@ func (b *Bot) backfill() {
 // maxBackfillPages は1チャンネルで遡るページ数（100件ずつ）。長く止まっていたときは新しい側だけを取り込む。
 const maxBackfillPages = 5
 
-// backfillChannel は ch のカーソルから取り込む。lastSeen はどこかのチャンネルで最後に取り込んだ発言の ID。
-func (b *Bot) backfillChannel(ch *discordgo.Channel, lastSeen string) error {
+// backfillChannel は ch のカーソルから取り込む。parent はスレッドの親チャンネルの名前、
+// lastSeen はどこかのチャンネルで最後に取り込んだ発言の ID。
+func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) error {
 	after := b.agent.Cursor(ch.ID)
 	if after == "" && lastSeen != "" {
 		// 止まっていた間に見えるようになったチャンネル・スレッドは、最後に見た時点（作られたのが後ならそこ）から取り込む。
@@ -143,6 +134,9 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, lastSeen string) error {
 			return nil
 		}
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
+	}
+	if !agent.SnowflakeLess(after, ch.LastMessageID) {
+		return nil // 新しい発言はない
 	}
 	// 新しい側から after まで遡る。
 	var got []*discordgo.Message
@@ -165,23 +159,32 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, lastSeen string) error {
 		}
 		before = msgs[len(msgs)-1].ID
 	}
-	sort.Slice(got, func(i, j int) bool { return agent.SnowflakeLess(got[i].ID, got[j].ID) })
+	slices.SortFunc(got, func(x, y *discordgo.Message) int {
+		if agent.SnowflakeLess(x.ID, y.ID) {
+			return -1
+		}
+		return 1
+	})
+	var evs []store.Event
 	for _, m := range got {
-		if err := b.enqueue(m); err != nil {
-			return err
+		if ev, ok := b.event(m, ch, parent); ok {
+			evs = append(evs, ev)
 		}
 	}
-	return nil
+	return b.agent.Enqueue(evs...)
 }
 
-func (b *Bot) watchedChannels() ([]*discordgo.Channel, error) {
+// watchedChannels は見張るチャンネルと進行中のスレッド、それにチャンネル ID から名前への表を返す。
+func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error) {
 	// Ready の時点では State にチャンネルがまだ無いので、REST で取る。
 	chans, err := b.s.GuildChannels(b.cfg.GuildID)
 	if err != nil {
-		return nil, fmt.Errorf("guild %s channels: %w", b.cfg.GuildID, err)
+		return nil, nil, fmt.Errorf("guild %s channels: %w", b.cfg.GuildID, err)
 	}
+	names := map[string]string{}
 	var out []*discordgo.Channel
 	for _, ch := range chans {
+		names[ch.ID] = ch.Name
 		if (ch.Type == discordgo.ChannelTypeGuildText || ch.Type == discordgo.ChannelTypeGuildNews) && b.watched(ch) {
 			out = append(out, ch)
 		}
@@ -189,21 +192,29 @@ func (b *Bot) watchedChannels() ([]*discordgo.Channel, error) {
 	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID)
 	if err != nil {
 		b.log.Warn("list active threads", "err", err)
-		return out, nil
+		return out, names, nil
 	}
 	for _, th := range threads.Threads {
 		if b.watched(th) {
 			out = append(out, th)
 		}
 	}
-	return out, nil
+	return out, names, nil
+}
+
+// parentID はスレッドの親チャンネルの ID を返す。スレッドでなければ空。
+func parentID(ch *discordgo.Channel) string {
+	if ch.IsThread() {
+		return ch.ParentID
+	}
+	return ""
 }
 
 // watched は ch（スレッドなら親も）が見張る対象かを返す。
 func (b *Bot) watched(ch *discordgo.Channel) bool {
 	ids := []string{ch.ID}
-	if ch.ParentID != "" && ch.IsThread() {
-		ids = append(ids, ch.ParentID)
+	if p := parentID(ch); p != "" {
+		ids = append(ids, p)
 	}
 	if containsAny(b.cfg.IgnoreChannels, ids) {
 		return false
@@ -219,10 +230,8 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 		if m.Author.ID != b.cfg.OwnerID {
 			return
 		}
-		select {
-		case b.dms <- m.Message:
-		default:
-			b.log.Warn("too many queued DMs; dropped", "id", m.ID)
+		if err := b.agent.Converse(b.ctx, m.ID, m.Content); err != nil {
+			b.log.Error("converse", "err", err)
 		}
 		return
 	}
@@ -232,36 +241,40 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	b.ingest <- m.Message
 }
 
+// enqueue は gateway から届いた発言を取り込む。
 func (b *Bot) enqueue(m *discordgo.Message) error {
-	if m.Author == nil || m.Author.ID == b.s.State.User.ID || slices.Contains(b.cfg.IgnoreAuthors, m.Author.ID) {
-		return nil
-	}
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
 		return err
 	}
-	if !b.watched(ch) {
-		return nil
+	parent := ""
+	if p := parentID(ch); p != "" {
+		if pc, err := b.channel(p); err == nil {
+			parent = pc.Name
+		}
 	}
-	ev := store.Event{
+	if ev, ok := b.event(m, ch, parent); ok {
+		return b.agent.Enqueue(ev)
+	}
+	return nil
+}
+
+// event は見張る対象の発言を store.Event にする。自分・無視する人・見張らないチャンネルの発言は false。
+func (b *Bot) event(m *discordgo.Message, ch *discordgo.Channel, parent string) (store.Event, bool) {
+	if m.Author == nil || m.Author.ID == b.s.State.User.ID || slices.Contains(b.cfg.IgnoreAuthors, m.Author.ID) || !b.watched(ch) {
+		return store.Event{}, false
+	}
+	return store.Event{
 		ID:          m.ID,
 		ChannelID:   m.ChannelID,
 		ChannelName: ch.Name,
+		ParentName:  parent,
 		AuthorID:    m.Author.ID,
 		AuthorName:  displayName(m),
 		Content:     messageText(m),
 		Link:        fmt.Sprintf("https://discord.com/channels/%s/%s/%s", b.cfg.GuildID, m.ChannelID, m.ID),
 		Timestamp:   m.Timestamp,
-	}
-	if ch.IsThread() && ch.ParentID != "" {
-		if p, err := b.channel(ch.ParentID); err == nil {
-			ev.ParentName = p.Name
-		}
-	}
-	if strings.TrimSpace(ev.Content) == "" {
-		return b.agent.SetCursor(m.ChannelID, m.ID)
-	}
-	return b.agent.Enqueue(ev)
+	}, true
 }
 
 func (b *Bot) channel(id string) (*discordgo.Channel, error) {
@@ -372,30 +385,12 @@ func modalValue(data discordgo.ModalSubmitInteractionData) string {
 	return ""
 }
 
-func (b *Bot) dmChannel() (string, error) {
-	b.dmMu.Lock()
-	defer b.dmMu.Unlock()
-	if b.dmID != "" {
-		return b.dmID, nil
-	}
-	ch, err := b.s.UserChannelCreate(b.cfg.OwnerID)
-	if err != nil {
-		return "", fmt.Errorf("open DM: %w", err)
-	}
-	b.dmID = ch.ID
-	return b.dmID, nil
-}
-
 // noMentions は送る文に含まれる @ で誰かを呼ばないようにする。
 var noMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
 
 // PostItem は agent.Chat の実装。
 func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
-	dm, err := b.dmChannel()
-	if err != nil {
-		return "", err
-	}
-	msg, err := b.s.ChannelMessageSendComplex(dm, &discordgo.MessageSend{
+	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
 		Embeds:          []*discordgo.MessageEmbed{itemEmbed(it)},
 		Components:      itemComponents(it),
 		AllowedMentions: noMentions,
@@ -408,14 +403,10 @@ func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
 
 // UpdateItem は agent.Chat の実装。
 func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
-	dm, err := b.dmChannel()
-	if err != nil {
-		return err
-	}
 	embeds := []*discordgo.MessageEmbed{itemEmbed(it)}
 	comps := itemComponents(it)
-	_, err = b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
-		ID: it.MessageID, Channel: dm, Embeds: &embeds, Components: &comps,
+	_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
+		ID: it.MessageID, Channel: b.dm, Embeds: &embeds, Components: &comps,
 	})
 	if err != nil {
 		return fmt.Errorf("edit item: %w", err)
@@ -425,17 +416,13 @@ func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
 
 // Send は agent.Chat の実装。2000 字を超える文は分けて送る。
 func (b *Bot) Send(_ context.Context, replyTo, text string) error {
-	dm, err := b.dmChannel()
-	if err != nil {
-		return err
-	}
 	var errs []error
 	for n, chunk := range SplitMessage(text, 1900) {
 		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
 		if n == 0 && replyTo != "" {
-			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: dm, FailIfNotExists: new(false)}
+			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: b.dm, FailIfNotExists: new(false)}
 		}
-		if _, err := b.s.ChannelMessageSendComplex(dm, send); err != nil {
+		if _, err := b.s.ChannelMessageSendComplex(b.dm, send); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -444,11 +431,7 @@ func (b *Bot) Send(_ context.Context, replyTo, text string) error {
 
 // Ack は agent.Chat の実装。
 func (b *Bot) Ack(_ context.Context, messageID string) error {
-	dm, err := b.dmChannel()
-	if err != nil {
-		return err
-	}
-	return b.s.MessageReactionAdd(dm, messageID, "👀")
+	return b.s.MessageReactionAdd(b.dm, messageID, "👀")
 }
 
 func customID(id int, act agent.Action) string {

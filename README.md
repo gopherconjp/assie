@@ -61,6 +61,8 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 
 ボタンはオーナー（`owner_id`）だけが押せます。実行に失敗した項目には「もう一度」が出ます。
 
+本体（DM の依頼・承認後の実行・ルーティン）は1本の列で1つずつ動きます。前の作業が終わるまで、次の依頼は待ちます。
+
 ## 設定
 
 [config.example.yaml](config.example.yaml) に全項目と説明があります。主なものは次のとおりです。

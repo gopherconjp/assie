@@ -106,10 +106,7 @@ func displayName(m *discordgo.Message) string {
 	if m.Member != nil && m.Member.Nick != "" {
 		return m.Member.Nick
 	}
-	if m.Author.GlobalName != "" {
-		return m.Author.GlobalName
-	}
-	return m.Author.Username
+	return m.Author.DisplayName()
 }
 
 // messageText は本文に、添付と埋め込みの名前を足す（本文が空の発言も中身が分かるように）。

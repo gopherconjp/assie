@@ -22,7 +22,9 @@ type Event struct {
 	Content     string    `json:"content"`
 	Link        string    `json:"link"`
 	Timestamp   time.Time `json:"timestamp"`
-	Attempts    int       `json:"attempts,omitempty"`
+	// EnqueuedAt は取り込んだ時刻。消化の間合い（静けさ・最大待ち）はこれで測る。
+	EnqueuedAt time.Time `json:"enqueued_at,omitzero"`
+	Attempts   int       `json:"attempts,omitempty"`
 }
 
 // Kind はボード項目の種類。
@@ -62,6 +64,8 @@ type Item struct {
 	Result    string    `json:"result,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// SyncedAt は DM のメッセージに出した版の UpdatedAt。UpdatedAt より古ければ書き直す。
+	SyncedAt time.Time `json:"synced_at,omitzero"`
 }
 
 // Closed は人間か本体が片づけた項目かを返す。
@@ -151,11 +155,17 @@ func (s *Store) View(fn func(State)) {
 	fn(s.st)
 }
 
+// ErrNoChange を fn が返すと、Update は書き出さずに nil を返す。
+var ErrNoChange = errors.New("no change")
+
 // Update は状態を書き換え、fn が成功したらファイルへ書き出す。
 func (s *Store) Update(fn func(*State) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := fn(&s.st); err != nil {
+		if errors.Is(err, ErrNoChange) {
+			return nil
+		}
 		return err
 	}
 	return s.save()

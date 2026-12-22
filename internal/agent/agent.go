@@ -26,6 +26,7 @@ type Chat interface {
 	UpdateItem(ctx context.Context, it store.Item) error
 	Send(ctx context.Context, channelID, replyTo, text string) error
 	Ack(ctx context.Context, channelID, messageID string) error
+	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 
 type Action string
@@ -44,6 +45,8 @@ const (
 	recentClosed   = 3 * 24 * time.Hour
 	maxMaterial    = 20000
 	reflectTimeout = 10 * time.Minute
+	contextLimit   = 5
+	contextTimeout = 30 * time.Second
 )
 
 type Agent struct {
@@ -386,7 +389,7 @@ func (a *Agent) read(ctx context.Context, notes string, open []store.Item, batch
 	res, err := a.llm.Run(ctx, claude.Request{
 		Model:   a.cfg.Claude.ReaderModel,
 		System:  readerSystem,
-		Prompt:  readerPrompt(a.purpose(), notes, open, batch),
+		Prompt:  readerPrompt(a.purpose(), notes, open, a.contextFor(ctx, batch), batch),
 		Schema:  readerSchema(),
 		NoTools: true,
 		Dir:     a.cfg.StateDir,
@@ -402,7 +405,31 @@ func (a *Agent) read(ctx context.Context, notes string, open []store.Item, batch
 	for _, e := range out.Events {
 		m[e.ID] = e
 	}
+	for _, ev := range batch {
+		r := m[ev.ID]
+		a.log.Info("read", "id", ev.ID, "where", where(ev), "relevant", r.Relevant, "summary", r.Summary)
+	}
 	return m, nil
+}
+
+func (a *Agent) contextFor(ctx context.Context, batch []store.Event) []store.Event {
+	ctx, cancel := context.WithTimeout(ctx, contextTimeout)
+	defer cancel()
+	seen := map[string]bool{}
+	var out []store.Event
+	for _, ev := range batch {
+		if seen[ev.ChannelID] {
+			continue
+		}
+		seen[ev.ChannelID] = true
+		evs, err := a.chat.Before(ctx, ev.ChannelID, ev.ID, contextLimit)
+		if err != nil {
+			a.log.Warn("reader context", "channel", ev.ChannelID, "err", err)
+			continue
+		}
+		out = append(out, evs...)
+	}
+	return out
 }
 
 func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, sums []summarized) ([]op, error) {
@@ -420,6 +447,12 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 	var out reflectorOutput
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
 		return nil, fmt.Errorf("reflector: decode: %w", err)
+	}
+	for _, o := range out.Ops {
+		a.log.Info("reflect", "op", o.Op, "item", o.ItemID, "kind", o.Kind, "title", o.Title, "reason", o.Reason)
+	}
+	if len(out.Ops) == 0 {
+		a.log.Info("reflect", "op", "none", "events", len(sums))
 	}
 	return out.Ops, nil
 }

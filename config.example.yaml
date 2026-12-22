@@ -58,7 +58,7 @@ purpose: |
   - 既存の Issue の進捗・完了・決定事項に当たる発言（Issue の本文に追記する task にする）
   - オーナー宛ての依頼・質問
   task の action には、親にする PJT Issue の番号、Issue のタイトル案と本文、Project の Status を Todo にすること、を具体的に書く。
-  雑談・あいさつ・bot の定期通知・すでに Issue で扱っている話は拾わない。漏れるよりは多めに拾う。
+  雑談・あいさつ・bot の定期通知と、Issue で扱っていて新しい事実がない話は拾わない。漏れるよりは多めに拾う。
 
 # 内省役に渡す材料（読み取りだけのコマンド。workdir で動く）
 context_commands:

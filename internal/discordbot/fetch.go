@@ -50,11 +50,11 @@ func (b *Bot) fetch(target string, limit int) (string, error) {
 	if ch.GuildID != b.cfg.GuildID || !b.watched(ch) {
 		return "", errors.New("見張る対象のチャンネルではないので読めません")
 	}
-	msgs, err := b.s.ChannelMessages(ch.ID, min(max(limit, 1), 100), "", "", around)
+	evs, err := b.messages(b.ctx, ch, min(max(limit, 1), 100), "", around)
 	if err != nil {
-		return "", fmt.Errorf("messages: %w", err)
+		return "", err
 	}
-	return agent.FormatEvents(b.events(msgs, ch, b.parentName(ch))), nil
+	return agent.FormatEvents(evs), nil
 }
 
 func (b *Bot) ServeFetch(ctx context.Context, path string) error {

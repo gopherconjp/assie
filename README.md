@@ -48,7 +48,7 @@ go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest
 mkdir -p ~/.config/discord-agent
 cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
 printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env   # 本体はこのディレクトリを読めない
-set -a; . ~/.config/discord-agent/env; discord-agent
+discord-agent   # 設定ファイルと同じディレクトリの env も読む
 ```
 
 常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。

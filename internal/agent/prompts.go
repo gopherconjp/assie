@@ -105,7 +105,7 @@ func readerPrompt(purpose, notes string, board []store.Item, events []store.Even
 	var b strings.Builder
 	section(&b, "目的", purpose)
 	section(&b, "知見メモとオーナーの好み", notes)
-	section(&b, "ボードの開いている項目", boardText(board))
+	section(&b, "ボードの開いている項目", wrapExternal(boardViews(board)))
 	views := make([]eventView, len(events))
 	for i, e := range events {
 		views[i] = eventView{ID: e.ID, Where: where(e), Author: e.AuthorName, Time: e.Timestamp.Format("01/02 15:04"), Content: e.Content}
@@ -121,12 +121,12 @@ type summarized struct {
 	Suggestion string
 }
 
-func reflectorPrompt(purpose, notes string, board []store.Item, materials string, sums []summarized) string {
+func reflectorPrompt(purpose, notes string, board []store.Item, materials map[string]string, sums []summarized) string {
 	var b strings.Builder
 	section(&b, "目的", purpose)
 	section(&b, "知見メモとオーナーの好み", notes)
-	section(&b, "ボード（開いている項目と、最近閉じた項目）", boardText(board))
-	section(&b, "材料（読み取り専用のコマンドの出力）", materials)
+	section(&b, "ボード（開いている項目と、最近閉じた項目）", wrapExternal(boardViews(board)))
+	section(&b, "材料（読み取り専用のコマンドの出力）", wrapExternal(materials))
 	views := make([]summaryView, len(sums))
 	for i, s := range sums {
 		views[i] = summaryView{Where: where(s.Event), Author: s.AuthorName, Time: s.Timestamp.Format("01/02 15:04"), Summary: s.Summary, Suggestion: s.Suggestion, Link: s.Link}
@@ -135,21 +135,22 @@ func reflectorPrompt(purpose, notes string, board []store.Item, materials string
 	return b.String()
 }
 
-func boardText(items []store.Item) string {
-	if len(items) == 0 {
-		return "（なし）"
+type itemView struct {
+	ID     int    `json:"id"`
+	Kind   string `json:"kind"`
+	Status string `json:"status"`
+	Title  string `json:"title"`
+	Detail string `json:"detail,omitempty"`
+	Result string `json:"result,omitempty"`
+}
+
+// boardViews はボードの項目を、内省役と読み手に見せる形にする。項目は外部の発言から作るので外部データとして扱う。
+func boardViews(items []store.Item) []itemView {
+	views := make([]itemView, len(items))
+	for i, it := range items {
+		views[i] = itemView{ID: it.ID, Kind: string(it.Kind), Status: string(it.Status), Title: it.Title, Detail: oneLine(it.Detail), Result: oneLine(it.Result)}
 	}
-	var b strings.Builder
-	for _, it := range items {
-		fmt.Fprintf(&b, "- #%d [%s/%s] %s\n", it.ID, it.Kind, it.Status, it.Title)
-		if it.Detail != "" {
-			fmt.Fprintf(&b, "  %s\n", oneLine(it.Detail))
-		}
-		if it.Result != "" {
-			fmt.Fprintf(&b, "  結果: %s\n", oneLine(it.Result))
-		}
-	}
-	return b.String()
+	return views
 }
 
 func section(b *strings.Builder, title, body string) {

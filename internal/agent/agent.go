@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,10 +113,10 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 // Wait は裏で動かした承認後の実行とルーティンが終わるのを待つ。
 func (a *Agent) Wait() { a.wg.Wait() }
 
-// Cursor は channelID で最後に取り込んだメッセージ ID を返す。
-func (a *Agent) Cursor(channelID string) string {
-	var c string
-	a.st.View(func(s store.State) { c = s.Cursors[channelID] })
+// Cursors はチャンネルごとに最後に取り込んだメッセージ ID の写しを返す。
+func (a *Agent) Cursors() map[string]string {
+	var c map[string]string
+	a.st.View(func(s store.State) { c = maps.Clone(s.Cursors) })
 	return c
 }
 
@@ -129,12 +130,21 @@ func (a *Agent) SetCursor(channelID, messageID string) error {
 	})
 }
 
-// Enqueue は発言を未処理の通知に積み、カーソルを進める。積んである発言は無視する。
-// 取り込み済みかをカーソルで弾かないのは、起動時の取り込みが、先に届いた新しい発言より古い発言を積むため。
-func (a *Agent) Enqueue(ev store.Event) error {
+// Enqueue は gateway で届いた発言を未処理の通知に積む。カーソル以前の発言（再送）は無視する。
+func (a *Agent) Enqueue(ev store.Event) error { return a.enqueue(ev, true) }
+
+// Backfill は起動時に取り込んだ発言を積む。gateway の発言が先にカーソルを進めていても積む。
+// 取り込む範囲は Ready 前に控えたカーソルから Ready までなので、gateway の発言とは重ならない。
+func (a *Agent) Backfill(ev store.Event) error { return a.enqueue(ev, false) }
+
+func (a *Agent) enqueue(ev store.Event, gate bool) error {
 	added := false
 	err := a.st.Update(func(s *store.State) error {
-		if SnowflakeLess(s.Cursors[ev.ChannelID], ev.ID) {
+		if !SnowflakeLess(s.Cursors[ev.ChannelID], ev.ID) {
+			if gate {
+				return nil
+			}
+		} else {
 			s.Cursors[ev.ChannelID] = ev.ID
 		}
 		if slices.ContainsFunc(s.Inbox, func(e store.Event) bool { return e.ID == ev.ID }) {
@@ -206,12 +216,15 @@ func (a *Agent) Run(ctx context.Context) {
 	})
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
-	for {
+	for n := 0; ; n++ {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			a.postUnposted(ctx)
+			// 出せなかった項目は 1 分おきに出し直す。
+			if n%30 == 0 {
+				a.postUnposted(ctx)
+			}
 			if !a.shouldReflect() {
 				continue
 			}
@@ -368,24 +381,24 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 }
 
 // materials は設定の読み取り専用コマンドを動かし、内省役の材料にする。
-func (a *Agent) materials(ctx context.Context) string {
-	var b strings.Builder
+func (a *Agent) materials(ctx context.Context) map[string]string {
+	out := make(map[string]string, len(a.cfg.ContextCommands))
 	for _, cc := range a.cfg.ContextCommands {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		cmd := exec.CommandContext(cctx, cc.Run[0], cc.Run[1:]...)
 		cmd.Dir = a.cfg.Claude.Workdir
-		out, err := cmd.Output()
+		b, err := cmd.Output()
 		cancel()
-		text := string(out)
+		text := string(b)
 		if err != nil {
 			text = "（取得に失敗: " + err.Error() + "）"
 		}
 		if r := []rune(text); len(r) > maxMaterial {
 			text = string(r[:maxMaterial]) + "\n…（以下略）"
 		}
-		fmt.Fprintf(&b, "### %s\n\n%s\n\n", cc.Name, text)
+		out[cc.Name] = text
 	}
-	return b.String()
+	return out
 }
 
 func (a *Agent) apply(ctx context.Context, ops []op) {
@@ -451,7 +464,7 @@ func (a *Agent) postUnposted(ctx context.Context) {
 		msgID, err := a.chat.PostItem(ctx, it)
 		if err != nil {
 			a.log.Error("post item", "id", it.ID, "err", err)
-			return
+			continue
 		}
 		if err := a.st.Update(func(s *store.State) error {
 			if p := s.Item(it.ID); p != nil {

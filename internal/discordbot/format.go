@@ -24,21 +24,22 @@ var statusColor = map[store.Status]int{
 	store.StatusFailed:   0xF23F43,
 }
 
+// itemEmbed は項目を埋め込みにする。合計が Discord の上限（6000 字）に収まるよう各欄を切る。
 func itemEmbed(it store.Item) *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{
 		Title:       truncate(fmt.Sprintf("#%d %s", it.ID, it.Title), 256),
-		Description: truncate(it.Detail, 4000),
+		Description: truncate(it.Detail, 2000),
 		Color:       statusColor[it.Status],
 		Footer:      &discordgo.MessageEmbedFooter{Text: kindLabel[it.Kind] + " ・ " + agent.StatusLabel(it.Status)},
 	}
 	if it.Action != "" {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: truncate(it.Action, 1024)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: truncate(it.Action, 1000)})
 	}
 	if len(it.Links) > 0 {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "根拠", Value: truncate(strings.Join(it.Links, "\n"), 1024)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "根拠", Value: truncate(strings.Join(it.Links, "\n"), 1000)})
 	}
 	if it.Result != "" {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: truncate(it.Result, 1024)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: truncate(it.Result, 1000)})
 	}
 	return e
 }

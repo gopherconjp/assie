@@ -15,10 +15,6 @@ type Spec struct {
 	Days []int
 }
 
-// catchUp は at の時刻を過ぎてからこの時間までに起きていれば、その日の分を動かす。
-// 外すと、時刻ちょうどに眠っていたマシンでは定時のルーティンが一度も動かなくなる。
-const catchUp = time.Hour
-
 // Due は last に最後に動かした spec を now に動かすべきかを返す。
 func Due(spec Spec, last, now time.Time) bool {
 	if spec.Every > 0 {
@@ -32,8 +28,6 @@ func Due(spec Spec, last, now time.Time) bool {
 		return false
 	}
 	target := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, now.Location())
-	if now.Before(target) || now.Sub(target) > catchUp {
-		return false
-	}
-	return last.Before(target)
+	// 時刻を過ぎていれば、その日のうちはいつでも動かす（眠っていた・本体が塞がっていたときも取りこぼさない）。
+	return !now.Before(target) && last.Before(target)
 }

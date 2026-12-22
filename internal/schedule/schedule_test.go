@@ -21,7 +21,7 @@ func TestDue(t *testing.T) {
 		{"at before time", Spec{At: "09:00"}, time.Time{}, at(22, 8, 59), false},
 		{"at on time", Spec{At: "09:00"}, time.Time{}, at(22, 9, 0), true},
 		{"at catch up", Spec{At: "09:00"}, at(21, 9, 0), at(22, 9, 50), true},
-		{"at too late", Spec{At: "09:00"}, at(21, 9, 0), at(22, 10, 1), false},
+		{"at late in the day", Spec{At: "09:00"}, at(21, 9, 0), at(22, 23, 0), true},
 		{"at already ran", Spec{At: "09:00"}, at(22, 9, 0), at(22, 9, 30), false},
 		{"weekday on Tuesday", Spec{At: "09:00", Days: weekdays}, time.Time{}, at(22, 9, 0), true},
 		{"weekday on Sunday", Spec{At: "09:00", Days: weekdays}, time.Time{}, at(27, 9, 0), false},

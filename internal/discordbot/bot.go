@@ -62,27 +62,29 @@ func (b *Bot) Close() error { return b.s.Close() }
 
 func (b *Bot) onReady(_ *discordgo.Session, r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
-	// これより新しい発言は gateway で届くので、取り込むのはここまで。
-	go b.backfill(snowflakeAt(time.Now()))
+	// カーソルは gateway の発言で進むので、先に控える。Ready より新しい発言は gateway で届く。
+	go b.backfill(b.agent.Cursors(), snowflakeAt(time.Now()))
 }
 
-// backfill は止まっていた間の発言（until より前）を、チャンネルごとのカーソルから取り込む。
-func (b *Bot) backfill(until string) {
+// backfill は止まっていた間の発言（控えたカーソルから until まで）を取り込む。
+func (b *Bot) backfill(cursors map[string]string, until string) {
 	chans, err := b.watchedChannels()
 	if err != nil {
 		b.log.Error("list channels", "err", err)
 		return
 	}
 	for _, ch := range chans {
-		if err := b.backfillChannel(ch, until); err != nil {
+		if err := b.backfillChannel(ch, cursors[ch.ID], until); err != nil {
 			b.log.Debug("backfill", "channel", ch.Name, "err", err)
 		}
 	}
 	b.log.Info("backfill done", "channels", len(chans))
 }
 
-func (b *Bot) backfillChannel(ch *discordgo.Channel, until string) error {
-	after := b.agent.Cursor(ch.ID)
+// maxBackfillPages は1チャンネルで遡るページ数（100件ずつ）。長く止まっていたときは新しい側だけを取り込む。
+const maxBackfillPages = 5
+
+func (b *Bot) backfillChannel(ch *discordgo.Channel, after, until string) error {
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
 			// 初回は遡らない。最新の発言にカーソルを合わせ、起動後の発言から見る。
@@ -93,25 +95,34 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, until string) error {
 		}
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
-	for {
-		msgs, err := b.s.ChannelMessages(ch.ID, 100, "", after, "")
+	// 新しい側から after まで遡る。
+	var got []*discordgo.Message
+	before := until
+	for range maxBackfillPages {
+		msgs, err := b.s.ChannelMessages(ch.ID, 100, before, "", "")
 		if err != nil {
 			return err
 		}
-		sort.Slice(msgs, func(i, j int) bool { return agent.SnowflakeLess(msgs[i].ID, msgs[j].ID) })
+		reached := len(msgs) < 100
 		for _, m := range msgs {
-			if !agent.SnowflakeLess(m.ID, until) {
-				return nil
-			}
-			if err := b.enqueue(m); err != nil {
-				return err
+			if agent.SnowflakeLess(after, m.ID) {
+				got = append(got, m)
+			} else {
+				reached = true
 			}
 		}
-		if len(msgs) < 100 {
-			return nil
+		if reached {
+			break
 		}
-		after = msgs[len(msgs)-1].ID
+		before = msgs[len(msgs)-1].ID
 	}
+	sort.Slice(got, func(i, j int) bool { return agent.SnowflakeLess(got[i].ID, got[j].ID) })
+	for _, m := range got {
+		if err := b.enqueue(m, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (b *Bot) watchedChannels() ([]*discordgo.Channel, error) {
@@ -169,12 +180,12 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	if m.GuildID != b.cfg.GuildID {
 		return
 	}
-	if err := b.enqueue(m.Message); err != nil {
+	if err := b.enqueue(m.Message, false); err != nil {
 		b.log.Error("enqueue", "err", err)
 	}
 }
 
-func (b *Bot) enqueue(m *discordgo.Message) error {
+func (b *Bot) enqueue(m *discordgo.Message, backfill bool) error {
 	if m.Author == nil || m.Author.ID == b.s.State.User.ID || slices.Contains(b.cfg.IgnoreAuthors, m.Author.ID) {
 		return nil
 	}
@@ -202,6 +213,9 @@ func (b *Bot) enqueue(m *discordgo.Message) error {
 	}
 	if strings.TrimSpace(ev.Content) == "" {
 		return b.agent.SetCursor(m.ChannelID, m.ID)
+	}
+	if backfill {
+		return b.agent.Backfill(ev)
 	}
 	return b.agent.Enqueue(ev)
 }

@@ -271,6 +271,9 @@ func (b *Bot) events(msgs []*discordgo.Message, ch *discordgo.Channel) []store.E
 	parent := b.parentName(ch)
 	var evs []store.Event
 	for _, m := range slices.Backward(msgs) {
+		if m.Type == discordgo.MessageTypeThreadStarterMessage && m.ReferencedMessage != nil {
+			m = m.ReferencedMessage
+		}
 		if m.Author != nil {
 			evs = append(evs, b.toEvent(m, ch, parent))
 		}

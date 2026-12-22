@@ -66,6 +66,10 @@ type Agent struct {
 	pendMu  sync.Mutex
 	force   bool
 	retryAt time.Time
+
+	permMu      sync.Mutex
+	permAllowed []string
+	permMode    string
 }
 
 func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log *slog.Logger) *Agent {
@@ -80,6 +84,8 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		conv:           map[string][]Msg{},
+		permAllowed:    cfg.Claude.AllowedTools,
+		permMode:       cfg.Claude.PermissionMode,
 	}
 	if self, err := os.Executable(); err == nil {
 		a.self = self
@@ -666,12 +672,13 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
 	fetch := a.fetchCommand()
+	allowed, mode := a.permissions()
 	req := claude.Request{
 		Model:           a.cfg.Claude.AgentModel,
 		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), fetch),
 		Prompt:          prompt,
-		AllowedTools:    a.cfg.Claude.AllowedTools,
-		PermissionMode:  a.cfg.Claude.PermissionMode,
+		AllowedTools:    allowed,
+		PermissionMode:  mode,
 		Resume:          resume,
 		Persist:         true,
 		Dir:             a.cfg.Claude.Workdir,
@@ -685,6 +692,21 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 		req.PermissionTool = permission.PromptTool
 	}
 	return a.llm.Run(ctx, req)
+}
+
+func (a *Agent) permissions() ([]string, string) {
+	if a.cfg.Path == "" {
+		return a.cfg.Claude.AllowedTools, a.cfg.Claude.PermissionMode
+	}
+	c, err := config.Load(a.cfg.Path)
+	a.permMu.Lock()
+	defer a.permMu.Unlock()
+	if err != nil {
+		a.log.Warn("reload config", "err", err)
+	} else {
+		a.permAllowed, a.permMode = c.Claude.AllowedTools, c.Claude.PermissionMode
+	}
+	return a.permAllowed, a.permMode
 }
 
 func (a *Agent) secretRules() []string {

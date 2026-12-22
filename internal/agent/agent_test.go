@@ -587,6 +587,32 @@ func TestRoutinesFileIsReadEachTime(t *testing.T) {
 	}
 }
 
+func TestRunAgentRereadsPermissions(t *testing.T) {
+	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
+	a, _, _ := newAgent(t, llm)
+	a.self = ""
+	a.cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(a.cfg.Path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  allowed_tools: [Read, Grep]\n  permission_mode: acceptEdits\n")
+	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	write("discord: [broken")
+	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	for i, got := range llm.reqs {
+		if !slices.Equal(got.AllowedTools, []string{"Read", "Grep"}) || got.PermissionMode != "acceptEdits" {
+			t.Errorf("run %d: %v %q", i, got.AllowedTools, got.PermissionMode)
+		}
+	}
+}
+
 func TestRunAgentDeniesConfigDir(t *testing.T) {
 	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 	a, _, _ := newAgent(t, llm)

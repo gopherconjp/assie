@@ -541,7 +541,8 @@ func TestRunAgentAddsFetchAndPermissionTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := llm.reqs[0]
-	if !slices.Contains(req.AllowedTools, "Bash(/opt/discord-agent fetch *)") || !strings.Contains(req.AppendSystem, "/opt/discord-agent fetch") {
+	fetch := "/opt/discord-agent fetch -socket " + a.cfg.FetchSocket()
+	if !slices.Contains(req.AllowedTools, "Bash("+fetch+" *)") || !strings.Contains(req.AppendSystem, fetch) {
 		t.Errorf("fetch tool: %v", req.AllowedTools)
 	}
 	if req.PermissionTool == "" || !strings.Contains(req.MCPConfig, "permission-mcp") {
@@ -601,17 +602,17 @@ func TestRunAgentDeniesConfigDir(t *testing.T) {
 
 func TestItemFieldsClippedToShownLength(t *testing.T) {
 	a, st, _ := newAgent(t, &fakeLLM{})
-	long := strings.Repeat("あ", MaxAction+500)
+	long := strings.Repeat("あ", store.MaxAction+500)
 	a.apply(context.Background(), []op{{Op: "add", Kind: "task", Title: long, Detail: long + long, Action: long}})
 	var it store.Item
 	st.View(func(s store.State) { it = s.Items[0] })
-	if n := len([]rune(it.Action)); n != MaxAction {
+	if n := len([]rune(it.Action)); n != store.MaxAction {
 		t.Errorf("action length %d", n)
 	}
-	if n := len([]rune(it.Detail)); n != MaxDetail {
+	if n := len([]rune(it.Detail)); n != store.MaxDetail {
 		t.Errorf("detail length %d", n)
 	}
-	if n := len([]rune(it.Title)); n != MaxTitle {
+	if n := len([]rune(it.Title)); n != store.MaxTitle {
 		t.Errorf("title length %d", n)
 	}
 }

@@ -19,8 +19,6 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-const configEnv = "DISCORD_AGENT_CONFIG"
-
 func main() {
 	var err error
 	switch {
@@ -50,19 +48,15 @@ func takeToken(name string) (string, error) {
 
 func runFetch(args []string) error {
 	fs := flag.NewFlagSet("fetch", flag.ExitOnError)
-	path := fs.String("config", defaultConfigPath(), "設定ファイル")
+	path := fs.String("socket", "", "常駐プロセスの fetch の socket")
 	limit := fs.Int("limit", 30, "読む件数（100 まで）")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("usage: discord-agent fetch [-limit N] <発言のリンク|チャンネル ID>")
+		return errors.New("usage: discord-agent fetch -socket PATH [-limit N] <発言のリンク|チャンネル ID>")
 	}
-	cfg, err := config.Load(*path)
-	if err != nil {
-		return err
-	}
-	return discordbot.Fetch(context.Background(), cfg.FetchSocket(), fs.Arg(0), *limit, os.Stdout)
+	return discordbot.Fetch(context.Background(), *path, fs.Arg(0), *limit, os.Stdout)
 }
 
 func runPermissionMCP(args []string) error {
@@ -96,8 +90,6 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-
-	_ = os.Setenv(configEnv, cfg.Path)
 	st, err := store.Open(cfg.StateDir)
 	if err != nil {
 		return err
@@ -135,9 +127,6 @@ func run(args []string) error {
 }
 
 func defaultConfigPath() string {
-	if p := os.Getenv(configEnv); p != "" {
-		return p
-	}
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
 		return filepath.Join(dir, "discord-agent", "config.yaml")
 	}

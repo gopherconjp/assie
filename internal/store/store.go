@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 type Event struct {
@@ -170,4 +171,17 @@ func (s *Store) save() error {
 		return fmt.Errorf("replace state: %w", err)
 	}
 	return nil
+}
+
+const (
+	MaxTitle  = 200
+	MaxDetail = 2000
+	MaxAction = 1000
+)
+
+func Clip(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
 }

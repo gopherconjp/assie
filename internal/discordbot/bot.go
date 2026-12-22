@@ -499,11 +499,11 @@ func (b *Bot) AskPermission(ctx context.Context, req permission.Request) (permis
 		delete(b.perms, key)
 		b.permMu.Unlock()
 	}()
-	embed := permissionEmbed(req)
+	embed, files := permissionMessage(req)
 	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
 		Embeds:          []*discordgo.MessageEmbed{embed},
 		Components:      permissionComponents(key),
-		Files:           permissionFiles(req),
+		Files:           files,
 		AllowedMentions: noMentions,
 	})
 	if err != nil {

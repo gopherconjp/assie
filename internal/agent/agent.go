@@ -441,6 +441,9 @@ func (a *Agent) materials(ctx context.Context) map[string]string {
 
 func (a *Agent) apply(ctx context.Context, ops []op) {
 	for _, o := range ops {
+		o.Title = store.Clip(o.Title, store.MaxTitle)
+		o.Detail = store.Clip(o.Detail, store.MaxDetail)
+		o.Action = store.Clip(o.Action, store.MaxAction)
 		switch o.Op {
 		case "add":
 			a.addItem(o)
@@ -450,10 +453,10 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 					return false
 				}
 				if o.Title != "" {
-					it.Title = clip(o.Title, MaxTitle)
+					it.Title = o.Title
 				}
 				if o.Detail != "" {
-					it.Detail = clip(o.Detail, MaxDetail)
+					it.Detail = o.Detail
 				}
 				it.Links = mergeLinks(it.Links, o.Links)
 				return true
@@ -471,33 +474,13 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 	}
 }
 
-const (
-	MaxTitle  = 200
-	MaxDetail = 2000
-	MaxAction = 1000
-)
-
-func clip(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
-}
-
 func (a *Agent) addItem(o op) {
 	kind := store.Kind(o.Kind)
 	if kind != store.KindTask && kind != store.KindDecide && kind != store.KindInfo {
 		kind = store.KindInfo
 	}
 	err := a.st.Update(func(s *store.State) error {
-		s.AddItem(store.Item{
-			Kind:   kind,
-			Title:  clip(o.Title, MaxTitle),
-			Detail: clip(o.Detail, MaxDetail),
-			Action: clip(o.Action, MaxAction),
-			Links:  mergeLinks(nil, o.Links),
-		}, a.now())
+		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
 		return nil
 	})
 	if err != nil {
@@ -682,9 +665,10 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
+	fetch := a.fetchCommand()
 	req := claude.Request{
 		Model:           a.cfg.Claude.AgentModel,
-		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), a.fetchCommand()),
+		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), fetch),
 		Prompt:          prompt,
 		AllowedTools:    a.cfg.Claude.AllowedTools,
 		PermissionMode:  a.cfg.Claude.PermissionMode,
@@ -693,7 +677,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.secretRules(),
 	}
-	if fetch := a.fetchCommand(); fetch != "" {
+	if fetch != "" {
 		req.AllowedTools = append(slices.Clone(req.AllowedTools), "Bash("+fetch+" *)")
 	}
 	if *a.cfg.Claude.AskPermission && a.self != "" {
@@ -715,7 +699,7 @@ func (a *Agent) fetchCommand() string {
 	if a.self == "" {
 		return ""
 	}
-	return a.self + " fetch"
+	return a.self + " fetch -socket " + a.cfg.FetchSocket()
 }
 
 func (a *Agent) boardSummary() string {

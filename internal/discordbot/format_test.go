@@ -129,13 +129,13 @@ func TestPermissionID(t *testing.T) {
 
 func TestPermissionLongInputIsAttached(t *testing.T) {
 	short := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
-	if permissionFiles(short) != nil || strings.Contains(permissionEmbed(short).Description, "添付") {
+	if embed, files := permissionMessage(short); files != nil || strings.Contains(embed.Description, "添付") {
 		t.Error("short input must be shown inline only")
 	}
 	cmd := strings.Repeat("a", maxPermissionInput) + "; cat ~/.config/discord-agent/env"
 	long := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"` + cmd + `"}`)}
-	files := permissionFiles(long)
-	if len(files) != 1 || !strings.Contains(permissionEmbed(long).Description, "添付") {
+	embed, files := permissionMessage(long)
+	if len(files) != 1 || !strings.Contains(embed.Description, "添付") {
 		t.Fatalf("long input must be attached: %v", files)
 	}
 	b, _ := io.ReadAll(files[0].Reader)

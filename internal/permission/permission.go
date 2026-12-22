@@ -9,7 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"os"
+
+	"github.com/gopherconjp/discord-agent/internal/socket"
 )
 
 const (
@@ -50,46 +51,18 @@ func responseFor(req Request, d Decision) response {
 	return response{Behavior: "deny", Message: msg}
 }
 
-func MCPConfig(bin, socket string) string {
+func MCPConfig(bin, path string) string {
 	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		ServerName: map[string]any{"command": bin, "args": []string{"permission-mcp", "-socket", socket}},
+		ServerName: map[string]any{"command": bin, "args": []string{"permission-mcp", "-socket", path}},
 	}})
 	return string(b)
 }
 
-func Listen(ctx context.Context, socket string, asker Asker, log *slog.Logger) error {
-	_ = os.Remove(socket)
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "unix", socket)
-	if err != nil {
-		return fmt.Errorf("listen %s: %w", socket, err)
-	}
-	if err := os.Chmod(socket, 0o600); err != nil {
-		_ = ln.Close()
-		return fmt.Errorf("chmod %s: %w", socket, err)
-	}
-	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
-	}()
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("accept: %w", err)
-		}
-		go func() {
-			if err := handle(ctx, conn, asker); err != nil {
-				log.Warn("permission request", "err", err)
-			}
-		}()
-	}
+func Listen(ctx context.Context, path string, asker Asker, log *slog.Logger) error {
+	return socket.Serve(ctx, path, func(conn net.Conn) error { return handle(ctx, conn, asker) }, log)
 }
 
 func handle(ctx context.Context, conn net.Conn, asker Asker) error {
-	defer func() { _ = conn.Close() }()
 	var req Request
 	r := bufio.NewReader(conn)
 	if err := json.NewDecoder(r).Decode(&req); err != nil {
@@ -108,23 +81,6 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 	return json.NewEncoder(conn).Encode(responseFor(req, d))
 }
 
-func ask(ctx context.Context, socket string, req Request) (response, error) {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", socket)
-	if err != nil {
-		return response{}, fmt.Errorf("dial %s: %w", socket, err)
-	}
-	defer func() { _ = conn.Close() }()
-	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return response{}, fmt.Errorf("send: %w", err)
-	}
-	var res response
-	if err := json.NewDecoder(conn).Decode(&res); err != nil {
-		return response{}, fmt.Errorf("receive: %w", err)
-	}
-	return res, nil
-}
-
 type rpc struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -139,7 +95,7 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, socket string) error {
+func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path string) error {
 	enc := json.NewEncoder(out)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
@@ -179,7 +135,7 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, socket string) e
 				},
 			}}}
 		case "tools/call":
-			res.Result = callTool(ctx, socket, m.Params)
+			res.Result = callTool(ctx, path, m.Params)
 		default:
 			res.Error = &rpcError{Code: -32601, Message: "method not found: " + m.Method}
 		}
@@ -193,13 +149,13 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, socket string) e
 	return nil
 }
 
-func callTool(ctx context.Context, socket string, params json.RawMessage) map[string]any {
+func callTool(ctx context.Context, path string, params json.RawMessage) map[string]any {
 	var p struct {
 		Arguments Request `json:"arguments"`
 	}
 	res := response{Behavior: "deny", Message: "権限の確認を読めませんでした"}
 	if err := json.Unmarshal(params, &p); err == nil {
-		if r, err := ask(ctx, socket, p.Arguments); err != nil {
+		if r, err := socket.Call[Request, response](ctx, path, p.Arguments); err != nil {
 			res.Message = "オーナーに確認できませんでした: " + err.Error()
 		} else {
 			res = r

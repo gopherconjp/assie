@@ -13,6 +13,7 @@ components:
   discordbot: { in: internal/discordbot }
   permission: { in: internal/permission }
   schedule: { in: internal/schedule }
+  socket: { in: internal/socket }
   store: { in: internal/store }
 vendors:
   discordgo: { in: github.com/bwmarrin/discordgo }
@@ -21,9 +22,11 @@ deps:
   main:
     mayDependOn: [agent, claude, config, discordbot, permission, store]
   discordbot:
-    mayDependOn: [agent, config, permission, store]
+    mayDependOn: [agent, config, permission, socket, store]
     canUse: [discordgo]
   agent:
     mayDependOn: [claude, config, permission, schedule, store]
   config:
     canUse: [yaml]
+  permission:
+    mayDependOn: [socket]

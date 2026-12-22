@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"regexp"
 
 	"github.com/gopherconjp/discord-agent/internal/agent"
+	"github.com/gopherconjp/discord-agent/internal/socket"
 )
 
 var (
@@ -57,62 +57,26 @@ func (b *Bot) fetch(target string, limit int) (string, error) {
 	return agent.FormatEvents(b.events(msgs, ch, b.parentName(ch))), nil
 }
 
-func (b *Bot) ServeFetch(ctx context.Context, socket string) error {
-	_ = os.Remove(socket)
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "unix", socket)
-	if err != nil {
-		return fmt.Errorf("listen %s: %w", socket, err)
-	}
-	if err := os.Chmod(socket, 0o600); err != nil {
-		_ = ln.Close()
-		return fmt.Errorf("chmod %s: %w", socket, err)
-	}
-	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
-	}()
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("accept: %w", err)
+func (b *Bot) ServeFetch(ctx context.Context, path string) error {
+	return socket.Serve(ctx, path, func(conn net.Conn) error {
+		var req fetchRequest
+		if err := json.NewDecoder(conn).Decode(&req); err != nil {
+			return fmt.Errorf("decode: %w", err)
 		}
-		go func() {
-			defer func() { _ = conn.Close() }()
-			var req fetchRequest
-			if err := json.NewDecoder(conn).Decode(&req); err != nil {
-				b.log.Warn("fetch request", "err", err)
-				return
-			}
-			var res fetchResponse
-			if out, err := b.fetch(req.Target, req.Limit); err != nil {
-				res.Error = err.Error()
-			} else {
-				res.Output = out
-			}
-			if err := json.NewEncoder(conn).Encode(res); err != nil {
-				b.log.Warn("fetch response", "err", err)
-			}
-		}()
-	}
+		var res fetchResponse
+		if out, err := b.fetch(req.Target, req.Limit); err != nil {
+			res.Error = err.Error()
+		} else {
+			res.Output = out
+		}
+		return json.NewEncoder(conn).Encode(res)
+	}, b.log)
 }
 
-func Fetch(ctx context.Context, socket, target string, limit int, w io.Writer) error {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", socket)
+func Fetch(ctx context.Context, path, target string, limit int, w io.Writer) error {
+	res, err := socket.Call[fetchRequest, fetchResponse](ctx, path, fetchRequest{Target: target, Limit: limit})
 	if err != nil {
-		return fmt.Errorf("常駐プロセスにつなげません（%s）: %w", socket, err)
-	}
-	defer func() { _ = conn.Close() }()
-	if err := json.NewEncoder(conn).Encode(fetchRequest{Target: target, Limit: limit}); err != nil {
-		return fmt.Errorf("send: %w", err)
-	}
-	var res fetchResponse
-	if err := json.NewDecoder(conn).Decode(&res); err != nil {
-		return fmt.Errorf("receive: %w", err)
+		return fmt.Errorf("常駐プロセスに頼めません: %w", err)
 	}
 	if res.Error != "" {
 		return errors.New(res.Error)

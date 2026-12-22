@@ -23,7 +23,7 @@ func TestFetchGoesThroughSocket(t *testing.T) {
 	go func() { _ = b.ServeFetch(ctx, socket) }()
 	var out bytes.Buffer
 	for range 50 {
-		if err = Fetch(ctx, socket, "general", 10, &out); err == nil || !strings.Contains(err.Error(), "つなげません") {
+		if err = Fetch(ctx, socket, "general", 10, &out); err == nil || !strings.Contains(err.Error(), "頼めません") {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

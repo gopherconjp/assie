@@ -1,0 +1,425 @@
+// Package discordbot は Discord の gateway と REST を agent につなぐ。
+package discordbot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+
+	"github.com/gopherconjp/discord-agent/internal/agent"
+	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/discord-agent/internal/store"
+)
+
+// Bot は Discord への接続。agent.Chat を実装する。
+type Bot struct {
+	cfg   config.Discord
+	s     *discordgo.Session
+	agent *agent.Agent
+	log   *slog.Logger
+	ctx   context.Context
+
+	dmMu sync.Mutex
+	dmID string
+}
+
+// New は token で Discord のセッションを作る（まだ接続しない）。
+func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
+	s, err := discordgo.New("Bot " + token)
+	if err != nil {
+		return nil, fmt.Errorf("discord session: %w", err)
+	}
+	// MessageContent は特権 intent。Developer Portal で有効にしないと本文が空で届く。
+	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
+		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
+	return &Bot{cfg: cfg, s: s, log: log}, nil
+}
+
+// Start は agent をつなぎ、gateway に接続する。
+func (b *Bot) Start(ctx context.Context, a *agent.Agent) error {
+	b.ctx = ctx
+	b.agent = a
+	b.s.AddHandler(b.onReady)
+	b.s.AddHandler(b.onMessage)
+	b.s.AddHandler(b.onInteraction)
+	if err := b.s.Open(); err != nil {
+		return fmt.Errorf("discord open: %w", err)
+	}
+	return nil
+}
+
+// Close は gateway を切る。
+func (b *Bot) Close() error { return b.s.Close() }
+
+func (b *Bot) onReady(_ *discordgo.Session, r *discordgo.Ready) {
+	b.log.Info("discord ready", "user", r.User.Username)
+	go b.backfill()
+}
+
+// backfill は止まっていた間の発言を、チャンネルごとのカーソルから取り込む。
+func (b *Bot) backfill() {
+	chans, err := b.watchedChannels()
+	if err != nil {
+		b.log.Error("list channels", "err", err)
+		return
+	}
+	for _, ch := range chans {
+		if err := b.backfillChannel(ch); err != nil {
+			b.log.Debug("backfill", "channel", ch.Name, "err", err)
+		}
+	}
+	b.log.Info("backfill done", "channels", len(chans))
+}
+
+func (b *Bot) backfillChannel(ch *discordgo.Channel) error {
+	after := b.agent.Cursor(ch.ID)
+	if after == "" {
+		if b.cfg.BackfillHours <= 0 {
+			// 初回は遡らない。最新の発言にカーソルを合わせ、起動後の発言から見る。
+			if ch.LastMessageID != "" {
+				return b.agent.SetCursor(ch.ID, ch.LastMessageID)
+			}
+			return nil
+		}
+		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
+	}
+	for range 20 {
+		msgs, err := b.s.ChannelMessages(ch.ID, 100, "", after, "")
+		if err != nil {
+			return err
+		}
+		if len(msgs) == 0 {
+			return nil
+		}
+		sort.Slice(msgs, func(i, j int) bool { return agent.SnowflakeLess(msgs[i].ID, msgs[j].ID) })
+		for _, m := range msgs {
+			if err := b.enqueue(m); err != nil {
+				return err
+			}
+		}
+		after = msgs[len(msgs)-1].ID
+		if len(msgs) < 100 {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (b *Bot) watchedChannels() ([]*discordgo.Channel, error) {
+	g, err := b.s.State.Guild(b.cfg.GuildID)
+	if err != nil {
+		return nil, fmt.Errorf("guild %s: %w", b.cfg.GuildID, err)
+	}
+	var out []*discordgo.Channel
+	for _, ch := range g.Channels {
+		if (ch.Type == discordgo.ChannelTypeGuildText || ch.Type == discordgo.ChannelTypeGuildNews) && b.watched(ch) {
+			out = append(out, ch)
+		}
+	}
+	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID)
+	if err != nil {
+		b.log.Warn("list active threads", "err", err)
+		return out, nil
+	}
+	for _, th := range threads.Threads {
+		if b.watched(th) {
+			out = append(out, th)
+		}
+	}
+	return out, nil
+}
+
+// watched は ch（スレッドなら親も）が見張る対象かを返す。
+func (b *Bot) watched(ch *discordgo.Channel) bool {
+	ids := []string{ch.ID}
+	if ch.ParentID != "" && ch.IsThread() {
+		ids = append(ids, ch.ParentID)
+	}
+	if containsAny(b.cfg.IgnoreChannels, ids) {
+		return false
+	}
+	return len(b.cfg.Channels) == 0 || containsAny(b.cfg.Channels, ids)
+}
+
+func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
+	if m.Author == nil || m.Author.ID == s.State.User.ID {
+		return
+	}
+	if m.GuildID == "" {
+		if m.Author.ID != b.cfg.OwnerID {
+			return
+		}
+		go func() {
+			if err := b.agent.Converse(b.ctx, m.ID, m.Content); err != nil {
+				b.log.Error("converse", "err", err)
+			}
+		}()
+		return
+	}
+	if m.GuildID != b.cfg.GuildID {
+		return
+	}
+	if err := b.enqueue(m.Message); err != nil {
+		b.log.Error("enqueue", "err", err)
+	}
+}
+
+func (b *Bot) enqueue(m *discordgo.Message) error {
+	if m.Author == nil || m.Author.ID == b.s.State.User.ID || slices.Contains(b.cfg.IgnoreAuthors, m.Author.ID) {
+		return nil
+	}
+	ch, err := b.channel(m.ChannelID)
+	if err != nil {
+		return err
+	}
+	if !b.watched(ch) {
+		return nil
+	}
+	ev := store.Event{
+		ID:          m.ID,
+		ChannelID:   m.ChannelID,
+		ChannelName: ch.Name,
+		AuthorID:    m.Author.ID,
+		AuthorName:  displayName(m),
+		Content:     messageText(m),
+		Link:        fmt.Sprintf("https://discord.com/channels/%s/%s/%s", b.cfg.GuildID, m.ChannelID, m.ID),
+		Timestamp:   m.Timestamp,
+	}
+	if ch.IsThread() && ch.ParentID != "" {
+		if p, err := b.channel(ch.ParentID); err == nil {
+			ev.ParentName = p.Name
+		}
+	}
+	if strings.TrimSpace(ev.Content) == "" {
+		return b.agent.SetCursor(m.ChannelID, m.ID)
+	}
+	return b.agent.Enqueue(ev)
+}
+
+func (b *Bot) channel(id string) (*discordgo.Channel, error) {
+	if ch, err := b.s.State.Channel(id); err == nil {
+		return ch, nil
+	}
+	ch, err := b.s.Channel(id)
+	if err != nil {
+		return nil, fmt.Errorf("channel %s: %w", id, err)
+	}
+	return ch, nil
+}
+
+func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate) {
+	user := i.User
+	if i.Member != nil {
+		user = i.Member.User
+	}
+	if user == nil || user.ID != b.cfg.OwnerID {
+		b.respondEphemeral(i, "この操作はオーナーだけができます。")
+		return
+	}
+	switch i.Type {
+	case discordgo.InteractionMessageComponent:
+		id, act, ok := parseCustomID(i.MessageComponentData().CustomID)
+		if !ok {
+			return
+		}
+		if act == agent.ActionReject {
+			b.askReason(i, id)
+			return
+		}
+		b.deferUpdate(i)
+		go b.decide(id, act, "")
+	case discordgo.InteractionModalSubmit:
+		data := i.ModalSubmitData()
+		id, act, ok := parseCustomID(data.CustomID)
+		if !ok {
+			return
+		}
+		b.deferUpdate(i)
+		go b.decide(id, act, modalValue(data))
+	default:
+	}
+}
+
+func (b *Bot) decide(id int, act agent.Action, reason string) {
+	if err := b.agent.Decide(b.ctx, id, act, reason); err != nil {
+		b.log.Warn("decide", "id", id, "action", act, "err", err)
+	}
+}
+
+func (b *Bot) deferUpdate(i *discordgo.InteractionCreate) {
+	// 3 秒以内に応答しないとボタンが「失敗」になるので、先に受け取りだけ返す。
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseDeferredMessageUpdate,
+	}); err != nil {
+		b.log.Warn("interaction respond", "err", err)
+	}
+}
+
+func (b *Bot) respondEphemeral(i *discordgo.InteractionCreate, text string) {
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Content: text, Flags: discordgo.MessageFlagsEphemeral},
+	}); err != nil {
+		b.log.Warn("interaction respond", "err", err)
+	}
+}
+
+func (b *Bot) askReason(i *discordgo.InteractionCreate, id int) {
+	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseModal,
+		Data: &discordgo.InteractionResponseData{
+			CustomID: customID(id, agent.ActionReject),
+			Title:    "しない理由（任意）",
+			Components: []discordgo.MessageComponent{
+				discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+					discordgo.TextInput{
+						CustomID:    "reason",
+						Label:       "理由（次から判断の材料になります）",
+						Style:       discordgo.TextInputParagraph,
+						Required:    false,
+						MaxLength:   500,
+						Placeholder: "例: 個人の設定だけで済む話は上げなくていい",
+					},
+				}},
+			},
+		},
+	})
+	if err != nil {
+		b.log.Warn("open modal", "err", err)
+	}
+}
+
+func modalValue(data discordgo.ModalSubmitInteractionData) string {
+	for _, c := range data.Components {
+		row, ok := c.(*discordgo.ActionsRow)
+		if !ok {
+			continue
+		}
+		for _, cc := range row.Components {
+			if ti, ok := cc.(*discordgo.TextInput); ok && ti.CustomID == "reason" {
+				return strings.TrimSpace(ti.Value)
+			}
+		}
+	}
+	return ""
+}
+
+func (b *Bot) dmChannel() (string, error) {
+	b.dmMu.Lock()
+	defer b.dmMu.Unlock()
+	if b.dmID != "" {
+		return b.dmID, nil
+	}
+	ch, err := b.s.UserChannelCreate(b.cfg.OwnerID)
+	if err != nil {
+		return "", fmt.Errorf("open DM: %w", err)
+	}
+	b.dmID = ch.ID
+	return b.dmID, nil
+}
+
+// noMentions は送る文に含まれる @ で誰かを呼ばないようにする。
+var noMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
+
+// PostItem は agent.Chat の実装。
+func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
+	dm, err := b.dmChannel()
+	if err != nil {
+		return "", err
+	}
+	msg, err := b.s.ChannelMessageSendComplex(dm, &discordgo.MessageSend{
+		Embeds:          []*discordgo.MessageEmbed{itemEmbed(it)},
+		Components:      itemComponents(it),
+		AllowedMentions: noMentions,
+	})
+	if err != nil {
+		return "", fmt.Errorf("post item: %w", err)
+	}
+	return msg.ID, nil
+}
+
+// UpdateItem は agent.Chat の実装。
+func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
+	dm, err := b.dmChannel()
+	if err != nil {
+		return err
+	}
+	embeds := []*discordgo.MessageEmbed{itemEmbed(it)}
+	comps := itemComponents(it)
+	_, err = b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
+		ID: it.MessageID, Channel: dm, Embeds: &embeds, Components: &comps,
+	})
+	if err != nil {
+		return fmt.Errorf("edit item: %w", err)
+	}
+	return nil
+}
+
+// Send は agent.Chat の実装。2000 字を超える文は分けて送る。
+func (b *Bot) Send(_ context.Context, replyTo, text string) error {
+	dm, err := b.dmChannel()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for n, chunk := range SplitMessage(text, 1900) {
+		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
+		if n == 0 && replyTo != "" {
+			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: dm, FailIfNotExists: new(false)}
+		}
+		if _, err := b.s.ChannelMessageSendComplex(dm, send); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Ack は agent.Chat の実装。
+func (b *Bot) Ack(_ context.Context, messageID string) error {
+	dm, err := b.dmChannel()
+	if err != nil {
+		return err
+	}
+	return b.s.MessageReactionAdd(dm, messageID, "👀")
+}
+
+func customID(id int, act agent.Action) string {
+	return fmt.Sprintf("item:%d:%s", id, act)
+}
+
+func parseCustomID(s string) (int, agent.Action, bool) {
+	parts := strings.Split(s, ":")
+	if len(parts) != 3 || parts[0] != "item" {
+		return 0, "", false
+	}
+	id, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 0, "", false
+	}
+	act := agent.Action(parts[2])
+	switch act {
+	case agent.ActionApprove, agent.ActionReject, agent.ActionAck, agent.ActionDismiss:
+		return id, act, true
+	}
+	return 0, "", false
+}
+
+func containsAny(list, ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(list, id) })
+}
+
+// discordEpoch は snowflake の起点（2015-01-01T00:00:00Z の Unix ミリ秒）。
+const discordEpoch = 1420070400000
+
+func snowflakeAt(t time.Time) string {
+	return strconv.FormatInt((t.UnixMilli()-discordEpoch)<<22, 10)
+}

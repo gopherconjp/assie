@@ -1,0 +1,65 @@
+# discord-agent の設定例。~/.config/discord-agent/config.yaml に置く（-config で変えられる）。
+
+discord:
+  # bot トークンを入れる環境変数の名前
+  token_env: DISCORD_TOKEN
+  # 見張るサーバー（Discord の開発者モードで「サーバー ID をコピー」）
+  guild_id: "000000000000000000"
+  # ボードを受け取り、ボタンで答える人（自分）の user ID
+  owner_id: "000000000000000000"
+  # 空なら bot が読めるテキストチャンネルとそのスレッドをすべて見る
+  channels: []
+  ignore_channels: []
+  # email-notifier などの bot は、別の仕組みで扱うので外す
+  ignore_authors: []
+  # 初回起動で遡る時間。0 なら起動後の発言から見る
+  backfill_hours: 0
+
+claude:
+  bin: claude
+  reader_model: haiku       # 発言の本文を読む（道具なし）
+  reflector_model: sonnet   # 要旨とボードを見比べて項目を決める（道具なし）
+  agent_model: opus         # DM での会話・承認後の実行・ルーティン
+  # 本体を動かすディレクトリ（CLAUDE.md・スキル・gh の認証がここで効く）
+  workdir: ~/workspace/gopherconjp
+  # 本体に許す道具。-p では、ここと settings.json で許していない道具は拒否される
+  allowed_tools:
+    - Read
+    - Grep
+    - Glob
+    - Bash(gh issue *)
+    - Bash(gh project *)
+    - Bash(gh api *)
+    - Edit(~/.local/state/discord-agent/notes.md)
+  permission_mode: default
+  timeout: 20m
+
+reflect:
+  quiet: 15s      # 最後の発言からこれだけ静かなら消化する
+  max_wait: 5m    # 発言が続いていても、これだけたったら消化する
+
+# 拾うものの基準。読み手と内省役に渡る
+purpose: |
+  GopherCon Japan 運営の Discord から、オーナーがやること・決めること・知っておくべき変化を拾う。
+  - まだ gopherconjp の Project 2 の Issue になっていない「やること」「決めること」、合意した方針から出る次のアクション
+  - 既存の Issue の進捗・完了・決定事項に当たる発言（Issue の本文に追記する task にする）
+  - オーナー宛ての依頼・質問
+  task の action には、親にする PJT Issue の番号、Issue のタイトル案と本文、Project の Status を Todo にすること、を具体的に書く。
+  雑談・あいさつ・bot の定期通知・すでに Issue で扱っている話は拾わない。漏れるよりは多めに拾う。
+
+# 内省役に渡す材料（読み取りだけのコマンド。workdir で動く）
+context_commands:
+  - name: Project 2 の Issue
+    run: [gh, project, item-list, "2", --owner, gopherconjp, --limit, "200", --format, json]
+
+# 定時・定期に本体へ届ける指示。結果は DM に届く（報告がなければ届かない）
+routines:
+  - name: 問い合わせメール
+    every: 4h
+    prompt: /sync-inquiry-issues 定期実行
+  # - name: 朝の確認
+  #   at: "09:00"
+  #   days: [1, 2, 3, 4, 5]
+  #   prompt: 今日の予定とレビュー待ちの PR を確認して、やることがあれば知らせて
+
+state_dir: ~/.local/state/discord-agent

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ~/Library/LaunchAgents/jp.gophercon.discord-agent.plist に置き、
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.discord-agent.plist で常駐させる。
+     USER と PATH は自分の環境に合わせる（claude・gh が見つかる PATH にする）。 -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>jp.gophercon.discord-agent</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>set -a; . "$HOME/.config/discord-agent/env"; exec "$HOME/go/bin/discord-agent"</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Users/USER/.local/bin:/Users/USER/.local/share/mise/shims:/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/Users/USER/.local/state/discord-agent/agent.log</string>
+</dict>
+</plist>

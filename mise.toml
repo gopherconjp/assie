@@ -1,0 +1,23 @@
+[tools]
+go = "1.27.5"
+"go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = { version = "2.16.0", install_env = { CGO_ENABLED = "0" } }
+
+[tasks.build]
+description = "Build the discord-agent binary"
+run = "go build -o bin/discord-agent ./cmd/discord-agent"
+
+[tasks.test]
+description = "Run the Go test suite"
+run = "go test -race ./..."
+
+[tasks.e2e]
+description = "Run the reader and reflector against the real claude CLI (uses quota)"
+run = "DISCORD_AGENT_E2E=1 go test ./internal/agent -run E2E -v"
+
+[tasks.lint]
+description = "Lint Go"
+run = "golangci-lint run"
+
+[tasks.fmt]
+description = "Format Go"
+run = "golangci-lint fmt"

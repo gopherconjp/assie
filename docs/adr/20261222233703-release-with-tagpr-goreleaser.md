@@ -1,6 +1,6 @@
 # バイナリは tagpr と GoReleaser で Release に載せ、go install か mise で入れる
 
-状態: 採用
+状態: 採用（リポジトリを private のままにする部分は [20261223001907](20261223001907-public-repo.md) で置き換え）
 
 ## 状況
 

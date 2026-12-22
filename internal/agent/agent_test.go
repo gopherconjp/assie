@@ -20,9 +20,8 @@ import (
 )
 
 type fakeLLM struct {
-	mu   sync.Mutex
-	reqs []claude.Request
-	// respond は呼び出しごとの返事を作る。
+	mu      sync.Mutex
+	reqs    []claude.Request
 	respond func(req claude.Request) (claude.Result, error)
 }
 
@@ -44,14 +43,12 @@ func (f *fakeLLM) models() []string {
 }
 
 type fakeChat struct {
-	mu      sync.Mutex
-	posted  []store.Item
-	updated []store.Item
-	sent    []string
-	// sentTo は送った先（channelID か、DM なら空）と返信先。sent と同じ順。
-	sentTo []string
-	acks   []string
-	// failUpdate が真なら UpdateItem は失敗する。
+	mu         sync.Mutex
+	posted     []store.Item
+	updated    []store.Item
+	sent       []string
+	sentTo     []string
+	acks       []string
 	failUpdate bool
 }
 
@@ -113,7 +110,6 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *fakeChat)
 	return New(cfg, st, llm, chat, slog.New(slog.NewTextHandler(io.Discard, nil))), st, chat
 }
 
-// runJobs は作業列に積まれた作業を、空になるまで動かす。
 func runJobs(a *Agent) {
 	for {
 		select {
@@ -136,7 +132,6 @@ func TestEnqueueSkipsSeen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 本文が空の発言はカーソルだけ進める。
 	if err := a.Enqueue(event("101", " ")); err != nil {
 		t.Fatal(err)
 	}
@@ -588,5 +583,35 @@ func TestRoutinesFileIsReadEachTime(t *testing.T) {
 	}
 	if len(prompts) != 2 || !strings.Contains(prompts[1], "予定を見る") {
 		t.Errorf("prompts=%q", prompts)
+	}
+}
+
+func TestRunAgentDeniesConfigDir(t *testing.T) {
+	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
+	a, _, _ := newAgent(t, llm)
+	a.cfg.Path = "/home/u/.config/discord-agent/config.yaml"
+	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Read(//home/u/.config/discord-agent/**)", "Edit(//home/u/.config/discord-agent/**)"}
+	if got := llm.reqs[0].DisallowedTools; !slices.Equal(got, want) {
+		t.Errorf("disallowed tools: %v", got)
+	}
+}
+
+func TestItemFieldsClippedToShownLength(t *testing.T) {
+	a, st, _ := newAgent(t, &fakeLLM{})
+	long := strings.Repeat("あ", MaxAction+500)
+	a.apply(context.Background(), []op{{Op: "add", Kind: "task", Title: long, Detail: long + long, Action: long}})
+	var it store.Item
+	st.View(func(s store.State) { it = s.Items[0] })
+	if n := len([]rune(it.Action)); n != MaxAction {
+		t.Errorf("action length %d", n)
+	}
+	if n := len([]rune(it.Detail)); n != MaxDetail {
+		t.Errorf("detail length %d", n)
+	}
+	if n := len([]rune(it.Title)); n != MaxTitle {
+		t.Errorf("title length %d", n)
 	}
 }

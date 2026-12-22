@@ -1,6 +1,8 @@
 package discordbot
 
 import (
+	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
@@ -8,6 +10,7 @@ import (
 
 	"github.com/gopherconjp/discord-agent/internal/agent"
 	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/discord-agent/internal/permission"
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
@@ -121,5 +124,22 @@ func TestPermissionID(t *testing.T) {
 	}
 	if _, _, ok := parsePermissionID("item:1:approve"); ok {
 		t.Error("item button parsed as permission")
+	}
+}
+
+func TestPermissionLongInputIsAttached(t *testing.T) {
+	short := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
+	if permissionFiles(short) != nil || strings.Contains(permissionEmbed(short).Description, "添付") {
+		t.Error("short input must be shown inline only")
+	}
+	cmd := strings.Repeat("a", maxPermissionInput) + "; cat ~/.config/discord-agent/env"
+	long := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"` + cmd + `"}`)}
+	files := permissionFiles(long)
+	if len(files) != 1 || !strings.Contains(permissionEmbed(long).Description, "添付") {
+		t.Fatalf("long input must be attached: %v", files)
+	}
+	b, _ := io.ReadAll(files[0].Reader)
+	if !strings.Contains(string(b), "cat ~/.config/discord-agent/env") {
+		t.Error("attachment must hold the whole input")
 	}
 }

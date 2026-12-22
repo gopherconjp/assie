@@ -1,4 +1,3 @@
-// Package config は設定ファイル（YAML）を読み込む。
 package config
 
 import (
@@ -12,7 +11,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config は discord-agent の設定。
 type Config struct {
 	Discord         Discord          `yaml:"discord"`
 	Claude          Claude           `yaml:"claude"`
@@ -22,62 +20,46 @@ type Config struct {
 	ContextCommands []ContextCommand `yaml:"context_commands"`
 	Routines        []Routine        `yaml:"routines"`
 	StateDir        string           `yaml:"state_dir"`
+	Path            string           `yaml:"-"`
 }
 
-// Discord は Discord への接続と見張る範囲。
 type Discord struct {
-	// TokenEnv は bot トークンを入れた環境変数の名前。
-	TokenEnv string `yaml:"token_env"`
-	GuildID  string `yaml:"guild_id"`
-	// OwnerID はボードを受け取り、ボタンで答える人の user ID。
-	OwnerID string `yaml:"owner_id"`
-	// Channels が空なら、bot が読めるテキストチャンネルをすべて見る。
+	TokenEnv       string   `yaml:"token_env"`
+	GuildID        string   `yaml:"guild_id"`
+	OwnerID        string   `yaml:"owner_id"`
 	Channels       []string `yaml:"channels"`
 	IgnoreChannels []string `yaml:"ignore_channels"`
 	IgnoreAuthors  []string `yaml:"ignore_authors"`
-	// BackfillHours は初回起動時に遡る時間。0 なら遡らず、起動後の発言から見る。
-	BackfillHours int `yaml:"backfill_hours"`
+	BackfillHours  int      `yaml:"backfill_hours"`
 }
 
-// Claude は claude CLI の呼び方。
 type Claude struct {
-	Bin            string `yaml:"bin"`
-	ReaderModel    string `yaml:"reader_model"`
-	ReflectorModel string `yaml:"reflector_model"`
-	AgentModel     string `yaml:"agent_model"`
-	// Workdir は本体（会話・承認後の実行・ルーティン）を動かすディレクトリ。
-	Workdir        string   `yaml:"workdir"`
-	AllowedTools   []string `yaml:"allowed_tools"`
-	PermissionMode string   `yaml:"permission_mode"`
-	// Timeout は本体 1 回の実行の上限。
-	Timeout time.Duration `yaml:"timeout"`
-	// AskPermission が真なら、allowed_tools にない道具を使う前に DM のボタンでオーナーに尋ねる。既定は真。
-	AskPermission *bool `yaml:"ask_permission"`
-	// RotateAt は会話が context window をこの割合より多く使ったら、引き継ぎを書かせて新しい会話にする。既定は 0.5。
-	RotateAt float64 `yaml:"rotate_at"`
+	Bin            string        `yaml:"bin"`
+	ReaderModel    string        `yaml:"reader_model"`
+	ReflectorModel string        `yaml:"reflector_model"`
+	AgentModel     string        `yaml:"agent_model"`
+	Workdir        string        `yaml:"workdir"`
+	AllowedTools   []string      `yaml:"allowed_tools"`
+	PermissionMode string        `yaml:"permission_mode"`
+	Timeout        time.Duration `yaml:"timeout"`
+	AskPermission  *bool         `yaml:"ask_permission"`
+	RotateAt       float64       `yaml:"rotate_at"`
 }
 
-// Reflect は通知を消化する間合い。
 type Reflect struct {
-	// Quiet は最後の通知からこの時間だけ新着がなければ消化する。
-	Quiet time.Duration `yaml:"quiet"`
-	// MaxWait は最初の通知からこの時間たったら、新着が続いていても消化する。
+	Quiet   time.Duration `yaml:"quiet"`
 	MaxWait time.Duration `yaml:"max_wait"`
 }
 
-// Board は DM のボード。
 type Board struct {
-	// ExpireAfter は開いた項目に反応がないまま、この時間がたったら「反応なし」で閉じる。既定は 72h。
 	ExpireAfter time.Duration `yaml:"expire_after"`
 }
 
-// ContextCommand は内省役に渡す読み取り専用の材料を作るコマンド。
 type ContextCommand struct {
 	Name string   `yaml:"name"`
 	Run  []string `yaml:"run"`
 }
 
-// Routine は定時・定期に本体へ届ける指示。
 type Routine struct {
 	Name   string        `yaml:"name"`
 	Every  time.Duration `yaml:"every"`
@@ -86,7 +68,6 @@ type Routine struct {
 	Prompt string        `yaml:"prompt"`
 }
 
-// Load は path の YAML を読み、既定値を埋めて検証する。
 func Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -99,6 +80,9 @@ func Load(path string) (*Config, error) {
 	c.applyDefaults()
 	if err := c.validate(); err != nil {
 		return nil, err
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		c.Path = abs
 	}
 	return &c, nil
 }
@@ -171,7 +155,6 @@ func (c *Config) validate() error {
 	return errors.Join(errs...)
 }
 
-// Validate はルーティン1つを確かめる。
 func (r Routine) Validate() error {
 	var errs []error
 	if r.Name == "" || r.Prompt == "" {
@@ -191,12 +174,10 @@ func (r Routine) Validate() error {
 	return errors.Join(errs...)
 }
 
-// RoutinesPath は、オーナーに頼まれて本体が書くルーティンのファイル。設定の routines に足して動く。
 func (c *Config) RoutinesPath() string {
 	return filepath.Join(c.StateDir, "routines.yaml")
 }
 
-// LoadRoutines は path のルーティン（YAML の配列）を読む。ファイルが無ければ空。
 func LoadRoutines(path string) ([]Routine, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -212,7 +193,10 @@ func LoadRoutines(path string) ([]Routine, error) {
 	return rs, nil
 }
 
-// PermissionSocket は権限の確認を受ける unix socket のパス。
+func (c *Config) FetchSocket() string {
+	return filepath.Join(c.StateDir, "fetch.sock")
+}
+
 func (c *Config) PermissionSocket() string {
 	return filepath.Join(c.StateDir, "permission.sock")
 }

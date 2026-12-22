@@ -12,7 +12,6 @@ import (
 //go:embed principles.md
 var defaultPrinciples string
 
-// defaultPurpose は設定の purpose が空のときに使う、拾うものの基準。
 const defaultPurpose = `オーナーがやること・決めること・知っておくべき変化を拾う。
 - まだ Issue になっていない「やること」「決めること」、合意した方針から出る次のアクション
 - 既存の Issue の進捗・完了・決定事項に当たる発言
@@ -67,8 +66,6 @@ type reflectorOutput struct {
 	Ops []op `json:"ops"`
 }
 
-// wrapExternal は外部由来のデータを JSON にして、指示ではないと分かる形で囲む。
-// JSON は < > をエスケープし、改行も文字列の中に閉じ込めるので、本文から囲みや区切りを偽装できない。
 func wrapExternal(v any) string {
 	b, err := json.MarshalIndent(v, "", " ")
 	if err != nil {
@@ -149,7 +146,6 @@ type itemView struct {
 	Result string `json:"result,omitempty"`
 }
 
-// boardViews はボードの項目を、内省役と読み手に見せる形にする。項目は外部の発言から作るので外部データとして扱う。
 func boardViews(items []store.Item) []itemView {
 	views := make([]itemView, len(items))
 	for i, it := range items {
@@ -208,14 +204,12 @@ func executePrompt(it store.Item) string {
 	return b.String()
 }
 
-// noReport はルーティンで報告することがないときの返事。
 const noReport = "NO_REPORT"
 
 func routinePrompt(name, prompt string) string {
 	return fmt.Sprintf("定期のルーティン「%s」です。\n\n%s\n\nオーナーに知らせることがなければ %s とだけ返してください。", name, prompt, noReport)
 }
 
-// FormatEvents は発言を、本体に渡すときと同じ外部データの形にする（discord-agent fetch の出力）。
 func FormatEvents(evs []store.Event) string {
 	return wrapExternal(eventViews(evs))
 }

@@ -6,6 +6,9 @@ linters:
     - misspell
     - revive
     - unconvert
+  exclusions:
+    presets:
+      - comments
 formatters:
   enable:
     - gofumpt

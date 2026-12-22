@@ -1,5 +1,3 @@
-// Package agent は通知の消化・ボード・会話・ルーティンを動かす本体。
-// Discord とのやりとりは Chat、モデルの呼び出しは claude.Runner に任せる。
 package agent
 
 import (
@@ -23,49 +21,31 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-// Chat はオーナーとのやりとりの出口。
 type Chat interface {
-	// PostItem はボード項目を DM に出し、そのメッセージ ID を返す。
 	PostItem(ctx context.Context, it store.Item) (string, error)
-	// UpdateItem は出した項目のメッセージを今の状態に書き直す。
 	UpdateItem(ctx context.Context, it store.Item) error
-	// Send は channelID（空ならオーナーとの DM）へ送る。replyTo が空でなければ、そのメッセージへの返信にする。
 	Send(ctx context.Context, channelID, replyTo, text string) error
-	// Ack は channelID（空なら DM）の messageID に、受け取ったことをリアクションで示す。
 	Ack(ctx context.Context, channelID, messageID string) error
 }
 
-// Action はボードのボタン。
 type Action string
 
-// ボードのボタンの種類。
 const (
-	// ActionApprove は「する」。task なら本体が実行する。
 	ActionApprove Action = "approve"
-	// ActionReject は「しない」。理由は知見メモに残る。
-	ActionReject Action = "reject"
-	// ActionAck は「既読」。
-	ActionAck Action = "ack"
-	// ActionDismiss は「不要」。同じ種類を上げない材料になる。
+	ActionReject  Action = "reject"
+	ActionAck     Action = "ack"
 	ActionDismiss Action = "dismiss"
 )
 
 const (
-	// maxBatch は1回の消化で読む発言の数。
-	maxBatch = 50
-	// maxAttempts 回続けて読めなかった発言は、オーナーに知らせて `!skip` を待つ。
-	maxAttempts = 5
-	// keepClosed は閉じた項目をボードの材料として残す期間。
-	keepClosed = 7 * 24 * time.Hour
-	// recentClosed は内省役に見せる、最近閉じた項目の期間。
-	recentClosed = 3 * 24 * time.Hour
-	// maxMaterial は材料コマンド1つの出力の上限（文字）。
-	maxMaterial = 20000
-	// reflectTimeout は1回の消化（読み手・材料・内省役）の上限。外すと、止まった claude 1つで消化が止まり続ける。
+	maxBatch       = 50
+	maxAttempts    = 5
+	keepClosed     = 7 * 24 * time.Hour
+	recentClosed   = 3 * 24 * time.Hour
+	maxMaterial    = 20000
 	reflectTimeout = 10 * time.Minute
 )
 
-// Agent は本体。
 type Agent struct {
 	cfg  *config.Config
 	st   *store.Store
@@ -77,25 +57,17 @@ type Agent struct {
 	notesPath      string
 	principlesPath string
 	notesMu        sync.Mutex
-	// jobs は本体（会話・承認後の実行）の作業列。Run の worker が1つずつ動かし、ルーティンもそこで動く。
-	// 外すと、同じ作業ディレクトリと会話を2つの claude が同時に触る。
-	jobs chan func(context.Context)
-	// convMu と conv は、作業列で順番を待っている依頼を会話の場所ごとに持つ。待つ間に届いた依頼は1回にまとめて返す。
-	convMu sync.Mutex
-	conv   map[string][]Msg
-	// self は discord-agent 自身の実行ファイル。本体に Discord を読ませる fetch と、権限の確認の MCP に使う。
-	self string
-	// syncMu は DM のメッセージを項目に合わせる処理を1つずつにする。外すと、同じ項目を2回出す。
-	syncMu sync.Mutex
+	jobs           chan func(context.Context)
+	convMu         sync.Mutex
+	conv           map[string][]Msg
+	self           string
+	syncMu         sync.Mutex
 
-	pendMu sync.Mutex
-	// force は `!reflect` で、間合いを待たずに消化させる。
-	force bool
-	// retryAt は消化に失敗したあと、次に試す時刻。
+	pendMu  sync.Mutex
+	force   bool
 	retryAt time.Time
 }
 
-// New は Agent を作る。
 func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log *slog.Logger) *Agent {
 	a := &Agent{
 		cfg:            cfg,
@@ -116,7 +88,6 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 	return a
 }
 
-// submit は本体の作業列に job を積む。停止中なら積まずに false を返す。
 func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
 	if ctx.Err() != nil {
 		return false
@@ -129,8 +100,6 @@ func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
 	}
 }
 
-// work は作業列とルーティンを1つずつ動かす。動いている作業は ctx が終わっても最後まで動かす
-// （途中で止めると、外へ手を動かしかけたまま失敗になり、やり直しで二重に実行してしまう）。
 func (a *Agent) work(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -147,14 +116,12 @@ func (a *Agent) work(ctx context.Context) {
 	}
 }
 
-// Cursor は channelID で最後に取り込んだメッセージ ID を返す。
 func (a *Agent) Cursor(channelID string) string {
 	var c string
 	a.st.View(func(s store.State) { c = s.Cursors[channelID] })
 	return c
 }
 
-// LastSeen はすべてのチャンネルで最後に取り込んだ発言の ID を返す。まだ何も取り込んでいなければ空。
 func (a *Agent) LastSeen() string {
 	var last string
 	a.st.View(func(s store.State) {
@@ -167,7 +134,6 @@ func (a *Agent) LastSeen() string {
 	return last
 }
 
-// SetCursor は取り込まずにカーソルだけ進める。
 func (a *Agent) SetCursor(channelID, messageID string) error {
 	return a.st.Update(func(s *store.State) error {
 		if !SnowflakeLess(s.Cursors[channelID], messageID) {
@@ -178,8 +144,6 @@ func (a *Agent) SetCursor(channelID, messageID string) error {
 	})
 }
 
-// Enqueue は発言のカーソルを進め、本文のある発言を未処理の通知に積む。カーソル以前の発言（取り込み済み・再送）は無視する。
-// 発言はチャンネルごとに古い順に届く前提（discordbot は SyncEvents と取り込みの列で順に処理する）。
 func (a *Agent) Enqueue(evs ...store.Event) error {
 	now := a.now()
 	return a.st.Update(func(s *store.State) error {
@@ -202,15 +166,12 @@ func (a *Agent) Enqueue(evs ...store.Event) error {
 	})
 }
 
-// RequestReflect は次の見回りで、間合いを待たずに消化させる。
 func (a *Agent) RequestReflect() {
 	a.pendMu.Lock()
 	a.force = true
 	a.pendMu.Unlock()
 }
 
-// shouldReflect は未処理の通知があり、`!reflect` されたか、最後の通知から静まったか、最初の通知から待ちすぎたかを返す。
-// 失敗のあとは retryAt まで待つ。
 func (a *Agent) shouldReflect() bool {
 	var first, last time.Time
 	n := 0
@@ -235,8 +196,6 @@ func (a *Agent) shouldReflect() bool {
 	return now.Sub(last) >= a.cfg.Reflect.Quiet || now.Sub(first) >= a.cfg.Reflect.MaxWait
 }
 
-// Run は通知の消化と本体の作業列を ctx が終わるまで回し、動いている作業が終わるのを待って戻る。
-// 消化は本体と別に回す。外すと、本体が動く間（最長 timeout）通知の消化が止まる。
 func (a *Agent) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { a.work(ctx) })
@@ -248,7 +207,6 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			// 1 分おきに、反応のない項目を閉じ、DM に出せなかった・書き直せなかった項目をやり直す。
 			if n%30 == 0 {
 				a.expireOpen()
 				a.syncItems(ctx)
@@ -269,8 +227,6 @@ func (a *Agent) Run(ctx context.Context) {
 	}
 }
 
-// expireOpen は、反応がないまま board.expire_after たった項目を「反応なし」で閉じ、知見メモに残す。
-// 外すと、上げても答えのない項目がボードに残り続け、内省役も「上げなくてよい種類」を学べない。
 func (a *Agent) expireOpen() {
 	now := a.now()
 	var expired []store.Item
@@ -297,8 +253,6 @@ func (a *Agent) expireOpen() {
 	}
 }
 
-// recoverRunning は、実行中に止まった項目を失敗にして「もう一度」を押せるようにする。DM は Run の syncItems が書き直す。
-// ボタンを受け付ける前（New）に行う。外すと、起動直後に押された実行を、動いているのに失敗にしてしまう。
 func (a *Agent) recoverRunning() {
 	err := a.st.Update(func(s *store.State) error {
 		changed := false
@@ -327,7 +281,6 @@ func (a *Agent) principles() string {
 	return defaultPrinciples
 }
 
-// notes は読み手と内省役に渡す知見メモ。判定の記録は増え続けるので、長ければ頭（知見）と末尾（最近の判定）だけ渡す。
 func (a *Agent) notes() string {
 	a.notesMu.Lock()
 	b, err := os.ReadFile(a.notesPath)
@@ -343,7 +296,6 @@ func (a *Agent) notes() string {
 	return string(r[:head]) + "\n…（中略）…\n" + string(r[len(r)-tail:])
 }
 
-// AppendNote は判定の記録を知見メモの末尾の「判定の記録」に足す。
 func (a *Agent) AppendNote(line string) error {
 	a.notesMu.Lock()
 	defer a.notesMu.Unlock()
@@ -375,7 +327,6 @@ func (a *Agent) purpose() string {
 	return defaultPurpose
 }
 
-// boardFor は内省役・読み手に見せる項目（開いているものと最近閉じたもの）を返す。
 func boardFor(s store.State, now time.Time, withClosed bool) []store.Item {
 	var out []store.Item
 	for _, it := range s.Items {
@@ -386,7 +337,6 @@ func boardFor(s store.State, now time.Time, withClosed bool) []store.Item {
 	return out
 }
 
-// Reflect は未処理の通知を読み手と内省役に通し、ボードへ反映する。
 func (a *Agent) Reflect(ctx context.Context) error {
 	var batch []store.Event
 	var open, recent []store.Item
@@ -468,14 +418,13 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 	return out.Ops, nil
 }
 
-// materials は設定の読み取り専用コマンドを動かし、内省役の材料にする。
 func (a *Agent) materials(ctx context.Context) map[string]string {
 	out := make(map[string]string, len(a.cfg.ContextCommands))
 	for _, cc := range a.cfg.ContextCommands {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		cmd := exec.CommandContext(cctx, cc.Run[0], cc.Run[1:]...)
 		cmd.Dir = a.cfg.Claude.Workdir
-		cmd.WaitDelay = 5 * time.Second // 孫プロセスが出力をつかんでいても待ち続けない
+		cmd.WaitDelay = 5 * time.Second
 		b, err := cmd.Output()
 		cancel()
 		text := string(b)
@@ -501,10 +450,10 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 					return false
 				}
 				if o.Title != "" {
-					it.Title = o.Title
+					it.Title = clip(o.Title, MaxTitle)
 				}
 				if o.Detail != "" {
-					it.Detail = o.Detail
+					it.Detail = clip(o.Detail, MaxDetail)
 				}
 				it.Links = mergeLinks(it.Links, o.Links)
 				return true
@@ -522,13 +471,33 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 	}
 }
 
+const (
+	MaxTitle  = 200
+	MaxDetail = 2000
+	MaxAction = 1000
+)
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
 func (a *Agent) addItem(o op) {
 	kind := store.Kind(o.Kind)
 	if kind != store.KindTask && kind != store.KindDecide && kind != store.KindInfo {
 		kind = store.KindInfo
 	}
 	err := a.st.Update(func(s *store.State) error {
-		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
+		s.AddItem(store.Item{
+			Kind:   kind,
+			Title:  clip(o.Title, MaxTitle),
+			Detail: clip(o.Detail, MaxDetail),
+			Action: clip(o.Action, MaxAction),
+			Links:  mergeLinks(nil, o.Links),
+		}, a.now())
 		return nil
 	})
 	if err != nil {
@@ -536,8 +505,6 @@ func (a *Agent) addItem(o op) {
 	}
 }
 
-// syncItems は DM のメッセージを項目の今の状態に合わせる。まだ出ていない開いた項目は出し、出した版より新しい項目は書き直す。
-// うまくいかなかった項目は、次に呼ばれたときにもう一度試す。
 func (a *Agent) syncItems(ctx context.Context) {
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
@@ -574,7 +541,6 @@ func (a *Agent) syncItems(ctx context.Context) {
 	}
 }
 
-// changeItem は id の項目を fn で書き換え、変わったら DM のメッセージも書き直す。
 func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool) {
 	var it store.Item
 	changed := false
@@ -598,9 +564,6 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 	return it, true
 }
 
-// failed は消化の失敗を、残っている中で一番古い発言1件に数える。数えた発言があるあいだは1件ずつ消化する。
-// 発言のせいか障害のせいかは見分けられないので、自動では捨てない。maxAttempts 回続いたら一度だけ知らせ、
-// 飛ばすかはオーナーが `!skip` で決める（障害なら、待てばそのまま進む）。
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event) error {
 	var stuck *store.Event
 	uerr := a.st.Update(func(s *store.State) error {
@@ -623,7 +586,6 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event) erro
 	return errors.Join(err, uerr)
 }
 
-// skip は未処理の通知の先頭（消化が止まっている発言）を捨てる。
 func (a *Agent) skip() (string, error) {
 	var link string
 	err := a.st.Update(func(s *store.State) error {
@@ -646,7 +608,6 @@ func (a *Agent) resolve(batch []store.Event) error {
 	})
 }
 
-// Decide はボードのボタンが押されたときの処理。
 func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) error {
 	if ctx.Err() != nil {
 		return errors.New("shutting down")
@@ -692,7 +653,6 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 			a.log.Error("note", "err", err)
 		}
 	}
-	// 積めなかった（停止と重なった）ときは実行中のまま残り、次の起動で recoverRunning が失敗にする。
 	if it.Status == store.StatusRunning && !a.submit(ctx, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
@@ -719,19 +679,19 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 	}
 }
 
-// runAgent は本体を1回動かす。作業列（work）の中から呼ぶ。
 func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
 	req := claude.Request{
-		Model:          a.cfg.Claude.AgentModel,
-		AppendSystem:   agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), a.fetchCommand()),
-		Prompt:         prompt,
-		AllowedTools:   a.cfg.Claude.AllowedTools,
-		PermissionMode: a.cfg.Claude.PermissionMode,
-		Resume:         resume,
-		Persist:        true,
-		Dir:            a.cfg.Claude.Workdir,
+		Model:           a.cfg.Claude.AgentModel,
+		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), a.fetchCommand()),
+		Prompt:          prompt,
+		AllowedTools:    a.cfg.Claude.AllowedTools,
+		PermissionMode:  a.cfg.Claude.PermissionMode,
+		Resume:          resume,
+		Persist:         true,
+		Dir:             a.cfg.Claude.Workdir,
+		DisallowedTools: a.secretRules(),
 	}
 	if fetch := a.fetchCommand(); fetch != "" {
 		req.AllowedTools = append(slices.Clone(req.AllowedTools), "Bash("+fetch+" *)")
@@ -743,7 +703,14 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 	return a.llm.Run(ctx, req)
 }
 
-// fetchCommand は本体が Discord の発言を読むコマンド（読み取りだけ）。
+func (a *Agent) secretRules() []string {
+	if a.cfg.Path == "" {
+		return nil
+	}
+	dir := "/" + filepath.ToSlash(filepath.Dir(a.cfg.Path)) + "/**"
+	return []string{"Read(" + dir + ")", "Edit(" + dir + ")"}
+}
+
 func (a *Agent) fetchCommand() string {
 	if a.self == "" {
 		return ""
@@ -768,7 +735,6 @@ func (a *Agent) boardSummary() string {
 	return b.String()
 }
 
-// StatusLabel は状態の日本語の名前を返す。
 func StatusLabel(s store.Status) string {
 	switch s {
 	case store.StatusOpen:
@@ -785,7 +751,6 @@ func StatusLabel(s store.Status) string {
 	return string(s)
 }
 
-// runRoutines は時刻になったルーティンを動かす。作業列（work）の中から呼ぶ。
 func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
 	for _, r := range a.routines() {
@@ -794,7 +759,6 @@ func (a *Agent) runRoutines(ctx context.Context) {
 		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
 			continue
 		}
-		// 先に記録する。外すと、失敗し続けるルーティンが毎分動く。
 		if err := a.st.Update(func(s *store.State) error { s.RoutineLast[r.Name] = now; return nil }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 			continue
@@ -803,8 +767,6 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	}
 }
 
-// routines は設定のルーティンと、本体が routines.yaml に書いたルーティンを返す。
-// 書いたものは毎回読み直すので、再起動せずに効く。壊れたもの・設定と名前が重なるものは飛ばす。
 func (a *Agent) routines() []config.Routine {
 	rs := slices.Clone(a.cfg.Routines)
 	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
@@ -850,7 +812,6 @@ func mergeLinks(a, b []string) []string {
 	return out
 }
 
-// SnowflakeLess は Discord の ID（10進の snowflake）として a < b かを返す。空は最小。
 func SnowflakeLess(a, b string) bool {
 	if len(a) != len(b) {
 		return len(a) < len(b)

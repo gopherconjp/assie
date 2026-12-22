@@ -1,6 +1,7 @@
 [tools]
 go = "1.27.5"
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = { version = "2.16.0", install_env = { CGO_ENABLED = "0" } }
+"go:github.com/fe3dback/go-arch-lint" = "1.19.3"
 
 [tasks.build]
 description = "Build the discord-agent binary"
@@ -15,8 +16,8 @@ description = "Run the reader, reflector and permission prompt against the real 
 run = "DISCORD_AGENT_E2E=1 go test ./internal/agent ./internal/permission -run E2E -count=1 -v"
 
 [tasks.lint]
-description = "Lint Go and check for go fix modernizations"
-run = ["golangci-lint run", "go fix -diff ./..."]
+description = "Lint Go, check package dependencies, forbid comments and check for go fix modernizations"
+run = ["golangci-lint run", "go-arch-lint check", "go test ./internal/nocomment", "go fix -diff ./..."]
 
 [tasks.fmt]
 description = "Format Go and apply go fix"

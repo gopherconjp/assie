@@ -1,0 +1,28 @@
+version: 3
+workdir: .
+allow:
+  depOnAnyVendor: false
+  deepScan: false
+components:
+  main: { in: cmd/discord-agent }
+  agent: { in: internal/agent }
+  claude: { in: internal/claude }
+  config: { in: internal/config }
+  discordbot: { in: internal/discordbot }
+  nocomment: { in: internal/nocomment }
+  permission: { in: internal/permission }
+  schedule: { in: internal/schedule }
+  store: { in: internal/store }
+vendors:
+  discordgo: { in: github.com/bwmarrin/discordgo }
+  yaml: { in: gopkg.in/yaml.v3 }
+deps:
+  main:
+    mayDependOn: [agent, claude, config, discordbot, permission, store]
+  discordbot:
+    mayDependOn: [agent, config, permission, store]
+    canUse: [discordgo]
+  agent:
+    mayDependOn: [claude, config, permission, schedule, store]
+  config:
+    canUse: [yaml]

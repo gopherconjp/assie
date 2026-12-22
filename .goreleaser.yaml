@@ -8,7 +8,6 @@ builds:
       - darwin
     goarch:
       - arm64
-      - amd64
     ldflags:
       - -s -w
 

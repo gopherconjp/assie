@@ -27,9 +27,14 @@ claude:
     - Read
     - Grep
     - Glob
-    - Bash(gh issue *)
-    - Bash(gh project *)
-    - Bash(gh api *)
+    - Bash(gh issue view *)
+    - Bash(gh issue list *)
+    - Bash(gh issue create *)
+    - Bash(gh issue edit *)
+    - Bash(gh project item-list *)
+    - Bash(gh project field-list *)
+    - Bash(gh project item-add *)
+    - Bash(gh project item-edit *)
     - Edit(~/.local/state/discord-agent/notes.md)
   permission_mode: default
   timeout: 20m

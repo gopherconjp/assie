@@ -60,10 +60,12 @@ func run() error {
 	if err := bot.Start(ctx, a); err != nil {
 		return err
 	}
-	defer func() { _ = bot.Close() }()
-
 	log.Info("discord-agent started", "state", cfg.StateDir)
 	a.Run(ctx)
+	// 先に切って、新しいボタンや DM を受けないようにしてから、動いている実行を待つ。
+	if err := bot.Close(); err != nil {
+		log.Warn("discord close", "err", err)
+	}
 	log.Info("shutting down; waiting for running tasks")
 	a.Wait()
 	return nil

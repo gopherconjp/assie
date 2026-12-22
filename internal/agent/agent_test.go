@@ -207,33 +207,58 @@ func TestReflectSkipsReflectorWhenNothingRelevant(t *testing.T) {
 	})
 }
 
-func TestReflectKeepsEventsOnRunErrorAndDropsBadOutput(t *testing.T) {
-	llm := &fakeLLM{respond: func(claude.Request) (claude.Result, error) { return claude.Result{}, errors.New("rate limited") }}
-	a, st, _ := newAgent(t, llm)
-	if err := a.Enqueue(event("1", "x")); err != nil {
-		t.Fatal(err)
+func TestReflectDropsOnlyTheFailingOldestEvent(t *testing.T) {
+	llm := &fakeLLM{}
+	llm.respond = func(req claude.Request) (claude.Result, error) {
+		if strings.Contains(req.Prompt, "壊れた") {
+			return claude.Result{}, errors.New("prompt is too long")
+		}
+		return structured(t, readerOutput{}), nil
 	}
-	for range maxAttempts + 1 {
-		if err := a.Reflect(context.Background()); err == nil {
-			t.Fatal("want error")
+	a, st, chat := newAgent(t, llm)
+	for _, ev := range []store.Event{event("1", "壊れた発言"), event("2", "ふつうの発言")} {
+		if err := a.Enqueue(ev); err != nil {
+			t.Fatal(err)
 		}
 	}
-	st.View(func(s store.State) {
-		if len(s.Inbox) != 1 || s.Inbox[0].Attempts != 0 {
-			t.Errorf("run errors must not count against events: %v", s.Inbox)
-		}
-	})
-	llm.respond = func(claude.Request) (claude.Result, error) { return claude.Result{Structured: []byte(`"oops"`)}, nil }
 	for range maxAttempts {
 		if err := a.Reflect(context.Background()); err == nil {
 			t.Fatal("want error")
 		}
 	}
 	st.View(func(s store.State) {
-		if len(s.Inbox) != 0 {
-			t.Errorf("unreadable event kept: %v", s.Inbox)
+		if len(s.Inbox) != 1 || s.Inbox[0].ID != "2" || s.Inbox[0].Attempts != 0 {
+			t.Errorf("inbox=%+v", s.Inbox)
 		}
 	})
+	if len(chat.sent) != 1 || !strings.Contains(chat.sent[0], "読めなかった発言を飛ばしました") {
+		t.Errorf("sent=%v", chat.sent)
+	}
+	if err := a.Reflect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	st.View(func(s store.State) {
+		if len(s.Inbox) != 0 {
+			t.Errorf("inbox=%+v", s.Inbox)
+		}
+	})
+}
+
+func TestRecoverRunningMarksFailed(t *testing.T) {
+	a, st, chat := newAgent(t, &fakeLLM{})
+	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
+	if err := st.Update(func(s *store.State) error { s.Item(id).Status = store.StatusRunning; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	a.recoverRunning(context.Background())
+	st.View(func(s store.State) {
+		if s.Item(id).Status != store.StatusFailed {
+			t.Errorf("status=%s", s.Item(id).Status)
+		}
+	})
+	if len(chat.updated) != 1 {
+		t.Errorf("message not updated: %v", chat.updated)
+	}
 }
 
 func addOpenItem(t *testing.T, st *store.Store, it store.Item) int {

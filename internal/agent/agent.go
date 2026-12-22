@@ -53,7 +53,7 @@ const (
 	// maxBatch は1回の消化で読む発言の数。
 	maxBatch = 50
 	// maxAttempts を超えて読めなかった発言は捨てる。外すと、壊れた発言1件で通知の消化が止まり続ける。
-	maxAttempts = 3
+	maxAttempts = 5
 	// keepClosed は閉じた項目をボードの材料として残す期間。
 	keepClosed = 7 * 24 * time.Hour
 	// recentClosed は内省役に見せる、最近閉じた項目の期間。
@@ -117,6 +117,19 @@ func (a *Agent) Cursor(channelID string) string {
 	var c string
 	a.st.View(func(s store.State) { c = s.Cursors[channelID] })
 	return c
+}
+
+// LastSeen はすべてのチャンネルで最後に取り込んだ発言の ID を返す。まだ何も取り込んでいなければ空。
+func (a *Agent) LastSeen() string {
+	var last string
+	a.st.View(func(s store.State) {
+		for _, c := range s.Cursors {
+			if SnowflakeLess(last, c) {
+				last = c
+			}
+		}
+	})
+	return last
 }
 
 // SetCursor は取り込まずにカーソルだけ進める（初回起動で過去を遡らないとき）。
@@ -189,6 +202,7 @@ func (a *Agent) shouldReflect() bool {
 
 // Run は通知の消化とルーティンを ctx が終わるまで回す。
 func (a *Agent) Run(ctx context.Context) {
+	a.recoverRunning(ctx)
 	// ルーティンは別のループで1つずつ動かす。外すと、本体が動く間（最長 timeout）通知の消化が止まる。
 	a.wg.Go(func() {
 		tick := time.NewTicker(time.Minute)
@@ -227,6 +241,25 @@ func (a *Agent) Run(ctx context.Context) {
 	}
 }
 
+// recoverRunning は、実行中に止まった項目を失敗にして「もう一度」を押せるようにする。
+func (a *Agent) recoverRunning(ctx context.Context) {
+	var ids []int
+	a.st.View(func(s store.State) {
+		for _, it := range s.Items {
+			if it.Status == store.StatusRunning {
+				ids = append(ids, it.ID)
+			}
+		}
+	})
+	for _, id := range ids {
+		a.changeItem(ctx, id, func(it *store.Item) bool {
+			it.Status = store.StatusFailed
+			it.Result = "実行の途中で止まりました"
+			return true
+		})
+	}
+}
+
 func (a *Agent) principles() string {
 	if b, err := os.ReadFile(a.principlesPath); err == nil && len(strings.TrimSpace(string(b))) > 0 {
 		return string(b)
@@ -234,14 +267,20 @@ func (a *Agent) principles() string {
 	return defaultPrinciples
 }
 
+// notes は読み手と内省役に渡す知見メモ。判定の記録は増え続けるので、長ければ頭（知見）と末尾（最近の判定）だけ渡す。
 func (a *Agent) notes() string {
 	a.notesMu.Lock()
-	defer a.notesMu.Unlock()
 	b, err := os.ReadFile(a.notesPath)
+	a.notesMu.Unlock()
 	if err != nil {
 		return ""
 	}
-	return string(b)
+	const head, tail = 4000, 8000
+	r := []rune(string(b))
+	if len(r) <= head+tail {
+		return string(r)
+	}
+	return string(r[:head]) + "\n…（中略）…\n" + string(r[len(r)-tail:])
 }
 
 // AppendNote は判定の記録を知見メモの末尾の「判定の記録」に足す。
@@ -293,7 +332,11 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	var open, recent []store.Item
 	now := a.now()
 	a.st.View(func(s store.State) {
-		batch = slices.Clone(s.Inbox[:min(len(s.Inbox), maxBatch)])
+		n := maxBatch
+		if len(s.Inbox) > 0 && s.Inbox[0].Attempts > 0 {
+			n = 1
+		}
+		batch = slices.Clone(s.Inbox[:min(len(s.Inbox), n)])
 		open = boardFor(s, now, false)
 		recent = boardFor(s, now, true)
 	})
@@ -304,7 +347,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 
 	read, err := a.read(ctx, notes, open, batch)
 	if err != nil {
-		return a.failed(err, batch)
+		return a.failed(ctx, err, batch)
 	}
 	var sums []summarized
 	for _, ev := range batch {
@@ -315,7 +358,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if len(sums) > 0 {
 		ops, err := a.reflect(ctx, notes, recent, sums)
 		if err != nil {
-			return a.failed(err, batch)
+			return a.failed(ctx, err, batch)
 		}
 		a.apply(ctx, ops)
 		a.postUnposted(ctx)
@@ -323,22 +366,10 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if err := a.resolve(batch); err != nil {
 		return err
 	}
-	if len(batch) == maxBatch {
+	if len(batch) == maxBatch || len(batch) == 1 {
 		a.RequestReflect()
 	}
 	return nil
-}
-
-// errBadOutput は、モデルは動いたが結果を読めなかったこと。
-var errBadOutput = errors.New("bad output")
-
-// failed は消化の失敗を扱う。結果を読めなかったときだけ、発言ごとに失敗を数える。
-// 時間切れや利用制限は発言のせいではないので数えない（数えると、短い障害で通知を捨ててしまう）。
-func (a *Agent) failed(err error, batch []store.Event) error {
-	if errors.Is(err, errBadOutput) {
-		return errors.Join(err, a.markAttempt(batch))
-	}
-	return err
 }
 
 func (a *Agent) read(ctx context.Context, notes string, open []store.Item, batch []store.Event) (map[string]readEvent, error) {
@@ -355,7 +386,7 @@ func (a *Agent) read(ctx context.Context, notes string, open []store.Item, batch
 	}
 	var out readerOutput
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
-		return nil, fmt.Errorf("reader: %w: %w", errBadOutput, err)
+		return nil, fmt.Errorf("reader: decode: %w", err)
 	}
 	m := make(map[string]readEvent, len(out.Events))
 	for _, e := range out.Events {
@@ -378,7 +409,7 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 	}
 	var out reflectorOutput
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
-		return nil, fmt.Errorf("reflector: %w: %w", errBadOutput, err)
+		return nil, fmt.Errorf("reflector: decode: %w", err)
 	}
 	return out.Ops, nil
 }
@@ -419,9 +450,6 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 				}
 				if o.Detail != "" {
 					it.Detail = o.Detail
-				}
-				if o.Action != "" {
-					it.Action = o.Action
 				}
 				it.Links = mergeLinks(it.Links, o.Links)
 				return true
@@ -506,23 +534,29 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 	return it, changed
 }
 
-func (a *Agent) markAttempt(batch []store.Event) error {
-	ids := eventIDs(batch)
-	return a.st.Update(func(s *store.State) error {
-		kept := s.Inbox[:0]
-		for _, e := range s.Inbox {
-			if slices.Contains(ids, e.ID) {
-				e.Attempts++
-				if e.Attempts >= maxAttempts {
-					a.log.Warn("drop unreadable event", "id", e.ID, "link", e.Link)
-					continue
-				}
-			}
-			kept = append(kept, e)
+// failed は消化の失敗を、残っている中で一番古い発言1件にだけ数える。数えた発言があるあいだは1件ずつ消化するので、
+// 壊れた発言1件が他の発言を道連れにせず、maxAttempts 回で飛ばされる。外すと、壊れた発言1件で消化が止まり続ける。
+func (a *Agent) failed(ctx context.Context, err error, batch []store.Event) error {
+	var dropped *store.Event
+	uerr := a.st.Update(func(s *store.State) error {
+		if len(s.Inbox) == 0 || s.Inbox[0].ID != batch[0].ID {
+			return nil
 		}
-		s.Inbox = kept
+		s.Inbox[0].Attempts++
+		if s.Inbox[0].Attempts >= maxAttempts {
+			e := s.Inbox[0]
+			dropped = &e
+			s.Inbox = s.Inbox[1:]
+		}
 		return nil
 	})
+	if dropped != nil {
+		a.log.Warn("drop unreadable event", "id", dropped.ID, "link", dropped.Link, "err", err)
+		if serr := a.chat.Send(ctx, "", "読めなかった発言を飛ばしました: "+dropped.Link); serr != nil {
+			a.log.Error("send drop notice", "err", serr)
+		}
+	}
+	return errors.Join(err, uerr)
 }
 
 func (a *Agent) resolve(batch []store.Event) error {
@@ -536,6 +570,9 @@ func (a *Agent) resolve(batch []store.Event) error {
 
 // Decide はボードのボタンが押されたときの処理。
 func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	it, ok := a.changeItem(ctx, id, func(it *store.Item) bool {
 		if it.Status != store.StatusOpen && it.Status != store.StatusFailed {
 			return false

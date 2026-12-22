@@ -30,6 +30,8 @@ type Bot struct {
 
 	dmMu sync.Mutex
 	dmID string
+	// dms はオーナーの DM を届いた順に1つずつ処理する列。
+	dms chan *discordgo.Message
 }
 
 // New は token で Discord のセッションを作る（まだ接続しない）。
@@ -44,7 +46,7 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	s.SyncEvents = true
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
-	return &Bot{cfg: cfg, s: s, log: log}, nil
+	return &Bot{cfg: cfg, s: s, log: log, dms: make(chan *discordgo.Message, 100)}, nil
 }
 
 // Start は agent をつなぎ、gateway に接続する。
@@ -54,10 +56,25 @@ func (b *Bot) Start(ctx context.Context, a *agent.Agent) error {
 	b.s.AddHandler(b.onReady)
 	b.s.AddHandler(b.onMessage)
 	b.s.AddHandler(b.onInteraction)
+	go b.converseLoop()
 	if err := b.s.Open(); err != nil {
 		return fmt.Errorf("discord open: %w", err)
 	}
 	return nil
+}
+
+// converseLoop はオーナーの DM を順に本体へ渡す。外すと、続けて送った DM の順番が入れ替わる。
+func (b *Bot) converseLoop() {
+	for {
+		select {
+		case <-b.ctx.Done():
+			return
+		case m := <-b.dms:
+			if err := b.agent.Converse(b.ctx, m.ID, m.Content); err != nil {
+				b.log.Error("converse", "err", err)
+			}
+		}
+	}
 }
 
 // Close は gateway を切る。
@@ -76,8 +93,9 @@ func (b *Bot) backfill() {
 		b.log.Error("list channels", "err", err)
 		return
 	}
+	lastSeen := b.agent.LastSeen()
 	for _, ch := range chans {
-		if err := b.backfillChannel(ch); err != nil {
+		if err := b.backfillChannel(ch, lastSeen); err != nil {
 			b.log.Debug("backfill", "channel", ch.Name, "err", err)
 		}
 	}
@@ -87,8 +105,16 @@ func (b *Bot) backfill() {
 // maxBackfillPages は1チャンネルで遡るページ数（100件ずつ）。長く止まっていたときは新しい側だけを取り込む。
 const maxBackfillPages = 5
 
-func (b *Bot) backfillChannel(ch *discordgo.Channel) error {
+// backfillChannel は ch のカーソルから取り込む。lastSeen はどこかのチャンネルで最後に取り込んだ発言の ID。
+func (b *Bot) backfillChannel(ch *discordgo.Channel, lastSeen string) error {
 	after := b.agent.Cursor(ch.ID)
+	if after == "" && lastSeen != "" {
+		// 止まっていた間に見えるようになったチャンネル・スレッドは、最後に見た時点（作られたのが後ならそこ）から取り込む。
+		after = lastSeen
+		if agent.SnowflakeLess(after, ch.ID) {
+			after = ch.ID
+		}
+	}
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
 			// 初回は遡らない。最新の発言にカーソルを合わせ、起動後の発言から見る。
@@ -174,11 +200,11 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 		if m.Author.ID != b.cfg.OwnerID {
 			return
 		}
-		go func() {
-			if err := b.agent.Converse(b.ctx, m.ID, m.Content); err != nil {
-				b.log.Error("converse", "err", err)
-			}
-		}()
+		select {
+		case b.dms <- m.Message:
+		default:
+			b.log.Warn("too many queued DMs; dropped", "id", m.ID)
+		}
 		return
 	}
 	if m.GuildID != b.cfg.GuildID {

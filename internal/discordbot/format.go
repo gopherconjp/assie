@@ -1,0 +1,127 @@
+package discordbot
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/bwmarrin/discordgo"
+
+	"github.com/gopherconjp/discord-agent/internal/agent"
+	"github.com/gopherconjp/discord-agent/internal/store"
+)
+
+var kindLabel = map[store.Kind]string{
+	store.KindTask:   "やること",
+	store.KindDecide: "決めること",
+	store.KindInfo:   "お知らせ",
+}
+
+var statusColor = map[store.Status]int{
+	store.StatusOpen:     0xF0B232,
+	store.StatusRunning:  0x5865F2,
+	store.StatusDone:     0x23A55A,
+	store.StatusRejected: 0x80848E,
+	store.StatusFailed:   0xF23F43,
+}
+
+func itemEmbed(it store.Item) *discordgo.MessageEmbed {
+	e := &discordgo.MessageEmbed{
+		Title:       truncate(fmt.Sprintf("#%d %s", it.ID, it.Title), 256),
+		Description: truncate(it.Detail, 4000),
+		Color:       statusColor[it.Status],
+		Footer:      &discordgo.MessageEmbedFooter{Text: kindLabel[it.Kind] + " ・ " + agent.StatusLabel(it.Status)},
+	}
+	if it.Action != "" {
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: truncate(it.Action, 1024)})
+	}
+	if len(it.Links) > 0 {
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "根拠", Value: truncate(strings.Join(it.Links, "\n"), 1024)})
+	}
+	if it.Result != "" {
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: truncate(it.Result, 1024)})
+	}
+	return e
+}
+
+func button(id int, act agent.Action, label string, style discordgo.ButtonStyle) discordgo.Button {
+	return discordgo.Button{CustomID: customID(id, act), Label: label, Style: style}
+}
+
+// itemComponents は項目の状態に応じたボタンを返す。閉じた項目にはボタンを付けない。
+func itemComponents(it store.Item) []discordgo.MessageComponent {
+	var btns []discordgo.MessageComponent
+	switch {
+	case it.Status == store.StatusFailed:
+		btns = []discordgo.MessageComponent{
+			button(it.ID, agent.ActionApprove, "もう一度", discordgo.PrimaryButton),
+			button(it.ID, agent.ActionReject, "しない", discordgo.SecondaryButton),
+		}
+	case it.Status != store.StatusOpen:
+		return []discordgo.MessageComponent{}
+	case it.Kind == store.KindInfo:
+		btns = []discordgo.MessageComponent{
+			button(it.ID, agent.ActionAck, "既読", discordgo.PrimaryButton),
+			button(it.ID, agent.ActionDismiss, "不要", discordgo.SecondaryButton),
+		}
+	default:
+		btns = []discordgo.MessageComponent{
+			button(it.ID, agent.ActionApprove, "する", discordgo.SuccessButton),
+			button(it.ID, agent.ActionReject, "しない", discordgo.DangerButton),
+		}
+	}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
+}
+
+// SplitMessage は text を n 文字以下に分ける。なるべく改行で切る。
+func SplitMessage(text string, n int) []string {
+	r := []rune(text)
+	if len(r) == 0 {
+		return nil
+	}
+	var out []string
+	for len(r) > n {
+		cut := n
+		for i := n; i > n/2; i-- {
+			if r[i-1] == '\n' {
+				cut = i
+				break
+			}
+		}
+		out = append(out, string(r[:cut]))
+		r = r[cut:]
+	}
+	return append(out, string(r))
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
+func displayName(m *discordgo.Message) string {
+	if m.Member != nil && m.Member.Nick != "" {
+		return m.Member.Nick
+	}
+	if m.Author.GlobalName != "" {
+		return m.Author.GlobalName
+	}
+	return m.Author.Username
+}
+
+// messageText は本文に、添付と埋め込みの名前を足す（本文が空の発言も中身が分かるように）。
+func messageText(m *discordgo.Message) string {
+	var b strings.Builder
+	b.WriteString(m.Content)
+	for _, at := range m.Attachments {
+		fmt.Fprintf(&b, "\n[添付: %s]", at.Filename)
+	}
+	for _, e := range m.Embeds {
+		if e.Title != "" || e.Description != "" {
+			fmt.Fprintf(&b, "\n[埋め込み: %s %s]", e.Title, truncate(e.Description, 300))
+		}
+	}
+	return b.String()
+}

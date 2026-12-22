@@ -1,0 +1,102 @@
+# discord-agent
+
+**Discord を見張り、あなたがやること・決めることだけを DM のボードに集める常駐エージェント**（Go）。
+
+[wickie-agent](https://github.com/3-shake/claude-code-plugins/tree/main/plugins/wickie-installer/wickie-agent)（Slack 用の Claude Code プラグイン）と同じ形を Discord 用に作り直したものです。
+
+| 人間がやること | エージェントがやること |
+| --- | --- |
+| DM に届く項目をボタンで答える（する／しない／既読／不要） | Discord を見張る・Issue と見比べる・承認された作業を実行する |
+| DM で頼む | 調べる・書く・直す・定期の見回り |
+
+## しくみ
+
+```mermaid
+flowchart LR
+  D[Discord の<br/>チャンネル・スレッド] -->|gateway| I[(未処理の通知<br/>state.json)]
+  I --> R[読み手 haiku<br/>道具なし]
+  R -->|要旨と案だけ| F[内省役 sonnet<br/>道具なし]
+  C[材料コマンド<br/>gh project item-list] --> F
+  F --> B[ボード = オーナーへの DM<br/>ボタン付き]
+  B -->|する| A[本体 opus<br/>claude -p・workdir]
+  H((オーナー)) -->|DM| A
+  A -->|結果| B
+```
+
+- 発言の本文を読むのは**読み手だけ**。道具・MCP・設定を持たない `claude -p` で動く。
+- 内省役が受け取るのは読み手の要旨だけで、こちらも道具を持たない。ボードへの反映はプログラムが行う。
+- 外へ手を動かすのは、オーナーが「する」を押した項目と、オーナーの DM での依頼・ルーティンだけ（本体の道具は `allowed_tools` で絞る）。
+- 「しない」の理由・「不要」は `notes.md`（知見メモ）に残り、次から読み手と内省役の判断材料になる。本体も会話の中でこのメモを書き直せる。
+- 発言は 15 秒静かになったら（続いていても 5 分たったら）まとめて消化する。止まっていた間の発言は、起動時にチャンネルごとのカーソルから取り込む。
+
+## 入れ方
+
+必要なもの: Go 1.27 以上（`mise install`）、Claude Code（`claude` が PATH にあり、ログイン済み）、`gh`（材料コマンドと本体が使う）。
+
+### 1. Discord の bot を用意する
+
+1. [Developer Portal](https://discord.com/developers/applications) でアプリを作り、Bot のトークンを控える。
+2. **Bot → Privileged Gateway Intents → Message Content Intent を ON**（OFF だと本文が空で届く）。
+3. OAuth2 → URL Generator で scope `bot`、権限 `View Channels`・`Read Message History` を選び、サーバーに招待する。bot はチャンネルには書き込まない（書くのはオーナーへの DM だけ）。
+4. 読ませたいチャンネル（非公開チャンネル含む）で、bot のロールに閲覧権限を付ける。
+5. オーナーが bot と同じサーバーにいて、サーバーのメンバーからの DM を受け取れる設定にする。
+
+### 2. 設定して動かす
+
+```sh
+go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest
+mkdir -p ~/.config/discord-agent
+cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
+printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env
+set -a; . ~/.config/discord-agent/env; discord-agent
+```
+
+常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。
+
+## 使い方
+
+| いつ | やること |
+| --- | --- |
+| 項目が届いたら | 「する」で本体が実行して結果を返信、「しない」で理由（任意）を残す。お知らせは「既読」「不要」 |
+| 頼みたいとき | bot に DM する。👀 が付いたら受け取り済みで、終わったら返事が来る |
+| 一覧を見たい | `!board`（開いている項目）・`!reflect`（今すぐ消化）・`!reset`（会話をやり直す）・`!help` |
+
+ボタンはオーナー（`owner_id`）だけが押せます。実行に失敗した項目には「もう一度」が出ます。
+
+## 設定
+
+[config.example.yaml](config.example.yaml) に全項目と説明があります。主なものは次のとおりです。
+
+| 項目 | 中身 |
+| --- | --- |
+| `purpose` | 拾うものの基準。読み手と内省役に渡る |
+| `context_commands` | 内省役に渡す材料（読み取りだけのコマンド。Issue の一覧など）。すでに扱っている話を上げないために使う |
+| `routines` | `every`（5 分以上）か `at`（`HH:MM`、`days` で曜日）で本体に届ける指示。報告がなければ DM は来ない |
+| `claude.allowed_tools` | 本体に許す道具。`claude -p` では、ここと settings.json で許していない道具は拒否される |
+
+## データの置き場所
+
+`state_dir`（既定 `~/.local/state/discord-agent`）。
+
+| ファイル | 中身 |
+| --- | --- |
+| `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID |
+| `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
+| `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |
+
+## 開発
+
+```sh
+mise run test   # go test -race ./...
+mise run lint   # golangci-lint run
+mise run fmt
+mise run e2e    # 本物の claude で読み手と内省役を通す（利用枠を使う）
+```
+
+| パッケージ | 役目 |
+| --- | --- |
+| `internal/agent` | 通知の消化・ボード・会話・ルーティン（Discord とモデルはインターフェース越し） |
+| `internal/discordbot` | gateway・取り込み・DM のボタンとモーダル |
+| `internal/claude` | `claude -p --output-format json` の呼び出し |
+| `internal/store` | `state.json` の読み書き |
+| `internal/schedule` | ルーティンの時刻判定 |

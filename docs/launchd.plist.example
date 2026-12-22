@@ -12,6 +12,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/Users/USER/go/bin/discord-agent</string>
+    <string>daemon</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>

@@ -125,7 +125,7 @@ func (c *Config) ApplyDefaults() {
 		c.Reflect.MaxWait = 5 * time.Minute
 	}
 	if c.StateDir == "" {
-		c.StateDir = "~/.local/state/discord-agent"
+		c.StateDir = defaultStateDir
 	}
 	c.StateDir = expandHome(c.StateDir)
 	c.Claude.Workdir = expandHome(c.Claude.Workdir)
@@ -192,6 +192,21 @@ func LoadRoutines(path string) ([]Routine, error) {
 	}
 	return rs, nil
 }
+
+const (
+	StateDirEnv     = "DISCORD_AGENT_STATE_DIR"
+	defaultStateDir = "~/.local/state/discord-agent"
+)
+
+func client() *Config {
+	dir := os.Getenv(StateDirEnv)
+	if dir == "" {
+		dir = expandHome(defaultStateDir)
+	}
+	return &Config{StateDir: dir}
+}
+
+func ClientFetchSocket() string { return client().FetchSocket() }
 
 func (c *Config) FetchSocket() string {
 	return filepath.Join(c.StateDir, "fetch.sock")

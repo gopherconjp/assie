@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -20,14 +19,9 @@ import (
 )
 
 func main() {
-	var err error
-	switch {
-	case len(os.Args) > 1 && os.Args[1] == "fetch":
-		err = runFetch(os.Args[2:])
-	case len(os.Args) > 1 && os.Args[1] == "permission-mcp":
-		err = runPermissionMCP(os.Args[2:])
-	default:
-		err = run(os.Args[1:])
+	c, args, err := resolve(os.Args[1:])
+	if err == nil {
+		err = c.run(args)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -47,20 +41,20 @@ func takeToken(name string) (string, error) {
 }
 
 func runFetch(args []string) error {
-	fs := flag.NewFlagSet("fetch", flag.ExitOnError)
-	path := fs.String("socket", "", "常駐プロセスの fetch の socket")
+	fs := newFlags("fetch")
+	path := fs.String("socket", config.ClientFetchSocket(), "常駐プロセスの fetch の socket")
 	limit := fs.Int("limit", 30, "読む件数（100 まで）")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("usage: discord-agent fetch -socket PATH [-limit N] <発言のリンク|チャンネル ID>")
+		return errors.New("発言のリンクかチャンネル ID を 1 つ渡してください（使い方: discord-agent fetch --help）")
 	}
 	return discordbot.Fetch(context.Background(), *path, fs.Arg(0), *limit, os.Stdout)
 }
 
 func runPermissionMCP(args []string) error {
-	fs := flag.NewFlagSet("permission-mcp", flag.ExitOnError)
+	fs := newFlags("permission-mcp")
 	socket := fs.String("socket", "", "常駐プロセスの権限の確認の socket")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -68,12 +62,19 @@ func runPermissionMCP(args []string) error {
 	return permission.ServeMCP(context.Background(), os.Stdin, os.Stdout, *socket)
 }
 
-func run(args []string) error {
-	fs := flag.NewFlagSet("discord-agent", flag.ExitOnError)
+func runDaemon(args []string) error { return daemon(args, false) }
+
+func runLegacyDaemon(args []string) error { return daemon(args, true) }
+
+func daemon(args []string, legacy bool) error {
+	fs := newFlags("daemon")
 	path := fs.String("config", defaultConfigPath(), "設定ファイル")
 	debug := fs.Bool("debug", false, "詳しいログを出す")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("余分な引数です: %q", fs.Args())
 	}
 
 	level := slog.LevelInfo
@@ -81,6 +82,9 @@ func run(args []string) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	if legacy {
+		log.Warn("コマンドなしの起動は今後やめる予定です。launchd の plist などの起動を `discord-agent daemon` に変えてください")
+	}
 
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(*path), "env")); err != nil {
 		return err
@@ -92,6 +96,9 @@ func run(args []string) error {
 	token, err := takeToken(cfg.Discord.TokenEnv)
 	if err != nil {
 		return err
+	}
+	if err := os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
+		return fmt.Errorf("set %s: %w", config.StateDirEnv, err)
 	}
 	st, err := store.Open(cfg.StateDir)
 	if err != nil {

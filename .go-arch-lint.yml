@@ -1,5 +1,7 @@
 version: 3
 workdir: .
+exclude:
+  - tools
 allow:
   depOnAnyVendor: false
   deepScan: false
@@ -9,7 +11,6 @@ components:
   claude: { in: internal/claude }
   config: { in: internal/config }
   discordbot: { in: internal/discordbot }
-  nocomment: { in: internal/nocomment }
   permission: { in: internal/permission }
   schedule: { in: internal/schedule }
   store: { in: internal/store }

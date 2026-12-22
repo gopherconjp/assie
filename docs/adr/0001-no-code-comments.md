@@ -10,7 +10,7 @@
 
 - Go のコードにコメントを書かない。例外は `//go:` で始まる指示（`//go:embed` など）と `//nolint` だけ。
 - 何をするかは名前とテストで表す。なぜそうしたかは `docs/adr/` に1判断1ファイルで書く。
-- `internal/nocomment` のテストが、モジュール内の全 `.go` ファイルにコメントがないことを確かめる。`mise run lint` から動く。
+- golangci-lint の module plugin `nocomment`（`tools/nocomment`、別モジュール）がコメントを見つける。`mise run lint` が `.custom-gcl.yml` から `bin/golangci-lint-custom` をビルドして動かす。
 
 ## 結果
 

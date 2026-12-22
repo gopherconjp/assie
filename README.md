@@ -101,7 +101,7 @@ set -a; . ~/.config/discord-agent/env; discord-agent
 
 ```sh
 mise run test   # go test -race ./...
-mise run lint   # golangci-lint run・go-arch-lint check・コメントの検査・go fix -diff
+mise run lint   # nocomment 入りの golangci-lint・go-arch-lint check・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
 mise run e2e    # 本物の claude で読み手・内省役・権限の確認を通す（利用枠を使う）
 ```

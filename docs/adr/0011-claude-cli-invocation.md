@@ -14,7 +14,7 @@
 - 本体は既定の system prompt を残し、`--append-system-prompt` で環境の説明と行動原則を足す。行動原則は `state_dir/principles.md` があればそれを、なければ同梱のものを使う。
 - 本体の会話は session ID で続ける（`--resume`）。会話は DM とチャンネルごとに持つ。読み手と内省役は会話を残さない（`--no-session-persistence`）。
 - context の使用量は、最後の API 呼び出しの入力トークン（キャッシュを含む）を、いちばん大きい context window で割って求める。
-- テストでは `claude.Runner` を偽物に差し替える。本物の claude を使う E2E は `DISCORD_AGENT_E2E=1` のときだけ動く。
+- テストでは `claude.Runner` を mimic のモックに差し替える。本物の claude を使う E2E は `DISCORD_AGENT_E2E=1`、読み手と内省役の評価は `mise run eval` で別に動かす（0015）。
 
 ## 結果
 

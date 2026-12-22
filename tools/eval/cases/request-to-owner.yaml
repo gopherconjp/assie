@@ -1,0 +1,5 @@
+where: "#sponsor"
+messages: |
+  Takuto Nagami: Laravel 側に旅費支援の申請フォームを共有しておいてもらえる？追加で聞きたい項目があるか確認したい
+expect: |
+  旅費支援の申請フォームを Laravel 側に共有する依頼として、ボードに項目が1つ以上載る。

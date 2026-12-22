@@ -481,6 +481,18 @@ func (b *Bot) Ack(_ context.Context, channelID, messageID string) error {
 	return b.s.MessageReactionAdd(b.to(channelID), messageID, "👀")
 }
 
+func (b *Bot) Before(_ context.Context, channelID, messageID string, limit int) ([]store.Event, error) {
+	ch, err := b.channel(channelID)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := b.s.ChannelMessages(ch.ID, limit, messageID, "", "")
+	if err != nil {
+		return nil, fmt.Errorf("messages before %s: %w", messageID, err)
+	}
+	return b.events(msgs, ch, b.parentName(ch)), nil
+}
+
 func (b *Bot) to(channelID string) string {
 	if channelID == "" {
 		return b.dm

@@ -103,7 +103,9 @@ discord-agent   # 設定ファイルと同じディレクトリの env も読む
 mise run test   # go test -race ./...
 mise run lint   # nocomment 入りの golangci-lint・go-arch-lint check・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
-mise run e2e    # 本物の claude で読み手・内省役・権限の確認を通す（利用枠を使う）
+mise run e2e    # 本物の claude で権限の確認を通す（利用枠を使う）
+mise run eval   # tools/eval/cases/*.yaml の場面で読み手・内省役を動かし、LLM が期待どおりか採点する（利用枠を使う）
+mise run generate  # mimic でモックを作り直す
 ```
 
 | パッケージ | 役目 |

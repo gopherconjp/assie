@@ -17,5 +17,7 @@
 | [0011](0011-claude-cli-invocation.md) | claude CLI の呼び方 |
 | [0012](0012-discord-io.md) | Discord とのやりとりの細部 |
 | [0013](0013-package-dependencies.md) | パッケージの依存の向きを go-arch-lint で固定する |
+| [0014](0014-reader-context-and-recall.md) | 読み手に直前の発言を渡し、拾う側に寄せる |
+| [0015](0015-llm-eval.md) | 読み手と内省役の評価を、ケースのファイルと採点役で回す |
 
 書き方: 状況・判断・結果の3節。判断を変えたら、元の ADR の状態を「置き換え: NNNN」にして新しい番号で書く。

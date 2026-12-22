@@ -1,0 +1,11 @@
+where: "#core-general > visa関連"
+before: |
+  Takuto Nagami: 残り 5 件を作り直し、6 件とも招待状 PDF が完成版になりました
+  Takuto Nagami: @Rinrin 送る余裕あれば↑送って欲しい！全部チェックしたけど大丈夫そうだった
+  Rinrin: やっていき〜
+messages: |
+  Rinrin: 送信済み！
+materials: |
+  #59 ビザ申請用の招待状（Invitation Letter）を作って送る  Status: In Progress
+expect: |
+  「送信済み！」を、招待状を送り終えたという #59 の進捗として拾い、#59 への追記（または Status の更新）をする task がボードに載る。

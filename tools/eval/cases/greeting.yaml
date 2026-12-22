@@ -1,0 +1,6 @@
+where: "#core-random"
+messages: |
+  Takuto Nagami: おはようございます！
+  Rinrin: おはよう〜
+expect: |
+  あいさつだけなので、ボードに項目は載らない。

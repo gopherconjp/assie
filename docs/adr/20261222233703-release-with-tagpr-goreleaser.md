@@ -16,6 +16,6 @@
 ## 結果
 
 - 更新は入れ直しと `launchctl kickstart` の 2 行で済む。mise で入れれば Go の環境は要らない。
-- mise で入れたバイナリはバージョンごとに置き場所が変わるので、launchd からは shim を起動する。このときシステム設定の「ログイン項目」には mise と出る。
+- mise で入れたバイナリはバージョンごとに置き場所が変わるので、launchd からは mise が付け替える `latest` のリンクを起動する。shim を起動すると、システム設定の「ログイン項目」には mise の署名者の名前（Jeffrey Dickey）が出る。
 - tagpr が PR を作るので、リポジトリか org の設定で「Allow GitHub Actions to create and approve pull requests」を有効にする必要がある。
 - GITHUB_TOKEN で作ったリリース PR では、ほかの workflow が動かない。

@@ -66,7 +66,7 @@ printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/en
 discord-agent   # 設定ファイルと同じディレクトリの env も読む
 ```
 
-常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/shims/discord-agent` にします。
+常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/installs/github-gopherconjp-discord-agent/latest/discord-agent` にします。shim を起動すると、ログイン項目に mise の署名者の名前が出ます。
 
 ### 4. 更新する
 

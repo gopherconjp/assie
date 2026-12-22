@@ -16,6 +16,7 @@ type ChatMock struct {
 	BeforeFunc     func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
 	PostItemFunc   func(ctx context.Context, it store.Item) (string, error)
 	SendFunc       func(ctx context.Context, channelID string, replyTo string, text string) error
+	TypingFunc     func(ctx context.Context, channelID string) error
 	UpdateItemFunc func(ctx context.Context, it store.Item) error
 
 	mu              sync.Mutex
@@ -23,6 +24,7 @@ type ChatMock struct {
 	callsBefore     []ChatMockBeforeCall
 	callsPostItem   []ChatMockPostItemCall
 	callsSend       []ChatMockSendCall
+	callsTyping     []ChatMockTypingCall
 	callsUpdateItem []ChatMockUpdateItemCall
 }
 
@@ -130,6 +132,32 @@ func (mock *ChatMock) Send(ctx context.Context, channelID string, replyTo string
 func (mock *ChatMock) SendCalls() []ChatMockSendCall {
 	mock.mu.Lock()
 	calls := append([]ChatMockSendCall(nil), mock.callsSend...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// ChatMockTypingCall is one call of Chat.Typing.
+type ChatMockTypingCall = struct {
+	Ctx       context.Context
+	ChannelID string
+}
+
+func (mock *ChatMock) Typing(ctx context.Context, channelID string) error {
+	if mock.TypingFunc == nil {
+		panic("mimic: ChatMock.Typing called, but TypingFunc is nil")
+	}
+	callInfo := ChatMockTypingCall{Ctx: ctx, ChannelID: channelID}
+	mock.mu.Lock()
+	mock.callsTyping = append(mock.callsTyping, callInfo)
+	mock.mu.Unlock()
+	return mock.TypingFunc(ctx, channelID)
+}
+
+// TypingCalls returns the calls made to Typing so far.
+func (mock *ChatMock) TypingCalls() []ChatMockTypingCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockTypingCall(nil), mock.callsTyping...)
 	mock.mu.Unlock()
 
 	return calls

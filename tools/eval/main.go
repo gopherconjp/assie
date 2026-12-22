@@ -283,6 +283,7 @@ func (chat) PostItem(context.Context, store.Item) (string, error) { return "boar
 func (chat) UpdateItem(context.Context, store.Item) error         { return nil }
 func (chat) Send(context.Context, string, string, string) error   { return nil }
 func (chat) Ack(context.Context, string, string) error            { return nil }
+func (chat) Typing(context.Context, string) error                 { return nil }
 func (c chat) Before(context.Context, string, string, int) ([]store.Event, error) {
 	return c.before, nil
 }

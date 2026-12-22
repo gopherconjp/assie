@@ -26,6 +26,7 @@ type Chat interface {
 	UpdateItem(ctx context.Context, it store.Item) error
 	Send(ctx context.Context, channelID, replyTo, text string) error
 	Ack(ctx context.Context, channelID, messageID string) error
+	Typing(ctx context.Context, channelID string) error
 	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 

@@ -481,6 +481,10 @@ func (b *Bot) Ack(_ context.Context, channelID, messageID string) error {
 	return b.s.MessageReactionAdd(b.to(channelID), messageID, "👀")
 }
 
+func (b *Bot) Typing(ctx context.Context, channelID string) error {
+	return b.s.ChannelTyping(b.to(channelID), discordgo.WithContext(ctx))
+}
+
 func (b *Bot) Before(_ context.Context, channelID, messageID string, limit int) ([]store.Event, error) {
 	ch, err := b.channel(channelID)
 	if err != nil {

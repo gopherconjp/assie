@@ -52,6 +52,16 @@ func runFetch(args []string) error {
 	return discordbot.Fetch(context.Background(), config.ForClient().FetchSocket(), fs.Arg(0), *limit, os.Stdout)
 }
 
+func runQuery(name string) func([]string) error {
+	return func(args []string) error {
+		fs := newFlags(name)
+		if err := parseNoArgs(fs, args); err != nil {
+			return err
+		}
+		return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: name}, os.Stdout)
+	}
+}
+
 func runPermissionMCP(args []string) error {
 	fs := newFlags("permission-mcp")
 	socket := fs.String("socket", "", "常駐プロセスの権限の確認の socket")
@@ -108,6 +118,11 @@ func runDaemon(args []string) error {
 	go func() {
 		if err := bot.ServeFetch(ctx, cfg.FetchSocket()); err != nil {
 			log.Error("fetch socket", "err", err)
+		}
+	}()
+	go func() {
+		if err := a.ServeQueries(ctx, cfg.QuerySocket()); err != nil {
+			log.Error("query socket", "err", err)
 		}
 	}()
 	if *cfg.Claude.AskPermission {

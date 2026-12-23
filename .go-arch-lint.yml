@@ -25,7 +25,7 @@ deps:
     mayDependOn: [agent, config, permission, socket, store]
     canUse: [discordgo]
   agent:
-    mayDependOn: [claude, config, permission, schedule, store]
+    mayDependOn: [claude, config, permission, schedule, socket, store]
   config:
     canUse: [yaml]
   permission:

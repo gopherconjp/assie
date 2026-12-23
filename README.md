@@ -62,7 +62,7 @@ printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/en
 discord-agent daemon   # 設定ファイルと同じディレクトリの env も読む
 ```
 
-常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/shims/discord-agent` にします。
+常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/installs/github-gopherconjp-discord-agent/latest/discord-agent` にします。shim を起動すると、本体が打つコマンドのパスに版が入り、`allowed_tools` の許可が更新のたびに外れます。
 
 ### 4. 更新する
 
@@ -83,6 +83,16 @@ v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動してい�
 | --- | --- |
 | `discord-agent daemon` | 常駐して Discord を見張る。`-config` で設定ファイル、`-debug` で詳しいログ |
 | `discord-agent fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
+| `discord-agent routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
+| `discord-agent status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |
+
+本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
+
+```yaml
+    - Bash(/Users/you/go/bin/discord-agent --help)
+    - Bash(/Users/you/go/bin/discord-agent routines)
+    - Bash(/Users/you/go/bin/discord-agent status)
+```
 
 ## 使い方
 
@@ -120,6 +130,7 @@ v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動してい�
 | --- | --- |
 | `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
 | `fetch.sock` | 本体が Discord を読む `discord-agent fetch` の問い合わせを受ける unix socket |
+| `query.sock` | `discord-agent routines`・`status` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `discord-agent permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

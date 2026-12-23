@@ -65,6 +65,7 @@ type Agent struct {
 	convMu         sync.Mutex
 	conv           map[string][]Msg
 	self           string
+	startedAt      time.Time
 	syncMu         sync.Mutex
 
 	pendMu  sync.Mutex
@@ -84,6 +85,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		chat:           chat,
 		log:            log,
 		now:            time.Now,
+		startedAt:      time.Now(),
 		notesPath:      filepath.Join(cfg.StateDir, "notes.md"),
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
@@ -705,21 +707,17 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
-	fetch := a.fetchCommand()
 	allowed, mode := a.permissions()
 	req := claude.Request{
 		Model:           a.cfg.Claude.AgentModel,
-		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), fetch),
+		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), a.self),
 		Prompt:          prompt,
-		AllowedTools:    allowed,
+		AllowedTools:    a.agentTools(allowed),
 		PermissionMode:  mode,
 		Resume:          resume,
 		Persist:         true,
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.secretRules(),
-	}
-	if fetch != "" {
-		req.AllowedTools = append(slices.Clone(req.AllowedTools), "Bash("+fetch+" *)")
 	}
 	if *a.cfg.Claude.AskPermission && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket())
@@ -751,11 +749,11 @@ func (a *Agent) secretRules() []string {
 	return []string{"Read(" + dir + ")", "Edit(" + dir + ")"}
 }
 
-func (a *Agent) fetchCommand() string {
+func (a *Agent) agentTools(allowed []string) []string {
 	if a.self == "" {
-		return ""
+		return allowed
 	}
-	return a.self + " fetch"
+	return append(slices.Clone(allowed), "Bash("+a.self+" fetch *)")
 }
 
 func (a *Agent) boardSummary() string {
@@ -793,7 +791,11 @@ func StatusLabel(s store.Status) string {
 
 func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
-	for _, r := range a.routines() {
+	rs, skipped := a.routines()
+	for _, err := range skipped {
+		a.log.Warn("routines file", "err", err)
+	}
+	for _, r := range rs {
 		var last time.Time
 		a.st.View(func(s store.State) { last = s.RoutineLast[r.Name] })
 		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
@@ -803,29 +805,37 @@ func (a *Agent) runRoutines(ctx context.Context) {
 			a.log.Error("routine", "name", r.Name, "err", err)
 			continue
 		}
-		a.runRoutine(ctx, r)
+		a.runRoutine(ctx, r.Routine)
 	}
 }
 
-func (a *Agent) routines() []config.Routine {
-	rs := slices.Clone(a.cfg.Routines)
+type registered struct {
+	config.Routine
+	source string
+}
+
+func (a *Agent) routines() ([]registered, []error) {
+	rs := make([]registered, len(a.cfg.Routines))
+	for i, r := range a.cfg.Routines {
+		rs[i] = registered{Routine: r, source: "config.yaml"}
+	}
 	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
 	if err != nil {
-		a.log.Warn("routines file", "err", err)
-		return rs
+		return rs, []error{err}
 	}
+	var skipped []error
 	for _, r := range extra {
 		if err := r.Validate(); err != nil {
-			a.log.Warn("routines file", "err", err)
+			skipped = append(skipped, err)
 			continue
 		}
-		if slices.ContainsFunc(rs, func(c config.Routine) bool { return c.Name == r.Name }) {
-			a.log.Warn("routines file: duplicate name", "name", r.Name)
+		if slices.ContainsFunc(rs, func(c registered) bool { return c.Name == r.Name }) {
+			skipped = append(skipped, fmt.Errorf("routine %q: duplicate name", r.Name))
 			continue
 		}
-		rs = append(rs, r)
+		rs = append(rs, registered{Routine: r, source: "routines.yaml"})
 	}
-	return rs
+	return rs, skipped
 }
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {

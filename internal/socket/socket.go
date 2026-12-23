@@ -3,7 +3,9 @@ package socket
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -56,4 +58,37 @@ func Call[Req, Res any](ctx context.Context, path string, req Req) (Res, error) 
 		return res, fmt.Errorf("receive: %w", err)
 	}
 	return res, nil
+}
+
+type textReply struct {
+	Output string `json:"output,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+func ServeText[Req any](ctx context.Context, path string, answer func(context.Context, Req) (string, error), log *slog.Logger) error {
+	return Serve(ctx, path, func(conn net.Conn) error {
+		var req Req
+		if err := json.NewDecoder(conn).Decode(&req); err != nil {
+			return fmt.Errorf("decode: %w", err)
+		}
+		var res textReply
+		if out, err := answer(ctx, req); err != nil {
+			res.Error = err.Error()
+		} else {
+			res.Output = out
+		}
+		return json.NewEncoder(conn).Encode(res)
+	}, log)
+}
+
+func CallText[Req any](ctx context.Context, path string, req Req, w io.Writer) error {
+	res, err := Call[Req, textReply](ctx, path, req)
+	if err != nil {
+		return fmt.Errorf("常駐プロセスに頼めません: %w", err)
+	}
+	if res.Error != "" {
+		return errors.New(res.Error)
+	}
+	_, err = fmt.Fprintln(w, res.Output)
+	return err
 }

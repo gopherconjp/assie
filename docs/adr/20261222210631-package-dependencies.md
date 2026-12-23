@@ -12,9 +12,9 @@
 - 許す依存は次のとおり。標準ライブラリはどこからでも使える。
   - `cmd/discord-agent` → agent・claude・config・discordbot・permission・store
   - `discordbot` → agent・config・permission・socket・store、外部は discordgo だけ
-  - `agent` → claude・config・permission・schedule・store
+  - `agent` → claude・config・permission・schedule・socket・store
   - `config` → 外部は yaml.v3 だけ
-  - `permission` → socket（常駐プロセスの unix socket の開き方と呼び方を、fetch と共有する）
+  - `permission` → socket（常駐プロセスの unix socket の開き方と呼び方を、fetch・agent への問い合わせと共有する）
   - `claude`・`schedule`・`socket`・`store` → 内部のパッケージに依存しない
 - Discord（discordgo）を知るのは discordbot だけ。agent は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Listen` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -153,7 +154,7 @@ func (a *Agent) status() statusView {
 	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
 	mode, modeSwitched := a.effective(settingMode, mode)
 	return statusView{
-		Version:         version(),
+		Version:         Version(),
 		StartedAt:       localSecond(a.startedAt),
 		AgentModel:      model,
 		ModelSwitched:   modelSwitched,
@@ -175,6 +176,8 @@ func contextCommandNames(cs []config.ContextCommand) []string {
 
 const queryPrecision = time.Second
 
+const unknownVersion = "unknown"
+
 func localSecond(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
@@ -182,9 +185,13 @@ func localSecond(t time.Time) time.Time {
 	return t.Local().Truncate(queryPrecision)
 }
 
-func version() string {
+func Version() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
-		return info.Main.Version
+		return buildVersion(info)
 	}
-	return "unknown"
+	return unknownVersion
+}
+
+func buildVersion(info *debug.BuildInfo) string {
+	return cmp.Or(info.Main.Version, unknownVersion)
 }

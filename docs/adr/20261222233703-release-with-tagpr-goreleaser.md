@@ -9,7 +9,7 @@
 ## 判断
 
 - main への push で tagpr がリリース PR を作る。リリース PR のマージでタグが付いたら、同じ job で GoReleaser が Release を作る。GITHUB_TOKEN で付けたタグは別の workflow を起動しないので、job を分けない。
-- バージョンはファイルに持たず、タグだけで決める（`versionFile = -`）。バイナリにバージョンを出す仕組みは、使う場面が出るまで持たない。
+- バージョンはファイルに持たず、タグだけで決める（`versionFile = -`）。バイナリの版は Go のビルド情報から出す（[20261223224625](20261223224625-version-from-build-info.md)）。
 - 配るのは darwin・arm64 だけ。cgo を使わないので ubuntu の runner でクロスコンパイルする。
 - 入れ方は `go install` と mise の github backend の 2 つにする。リポジトリは public なので、どちらも設定なしでタグのバージョンを入れられる。
 

@@ -885,11 +885,11 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	a.reportSkipped(ctx, skipped)
 	for _, r := range rs {
 		var last time.Time
-		a.st.View(func(s store.State) { last = s.RoutineLast[r.key] })
+		a.st.View(func(s store.State) { last = s.RoutineLast[r.Key()] })
 		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
 			continue
 		}
-		if err := a.st.Update(func(s *store.State) error { s.RoutineLast[r.key] = now; return nil }); err != nil {
+		if err := a.st.Update(func(s *store.State) error { s.RoutineLast[r.Key()] = now; return nil }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 			continue
 		}
@@ -927,12 +927,11 @@ func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
 	}
 }
 
-const skippedNotice = "書き方に誤りがあって動かしていないルーティンがあります。ほかのルーティンは動いています。直すと次の1分から動きます（config.yaml の分は再起動のあと）。"
+const skippedNotice = "書き方に誤りがあって動かしていないルーティンがあります。ほかのルーティンは動いています（routines.yaml を読めないときは、その中のものは全部止まります）。直すと次の1分から動きます（config.yaml の分は再起動のあと）。"
 
 type registered struct {
 	config.Routine
 	source string
-	key    string
 }
 
 func (a *Agent) routines() ([]registered, []error) {
@@ -944,12 +943,11 @@ func (a *Agent) routines() ([]registered, []error) {
 				skipped = append(skipped, fmt.Errorf("%s: %w", source, err))
 				continue
 			}
-			key := r.Key()
-			if slices.ContainsFunc(rs, func(c registered) bool { return c.key == key }) {
+			if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == r.Key() }) {
 				skipped = append(skipped, fmt.Errorf("%s: routine %q: duplicate name and schedule", source, r.Name))
 				continue
 			}
-			rs = append(rs, registered{Routine: r, source: source, key: key})
+			rs = append(rs, registered{Routine: r, source: source})
 		}
 	}
 	add(a.cfg.Routines, "config.yaml")

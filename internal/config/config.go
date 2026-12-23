@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,13 +72,19 @@ type Routine struct {
 	broken string
 }
 
+var lineRE = regexp.MustCompile(`^line \d+: `)
+
 func (r *Routine) UnmarshalYAML(n *yaml.Node) error {
 	type routine Routine
 	var decoded routine
 	if err := n.Decode(&decoded); err != nil {
 		decoded.broken = err.Error()
 		if te, ok := errors.AsType[*yaml.TypeError](err); ok {
-			decoded.broken = strings.Join(te.Errors, "; ")
+			reasons := make([]string, len(te.Errors))
+			for i, reason := range te.Errors {
+				reasons[i] = lineRE.ReplaceAllString(reason, "")
+			}
+			decoded.broken = strings.Join(reasons, "; ")
 		}
 	}
 	*r = Routine(decoded)

@@ -905,12 +905,15 @@ func TestSecondRoutineWithTheSameReasonIsTold(t *testing.T) {
 func TestMistypedRoutineValueDoesNotStopTheOthers(t *testing.T) {
 	llm := replies(claude.Result{Text: noReport}, nil)
 	a, _, chat := newAgent(t, llm)
-	writeFile(t, a.cfg.RoutinesPath(), "- {name: often, every: 30min, prompt: p1}\n- {name: mail, every: 1h, prompt: p2}\n")
+	yaml := "- {name: often, every: 30min, prompt: p1}\n- {name: mail, every: 1h, prompt: p2}\n"
+	writeFile(t, a.cfg.RoutinesPath(), yaml)
+	a.runRoutines(t.Context())
+	writeFile(t, a.cfg.RoutinesPath(), "\n"+yaml)
 	a.runRoutines(t.Context())
 	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "p2") {
 		t.Errorf("ran %q", got)
 	}
-	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "\n- routines.yaml: routine \"often\": line 1: cannot unmarshal !!str `30min`") {
+	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "\n- routines.yaml: routine \"often\": cannot unmarshal !!str `30min`") {
 		t.Errorf("sent=%q", got)
 	}
 }

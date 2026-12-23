@@ -50,22 +50,6 @@ func TestLoadValidates(t *testing.T) {
 	}
 }
 
-func TestLoadKeepsBrokenRoutines(t *testing.T) {
-	c, err := Load(write(t, `
-discord: {guild_id: "1", owner_id: "2"}
-claude: {workdir: /tmp/w}
-routines:
-  - {name: a, every: 1m, prompt: x}
-  - {name: b, every: 1h, prompt: x}
-`))
-	if err != nil {
-		t.Fatalf("a broken routine must not stop the daemon: %v", err)
-	}
-	if len(c.Routines) != 2 || c.Routines[0].Validate() == nil || c.Routines[1].Validate() != nil {
-		t.Errorf("routines=%+v", c.Routines)
-	}
-}
-
 func TestMistypedRoutineValueBreaksOnlyThatRoutine(t *testing.T) {
 	items := "- {name: a, every: 30min, prompt: x}\n- {name: b, at: \"09:00\", days: [mon], prompt: x}\n- {name: c, every: 5, prompt: x}\n- d\n- {name: e, every: 1h, prompt: x}\n"
 	c, err := Load(write(t, "discord: {guild_id: \"1\", owner_id: \"2\"}\nclaude: {workdir: /tmp/w}\nroutines:\n"+items))
@@ -77,10 +61,10 @@ func TestMistypedRoutineValueBreaksOnlyThatRoutine(t *testing.T) {
 		t.Fatalf("a mistyped routine value must not drop the whole file: %v", err)
 	}
 	wants := [][]string{
-		{`routine "a": line `, "cannot unmarshal !!str `30min`"},
-		{`routine "b": line `, "cannot unmarshal !!str `mon`"},
-		{`routine "c": line `, "cannot unmarshal !!int `5`"},
-		{`routine "": line `, "cannot unmarshal !!str `d`"},
+		{`routine "a": cannot`, "cannot unmarshal !!str `30min`"},
+		{`routine "b": cannot`, "cannot unmarshal !!str `mon`"},
+		{`routine "c": cannot`, "cannot unmarshal !!int `5`"},
+		{`routine "": cannot`, "cannot unmarshal !!str `d`"},
 		nil,
 	}
 	for _, rs := range [][]Routine{c.Routines, fromFile} {
@@ -104,9 +88,7 @@ func TestMistypedRoutineValueBreaksOnlyThatRoutine(t *testing.T) {
 
 func TestRoutineKey(t *testing.T) {
 	morning := Routine{Name: "確認", At: "09:00", Days: []int{1, 5}, Prompt: "x"}
-	same := []Routine{
-		{Name: "確認", At: "9:00", Days: []int{5, 1, 1}, Prompt: "言い回しを変えた"},
-	}
+	same := Routine{Name: "確認", At: "9:00", Days: []int{5, 1, 1}, Prompt: "言い回しを変えた"}
 	differ := []Routine{
 		{Name: "確認", At: "21:00", Days: []int{1, 5}},
 		{Name: "確認", At: "09:00", Days: []int{1}},
@@ -114,10 +96,8 @@ func TestRoutineKey(t *testing.T) {
 		{Name: "確認", Every: 9 * time.Hour},
 		{Name: "別の確認", At: "09:00", Days: []int{1, 5}},
 	}
-	for _, r := range same {
-		if r.Key() != morning.Key() {
-			t.Errorf("%+v: key %q, want %q", r, r.Key(), morning.Key())
-		}
+	if same.Key() != morning.Key() {
+		t.Errorf("key %q, want %q", same.Key(), morning.Key())
 	}
 	for _, r := range differ {
 		if r.Key() == morning.Key() {

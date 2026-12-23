@@ -73,8 +73,10 @@ func (c permissionID) String() string {
 
 func parsePermissionID(target, choice string) fmt.Stringer {
 	switch choice {
-	case permissionAllow, permissionDeny:
-		return permissionID{target, choice == permissionAllow}
+	case permissionAllow:
+		return permissionID{target, true}
+	case permissionDeny:
+		return permissionID{target, false}
 	}
 	return nil
 }

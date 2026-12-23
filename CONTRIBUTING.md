@@ -37,6 +37,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 | `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
 | `internal/store` | `state.json` の読み書き |
 | `internal/schedule` | ルーティンの時刻判定 |
+| `internal/clip` | 文字数で切る処理。`Fit` は印も含めて n 字に収め、`CutAndMark` は n 字で切ったあとに印を足す |
 
 依存の向きは `.go-arch-lint.yml` で固定している（[ADR 20261222210631](docs/adr/20261222210631-package-dependencies.md)）。
 

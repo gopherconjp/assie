@@ -57,6 +57,7 @@ func newRoot() *cobra.Command {
 		resendCommand(),
 		closeCommand(),
 		askCommand(),
+		versionCommand(),
 		permissionMCPCommand(),
 	)
 	return root
@@ -323,6 +324,18 @@ func askCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&list, "list", false, "答えを待っている質問を出す（読み取りだけ）")
 	cmd.Flags().BoolVar(&withdraw, "withdraw", false, "渡した番号の質問を取り下げる")
 	return cmd
+}
+
+func versionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "この実行ファイルの版を出す（常駐プロセスには尋ねない）",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), agent.Version())
+			return err
+		},
+	}
 }
 
 func permissionMCPCommand() *cobra.Command {

@@ -2,6 +2,8 @@ version: 3
 workdir: .
 exclude:
   - tools
+excludeFiles:
+  - ^.*/cmd/assie/daemon_test\.go$
 allow:
   depOnAnyVendor: false
   deepScan: false

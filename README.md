@@ -132,6 +132,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | ファイル | 中身 |
 | --- | --- |
 | `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
+| `daemon.lock` | 同じ `state_dir` で `assie daemon` を2つ動かさないためのロック。残っていても次の起動は妨げない |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
 | `query.sock` | `assie routines`・`status`・`board`・`close` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |

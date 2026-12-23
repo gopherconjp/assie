@@ -10,6 +10,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if url := os.Getenv(fakeDiscordEnv); url != "" {
+		runAgainstFakeDiscord(url)
+		return
+	}
 	os.Exit(runIsolated(m))
 }
 

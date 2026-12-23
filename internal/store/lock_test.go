@@ -1,0 +1,73 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"testing"
+)
+
+func TestLockUntilExit(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := LockUntilExit(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := LockUntilExit(dir); !errors.Is(err, ErrLocked) {
+		t.Errorf("second lock: %v", err)
+	}
+	if err := LockUntilExit(filepath.Join(t.TempDir(), "other")); err != nil {
+		t.Errorf("another state dir: %v", err)
+	}
+}
+
+func TestLockUntilExitReportsUnusableDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "daemon.lock"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := LockUntilExit(dir); err == nil || errors.Is(err, ErrLocked) {
+		t.Errorf("lock path is a directory: %v", err)
+	}
+	if err := LockUntilExit(filepath.Join(dir, "daemon.lock", "\x00")); err == nil {
+		t.Error("invalid state dir was accepted")
+	}
+}
+
+const inheritedLockEnv = "STORE_TEST_LOCK"
+
+func TestLockIsPrivateAndNotInherited(t *testing.T) {
+	if lock := os.Getenv(inheritedLockEnv); lock != "" {
+		failIfOpen(t, lock)
+		return
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := LockUntilExit(dir); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, "daemon.lock")
+	for path, want := range map[string]os.FileMode{dir: 0o700, lock: 0o600} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != want {
+			t.Errorf("mode of %s: %v, %v", path, info, err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestLockIsPrivateAndNotInherited$")
+	cmd.Env = append(os.Environ(), inheritedLockEnv+"="+lock)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("child process: %v\n%s", err, out)
+	}
+}
+
+func failIfOpen(t *testing.T, path string) {
+	t.Helper()
+	var want, got syscall.Stat_t
+	if err := syscall.Stat(path, &want); err != nil {
+		t.Fatal(err)
+	}
+	for fd := range 64 {
+		if syscall.Fstat(fd, &got) == nil && got.Dev == want.Dev && got.Ino == want.Ino {
+			t.Errorf("fd %d is the inherited lock", fd)
+		}
+	}
+}

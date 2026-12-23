@@ -59,7 +59,7 @@ func checkLength(name, s string, limit int) error {
 
 func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	place, routine := a.talking.now()
-	if place != inDM && place != inRoutine {
+	if place != inDM && routine == "" {
 		return "", errors.New("選択肢で尋ねられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
 	q, err := newQuestion(query.Text, query.Options, query.Recommend)
@@ -67,7 +67,7 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		return "", err
 	}
 	q.Routine, q.Then = routine, strings.TrimSpace(query.Then)
-	if place == inRoutine || q.Then != "" {
+	if routine != "" || q.Then != "" {
 		if err := checkLength("答えのあとにすること（--then）", q.Then, maxThen); err != nil {
 			return "", err
 		}
@@ -99,14 +99,14 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		p.MessageID = messageID
 		return true
 	})
-	if place == inRoutine {
+	if routine != "" {
 		return "質問を DM に出しました。答えを待たずに、このルーティンを終えてください。答えは DM の会話に届き、そこで続きを進めます。返事に質問を書き直さず、ほかに知らせることがなければ " + noReport + " とだけ返してください。", nil
 	}
 	return "質問を DM に出しました。答えを待たずに、この返事を終えてください。答えは、オーナーからの次の依頼として届きます。", nil
 }
 
 func (a *Agent) shownBy(routine string, q store.Question) bool {
-	return routine != "" && q.Routine == routine && q.MessageID != "" && a.now().Round(0).Sub(q.UpdatedAt()) < a.cfg.Board.ExpireAfter
+	return routine != "" && q.Routine == routine && q.MessageID != "" && !a.overdue(q)
 }
 
 func (a *Agent) askedBy(routine string) []askedView {
@@ -199,14 +199,14 @@ func askedContext(q store.Question) string {
 	return b.String()
 }
 
-func (a *Agent) addRepliedQuestion(m *Msg) {
-	if m.ChannelID != "" || m.ReplyTo == nil {
-		return
-	}
+func (a *Agent) addRepliedQuestions(msgs []Msg) {
 	a.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if q.Routine != "" && q.MessageID == m.ReplyTo.ID {
-				m.Text += "\n\n（ここからはプログラムが添えた。上の発言は、選択肢で尋ねた次の質問への、オーナーの返信）\n" + askedContext(q)
+		for i, m := range msgs {
+			if m.ChannelID != "" || m.ReplyTo == nil {
+				continue
+			}
+			if n := slices.IndexFunc(s.Questions, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID }); n >= 0 {
+				msgs[i].Text += "\n\n（ここからはプログラムが添えた。上の発言は、選択肢で尋ねた次の質問への、オーナーの返信）\n" + askedContext(s.Questions[n])
 			}
 		}
 	})
@@ -237,7 +237,7 @@ func (a *Agent) markDelivered(msgs []Msg) {
 }
 
 func (a *Agent) overdue(q store.Question) bool {
-	return a.now().Round(0).Sub(q.AskedAt) >= a.cfg.Board.ExpireAfter
+	return a.now().Round(0).Sub(q.UpdatedAt()) >= a.cfg.Board.ExpireAfter
 }
 
 func (a *Agent) expireQuestions() {

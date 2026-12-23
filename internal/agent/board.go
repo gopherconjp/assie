@@ -15,7 +15,6 @@ const (
 	notTalking place = iota
 	inDM
 	inChannel
-	inRoutine
 )
 
 type turn struct {
@@ -34,7 +33,7 @@ func (t *turn) begin(p place) {
 func (t *turn) beginRoutine(name string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.place, t.routine = inRoutine, name
+	t.routine = name
 }
 
 func (t *turn) now() (place, string) {

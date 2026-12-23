@@ -14,7 +14,7 @@ func execute(t *testing.T, args ...string) (string, error) {
 	root := newRoot()
 	var out bytes.Buffer
 	root.SetOut(&out)
-	root.SetArgs(args)
+	root.SetArgs(append([]string{}, args...))
 	err := root.Execute()
 	return out.String(), err
 }

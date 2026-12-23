@@ -265,7 +265,9 @@ func TestRecoverRunningTouchesOnlyRunning(t *testing.T) {
 	setStatus(t, st, running, store.StatusRunning)
 	before := itemOf(st, running).UpdatedAt
 	a.now = func() time.Time { return before.Add(time.Hour) }
-	a.recoverRunning()
+	if err := a.Recover(); err != nil {
+		t.Fatal(err)
+	}
 	if it := itemOf(st, running); it.Result != "実行の途中で止まりました" || !it.UpdatedAt.Equal(before.Add(time.Hour)) {
 		t.Errorf("item=%+v", it)
 	}

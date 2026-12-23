@@ -90,7 +90,7 @@ type Agent struct {
 	permissions    permissionFile
 }
 
-func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log *slog.Logger) *Agent {
+func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self string, log *slog.Logger) *Agent {
 	a := &Agent{
 		cfg:            cfg,
 		st:             st,
@@ -98,21 +98,25 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		chat:           chat,
 		log:            log,
 		now:            time.Now,
-		startedAt:      time.Now(),
 		notes:          noteFile{path: filepath.Join(cfg.StateDir, "notes.md")},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		conv:           map[string][]Msg{},
+		self:           self,
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 		permissions:    permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
 	}
-	if self, err := os.Executable(); err == nil {
-		a.self = self
-	}
-	a.recoverRunning()
-	a.recoverAnswers()
+	a.startedAt = a.now()
 	return a
+}
+
+func (a *Agent) Recover() error {
+	if err := a.recoverRunning(); err != nil {
+		return err
+	}
+	a.recoverAnswers()
+	return nil
 }
 
 func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
@@ -300,8 +304,8 @@ func (a *Agent) expireOpen() {
 	}
 }
 
-func (a *Agent) recoverRunning() {
-	err := a.st.Update(func(s *store.State) bool {
+func (a *Agent) recoverRunning() error {
+	return a.st.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Items {
 			if it := &s.Items[i]; it.Status == store.StatusRunning {
@@ -313,9 +317,6 @@ func (a *Agent) recoverRunning() {
 		}
 		return changed
 	})
-	if err != nil {
-		a.log.Error("recover running items", "err", err)
-	}
 }
 
 func (a *Agent) principles() string {

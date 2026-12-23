@@ -214,7 +214,11 @@ func restart(t *testing.T, a *Agent, chat *ChatMock) (*Agent, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(a.cfg, st, a.llm, chat, slog.New(slog.NewTextHandler(io.Discard, nil))), st
+	b := New(a.cfg, st, a.llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := b.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	return b, st
 }
 
 func TestResendSurvivesCrashAfterDiscordAccepted(t *testing.T) {

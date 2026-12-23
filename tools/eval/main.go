@@ -195,7 +195,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	msgs := events(c.Where, c.Messages, len(before)+1)
 	rec := &recorder{CLI: r.cli}
 	ch := &chat{before: before}
-	a := agent.New(cfg, st, rec, ch, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a := agent.New(cfg, st, rec, ch, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := a.Enqueue(msgs...); err != nil {
 		return verdict{}, "", err
 	}

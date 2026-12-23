@@ -26,6 +26,13 @@ func (l *load) exit() {
 	l.closeIfIdle()
 }
 
+func (l *load) during(fn func()) {
+	if l.enter() {
+		defer l.exit()
+		fn()
+	}
+}
+
 func (l *load) closeWhenIdle(then func() bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

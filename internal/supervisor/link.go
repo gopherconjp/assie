@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 )
 
 type Link struct {
 	mu     sync.Mutex
 	out    io.Writer
-	reload *Reload
+	reload atomic.Pointer[Reload]
 	start  chan struct{}
 	leave  chan struct{}
 	orphan chan struct{}
@@ -33,9 +34,7 @@ func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.C
 			case tellStop:
 				cancel()
 			case tellReload:
-				l.mu.Lock()
-				l.reload = m.Reload
-				l.mu.Unlock()
+				l.reload.Store(m.Reload)
 			}
 		})
 	}()
@@ -75,8 +74,4 @@ func (l *Link) LeaveAsked() <-chan struct{} { return l.leave }
 
 func (l *Link) Orphaned() <-chan struct{} { return l.orphan }
 
-func (l *Link) Reload() *Reload {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.reload
-}
+func (l *Link) Reload() *Reload { return l.reload.Load() }

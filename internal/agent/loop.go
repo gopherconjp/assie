@@ -91,16 +91,10 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-sweepTimer.C:
-			if a.load.enter() {
-				a.sweep(context.WithoutCancel(ctx))
-				a.load.exit()
-			}
+			a.load.during(func() { a.sweep(context.WithoutCancel(ctx)) })
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			if a.load.enter() {
-				a.reflectIfDue(ctx)
-				a.load.exit()
-			}
+			a.load.during(func() { a.reflectIfDue(ctx) })
 		}
 	}
 }

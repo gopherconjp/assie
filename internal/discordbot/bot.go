@@ -160,6 +160,10 @@ func (b *Bot) backfill() {
 
 const backfillLimit = 100
 
+func (b *Bot) newest(channelID string) ([]*discordgo.Message, error) {
+	return b.s.ChannelMessages(channelID, backfillLimit, "", "", "", discordgo.WithContext(b.ingestCtx))
+}
+
 func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) error {
 	after := b.inbox.Cursor(ch.ID)
 	if after == "" {
@@ -175,7 +179,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	if store.CompareMessageIDs(after, latest) >= 0 {
 		return nil
 	}
-	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "", discordgo.WithContext(b.ingestCtx))
+	msgs, err := b.newest(ch.ID)
 	if err != nil {
 		return err
 	}
@@ -277,21 +281,16 @@ func (b *Bot) catchUpDMs(ctx context.Context) {
 	b.taking.Lock()
 	defer b.taking.Unlock()
 	if b.readDMs(ctx); b.behind {
-		time.AfterFunc(catchUpEvery, func() { b.retryDMs(ctx) })
-	}
-}
-
-func (b *Bot) retryDMs(ctx context.Context) {
-	b.taking.Lock()
-	behind := b.behind
-	b.taking.Unlock()
-	if behind && b.ingestCtx.Err() == nil {
-		b.catchUpDMs(ctx)
+		time.AfterFunc(catchUpEvery, func() {
+			if b.ingestCtx.Err() == nil {
+				b.catchUpDMs(ctx)
+			}
+		})
 	}
 }
 
 func (b *Bot) readDMs(ctx context.Context) {
-	msgs, err := b.s.ChannelMessages(b.dm, backfillLimit, "", "", "", discordgo.WithContext(b.ingestCtx))
+	msgs, err := b.newest(b.dm)
 	b.behind = err != nil
 	if err != nil {
 		b.log.Error("catch up on DMs", "err", err)

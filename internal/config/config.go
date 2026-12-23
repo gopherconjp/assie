@@ -127,7 +127,7 @@ func (c *Config) ApplyDefaults() {
 	if c.StateDir == "" {
 		c.StateDir = defaultStateDir
 	}
-	c.StateDir = expandHome(c.StateDir)
+	c.StateDir = absolute(c.StateDir)
 	c.Claude.Workdir = expandHome(c.Claude.Workdir)
 }
 
@@ -201,9 +201,9 @@ const (
 func ForClient() *Config {
 	dir := os.Getenv(StateDirEnv)
 	if dir == "" {
-		dir = expandHome(defaultStateDir)
+		dir = defaultStateDir
 	}
-	return &Config{StateDir: dir}
+	return &Config{StateDir: absolute(dir)}
 }
 
 func (c *Config) FetchSocket() string {
@@ -216,6 +216,14 @@ func (c *Config) QuerySocket() string {
 
 func (c *Config) PermissionSocket() string {
 	return filepath.Join(c.StateDir, "permission.sock")
+}
+
+func absolute(p string) string {
+	p = expandHome(p)
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }
 
 func expandHome(p string) string {

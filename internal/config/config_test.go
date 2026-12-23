@@ -64,3 +64,27 @@ func TestExampleConfigLoads(t *testing.T) {
 		t.Errorf("example config lost sections: %+v", c)
 	}
 }
+
+func TestLoadMakesStateDirAbsolute(t *testing.T) {
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	c, err := Load(write(t, `
+discord: {guild_id: "1", owner_id: "2"}
+claude: {workdir: /tmp/w}
+state_dir: state
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.Abs("state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.StateDir != want {
+		t.Errorf("state dir: got %s, want %s", c.StateDir, want)
+	}
+	t.Setenv(StateDirEnv, "state")
+	if got := ForClient().StateDir; got != want {
+		t.Errorf("client state dir: got %s, want %s", got, want)
+	}
+}

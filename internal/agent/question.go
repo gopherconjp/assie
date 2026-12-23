@@ -58,8 +58,7 @@ func checkLength(name, s string, limit int) error {
 	return nil
 }
 
-func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
-	t := a.turns.of(query.Turn)
+func (a *Agent) askOwner(ctx context.Context, t *turn, query Query) (string, error) {
 	routine, ok := t.withOwner()
 	if !ok {
 		return "", errors.New("選択肢で尋ねられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
@@ -150,8 +149,7 @@ func without(ids, drop []int) []int {
 	return slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return slices.Contains(drop, id) })
 }
 
-func (a *Agent) withdraw(ctx context.Context, turnKey string, ids []int) (string, error) {
-	t := a.turns.of(turnKey)
+func (a *Agent) withdraw(ctx context.Context, t *turn, ids []int) (string, error) {
 	if _, ok := t.withOwner(); !ok {
 		return "", errors.New("質問を取り下げられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
@@ -190,8 +188,8 @@ type waitingView struct {
 	Routine  string   `json:"routine,omitempty"`
 }
 
-func (a *Agent) waitingQuestions(turnKey string) (string, error) {
-	if a.turns.readByOthers(turnKey) {
+func (a *Agent) waitingQuestions(t *turn) (string, error) {
+	if t.readByOthers() {
 		return "", errors.New("チャンネルの会話では、答えを待っている質問を見られません（返事をほかの人も読むため）")
 	}
 	waiting := []waitingView{}

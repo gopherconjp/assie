@@ -51,6 +51,11 @@ func (t *turn) withOwner() (routine string, ok bool) {
 	return routine, place == inDM || routine != ""
 }
 
+func (t *turn) readByOthers() bool {
+	place, _ := t.now()
+	return place == inChannel
+}
+
 func (t *turn) learnDone(questions []int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -113,20 +118,10 @@ func (ts *turns) of(key string) *turn {
 	if t, ok := ts.running[key]; ok {
 		return t
 	}
-	return &turn{}
-}
-
-func (ts *turns) readByOthers(key string) bool {
-	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	if t, ok := ts.running[key]; ok {
-		p, _ := t.now()
-		return p == inChannel
-	}
 	for _, t := range ts.running {
-		if p, _ := t.now(); p == inChannel {
-			return true
+		if t.readByOthers() {
+			return &turn{place: inChannel}
 		}
 	}
-	return false
+	return &turn{}
 }

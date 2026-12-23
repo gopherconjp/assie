@@ -8,8 +8,8 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
-func (a *Agent) openBoard(turnKey string) (string, error) {
-	if a.turns.readByOthers(turnKey) {
+func (a *Agent) openBoard(t *turn) (string, error) {
+	if t.readByOthers() {
 		return "", errors.New("チャンネルの会話ではボードを見られません（返事をほかの人も読むため）")
 	}
 	return wrapExternal(boardViews(a.openItems())), nil
@@ -21,8 +21,8 @@ func (a *Agent) openItems() []store.Item {
 	return open
 }
 
-func (a *Agent) closeFromDM(turnKey string, id int, reason string) (string, error) {
-	isDM, closed, err := a.turns.of(turnKey).closeInDM(func() (store.Item, bool, error) {
+func (a *Agent) closeFromDM(t *turn, id int, reason string) (string, error) {
+	isDM, closed, err := t.closeInDM(func() (store.Item, bool, error) {
 		return a.updateItem(id, func(it *store.Item) bool {
 			if !it.Actionable() {
 				return false

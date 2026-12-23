@@ -43,7 +43,7 @@ const (
 
 const (
 	maxBatch       = 50
-	maxAttempts    = 5
+	maxBlamed      = 5
 	keepClosed     = 7 * 24 * time.Hour
 	recentClosed   = 3 * 24 * time.Hour
 	maxMaterial    = 20000
@@ -75,7 +75,6 @@ type Agent struct {
 	limit          int
 
 	pendMu  sync.Mutex
-	force   bool
 	retryAt time.Time
 
 	permMu      sync.Mutex
@@ -189,15 +188,15 @@ func (a *Agent) Enqueue(evs ...store.Event) error {
 func (a *Agent) RequestReflect() {
 	err := a.st.Update(func(s *store.State) error {
 		for i := range s.Inbox {
-			s.Inbox[i].RetryAt = time.Time{}
+			s.Inbox[i].EnqueuedAt, s.Inbox[i].RetryAt = time.Time{}, time.Time{}
 		}
 		return nil
 	})
 	if err != nil {
-		a.log.Error("clear retry times", "err", err)
+		a.log.Error("request reflect", "err", err)
 	}
 	a.pendMu.Lock()
-	a.force = true
+	a.retryAt = time.Time{}
 	a.pendMu.Unlock()
 }
 
@@ -221,17 +220,11 @@ func (a *Agent) nextBatch(inbox []store.Event, now time.Time) (batch []store.Eve
 
 func (a *Agent) shouldReflect() bool {
 	now := a.now()
-	var batch []store.Event
 	var ready bool
-	a.st.View(func(s store.State) { batch, ready = a.nextBatch(s.Inbox, now) })
+	a.st.View(func(s store.State) { _, ready = a.nextBatch(s.Inbox, now) })
 	a.pendMu.Lock()
 	defer a.pendMu.Unlock()
-	force := a.force
-	a.force = false
-	if len(batch) == 0 {
-		return false
-	}
-	return force || (ready && !now.Before(a.retryAt))
+	return ready && !now.Before(a.retryAt)
 }
 
 func (a *Agent) Run(ctx context.Context) {
@@ -405,7 +398,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	read, err := a.read(ctx, notes, open, before, batch)
 	if err != nil {
 		safe := slices.DeleteFunc(slices.Clone(before), func(e store.Event) bool {
-			return skippable(batch[0]) || slices.Contains(bad, e.ID)
+			return batch[0].Attempts > 1 || slices.Contains(bad, e.ID)
 		})
 		if len(safe) < len(before) {
 			read, err = a.read(ctx, notes, open, safe, batch)
@@ -663,7 +656,7 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 }
 
 func skippable(ev store.Event) bool {
-	return ev.Attempts+1 >= maxAttempts && ev.OthersPassed
+	return ev.OthersPassed && ev.Blamed+1 >= maxBlamed
 }
 
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try func(context.Context) error) error {
@@ -691,8 +684,12 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try 
 	return errors.Join(err, a.st.Update(func(s *store.State) error {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.ID == ev.ID {
-				e.RetryAt = a.now().Add(a.cfg.Reflect.MaxWait << min(e.Attempts, maxBackoff))
-				e.Attempts++
+				if e.RetryAt = a.now(); e.Attempts > 0 {
+					e.RetryAt = e.RetryAt.Add(a.cfg.Reflect.MaxWait << min(e.Attempts-1, maxBackoff))
+				}
+				if e.Attempts++; e.OthersPassed {
+					e.Blamed++
+				}
 				e.OthersPassed = false
 			}
 		}

@@ -24,6 +24,7 @@ type Event struct {
 	Timestamp    time.Time `json:"timestamp"`
 	EnqueuedAt   time.Time `json:"enqueued_at,omitzero"`
 	Attempts     int       `json:"attempts,omitempty"`
+	Blamed       int       `json:"blamed,omitempty"`
 	RetryAt      time.Time `json:"retry_at,omitzero"`
 	OthersPassed bool      `json:"others_passed,omitempty"`
 }

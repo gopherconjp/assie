@@ -49,7 +49,7 @@ func resolve(args []string) (command, []string, error) {
 		return command{}, nil, errors.New(helpText())
 	}
 	if slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
-		return command{run: func([]string) error {
+		return command{name: "help", run: func([]string) error {
 			_, err := fmt.Fprintln(os.Stdout, helpText())
 			return err
 		}}, nil, nil
@@ -84,4 +84,14 @@ func newFlags(name string) *flag.FlagSet {
 		fs.PrintDefaults()
 	}
 	return fs
+}
+
+func parseNoArgs(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("余分な引数です: %q", fs.Args())
+	}
+	return nil
 }

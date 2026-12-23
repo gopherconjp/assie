@@ -1,7 +1,6 @@
 package main
 
 import (
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -10,18 +9,19 @@ import (
 func TestResolve(t *testing.T) {
 	for _, c := range []struct {
 		args []string
-		run  func([]string) error
+		name string
 		rest []string
 	}{
-		{[]string{"daemon", "-debug"}, runDaemon, []string{"-debug"}},
-		{[]string{"fetch", "-limit", "5", "1"}, runFetch, []string{"-limit", "5", "1"}},
-		{[]string{"permission-mcp", "-socket", "s"}, runPermissionMCP, []string{"-socket", "s"}},
+		{[]string{"daemon", "-debug"}, "daemon", []string{"-debug"}},
+		{[]string{"fetch", "-limit", "5", "1"}, "fetch", []string{"-limit", "5", "1"}},
+		{[]string{"permission-mcp", "-socket", "s"}, "permission-mcp", []string{"-socket", "s"}},
+		{[]string{"--help"}, "help", nil},
 	} {
 		got, rest, err := resolve(c.args)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if reflect.ValueOf(got.run).Pointer() != reflect.ValueOf(c.run).Pointer() || !slices.Equal(rest, c.rest) {
+		if got.name != c.name || !slices.Equal(rest, c.rest) {
 			t.Errorf("%q: command=%q rest=%q", c.args, got.name, rest)
 		}
 	}

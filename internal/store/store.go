@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -72,12 +73,24 @@ type Option struct {
 }
 
 type Question struct {
-	MessageID   string    `json:"message_id"`
+	ID          int       `json:"id"`
+	MessageID   string    `json:"message_id,omitempty"`
 	Text        string    `json:"text"`
 	Options     []Option  `json:"options"`
 	Recommended bool      `json:"recommended,omitempty"`
 	AskedAt     time.Time `json:"asked_at"`
 	Chosen      *int      `json:"chosen,omitempty"`
+	Expired     bool      `json:"expired,omitempty"`
+	Delivered   bool      `json:"delivered,omitempty"`
+	Synced      bool      `json:"synced,omitempty"`
+}
+
+func (q Question) Closed() bool {
+	return q.Chosen != nil || q.Expired
+}
+
+func (q Question) finished() bool {
+	return (q.Delivered || q.Expired) && (q.Synced || q.MessageID == "")
 }
 
 type State struct {
@@ -85,6 +98,7 @@ type State struct {
 	Items       []Item               `json:"items"`
 	NextItemID  int                  `json:"next_item_id"`
 	Questions   []Question           `json:"questions,omitempty"`
+	NextAskID   int                  `json:"next_ask_id,omitempty"`
 	Cursors     map[string]string    `json:"cursors"`
 	Sessions    map[string]string    `json:"sessions"`
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`
@@ -108,6 +122,26 @@ func (s *State) AddItem(it Item, now time.Time) *Item {
 	it.UpdatedAt = now
 	s.Items = append(s.Items, it)
 	return &s.Items[len(s.Items)-1]
+}
+
+func (s *State) AddQuestion(q Question) Question {
+	s.NextAskID++
+	q.ID = s.NextAskID
+	s.Questions = append(s.Questions, q)
+	return q
+}
+
+func (s *State) Question(id int) *Question {
+	for i := range s.Questions {
+		if s.Questions[i].ID == id {
+			return &s.Questions[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) DropFinishedQuestions() {
+	s.Questions = slices.DeleteFunc(s.Questions, Question.finished)
 }
 
 func (s *State) Prune(now time.Time, keep time.Duration) {

@@ -38,7 +38,7 @@ func newChat() *ChatMock {
 		PostItemFunc:       func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
 		UpdateItemFunc:     func(context.Context, store.Item) error { return nil },
 		PostQuestionFunc:   func(context.Context, store.Question) (string, error) { return "question", nil },
-		ExpireQuestionFunc: func(context.Context, store.Question) error { return nil },
+		UpdateQuestionFunc: func(context.Context, store.Question) error { return nil },
 		SendFunc:           func(context.Context, string, string, string) error { return nil },
 		AckFunc:            func(context.Context, string, string) error { return nil },
 		TypingFunc:         func(context.Context, string) error { return nil },

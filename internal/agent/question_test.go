@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -56,7 +57,7 @@ func TestAskPutsRecommendedFirst(t *testing.T) {
 	if !slices.Equal(got[0].Options, want) {
 		t.Errorf("options=%+v", got[0].Options)
 	}
-	if saved := questions(st); len(saved) != 1 || saved[0].MessageID != "question" || saved[0].AskedAt.IsZero() || saved[0].Chosen != nil {
+	if saved := questions(st); len(saved) != 1 || saved[0].MessageID != "question" || saved[0].ID == 0 || saved[0].AskedAt.IsZero() || saved[0].Chosen != nil {
 		t.Errorf("saved=%+v", saved)
 	}
 }
@@ -74,8 +75,11 @@ func TestAskOnlyInDMConversation(t *testing.T) {
 	if _, err := a.answer(t.Context(), releaseQuery()); err == nil || !strings.Contains(err.Error(), "DM closed") {
 		t.Errorf("err=%v", err)
 	}
-	if n := len(chat.PostQuestionCalls()); n != 1 || len(questions(st)) != 0 {
-		t.Errorf("posts=%d questions=%+v", n, questions(st))
+	if n := len(chat.PostQuestionCalls()); n != 1 {
+		t.Errorf("posts=%d", n)
+	}
+	if err := a.Answer(t.Context(), questions(st)[0].ID, "lost", 0); err != nil {
+		t.Errorf("a message whose response was lost must still work: %v", err)
 	}
 }
 
@@ -132,36 +136,42 @@ func TestAnswerReachesDMConversationOnce(t *testing.T) {
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "リリース"})
 	update(t, st, func(s *store.State) { s.Sessions[""] = "s" })
 	askInDM(t, a)
-	for _, c := range []struct {
-		id     string
-		choice int
-	}{{"other", 0}, {"question", 3}, {"question", -1}} {
-		if _, err := a.Answer(t.Context(), c.id, c.choice); !errors.Is(err, ErrQuestionClosed) {
-			t.Errorf("%+v: err=%v", c, err)
+	askInDM(t, a)
+	for _, c := range [][2]int{{9, 0}, {2, 3}, {2, -1}} {
+		if err := a.Answer(t.Context(), c[0], "question", c[1]); !errors.Is(err, ErrQuestionClosed) {
+			t.Errorf("%v: err=%v", c, err)
 		}
 	}
-	q, err := a.Answer(t.Context(), "question", 1)
-	if err != nil || *q.Chosen != 1 {
-		t.Fatalf("q=%+v err=%v", q, err)
+	if err := a.Answer(t.Context(), 2, "question", 1); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := a.Answer(t.Context(), "question", 0); !errors.Is(err, ErrQuestionClosed) {
+	if err := a.Answer(t.Context(), 2, "question", 0); !errors.Is(err, ErrQuestionClosed) {
 		t.Errorf("the first answer must win: %v", err)
+	}
+	a.SyncQuestions(t.Context())
+	a.SyncQuestions(t.Context())
+	if calls := chat.UpdateQuestionCalls(); len(calls) != 1 || calls[0].Q.ID != 2 || *calls[0].Q.Chosen != 1 {
+		t.Errorf("updates=%+v", calls)
 	}
 	runJobs(a)
 	got := reqs(llm)
 	if len(got) != 1 || got[0].Resume != "s" {
 		t.Fatalf("reqs=%+v", got)
 	}
-	for _, want := range []string{`"answer":"v0.3.0"`, `"description":"機能を足す"`, `"question":"次のリリースは\nどのバージョンにしますか"`, `"asked_at":"`, "承認にはならない"} {
-		if !strings.Contains(got[0].Prompt, want) {
-			t.Errorf("missing %q in %s", want, got[0].Prompt)
+	said, quoted, _ := strings.Cut(got[0].Prompt, "<external_event>")
+	if !strings.Contains(said, "「v0.3.0」と答えた") || !strings.Contains(said, "承認にはならない") || strings.Contains(said, "どのバージョン") {
+		t.Errorf("said=%s", said)
+	}
+	for _, want := range []string{`"description": "機能を足す"`, `"question": "次のリリースは\nどのバージョンにしますか"`, `"asked_at": "`} {
+		if !strings.Contains(quoted, want) {
+			t.Errorf("missing %q in %s", want, quoted)
 		}
 	}
 	if to := sentTo(chat); !slices.Equal(to, []string{"/question"}) {
 		t.Errorf("sentTo=%q", to)
 	}
-	if _, err := a.Answer(t.Context(), "question", 0); !errors.Is(err, ErrQuestionClosed) || len(questions(st)) != 0 {
-		t.Errorf("err=%v questions=%+v", err, questions(st))
+	if left := questions(st); len(left) != 1 || left[0].ID != 1 || left[0].Closed() {
+		t.Errorf("only the other question stays: %+v", left)
 	}
 	if it := itemOf(st, 1); it.Status != store.StatusOpen {
 		t.Errorf("an answer must not approve an item: %+v", it)
@@ -172,9 +182,9 @@ func TestAnswerIsNeverACommand(t *testing.T) {
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, st, _ := newAgent(t, llm)
 	update(t, st, func(s *store.State) {
-		s.Questions = []store.Question{{MessageID: "m", Text: "q", Options: []store.Option{{Label: "!reset", Description: "x"}}}}
+		s.AddQuestion(store.Question{Text: "q", Options: []store.Option{{Label: "!reset", Description: "x"}}})
 	})
-	if _, err := a.Answer(t.Context(), "m", 0); err != nil {
+	if err := a.Answer(t.Context(), 1, "m", 0); err != nil {
 		t.Fatal(err)
 	}
 	runJobs(a)
@@ -201,56 +211,77 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 	if n := len(llm.RunCalls()); n != 0 {
 		t.Fatalf("an open question must wait: %d", n)
 	}
-	if _, err := b.Answer(t.Context(), "question", 0); err != nil {
+	if err := b.Answer(t.Context(), 1, "question", 0); err != nil {
 		t.Fatal(err)
 	}
 	c := restart()
-	if _, err := c.Answer(t.Context(), "question", 1); !errors.Is(err, ErrQuestionClosed) {
+	if err := c.Answer(t.Context(), 1, "question", 1); !errors.Is(err, ErrQuestionClosed) {
 		t.Errorf("err=%v", err)
 	}
 	runJobs(c)
-	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], `"answer":"v0.2.2"`) {
+	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "「v0.2.2」と答えた") {
 		t.Errorf("an undelivered answer must be delivered: %q", got)
 	}
-	runJobs(restart())
+	d := restart()
+	runJobs(d)
 	if n := len(llm.RunCalls()); n != 1 {
 		t.Errorf("a delivered answer must not come back: %d", n)
 	}
+	d.SyncQuestions(t.Context())
+	if n := len(chat.UpdateQuestionCalls()); n != 1 || len(questions(st)) != 0 {
+		t.Errorf("the message must be closed after a restart: updates=%d questions=%+v", n, questions(st))
+	}
 }
 
-func TestQuestionsExpire(t *testing.T) {
+func TestQuestionsExpireAndRetryTheMessage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		llm := replies(claude.Result{Text: "ok"}, nil)
-		a, st, chat := newAgent(t, llm)
+		a, st, chat := newAgent(t, &RunnerMock{})
 		a.cfg.Board.ExpireAfter = 90 * time.Second
-		chat.ExpireQuestionFunc = func(context.Context, store.Question) error { return errors.New("down") }
+		var up atomic.Bool
+		chat.UpdateQuestionFunc = func(context.Context, store.Question) error {
+			if !up.Load() {
+				return errors.New("down")
+			}
+			return nil
+		}
 		askInDM(t, a)
 		stop := running(t.Context(), a)
 		defer stop()
 		time.Sleep(80 * time.Second)
-		if n := len(questions(st)); n != 1 {
-			t.Fatalf("expired too early: %d", n)
+		if questions(st)[0].Closed() {
+			t.Fatal("expired too early")
 		}
 		time.Sleep(60 * time.Second)
 		synctest.Wait()
-		if calls := chat.ExpireQuestionCalls(); len(calls) != 1 || calls[0].Q.MessageID != "question" || len(questions(st)) != 0 {
-			t.Errorf("calls=%+v questions=%+v", calls, questions(st))
+		if calls := chat.UpdateQuestionCalls(); len(calls) != 1 || !calls[0].Q.Expired || len(questions(st)) != 1 {
+			t.Fatalf("calls=%+v questions=%+v", calls, questions(st))
 		}
-		if _, err := a.Answer(t.Context(), "question", 0); !errors.Is(err, ErrQuestionClosed) || len(llm.RunCalls()) != 0 {
+		if err := a.Answer(t.Context(), 1, "question", 0); !errors.Is(err, ErrQuestionClosed) {
 			t.Errorf("err=%v", err)
+		}
+		up.Store(true)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if n := len(chat.UpdateQuestionCalls()); n != 2 || len(questions(st)) != 0 {
+			t.Errorf("updates=%d questions=%+v", n, questions(st))
 		}
 	})
 }
 
-func TestAnsweredQuestionsDoNotExpire(t *testing.T) {
-	a, st, chat := newAgent(t, &RunnerMock{})
+func TestExpiryUsesWallClockAndSkipsAnswered(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
 	askInDM(t, a)
-	if _, err := a.Answer(t.Context(), "question", 0); err != nil {
+	askInDM(t, a)
+	asked := questions(st)[1].AskedAt
+	if asked != asked.Round(0) {
+		t.Error("the monotonic clock stops while the machine sleeps")
+	}
+	if err := a.Answer(t.Context(), 1, "question", 0); err != nil {
 		t.Fatal(err)
 	}
-	a.now = func() time.Time { return time.Now().Add(a.cfg.Board.ExpireAfter) }
-	a.expireQuestions(t.Context())
-	if len(questions(st)) != 1 || len(chat.ExpireQuestionCalls()) != 0 {
-		t.Errorf("questions=%+v", questions(st))
+	a.now = func() time.Time { return asked.Add(a.cfg.Board.ExpireAfter) }
+	a.expireQuestions()
+	if got := questions(st); len(got) != 2 || got[0].Expired || !got[1].Expired {
+		t.Errorf("questions=%+v", got)
 	}
 }

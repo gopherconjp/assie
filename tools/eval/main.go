@@ -298,7 +298,7 @@ type chat struct {
 func (*chat) PostItem(context.Context, store.Item) (string, error)         { return "board", nil }
 func (*chat) UpdateItem(context.Context, store.Item) error                 { return nil }
 func (*chat) PostQuestion(context.Context, store.Question) (string, error) { return "question", nil }
-func (*chat) ExpireQuestion(context.Context, store.Question) error         { return nil }
+func (*chat) UpdateQuestion(context.Context, store.Question) error         { return nil }
 func (*chat) Send(context.Context, string, string, string) error           { return nil }
 func (*chat) Ack(context.Context, string, string) error                    { return nil }
 func (*chat) Typing(context.Context, string) error                         { return nil }

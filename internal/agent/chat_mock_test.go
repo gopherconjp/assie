@@ -14,22 +14,22 @@ import (
 type ChatMock struct {
 	AckFunc            func(ctx context.Context, channelID string, messageID string) error
 	BeforeFunc         func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
-	ExpireQuestionFunc func(ctx context.Context, q store.Question) error
 	PostItemFunc       func(ctx context.Context, it store.Item) (string, error)
 	PostQuestionFunc   func(ctx context.Context, q store.Question) (string, error)
 	SendFunc           func(ctx context.Context, channelID string, replyTo string, text string) error
 	TypingFunc         func(ctx context.Context, channelID string) error
 	UpdateItemFunc     func(ctx context.Context, it store.Item) error
+	UpdateQuestionFunc func(ctx context.Context, q store.Question) error
 
 	mu                  sync.Mutex
 	callsAck            []ChatMockAckCall
 	callsBefore         []ChatMockBeforeCall
-	callsExpireQuestion []ChatMockExpireQuestionCall
 	callsPostItem       []ChatMockPostItemCall
 	callsPostQuestion   []ChatMockPostQuestionCall
 	callsSend           []ChatMockSendCall
 	callsTyping         []ChatMockTypingCall
 	callsUpdateItem     []ChatMockUpdateItemCall
+	callsUpdateQuestion []ChatMockUpdateQuestionCall
 }
 
 // ChatMockAckCall is one call of Chat.Ack.
@@ -82,32 +82,6 @@ func (mock *ChatMock) Before(ctx context.Context, channelID string, messageID st
 func (mock *ChatMock) BeforeCalls() []ChatMockBeforeCall {
 	mock.mu.Lock()
 	calls := append([]ChatMockBeforeCall(nil), mock.callsBefore...)
-	mock.mu.Unlock()
-
-	return calls
-}
-
-// ChatMockExpireQuestionCall is one call of Chat.ExpireQuestion.
-type ChatMockExpireQuestionCall = struct {
-	Ctx context.Context
-	Q   store.Question
-}
-
-func (mock *ChatMock) ExpireQuestion(ctx context.Context, q store.Question) error {
-	if mock.ExpireQuestionFunc == nil {
-		panic("mimic: ChatMock.ExpireQuestion called, but ExpireQuestionFunc is nil")
-	}
-	callInfo := ChatMockExpireQuestionCall{Ctx: ctx, Q: q}
-	mock.mu.Lock()
-	mock.callsExpireQuestion = append(mock.callsExpireQuestion, callInfo)
-	mock.mu.Unlock()
-	return mock.ExpireQuestionFunc(ctx, q)
-}
-
-// ExpireQuestionCalls returns the calls made to ExpireQuestion so far.
-func (mock *ChatMock) ExpireQuestionCalls() []ChatMockExpireQuestionCall {
-	mock.mu.Lock()
-	calls := append([]ChatMockExpireQuestionCall(nil), mock.callsExpireQuestion...)
 	mock.mu.Unlock()
 
 	return calls
@@ -240,6 +214,32 @@ func (mock *ChatMock) UpdateItem(ctx context.Context, it store.Item) error {
 func (mock *ChatMock) UpdateItemCalls() []ChatMockUpdateItemCall {
 	mock.mu.Lock()
 	calls := append([]ChatMockUpdateItemCall(nil), mock.callsUpdateItem...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// ChatMockUpdateQuestionCall is one call of Chat.UpdateQuestion.
+type ChatMockUpdateQuestionCall = struct {
+	Ctx context.Context
+	Q   store.Question
+}
+
+func (mock *ChatMock) UpdateQuestion(ctx context.Context, q store.Question) error {
+	if mock.UpdateQuestionFunc == nil {
+		panic("mimic: ChatMock.UpdateQuestion called, but UpdateQuestionFunc is nil")
+	}
+	callInfo := ChatMockUpdateQuestionCall{Ctx: ctx, Q: q}
+	mock.mu.Lock()
+	mock.callsUpdateQuestion = append(mock.callsUpdateQuestion, callInfo)
+	mock.mu.Unlock()
+	return mock.UpdateQuestionFunc(ctx, q)
+}
+
+// UpdateQuestionCalls returns the calls made to UpdateQuestion so far.
+func (mock *ChatMock) UpdateQuestionCalls() []ChatMockUpdateQuestionCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockUpdateQuestionCall(nil), mock.callsUpdateQuestion...)
 	mock.mu.Unlock()
 
 	return calls

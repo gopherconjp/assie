@@ -25,7 +25,7 @@ type Chat interface {
 	PostItem(ctx context.Context, it store.Item) (string, error)
 	UpdateItem(ctx context.Context, it store.Item) error
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
-	ExpireQuestion(ctx context.Context, q store.Question) error
+	UpdateQuestion(ctx context.Context, q store.Question) error
 	Send(ctx context.Context, channelID, replyTo, text string) error
 	Ack(ctx context.Context, channelID, messageID string) error
 	Typing(ctx context.Context, channelID string) error
@@ -225,7 +225,8 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-tick.C:
 			if n%30 == 0 {
 				a.expireOpen()
-				a.expireQuestions(ctx)
+				a.expireQuestions()
+				a.SyncQuestions(ctx)
 				a.syncItems(ctx)
 			}
 			if !a.shouldReflect() {

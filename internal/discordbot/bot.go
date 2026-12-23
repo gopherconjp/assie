@@ -359,8 +359,8 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			b.deferUpdate(i)
 			return
 		}
-		if choice, ok := parseQuestionID(i.MessageComponentData().CustomID); ok {
-			b.answerQuestion(i, choice)
+		if id, choice, ok := parseQuestionID(i.MessageComponentData().CustomID); ok {
+			b.answerQuestion(i, id, choice)
 			return
 		}
 		id, act, ok := parseCustomID(i.MessageComponentData().CustomID)
@@ -476,7 +476,7 @@ func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
 
 func (b *Bot) PostQuestion(_ context.Context, q store.Question) (string, error) {
 	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{questionEmbed(q, "ボタンで選ぶか、DM に書いて答えてください")},
+		Embeds:          []*discordgo.MessageEmbed{questionEmbed(q)},
 		Components:      questionComponents(q),
 		AllowedMentions: noMentions,
 	})
@@ -486,30 +486,22 @@ func (b *Bot) PostQuestion(_ context.Context, q store.Question) (string, error) 
 	return msg.ID, nil
 }
 
-func (b *Bot) ExpireQuestion(_ context.Context, q store.Question) error {
-	embeds := []*discordgo.MessageEmbed{questionEmbed(q, "時間切れ（答えは DM に書いてください）")}
-	comps := []discordgo.MessageComponent{}
+func (b *Bot) UpdateQuestion(_ context.Context, q store.Question) error {
+	embeds := []*discordgo.MessageEmbed{questionEmbed(q)}
+	comps := questionComponents(q)
 	if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: q.MessageID, Channel: b.dm, Embeds: &embeds, Components: &comps}); err != nil {
 		return fmt.Errorf("edit question: %w", err)
 	}
 	return nil
 }
 
-func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, choice int) {
-	q, err := b.agent.Answer(b.ctx, i.Message.ID, choice)
-	if err != nil {
+func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, id, choice int) {
+	if err := b.agent.Answer(b.ctx, id, i.Message.ID, choice); err != nil {
 		b.respondEphemeral(i, err.Error())
 		return
 	}
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseUpdateMessage,
-		Data: &discordgo.InteractionResponseData{
-			Embeds:     []*discordgo.MessageEmbed{questionEmbed(q, "答えました")},
-			Components: []discordgo.MessageComponent{},
-		},
-	}); err != nil {
-		b.log.Warn("interaction respond", "err", err)
-	}
+	b.deferUpdate(i)
+	b.agent.SyncQuestions(b.ctx)
 }
 
 func (b *Bot) Send(_ context.Context, channelID, replyTo, text string) error {

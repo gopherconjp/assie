@@ -544,44 +544,55 @@ func pressOn(messageID, user, customID string) *discordgo.InteractionCreate {
 	return i
 }
 
+func addQuestion(t *testing.T, st *store.Store) store.Question {
+	t.Helper()
+	q := store.Question{Text: "どのバージョンにしますか", Recommended: true, Options: []store.Option{{Label: "v0.2.2", Description: "修正だけ"}, {Label: "v0.3.0", Description: "機能も"}}}
+	if err := st.Update(func(s *store.State) error { q = s.AddQuestion(q); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
 func TestQuestionButtons(t *testing.T) {
 	b, api, st := newBot(t)
-	q := store.Question{Text: "どのバージョンにしますか", Recommended: true, Options: []store.Option{{Label: "v0.2.2", Description: "修正だけ"}, {Label: "v0.3.0", Description: "機能も"}}}
-	id, err := b.PostQuestion(t.Context(), q)
-	if err != nil || id != "sent" {
+	q := addQuestion(t, st)
+	if id, err := b.PostQuestion(t.Context(), q); err != nil || id != "sent" {
 		t.Fatalf("id=%q err=%v", id, err)
 	}
 	only(t, api, "POST /channels/dm/messages", `"description":"どのバージョンにしますか"`, `"name":"v0.2.2（推奨）","value":"修正だけ"`,
-		`"label":"v0.2.2（推奨）","style":1`, `"custom_id":"ask:0"`, `"label":"v0.3.0","style":2`, `"custom_id":"ask:1"`, `"allowed_mentions":{"parse":[]`)
-	q.MessageID = id
-	if err := st.Update(func(s *store.State) error { s.Questions = []store.Question{q}; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	b.onInteraction(nil, pressOn(id, "alice", "ask:1"))
+		`"label":"v0.2.2（推奨）","style":1`, `"custom_id":"ask:1:0"`, `"label":"v0.3.0","style":2`, `"custom_id":"ask:1:1"`, `"allowed_mentions":{"parse":[]`)
+	b.onInteraction(nil, pressOn("board", "alice", "ask:1:1"))
 	only(t, api, respond, `"type":4`, "オーナーだけ")
-	b.onInteraction(nil, pressOn(id, "owner", "ask:x"))
+	for _, id := range []string{"ask:x:1", "ask:1:x", "ask:1", "ask:1:1:1"} {
+		b.onInteraction(nil, pressOn("board", "owner", id))
+	}
 	if calls := api.take(); len(calls) != 0 {
 		t.Errorf("calls=%q", calls)
 	}
-	b.onInteraction(nil, pressOn(id, "owner", "ask:1"))
-	if c := only(t, api, respond, `"type":7`, `"name":"✅ v0.3.0"`, `"text":"答えました"`, `"components":[]`); strings.Contains(c.body, "✅ v0.2.2") {
-		t.Errorf("only the chosen one is marked: %s", c.body)
+	api.refused[respond] = true
+	b.onInteraction(nil, pressOn("board", "owner", "ask:1:1"))
+	calls := api.take()
+	if !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
+		t.Fatalf("a failed response must not keep the buttons: %q", calls)
 	}
-	b.onInteraction(nil, pressOn(id, "owner", "ask:0"))
+	if !called(calls, editBoard, `"name":"✅ v0.3.0"`, `"text":"答えました"`, `"components":[]`) || strings.Contains(calls[1].body, "✅ v0.2.2") {
+		t.Errorf("only the chosen one is marked: %s", calls[1].body)
+	}
+	b.onInteraction(nil, pressOn("board", "owner", "ask:1:0"))
 	only(t, api, respond, `"type":4`, `"flags":64`, "もう終わっています")
 }
 
-func TestExpireQuestion(t *testing.T) {
+func TestExpiredQuestionMessage(t *testing.T) {
 	b, api, _ := newBot(t)
-	q := store.Question{MessageID: "board", Text: "q", Options: []store.Option{{Label: "a", Description: "x"}, {Label: "b", Description: "y"}}}
-	if err := b.ExpireQuestion(t.Context(), q); err != nil {
+	q := store.Question{MessageID: "board", Expired: true, Text: "q", Options: []store.Option{{Label: "a", Description: "x"}, {Label: "b", Description: "y"}}}
+	if err := b.UpdateQuestion(t.Context(), q); err != nil {
 		t.Error(err)
 	}
 	if c := only(t, api, editBoard, "時間切れ", `"components":[]`); strings.Contains(c.body, "✅") || strings.Contains(c.body, "推奨") {
 		t.Errorf("body=%s", c.body)
 	}
 	api.refused["POST /channels/dm/messages"], api.refused[editBoard] = true, true
-	if err := b.ExpireQuestion(t.Context(), q); err == nil || !strings.Contains(err.Error(), "edit question") {
+	if err := b.UpdateQuestion(t.Context(), q); err == nil || !strings.Contains(err.Error(), "edit question") {
 		t.Errorf("err=%v", err)
 	}
 	if id, err := b.PostQuestion(t.Context(), q); err == nil || id != "" || !strings.Contains(err.Error(), "post question") {

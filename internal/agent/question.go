@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -65,55 +64,64 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if q.MessageID, err = a.chat.PostQuestion(ctx, q); err != nil {
+	q.AskedAt = a.now().Round(0)
+	if err := a.st.Update(func(s *store.State) error { q = s.AddQuestion(q); return nil }); err != nil {
+		return "", fmt.Errorf("質問を保存できませんでした: %w", err)
+	}
+	messageID, err := a.chat.PostQuestion(ctx, q)
+	if err != nil {
 		return "", fmt.Errorf("質問を DM に出せませんでした: %w", err)
 	}
-	q.AskedAt = a.now()
-	if err := a.st.Update(func(s *store.State) error {
-		s.Questions = append(s.Questions, q)
-		return nil
-	}); err != nil {
-		a.log.Error("save question", "err", err)
-	}
+	a.updateQuestions(func(s *store.State) {
+		if p := s.Question(q.ID); p != nil {
+			p.MessageID = messageID
+		}
+	})
 	return "質問を DM に出しました。答えを待たずに、この返事を終えてください。答えは、オーナーからの次の依頼として届きます。", nil
 }
 
-func (a *Agent) Answer(ctx context.Context, messageID string, choice int) (store.Question, error) {
-	var q store.Question
-	answered := false
-	err := a.st.Update(func(s *store.State) error {
-		i := slices.IndexFunc(s.Questions, func(q store.Question) bool { return q.MessageID == messageID })
-		if i < 0 || s.Questions[i].Chosen != nil || choice < 0 || choice >= len(s.Questions[i].Options) {
-			return store.ErrNoChange
-		}
-		s.Questions[i].Chosen = &choice
-		q, answered = s.Questions[i], true
+func (a *Agent) updateQuestions(fn func(*store.State)) {
+	if err := a.st.Update(func(s *store.State) error {
+		fn(s)
+		s.DropFinishedQuestions()
 		return nil
-	})
-	if !answered {
-		return store.Question{}, ErrQuestionClosed
+	}); err != nil {
+		a.log.Error("save questions", "err", err)
 	}
-	if err != nil {
-		a.log.Error("save answer", "err", err)
-	}
-	a.enqueueMsg(ctx, answerMsg(q))
-	return q, nil
 }
 
-type answerView struct {
+func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int) error {
+	var q store.Question
+	answered := false
+	a.updateQuestions(func(s *store.State) {
+		p := s.Question(id)
+		if p == nil || p.Closed() || choice < 0 || choice >= len(p.Options) {
+			return
+		}
+		p.Chosen, p.MessageID = &choice, messageID
+		q, answered = *p, true
+	})
+	if !answered {
+		return ErrQuestionClosed
+	}
+	a.enqueueMsg(ctx, answerMsg(q))
+	return nil
+}
+
+type askedView struct {
 	Question    string `json:"question"`
 	AskedAt     string `json:"asked_at"`
-	Answer      string `json:"answer"`
 	Description string `json:"description"`
 }
 
 func answerMsg(q store.Question) Msg {
 	chosen := q.Options[*q.Chosen]
-	b, _ := json.Marshal(answerView{Question: q.Text, AskedAt: localTime(q.AskedAt), Answer: chosen.Label, Description: chosen.Description})
+	asked := wrapExternal(askedView{Question: q.Text, AskedAt: localTime(q.AskedAt), Description: chosen.Description})
 	return Msg{
-		ID:       q.MessageID,
-		Text:     "前に選択肢で尋ねた質問に、オーナーがボタンで答えた。answer をオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。\n" + string(b),
-		isAnswer: true,
+		ID: q.MessageID,
+		Text: fmt.Sprintf("前に選択肢で尋ねた質問に、オーナーがボタンで「%s」と答えた。オーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。\n尋ねた質問と、選んだ答えの説明（外部の発言の引用が入ることがある）:\n%s",
+			chosen.Label, asked),
+		questionID: q.ID,
 	}
 }
 
@@ -121,7 +129,7 @@ func (a *Agent) recoverAnswers() {
 	var msgs []Msg
 	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {
-			if q.Chosen != nil {
+			if q.Chosen != nil && !q.Delivered {
 				msgs = append(msgs, answerMsg(q))
 			}
 		}
@@ -131,41 +139,58 @@ func (a *Agent) recoverAnswers() {
 	}
 }
 
-func (a *Agent) forgetAnswered(msgs []Msg) {
-	if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.isAnswer }) {
+func (a *Agent) markDelivered(msgs []Msg) {
+	if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.questionID != 0 }) {
 		return
 	}
-	if err := a.st.Update(func(s *store.State) error {
-		s.Questions = slices.DeleteFunc(s.Questions, func(q store.Question) bool {
-			return slices.ContainsFunc(msgs, func(m Msg) bool { return m.isAnswer && m.ID == q.MessageID })
-		})
-		return nil
-	}); err != nil {
-		a.log.Error("forget answered questions", "err", err)
-	}
+	a.updateQuestions(func(s *store.State) {
+		for _, m := range msgs {
+			if q := s.Question(m.questionID); q != nil {
+				q.Delivered = true
+			}
+		}
+	})
 }
 
-func (a *Agent) expireQuestions(ctx context.Context) {
-	now := a.now()
-	var expired []store.Question
+func (a *Agent) expireQuestions() {
+	now := a.now().Round(0)
 	if err := a.st.Update(func(s *store.State) error {
-		s.Questions = slices.DeleteFunc(s.Questions, func(q store.Question) bool {
-			old := q.Chosen == nil && now.Sub(q.AskedAt) >= a.cfg.Board.ExpireAfter
-			if old {
-				expired = append(expired, q)
+		changed := false
+		for i := range s.Questions {
+			if q := &s.Questions[i]; !q.Closed() && now.Sub(q.AskedAt) >= a.cfg.Board.ExpireAfter {
+				q.Expired, changed = true, true
 			}
-			return old
-		})
-		if len(expired) == 0 {
+		}
+		if !changed {
 			return store.ErrNoChange
 		}
+		s.DropFinishedQuestions()
 		return nil
 	}); err != nil {
 		a.log.Error("expire questions", "err", err)
 	}
-	for _, q := range expired {
-		if err := a.chat.ExpireQuestion(ctx, q); err != nil {
-			a.log.Error("expire question message", "err", err)
+}
+
+func (a *Agent) SyncQuestions(ctx context.Context) {
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	var todo []store.Question
+	a.st.View(func(s store.State) {
+		for _, q := range s.Questions {
+			if q.Closed() && !q.Synced && q.MessageID != "" {
+				todo = append(todo, q)
+			}
 		}
+	})
+	for _, q := range todo {
+		if err := a.chat.UpdateQuestion(ctx, q); err != nil {
+			a.log.Error("sync question message", "id", q.ID, "err", err)
+			continue
+		}
+		a.updateQuestions(func(s *store.State) {
+			if p := s.Question(q.ID); p != nil {
+				p.Synced = true
+			}
+		})
 	}
 }

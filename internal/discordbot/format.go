@@ -173,16 +173,15 @@ func optionLabel(q store.Question, n int) string {
 	return q.Options[n].Label
 }
 
-func questionEmbed(q store.Question, footer string) *discordgo.MessageEmbed {
-	e := &discordgo.MessageEmbed{
-		Title:       "質問",
-		Description: q.Text,
-		Color:       statusColor[store.StatusOpen],
-		Footer:      &discordgo.MessageEmbedFooter{Text: footer},
+func questionEmbed(q store.Question) *discordgo.MessageEmbed {
+	color, footer := statusColor[store.StatusOpen], "ボタンで選ぶか、DM に書いて答えてください"
+	switch {
+	case q.Chosen != nil:
+		color, footer = statusColor[store.StatusDone], "答えました"
+	case q.Expired:
+		color, footer = statusColor[store.StatusRejected], "時間切れ（答えは DM に書いてください）"
 	}
-	if q.Chosen != nil {
-		e.Color = statusColor[store.StatusDone]
-	}
+	e := &discordgo.MessageEmbed{Title: "質問", Description: q.Text, Color: color, Footer: &discordgo.MessageEmbedFooter{Text: footer}}
 	for n, o := range q.Options {
 		name := optionLabel(q, n)
 		if q.Chosen != nil && *q.Chosen == n {
@@ -194,24 +193,29 @@ func questionEmbed(q store.Question, footer string) *discordgo.MessageEmbed {
 }
 
 func questionComponents(q store.Question) []discordgo.MessageComponent {
+	if q.Closed() {
+		return []discordgo.MessageComponent{}
+	}
 	btns := make([]discordgo.MessageComponent, len(q.Options))
 	for n := range q.Options {
 		style := discordgo.SecondaryButton
 		if n == 0 && q.Recommended {
 			style = discordgo.PrimaryButton
 		}
-		btns[n] = discordgo.Button{Label: optionLabel(q, n), Style: style, CustomID: questionPrefix + strconv.Itoa(n)}
+		btns[n] = discordgo.Button{Label: optionLabel(q, n), Style: style, CustomID: fmt.Sprintf("ask:%d:%d", q.ID, n)}
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
 }
 
-const questionPrefix = "ask:"
-
-func parseQuestionID(s string) (int, bool) {
-	rest, ok := strings.CutPrefix(s, questionPrefix)
-	if !ok {
-		return 0, false
+func parseQuestionID(s string) (id, choice int, ok bool) {
+	parts := strings.Split(s, ":")
+	if len(parts) != 3 || parts[0] != "ask" {
+		return 0, 0, false
 	}
-	n, err := strconv.Atoi(rest)
-	return n, err == nil
+	id, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 0, 0, false
+	}
+	choice, err = strconv.Atoi(parts[2])
+	return id, choice, err == nil
 }

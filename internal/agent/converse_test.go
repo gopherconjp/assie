@@ -174,6 +174,9 @@ func TestConversePromptSections(t *testing.T) {
 		{"channel without recent", true, "", []Msg{{Text: "A"}}, []string{"bot が呼ばれた", "オーナーからの依頼\n\nA"}, []string{"直近の発言", "返信した先"}},
 		{"DM ignores recent", false, "引き継ぎ文", []Msg{{Text: "A", Recent: []store.Event{recent}}}, []string{"引き継ぎ文", "A"}, []string{"直近", "bot が呼ばれた"}},
 		{"replies of every message", false, "", []Msg{{Text: "A", ReplyTo: &reply}, {Text: "B"}}, []string{"返信先", "(1) A\n(2) B", "まとめて1通で返す"}, []string{"引き継ぎ"}},
+		{"only a file", false, "", []Msg{{Files: []string{"a.png"}}}, []string{"[添付: a.png]"}, []string{"依頼"}},
+		{"only a file in a channel", true, "", []Msg{{Files: []string{"a.png"}}}, []string{"オーナーからの依頼\n\n[添付: a.png]"}, []string{"（なし）"}},
+		{"files of every message", false, "", []Msg{{Text: "A", Files: []string{"a.png", "b.pdf"}}, {Text: "B"}}, []string{"(1) A\n[添付: a.png]\n[添付: b.pdf]\n(2) B"}, nil},
 	}
 	for _, c := range cases {
 		got := conversePrompt(c.inChannel, c.handoff, c.msgs)

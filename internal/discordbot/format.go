@@ -102,11 +102,19 @@ func displayName(m *discordgo.Message) string {
 	return m.Author.DisplayName()
 }
 
+func fileNames(m *discordgo.Message) []string {
+	var names []string
+	for _, at := range m.Attachments {
+		names = append(names, at.Filename)
+	}
+	return names
+}
+
 func messageText(m *discordgo.Message) string {
 	var b strings.Builder
 	b.WriteString(m.Content)
-	for _, at := range m.Attachments {
-		fmt.Fprintf(&b, "\n[添付: %s]", at.Filename)
+	for _, name := range fileNames(m) {
+		fmt.Fprintf(&b, "\n[添付: %s]", name)
 	}
 	for _, e := range m.Embeds {
 		if e.Title != "" || e.Description != "" {

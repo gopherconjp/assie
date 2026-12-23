@@ -79,6 +79,8 @@ go install github.com/gopherconjp/assie/cmd/assie@latest   # または mise up g
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 ```
 
+作業中の再起動・停止は、動いている作業の終わりを待つので、最長で約 1 分かかります。待つ時間は plist の `ExitTimeOut` で決まり、書かないと数秒、macOS の上限は 60 秒です。それより長い作業は途中で切れます。承認して実行していた項目は、次の起動で失敗になり「もう一度」が出ます。DM・チャンネルの依頼とルーティンは、切れたことが知らされず、やり直しもしません。
+
 ## コマンド
 
 常駐も、常駐プロセスに尋ねる道具も `assie` のサブコマンドです。使い方は `assie --help` と `assie <コマンド> --help` で見られます。

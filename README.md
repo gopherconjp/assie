@@ -73,12 +73,6 @@ go install github.com/gopherconjp/discord-agent/cmd/assie@latest   # または m
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 ```
 
-v0.1.0 は、引数なしの `discord-agent` で常駐を起動していました。v0.1.0 から更新するときは、再起動の前に次も変えます。
-
-- plist の `ProgramArguments` を、`assie` のパスと `<string>daemon</string>` にする。`kickstart` では plist を読み直さないので、`launchctl bootout` と `launchctl bootstrap` で読み込み直す。
-- `claude.allowed_tools` に[コマンド](#コマンド)の許可を足す。`discord-agent` のパスで書いた許可があれば消す。
-- `go install` で入れていたら、`~/go/bin/discord-agent` を消す。
-
 ## コマンド
 
 常駐も、常駐プロセスに尋ねる道具も `assie` のサブコマンドです。使い方は `assie --help` と `assie <コマンド> --help` で見られます。

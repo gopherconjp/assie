@@ -448,7 +448,7 @@ func TestOthersMustPassBetweenFailures(t *testing.T) {
 		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
 			t.Fatalf("err=%v", err)
 		}
-		a.RequestReflect()
+		a.makeAllDue()
 	}
 	if len(inbox(st)) != 1 || len(sent(chat)) != 0 {
 		t.Errorf("inbox=%v sent=%q", inbox(st), sent(chat))
@@ -470,24 +470,45 @@ func TestChatterDoesNotVouchForTheReflector(t *testing.T) {
 }
 
 func TestBrokenModelDoesNotBurnCalls(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			if isProbe(req) {
+				return structured(t, readerOutput{}), nil
+			}
+			return claude.Result{}, errors.New("connection reset")
+		}}
+		a, _, _ := newAgent(t, llm)
+		for i := range maxBatch {
+			enqueue(t, a, event(strconv.Itoa(10+i), "x"))
+		}
+		stop := running(t.Context(), a)
+		defer stop()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if n := len(llm.RunCalls()); n > 50 {
+			t.Errorf("%d calls in an hour", n)
+		}
+	})
+}
+
+func TestRequestDuringReflectIsKept(t *testing.T) {
+	llm := &RunnerMock{}
+	a, _, _ := newAgent(t, llm)
+	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
 		if isProbe(req) {
 			return structured(t, readerOutput{}), nil
 		}
-		return claude.Result{}, errors.New("connection reset")
-	}}
-	a, st, _ := newAgent(t, llm)
-	for i := range maxBatch {
-		enqueue(t, a, event(strconv.Itoa(10+i), "x"))
+		a.RequestReflect()
+		return claude.Result{}, errors.New("refused")
 	}
-	a.RequestReflect()
-	for slices.ContainsFunc(inbox(st), func(e store.Event) bool { return e.Attempts == 0 }) {
+	enqueue(t, a, event("1", "x"))
+	for range 4 {
 		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
 			t.Fatalf("err=%v", err)
 		}
-	}
-	if n := len(llm.RunCalls()); n > maxBatch*2+12 {
-		t.Errorf("%d calls", n)
+		if !a.shouldReflect() {
+			t.Fatal("the request was lost")
+		}
 	}
 }
 
@@ -591,7 +612,7 @@ func TestBlameContinuesAfterRestart(t *testing.T) {
 		if err := a.Reflect(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		a.RequestReflect()
+		a.makeAllDue()
 		fail()
 	}
 	enqueue(t, a, event("20", "x"))
@@ -608,7 +629,7 @@ func TestBlameContinuesAfterRestart(t *testing.T) {
 	}
 	chat := newChat()
 	a = New(a.cfg, reopened, a.llm, chat, a.log)
-	a.RequestReflect()
+	a.makeAllDue()
 	fail()
 	if len(inbox(reopened)) != 0 || len(sent(chat)) != 1 {
 		t.Errorf("inbox=%v sent=%q", inbox(reopened), sent(chat))
@@ -664,7 +685,7 @@ func TestRequestReflectReadsFreshEventsFirst(t *testing.T) {
 	update(t, st, func(s *store.State) {
 		s.Inbox[0].Attempts, s.Inbox[0].RetryAt = 1, time.Now().Add(time.Hour)
 	})
-	a.RequestReflect()
+	a.makeAllDue()
 	if err := a.Reflect(t.Context()); err != nil {
 		t.Fatal(err)
 	}

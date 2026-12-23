@@ -48,6 +48,7 @@ const (
 	recentClosed   = 3 * 24 * time.Hour
 	maxMaterial    = 20000
 	maxBackoff     = 5
+	maxFreshFails  = 3
 	maxSkipped     = 100
 	stageTimeout   = 10 * time.Minute
 	contextLimit   = 5
@@ -73,9 +74,11 @@ type Agent struct {
 	talking        turn
 	syncMu         sync.Mutex
 	limit          int
+	freshFails     int
+	retryAt        time.Time
 
-	pendMu  sync.Mutex
-	retryAt time.Time
+	pendMu sync.Mutex
+	force  bool
 
 	permMu      sync.Mutex
 	permAllowed []string
@@ -186,6 +189,13 @@ func (a *Agent) Enqueue(evs ...store.Event) error {
 }
 
 func (a *Agent) RequestReflect() {
+	a.pendMu.Lock()
+	a.force = true
+	a.pendMu.Unlock()
+}
+
+func (a *Agent) makeAllDue() {
+	a.retryAt = time.Time{}
 	err := a.st.Update(func(s *store.State) error {
 		for i := range s.Inbox {
 			s.Inbox[i].EnqueuedAt, s.Inbox[i].RetryAt = time.Time{}, time.Time{}
@@ -195,9 +205,6 @@ func (a *Agent) RequestReflect() {
 	if err != nil {
 		a.log.Error("request reflect", "err", err)
 	}
-	a.pendMu.Lock()
-	a.retryAt = time.Time{}
-	a.pendMu.Unlock()
 }
 
 func (a *Agent) nextBatch(inbox []store.Event, now time.Time) (batch []store.Event, ready bool) {
@@ -219,11 +226,16 @@ func (a *Agent) nextBatch(inbox []store.Event, now time.Time) (batch []store.Eve
 }
 
 func (a *Agent) shouldReflect() bool {
+	a.pendMu.Lock()
+	force := a.force
+	a.force = false
+	a.pendMu.Unlock()
+	if force {
+		a.makeAllDue()
+	}
 	now := a.now()
 	var ready bool
 	a.st.View(func(s store.State) { _, ready = a.nextBatch(s.Inbox, now) })
-	a.pendMu.Lock()
-	defer a.pendMu.Unlock()
 	return ready && !now.Before(a.retryAt)
 }
 
@@ -251,10 +263,8 @@ func (a *Agent) Run(ctx context.Context) {
 			if err != nil {
 				a.log.Error("reflect", "err", err)
 			}
-			if err != nil && !errors.Is(err, errEvents) {
-				a.pendMu.Lock()
+			if err != nil && (!errors.Is(err, errEvents) || a.freshFails >= maxFreshFails) {
 				a.retryAt = a.now().Add(a.cfg.Reflect.MaxWait)
-				a.pendMu.Unlock()
 			}
 		}
 	}
@@ -427,7 +437,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		a.apply(ctx, ops)
 		a.syncItems(ctx)
 	}
-	a.limit = min(a.limit*2, maxBatch)
+	a.limit, a.freshFails = min(a.limit*2, maxBatch), 0
 	return a.resolve(batch, func(s *store.State) {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.Attempts > 0 && len(sums) > 0 {
@@ -669,6 +679,9 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try 
 		return err
 	}
 	ev := batch[0]
+	if ev.Attempts == 0 {
+		a.freshFails++
+	}
 	if skippable(ev) {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
 		serr := a.chat.Send(ctx, "", "", msg)
@@ -684,7 +697,7 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try 
 	return errors.Join(err, a.st.Update(func(s *store.State) error {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.ID == ev.ID {
-				if e.RetryAt = a.now(); e.Attempts > 0 {
+				if e.RetryAt = a.now().Round(0); e.Attempts > 0 {
 					e.RetryAt = e.RetryAt.Add(a.cfg.Reflect.MaxWait << min(e.Attempts-1, maxBackoff))
 				}
 				if e.Attempts++; e.OthersPassed {

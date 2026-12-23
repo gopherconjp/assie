@@ -1,5 +1,28 @@
 # Changelog
 
+## [v0.3.0](https://github.com/gopherconjp/assie/compare/v0.2.1...v0.3.0) - 2026-12-23
+
+- チャンネルの `!board` と `!skip` の結果を DM にだけ送る by @rin2yh in https://github.com/gopherconjp/assie/pull/35
+- 承認した項目の値に改行があっても、実行のプロンプトで欄の区切りが崩れないようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/34
+- 停止中に作られたフォーラム投稿の最初の発言を、起動後に取り込む by @rin2yh in https://github.com/gopherconjp/assie/pull/36
+- 本体が選択肢をボタンで尋ね、答えを会話で受け取れるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/37
+- 消化が止まったら Bot が原因を見分けて進み、`!skip` をなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/38
+- ルーティンの実行中にも、選択肢のボタンでオーナーに尋ねられるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/40
+- 消化の障害が長引いたら、オーナーの DM に一度だけ知らせる by @rin2yh in https://github.com/gopherconjp/assie/pull/41
+- 日付をまたいでも、at のルーティンを時刻から 1 時間以内なら動かす by @rin2yh in https://github.com/gopherconjp/assie/pull/42
+- 相対パスの state_dir を絶対パスに直し、claude から呼ぶ道具が socket を見つけられるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/44
+- ファイルだけの DM を空の依頼にせず、添付のファイル名を添えて本体に渡す by @rin2yh in https://github.com/gopherconjp/assie/pull/45
+- 書き方に誤りのあるルーティンだけを飛ばして DM で知らせ、名前と時刻の指定の組で見分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/43
+- パスだけを持つ型を Config から分け、ask_permission を既定値込みのメソッドから読む by @rin2yh in https://github.com/gopherconjp/assie/pull/66
+- 文字数で切る処理を clip にまとめ、切り方を名前で区別する by @rin2yh in https://github.com/gopherconjp/assie/pull/64
+- 後始末を専用の ticker で回し、周期と期限に名前を付ける by @rin2yh in https://github.com/gopherconjp/assie/pull/67
+- 名前を assie に揃える（破壊的な変更） by @rin2yh in https://github.com/gopherconjp/assie/pull/65
+- ボードの項目を、ボタン付きのまま DM に出し直せるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/46
+- store.Update に渡す関数を、変えたかどうかを返す形にする by @rin2yh in https://github.com/gopherconjp/assie/pull/68
+- 会話の場所（turn）の mutex とフィールドを、turn のメソッドだけがさわるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/69
+- 権限の確認を Bot から分け、bot.go を役目ごとのファイルに分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/70
+- 知見メモの読み書きを、Agent から小さい型に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/71
+
 ## [v0.2.1](https://github.com/gopherconjp/discord-agent/compare/v0.2.0...v0.2.1) - 2026-12-23
 
 - PR に mutation testing（gomu）の結果をコメントする by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/24

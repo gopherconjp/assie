@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/clip"
@@ -23,11 +22,6 @@ const (
 )
 
 const recentClosed = 3 * 24 * time.Hour
-
-type cards struct {
-	syncing   sync.Mutex
-	resending sync.Mutex
-}
 
 func (a *Agent) expireOpen() {
 	now := a.now()

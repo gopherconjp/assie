@@ -218,3 +218,54 @@ func TestPermissionPromptNamesTheWork(t *testing.T) {
 		}
 	}
 }
+
+func TestLaterRoutinesWaitWhenTheFileChangesMeanwhile(t *testing.T) {
+	llm := &RunnerMock{}
+	a, _, _ := newAgent(t, llm)
+	const both = "- {name: a, every: 1h, prompt: 一}\n- {name: b, every: 1h, prompt: 二}\n"
+	writeRoutines(t, a, both, time.Now().Add(-time.Hour))
+	llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+		writeRoutines(t, a, both, time.Now())
+		return claude.Result{Text: noReport}, nil
+	}
+	a.runRoutines(t.Context())
+	if got := prompts(llm); len(got) != 1 {
+		t.Errorf("ran while the file was being edited: %q", got)
+	}
+	a.runRoutines(t.Context())
+	if got := prompts(llm); len(got) != 2 || !strings.Contains(got[1], "二") {
+		t.Errorf("the rest must run later: %q", got)
+	}
+}
+
+func TestRoutinesChangingBoundaries(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	if a.routinesChanging() {
+		t.Error("no file must not hold routines back")
+	}
+	edited := time.Date(2026, 12, 23, 20, 0, 0, 0, time.UTC)
+	writeRoutines(t, a, "", edited)
+	for age, want := range map[time.Duration]bool{-time.Second: false, 0: true, routineSettle - time.Second: true, routineSettle: false} {
+		a.now = func() time.Time { return edited.Add(age) }
+		if got := a.routinesChanging(); got != want {
+			t.Errorf("age=%v got=%v", age, got)
+		}
+	}
+}
+
+func TestRoutineMayAskAgainAfterReplacingItsOwnQuestion(t *testing.T) {
+	llm := &RunnerMock{}
+	a, st, _ := newAgent(t, llm)
+	runMonitor(t, a, llm, func(from func(Query) Query) {
+		ask(t, a, from(mergeQuery("x")))
+		replace := from(mergeQuery("y"))
+		replace.QuestionIDs = []int{questions(st)[0].ID}
+		ask(t, a, replace)
+		ask(t, a, from(mergeQuery("x")))
+	})
+	runMonitor(t, a, llm, func(from func(Query) Query) {
+		if _, err := a.answer(t.Context(), from(mergeQuery("y"))); err == nil {
+			t.Error("a question still waiting from an earlier run must block the same one")
+		}
+	})
+}

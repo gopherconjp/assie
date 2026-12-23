@@ -86,6 +86,24 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 	return New(cfg, st, llm, chat, slog.New(slog.NewTextHandler(io.Discard, nil))), st, chat
 }
 
+func replies(res claude.Result, err error) *RunnerMock {
+	return &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return res, err }}
+}
+
+func update(t *testing.T, st *store.Store, fn func(*store.State)) {
+	t.Helper()
+	if err := st.Update(func(s *store.State) error { fn(s); return nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func runJobs(a *Agent) {
 	for {
 		select {

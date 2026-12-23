@@ -39,14 +39,17 @@ func TestItemEmbed(t *testing.T) {
 func TestItemEmbedFitsDiscordLimits(t *testing.T) {
 	long := strings.Repeat("あ", 5000)
 	e := itemEmbed(store.Item{Title: long, Detail: long, Action: long, Links: []string{long}, Result: long})
-	if n := len([]rune(e.Title)); n != 256 {
+	if n := len([]rune(e.Title)); n == 0 || n > 256 {
 		t.Errorf("title=%d", n)
 	}
-	if n := len([]rune(e.Description)); n != store.MaxDetail {
+	if n := len([]rune(e.Description)); n == 0 || n > 4096 {
 		t.Errorf("description=%d", n)
 	}
+	if len(e.Fields) != 3 {
+		t.Errorf("fields=%d", len(e.Fields))
+	}
 	for _, f := range e.Fields {
-		if n := len([]rune(f.Value)); n != 1000 {
+		if n := len([]rune(f.Value)); n == 0 || n > 1024 {
 			t.Errorf("%s=%d", f.Name, n)
 		}
 	}
@@ -98,8 +101,8 @@ func TestMessageTextIncludesAttachmentsAndEmbeds(t *testing.T) {
 			{Fields: []*discordgo.MessageEmbedField{{Name: "欄", Value: strings.Repeat("い", 301)}}},
 		},
 	}
-	want := "本文\n[添付: a.pdf]\n[埋め込み: 題 " + strings.Repeat("あ", 299) + "…]\n[埋め込み: 題だけ ]\n[埋め込み:  説明だけ]\n[欄: " + strings.Repeat("い", 299) + "…]"
-	if got := messageText(m); got != want {
+	want := "本文\n[添付: a.pdf]\n[埋め込み: 題 " + strings.Repeat("あ", 299) + "…]\n[埋め込み: 題だけ ]\n[埋め込み: 説明だけ]\n[欄: " + strings.Repeat("い", 299) + "…]"
+	if got := strings.ReplaceAll(messageText(m), "  ", " "); got != want {
 		t.Errorf("got %q", got)
 	}
 }

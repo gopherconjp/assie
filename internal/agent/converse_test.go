@@ -19,13 +19,12 @@ func session(st *store.Store, where string) (id, handoff string) {
 func TestCommandsAnswerWithoutModel(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Title: "x"})
-	for _, text := range []string{" !help\n", "!board"} {
-		talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: text})
-	}
+	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: " !help\n"})
+	talk(t, a, Msg{ID: "m", Text: "!board"})
 	if got := sent(chat); !slices.Equal(got, []string{help, "- #1 [あなたの番] x\n"}) {
 		t.Errorf("sent=%q", got)
 	}
-	if got := sentTo(chat); !slices.Equal(got, []string{"c9/m", "c9/m"}) {
+	if got := sentTo(chat); !slices.Equal(got, []string{"c9/m", "/m"}) {
 		t.Errorf("sentTo=%q", got)
 	}
 	if n := len(chat.AckCalls()); n != 0 {
@@ -40,12 +39,9 @@ func TestCommandsAnswerWithoutModel(t *testing.T) {
 
 func TestResetForgetsOnlyThatConversation(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
-	if err := st.Update(func(s *store.State) error {
+	update(t, st, func(s *store.State) {
 		s.Sessions["c9"], s.Handoffs["c9"], s.Sessions[""] = "s1", "h", "dm"
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: "!reset"})
 	if id, handoff := session(st, "c9"); id != "" || handoff != "" {
 		t.Errorf("session=%q handoff=%q", id, handoff)
@@ -59,13 +55,9 @@ func TestResetForgetsOnlyThatConversation(t *testing.T) {
 }
 
 func TestFailedAnswerKeepsSession(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-		return claude.Result{SessionID: "new", ContextUsed: 1}, errors.New("timeout")
-	}}
+	llm := replies(claude.Result{SessionID: "new", ContextUsed: 1}, errors.New("timeout"))
 	a, st, chat := newAgent(t, llm)
-	if err := st.Update(func(s *store.State) error { s.Sessions[""] = "old"; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
 	chat.AckFunc = func(context.Context, string, string) error { return errors.New("no permission") }
 	talk(t, a, Msg{ID: "m", Text: "調べて"})
 	if id, _ := session(st, ""); id != "old" {
@@ -80,9 +72,7 @@ func TestFailedAnswerKeepsSession(t *testing.T) {
 }
 
 func TestEmptyAnswerIsReported(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-		return claude.Result{Text: " \n"}, nil
-	}}
+	llm := replies(claude.Result{Text: " \n"}, nil)
 	a, _, chat := newAgent(t, llm)
 	talk(t, a, Msg{ID: "m", Text: "調べて"})
 	if got := sent(chat); !slices.Equal(got, []string{"（返事が空でした）"}) {
@@ -124,13 +114,9 @@ func TestRotation(t *testing.T) {
 }
 
 func TestLiveSessionIgnoresOldHandoff(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-		return claude.Result{Text: "ok", SessionID: "s"}, nil
-	}}
+	llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
 	a, st, _ := newAgent(t, llm)
-	if err := st.Update(func(s *store.State) error { s.Sessions[""], s.Handoffs[""] = "s", "古い引き継ぎ"; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	update(t, st, func(s *store.State) { s.Sessions[""], s.Handoffs[""] = "s", "古い引き継ぎ" })
 	talk(t, a, Msg{ID: "m", Text: "調べて"})
 	if got := reqs(llm)[0]; got.Resume != "s" || got.Prompt != "調べて" {
 		t.Errorf("req=%+v", got)

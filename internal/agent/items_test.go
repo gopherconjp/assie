@@ -169,14 +169,11 @@ func TestSyncItemsPostsOnlyWhatChanged(t *testing.T) {
 		}
 		return "posted", nil
 	}
-	if err := st.Update(func(s *store.State) error {
+	update(t, st, func(s *store.State) {
 		s.AddItem(store.Item{Title: "a"}, a.now())
 		s.AddItem(store.Item{Title: "b"}, a.now())
 		s.AddItem(store.Item{Title: "closed before posting"}, a.now()).Status = store.StatusDone
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	a.syncItems(t.Context())
 	if itemOf(st, 1).MessageID != "" || itemOf(st, 2).MessageID != "posted" {
 		t.Errorf("one failure must not stop the others: %+v %+v", itemOf(st, 1), itemOf(st, 2))
@@ -195,13 +192,10 @@ func TestSyncItemsPostsOnlyWhatChanged(t *testing.T) {
 func TestExpireBoundaryAndStatus(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	created := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	if err := st.Update(func(s *store.State) error {
+	update(t, st, func(s *store.State) {
 		s.AddItem(store.Item{Kind: store.KindTask, Title: "open"}, created)
 		s.AddItem(store.Item{Title: "failed"}, created).Status = store.StatusFailed
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	now := created.Add(a.cfg.Board.ExpireAfter - 1)
 	a.now = func() time.Time { return now }
 	a.expireOpen()
@@ -254,9 +248,11 @@ func TestBoardSummary(t *testing.T) {
 	if got := a.boardSummary(); got != "開いている項目はありません。" {
 		t.Errorf("empty=%q", got)
 	}
-	for i, status := range []store.Status{store.StatusOpen, store.StatusRunning, store.StatusFailed, store.StatusFailed, store.StatusDone} {
-		id := addOpenItem(t, st, store.Item{Title: "t", Result: []string{"r", "r", "理由\n詳細", "", "r"}[i]})
-		setStatus(t, st, id, status)
+	for _, it := range []struct {
+		status store.Status
+		result string
+	}{{store.StatusOpen, "r"}, {store.StatusRunning, "r"}, {store.StatusFailed, "理由\n詳細"}, {store.StatusFailed, ""}, {store.StatusDone, "r"}} {
+		setStatus(t, st, addOpenItem(t, st, store.Item{Title: "t", Result: it.result}), it.status)
 	}
 	if got, want := a.boardSummary(), "- #1 [あなたの番] t\n- #2 [進めています] t\n- #3 [失敗] t（理由 詳細）\n- #4 [失敗] t\n"; got != want {
 		t.Errorf("got %q", got)
@@ -291,18 +287,12 @@ func TestNotesFile(t *testing.T) {
 
 func TestLongNotesKeepHeadAndTail(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
-	put := func(s string) {
-		t.Helper()
-		if err := os.WriteFile(a.notesPath, []byte(s), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	whole := strings.Repeat("頭", 4000) + strings.Repeat("尾", 8000)
-	put(whole)
+	writeFile(t, a.notesPath, whole)
 	if a.notes() != whole {
 		t.Error("notes within the limit must be whole")
 	}
-	put(strings.Repeat("頭", 4000) + "中" + strings.Repeat("尾", 8000))
+	writeFile(t, a.notesPath, strings.Repeat("頭", 4000)+"中"+strings.Repeat("尾", 8000))
 	if got := a.notes(); got != strings.Repeat("頭", 4000)+"\n…（中略）…\n"+strings.Repeat("尾", 8000) {
 		t.Errorf("length=%d", len([]rune(got)))
 	}
@@ -314,16 +304,12 @@ func TestOwnerTextsOverrideDefaults(t *testing.T) {
 		t.Error("want defaults")
 	}
 	a.cfg.Purpose = " \n"
-	if err := os.WriteFile(a.principlesPath, []byte(" \n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, a.principlesPath, " \n")
 	if a.purpose() != defaultPurpose || a.principles() != defaultPrinciples {
 		t.Error("blank must fall back to defaults")
 	}
 	a.cfg.Purpose = "目的"
-	if err := os.WriteFile(a.principlesPath, []byte("原則"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, a.principlesPath, "原則")
 	if a.purpose() != "目的" || a.principles() != "原則" {
 		t.Errorf("purpose=%q principles=%q", a.purpose(), a.principles())
 	}
@@ -331,15 +317,9 @@ func TestOwnerTextsOverrideDefaults(t *testing.T) {
 
 func TestMaterials(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
-	if err := os.WriteFile(filepath.Join(a.cfg.Claude.Workdir, "f"), []byte("中身"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(a.cfg.Claude.Workdir, "long"), []byte(strings.Repeat("あ", maxMaterial+1)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(a.cfg.Claude.Workdir, "full"), []byte(strings.Repeat("あ", maxMaterial)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(a.cfg.Claude.Workdir, "f"), "中身")
+	writeFile(t, filepath.Join(a.cfg.Claude.Workdir, "long"), strings.Repeat("あ", maxMaterial+1))
+	writeFile(t, filepath.Join(a.cfg.Claude.Workdir, "full"), strings.Repeat("あ", maxMaterial))
 	a.cfg.ContextCommands = []config.ContextCommand{
 		{Name: "ok", Run: []string{"cat", "f"}},
 		{Name: "long", Run: []string{"cat", "long"}},
@@ -367,9 +347,7 @@ func TestRoutineReports(t *testing.T) {
 		{"", errors.New("timeout"), []string{"【mail】\n実行に失敗しました: timeout"}},
 	}
 	for _, c := range cases {
-		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-			return claude.Result{Text: c.text}, c.err
-		}}
+		llm := replies(claude.Result{Text: c.text}, c.err)
 		a, _, chat := newAgent(t, llm)
 		a.runRoutine(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"})
 		if got := sent(chat); !slices.Equal(got, c.want) {

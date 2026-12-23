@@ -30,18 +30,18 @@ func tempSocket(t *testing.T) string {
 	return filepath.Join(dir, "s")
 }
 
-func start(t *testing.T, path string, log *slog.Logger) (stop func() error) {
+func answer(_ context.Context, q question) (string, error) {
+	if q.Text == "bad" {
+		return "ignored", errors.New("答えられません")
+	}
+	return "re: " + q.Text, nil
+}
+
+func start(t *testing.T, path string, serve func(context.Context) error) (stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() {
-		done <- ServeText(ctx, path, func(_ context.Context, q question) (string, error) {
-			if q.Text == "bad" {
-				return "ignored", errors.New("答えられません")
-			}
-			return "re: " + q.Text, nil
-		}, log)
-	}()
+	go func() { done <- serve(ctx) }()
 	stop = func() error {
 		cancel()
 		select {
@@ -68,15 +68,15 @@ func TestTextRoundTrip(t *testing.T) {
 	if err := os.WriteFile(path, []byte("left by a crash"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stop := start(t, path, quiet())
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("mode: %v %v", info, err)
-	}
+	stop := start(t, path, func(ctx context.Context) error { return ServeText(ctx, path, answer, quiet()) })
 	for range 2 {
 		var out bytes.Buffer
 		if err := CallText(t.Context(), path, question{Text: "hi"}, &out); err != nil || out.String() != "re: hi\n" {
 			t.Errorf("out=%q err=%v", out.String(), err)
 		}
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("mode: %v %v", info, err)
 	}
 	var out bytes.Buffer
 	if err := CallText(t.Context(), path, question{Text: "bad"}, &out); err == nil || err.Error() != "答えられません" || out.Len() != 0 {
@@ -100,7 +100,8 @@ func (l lines) Write(p []byte) (int, error) {
 func TestBrokenRequestIsLoggedAndClosed(t *testing.T) {
 	path := tempSocket(t)
 	logged := make(lines, 10)
-	stop := start(t, path, slog.New(slog.NewTextHandler(logged, nil)))
+	log := slog.New(slog.NewTextHandler(logged, nil))
+	stop := start(t, path, func(ctx context.Context) error { return ServeText(ctx, path, answer, log) })
 	conn, err := net.Dial("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -115,39 +116,31 @@ func TestBrokenRequestIsLoggedAndClosed(t *testing.T) {
 	if b, err := io.ReadAll(conn); err != nil || len(b) != 0 {
 		t.Errorf("reply=%q err=%v", b, err)
 	}
-	for {
+	for line := ""; !strings.Contains(line, "invalid character"); {
 		select {
-		case l := <-logged:
-			if strings.Contains(l, "invalid character") {
-				if err := stop(); err != nil {
-					t.Error(err)
-				}
-				return
-			}
+		case line = <-logged:
 		case <-time.After(5 * time.Second):
 			t.Fatal("broken request is not logged")
 		}
+	}
+	if err := stop(); err != nil {
+		t.Error(err)
 	}
 }
 
 func TestCallReportsClosedConnection(t *testing.T) {
 	path := tempSocket(t)
-	ctx := t.Context()
-	go func() {
-		_ = Serve(ctx, path, func(conn net.Conn) error {
+	stop := start(t, path, func(ctx context.Context) error {
+		return Serve(ctx, path, func(conn net.Conn) error {
 			_, err := conn.Read(make([]byte, 64))
 			return err
 		}, quiet())
-	}()
-	var err error
-	for range 200 {
-		if _, err = Call[question, question](ctx, path, question{Text: "x"}); err == nil || !strings.Contains(err.Error(), "dial") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if err == nil || !strings.Contains(err.Error(), "receive") {
+	})
+	if _, err := Call[question, question](t.Context(), path, question{Text: "x"}); err == nil || !strings.Contains(err.Error(), "receive") {
 		t.Errorf("err=%v", err)
+	}
+	if err := stop(); err != nil {
+		t.Error(err)
 	}
 }
 

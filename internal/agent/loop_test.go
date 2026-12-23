@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,9 +96,7 @@ func TestRunKeepsBoardInSyncAndExpires(t *testing.T) {
 
 func TestRunWorksThroughJobsAndRoutines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-			return claude.Result{Text: "ok"}, nil
-		}}
+		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, chat := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 		stop := running(t.Context(), a)
@@ -243,9 +240,7 @@ func TestReflectReadsInBatches(t *testing.T) {
 }
 
 func TestStuckNoticeComesAtTheLimit(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-		return claude.Result{Structured: []byte("broken")}, nil
-	}}
+	llm := replies(claude.Result{Structured: []byte("broken")}, nil)
 	a, _, chat := newAgent(t, llm)
 	enqueue(t, a, event("1", "x"))
 	for i := range maxAttempts {
@@ -262,20 +257,25 @@ func TestStuckNoticeComesAtTheLimit(t *testing.T) {
 }
 
 func TestReflectorFailureKeepsEvents(t *testing.T) {
-	for name, res := range map[string]struct {
-		out claude.Result
-		err error
-	}{"reflector: down": {err: errors.New("down")}, "reflector: decode": {out: claude.Result{Structured: []byte("broken")}}} {
+	cases := []struct {
+		want string
+		out  claude.Result
+		err  error
+	}{
+		{want: "reflector: down", err: errors.New("down")},
+		{want: "reflector: decode", out: claude.Result{Structured: []byte("broken")}},
+	}
+	for _, c := range cases {
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if req.Model == "haiku" {
 				return structured(t, readerOutput{Events: []readEvent{{ID: "1", Relevant: true}}}), nil
 			}
-			return res.out, res.err
+			return c.out, c.err
 		}}
 		a, st, _ := newAgent(t, llm)
 		enqueue(t, a, event("1", "x"))
-		if err := a.Reflect(t.Context()); err == nil || !strings.Contains(err.Error(), name) {
-			t.Errorf("err=%v want %s", err, name)
+		if err := a.Reflect(t.Context()); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("err=%v want %s", err, c.want)
 		}
 		if got := inbox(st); len(got) != 1 || got[0].Attempts != 1 {
 			t.Errorf("inbox=%+v", got)
@@ -310,9 +310,7 @@ func TestSkipOnlyDropsStuckEvent(t *testing.T) {
 	if n := len(inbox(st)); n != 2 {
 		t.Fatalf("dropped an event that has not failed: %d", n)
 	}
-	if err := st.Update(func(s *store.State) error { s.Inbox[0].Attempts = 1; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
 	talk(t, a, Msg{ID: "m", Text: "!skip"})
 	if got := inbox(st); len(got) != 1 || got[0].ID != "2" {
 		t.Errorf("inbox=%+v", got)
@@ -336,6 +334,7 @@ func TestEnqueueContinuesPastSeenEvents(t *testing.T) {
 }
 
 func TestReflectShowsBoardAndDropsOldItems(t *testing.T) {
+	titles := []string{"会場を予約", "名札を発注", "懇親会の案内"}
 	prompts := map[string]string{}
 	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 		prompts[req.Model] = req.Prompt
@@ -345,23 +344,18 @@ func TestReflectShowsBoardAndDropsOldItems(t *testing.T) {
 		return structured(t, reflectorOutput{}), nil
 	}}
 	a, st, _ := newAgent(t, llm)
-	for i, age := range []time.Duration{0, time.Hour, keepClosed + time.Hour} {
-		if err := st.Update(func(s *store.State) error {
-			it := s.AddItem(store.Item{Title: []string{"開いた項目", "最近閉じた項目", "昔閉じた項目"}[i]}, time.Now().Add(-age))
-			if i > 0 {
-				it.Status = store.StatusDone
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	now := time.Now()
+	update(t, st, func(s *store.State) {
+		s.AddItem(store.Item{Title: titles[0]}, now)
+		s.AddItem(store.Item{Title: titles[1]}, now.Add(-time.Hour)).Status = store.StatusDone
+		s.AddItem(store.Item{Title: titles[2]}, now.Add(-keepClosed-time.Hour)).Status = store.StatusDone
+	})
 	enqueue(t, a, event("1", "x"))
 	if err := a.Reflect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for model, want := range map[string][]bool{"haiku": {true, false, false}, "sonnet": {true, true, false}} {
-		for i, title := range []string{"開いた項目", "最近閉じた項目", "昔閉じた項目"} {
+		for i, title := range titles {
 			if got := strings.Contains(prompts[model], title); got != want[i] {
 				t.Errorf("%s sees %s: %v", model, title, got)
 			}
@@ -375,16 +369,12 @@ func TestReflectShowsBoardAndDropsOldItems(t *testing.T) {
 }
 
 func TestRoutinesContinuePastSkipped(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-		return claude.Result{Text: noReport}, nil
-	}}
+	llm := replies(claude.Result{Text: noReport}, nil)
 	a, _, _ := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 	a.runRoutines(t.Context())
 	yaml := "- {name: broken, every: 1m, prompt: x}\n- {name: mail, every: 1h, prompt: dup}\n- {name: a, every: 1h, prompt: first}\n- {name: z, every: 1h, prompt: last}\n"
-	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, a.cfg.RoutinesPath(), yaml)
 	if _, skipped := a.routines(); len(skipped) != 2 {
 		t.Errorf("skipped=%v", skipped)
 	}

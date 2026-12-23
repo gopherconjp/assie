@@ -522,6 +522,9 @@ func (a *Agent) addItem(o op) {
 	if kind != store.KindTask && kind != store.KindDecide && kind != store.KindInfo {
 		kind = store.KindInfo
 	}
+	if kind == store.KindTask && o.Action == "" {
+		o.Action = o.Title
+	}
 	err := a.st.Update(func(s *store.State) error {
 		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
 		return nil

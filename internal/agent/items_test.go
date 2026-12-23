@@ -81,11 +81,15 @@ func TestApplyAddsWithKnownKind(t *testing.T) {
 	}
 }
 
-func TestApplyDropsBlankAction(t *testing.T) {
+func TestApplyFixesWhatTaskRuns(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
-	a.apply(t.Context(), []op{{Op: "add", Kind: "decide", Title: "t", Action: " \n"}})
-	if it := itemOf(st, 1); it.Action != "" {
-		t.Errorf("action=%q", it.Action)
+	for i, c := range []struct{ kind, action, want string }{
+		{"task", " 作る\n", "作る"}, {"task", " \n", "旧"}, {"decide", " \n", ""},
+	} {
+		a.apply(t.Context(), []op{{Op: "add", Kind: c.kind, Title: "旧", Action: c.action}, {Op: "update", ItemID: i + 1, Title: "新"}})
+		if it := itemOf(st, i+1); it.Action != c.want || it.Title != "新" {
+			t.Errorf("%s %q: %+v", c.kind, c.action, it)
+		}
 	}
 }
 

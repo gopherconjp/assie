@@ -61,7 +61,7 @@ func runQuery(name string) func([]string) error {
 		if fs.NArg() > 0 {
 			return fmt.Errorf("余分な引数です: %q", fs.Args())
 		}
-		return agent.Ask(context.Background(), config.ClientQuerySocket(), agent.Query{Name: name}, os.Stdout)
+		return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: name}, os.Stdout)
 	}
 }
 

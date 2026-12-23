@@ -48,18 +48,19 @@ const (
 )
 
 type Item struct {
-	ID        int       `json:"id"`
-	Kind      Kind      `json:"kind"`
-	Title     string    `json:"title"`
-	Detail    string    `json:"detail"`
-	Action    string    `json:"action,omitempty"`
-	Links     []string  `json:"links,omitempty"`
-	Status    Status    `json:"status"`
-	MessageID string    `json:"message_id,omitempty"`
-	Result    string    `json:"result,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	SyncedAt  time.Time `json:"synced_at,omitzero"`
+	ID           int       `json:"id"`
+	Kind         Kind      `json:"kind"`
+	Title        string    `json:"title"`
+	Detail       string    `json:"detail"`
+	Action       string    `json:"action,omitempty"`
+	Links        []string  `json:"links,omitempty"`
+	Status       Status    `json:"status"`
+	MessageID    string    `json:"message_id,omitempty"`
+	OldMessageID string    `json:"old_message_id,omitempty"`
+	Result       string    `json:"result,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	SyncedAt     time.Time `json:"synced_at,omitzero"`
 }
 
 func (i Item) Closed() bool {

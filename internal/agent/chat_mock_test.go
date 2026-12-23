@@ -12,24 +12,28 @@ import (
 
 // ChatMock is a mock of agent.Chat.
 type ChatMock struct {
-	AckFunc            func(ctx context.Context, channelID string, messageID string) error
-	BeforeFunc         func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
-	PostItemFunc       func(ctx context.Context, it store.Item) (string, error)
-	PostQuestionFunc   func(ctx context.Context, q store.Question) (string, error)
-	SendFunc           func(ctx context.Context, channelID string, replyTo string, text string) error
-	TypingFunc         func(ctx context.Context, channelID string) error
-	UpdateItemFunc     func(ctx context.Context, it store.Item) error
-	UpdateQuestionFunc func(ctx context.Context, q store.Question) error
+	AckFunc             func(ctx context.Context, channelID string, messageID string) error
+	BeforeFunc          func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
+	DeleteMessageFunc   func(ctx context.Context, messageID string) error
+	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
+	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
+	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
+	SendFunc            func(ctx context.Context, channelID string, replyTo string, text string) error
+	TypingFunc          func(ctx context.Context, channelID string) error
+	UpdateItemFunc      func(ctx context.Context, it store.Item) error
+	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
 
-	mu                  sync.Mutex
-	callsAck            []ChatMockAckCall
-	callsBefore         []ChatMockBeforeCall
-	callsPostItem       []ChatMockPostItemCall
-	callsPostQuestion   []ChatMockPostQuestionCall
-	callsSend           []ChatMockSendCall
-	callsTyping         []ChatMockTypingCall
-	callsUpdateItem     []ChatMockUpdateItemCall
-	callsUpdateQuestion []ChatMockUpdateQuestionCall
+	mu                   sync.Mutex
+	callsAck             []ChatMockAckCall
+	callsBefore          []ChatMockBeforeCall
+	callsDeleteMessage   []ChatMockDeleteMessageCall
+	callsPostItem        []ChatMockPostItemCall
+	callsPostPlaceholder []ChatMockPostPlaceholderCall
+	callsPostQuestion    []ChatMockPostQuestionCall
+	callsSend            []ChatMockSendCall
+	callsTyping          []ChatMockTypingCall
+	callsUpdateItem      []ChatMockUpdateItemCall
+	callsUpdateQuestion  []ChatMockUpdateQuestionCall
 }
 
 // ChatMockAckCall is one call of Chat.Ack.
@@ -87,6 +91,32 @@ func (mock *ChatMock) BeforeCalls() []ChatMockBeforeCall {
 	return calls
 }
 
+// ChatMockDeleteMessageCall is one call of Chat.DeleteMessage.
+type ChatMockDeleteMessageCall = struct {
+	Ctx       context.Context
+	MessageID string
+}
+
+func (mock *ChatMock) DeleteMessage(ctx context.Context, messageID string) error {
+	if mock.DeleteMessageFunc == nil {
+		panic("mimic: ChatMock.DeleteMessage called, but DeleteMessageFunc is nil")
+	}
+	callInfo := ChatMockDeleteMessageCall{Ctx: ctx, MessageID: messageID}
+	mock.mu.Lock()
+	mock.callsDeleteMessage = append(mock.callsDeleteMessage, callInfo)
+	mock.mu.Unlock()
+	return mock.DeleteMessageFunc(ctx, messageID)
+}
+
+// DeleteMessageCalls returns the calls made to DeleteMessage so far.
+func (mock *ChatMock) DeleteMessageCalls() []ChatMockDeleteMessageCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockDeleteMessageCall(nil), mock.callsDeleteMessage...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
 // ChatMockPostItemCall is one call of Chat.PostItem.
 type ChatMockPostItemCall = struct {
 	Ctx context.Context
@@ -108,6 +138,32 @@ func (mock *ChatMock) PostItem(ctx context.Context, it store.Item) (string, erro
 func (mock *ChatMock) PostItemCalls() []ChatMockPostItemCall {
 	mock.mu.Lock()
 	calls := append([]ChatMockPostItemCall(nil), mock.callsPostItem...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// ChatMockPostPlaceholderCall is one call of Chat.PostPlaceholder.
+type ChatMockPostPlaceholderCall = struct {
+	Ctx context.Context
+	It  store.Item
+}
+
+func (mock *ChatMock) PostPlaceholder(ctx context.Context, it store.Item) (string, error) {
+	if mock.PostPlaceholderFunc == nil {
+		panic("mimic: ChatMock.PostPlaceholder called, but PostPlaceholderFunc is nil")
+	}
+	callInfo := ChatMockPostPlaceholderCall{Ctx: ctx, It: it}
+	mock.mu.Lock()
+	mock.callsPostPlaceholder = append(mock.callsPostPlaceholder, callInfo)
+	mock.mu.Unlock()
+	return mock.PostPlaceholderFunc(ctx, it)
+}
+
+// PostPlaceholderCalls returns the calls made to PostPlaceholder so far.
+func (mock *ChatMock) PostPlaceholderCalls() []ChatMockPostPlaceholderCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockPostPlaceholderCall(nil), mock.callsPostPlaceholder...)
 	mock.mu.Unlock()
 
 	return calls

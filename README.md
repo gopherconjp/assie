@@ -86,6 +86,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
 | `assie status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |
 | `assie board` | ボードの開いている項目 |
+| `assie resend` | 開いている項目と失敗した項目を、ボタン付きのまま DM の一番下に出し直す。番号を渡すとその項目だけ、省くと全部（一度に 10 件まで）。オーナーとの DM の会話中と、ルーティンの実行中だけ使える |
 | `assie close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
 | `assie ask` | 質問と 2〜5 個の選択肢を、ボタン付きでオーナーの DM に出す。オーナーとの DM の会話中と、ルーティンの実行中だけ使える。ルーティンでは、答えのあとにすること（`--then`）も付ける |
 
@@ -96,11 +97,13 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
     - Bash(/Users/you/go/bin/assie routines)
     - Bash(/Users/you/go/bin/assie status)
     - Bash(/Users/you/go/bin/assie board)
+    - Bash(/Users/you/go/bin/assie resend)
+    - Bash(/Users/you/go/bin/assie resend *)
     - Bash(/Users/you/go/bin/assie close *)
     - Bash(/Users/you/go/bin/assie ask *)
 ```
 
-ルーティンの質問をボタンで受け取るなら、`ask` を足します。足さないと、質問を出す許可にあなたが答えるまで本体が止まり、答えないまま `claude.timeout` が来るとそのルーティンは失敗します。
+ルーティンの質問をボタンで受け取るなら、`ask` を足します。足さないと、質問を出す許可にあなたが答えるまで本体が止まり、答えないまま `claude.timeout` が来るとそのルーティンは失敗します。ルーティンでボードを知らせるなら、同じ理由で `resend` も足します。
 
 ## 使い方
 
@@ -112,7 +115,8 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | チャンネルで頼みたいとき | bot（か bot のロール）をメンションして書く。そのチャンネルの直近の発言を添えて本体に渡り、返事はそこに返る |
 | 許可を聞かれたら | 「許可」か「断る」。答えないまま本体の時間切れになると断ったことになる |
 | 選択肢で聞かれたら | ボタンで選ぶ。選択肢にない答えは、その質問に返信して書く（返信すると質問は閉じる）。答えると本体が DM の会話で続きを進める。ルーティンからの質問には、答えのあとにすることも出る。何時間たってからでも、常駐を再起動したあとでも押せる |
-| 一覧を見たい | `!board`（開いている項目）・`!reflect`（今すぐ消化）・`!reset`（会話をやり直す）・`!help`。`!board` の結果は、チャンネルで送っても DM に届く |
+| 項目のボタンが流れたら | `!board` と送るか、本体に頼む。開いている項目が、ボタン付きのまま DM の一番下に出し直される。古いメッセージは消え、閉じるまでの期間は変わらない。一度に 10 件までで、残りは一覧で出る。もう一度送ると続きが出る |
+| コマンド | `!board`（開いている項目を出し直す）・`!reflect`（今すぐ消化）・`!reset`（会話をやり直す）・`!help`。`!board` は、チャンネルで送っても DM に出る |
 
 ボタンはオーナー（`owner_id`）だけが押せます。実行に失敗した項目には「もう一度」が出ます。
 
@@ -141,7 +145,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | `state.json` | ボード・答えを待っている質問・ルーティンが最近出した質問と答え・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
 | `daemon.lock` | 同じ `state_dir` で `assie daemon` を2つ動かさないためのロック。残っていても次の起動は妨げない |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `assie routines`・`status`・`board`・`close`・`ask` の問い合わせを受ける unix socket |
+| `query.sock` | `assie routines`・`status`・`board`・`resend`・`close`・`ask` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

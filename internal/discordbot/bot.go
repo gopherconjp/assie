@@ -366,6 +366,10 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 		if !ok {
 			return
 		}
+		if b.agent.Superseded(id, i.Message.ID) {
+			b.respondEphemeral(i, "この項目は出し直しました。下にある新しいメッセージのボタンを押してください。")
+			return
+		}
 		if act == agent.ActionReject {
 			b.askReason(i, id)
 			return
@@ -478,6 +482,25 @@ func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
 func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
 	if err := b.editCard(it.MessageID, itemEmbed(it), itemComponents(it)); err != nil {
 		return fmt.Errorf("edit item: %w", err)
+	}
+	return nil
+}
+
+func (b *Bot) PostPlaceholder(_ context.Context, it store.Item) (string, error) {
+	id, err := b.postCard(placeholderEmbed(it), nil)
+	if err != nil {
+		return "", fmt.Errorf("post placeholder: %w", err)
+	}
+	return id, nil
+}
+
+func (b *Bot) DeleteMessage(_ context.Context, messageID string) error {
+	err := b.s.ChannelMessageDelete(b.dm, messageID)
+	if rest, ok := errors.AsType[*discordgo.RESTError](err); ok && rest.Message != nil && rest.Message.Code == discordgo.ErrCodeUnknownMessage {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("delete message: %w", err)
 	}
 	return nil
 }

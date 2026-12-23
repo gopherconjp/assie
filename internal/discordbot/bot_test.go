@@ -25,6 +25,7 @@ type fakeDiscord struct {
 	mu      sync.Mutex
 	replies map[string]string
 	refused map[string]bool
+	missing map[string]bool
 	calls   []apiCall
 }
 
@@ -47,6 +48,8 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch {
 	case f.refused[c.route]:
 		status, body = http.StatusForbidden, `{"message":"Missing Access","code":50001}`
+	case f.missing[c.route]:
+		status, body = http.StatusNotFound, `{"message":"Unknown Message","code":10008}`
 	case ok:
 	case r.Method == http.MethodGet:
 		status, body = http.StatusNotFound, `{"message":"Unknown","code":10003}`
@@ -508,7 +511,8 @@ func TestChannelUsesState(t *testing.T) {
 func press(user, customID string) *discordgo.InteractionCreate {
 	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 		ID: "i", Token: "t", Type: discordgo.InteractionMessageComponent, User: &discordgo.User{ID: user},
-		Data: discordgo.MessageComponentInteractionData{CustomID: customID},
+		Data:    discordgo.MessageComponentInteractionData{CustomID: customID},
+		Message: &discordgo.Message{ID: "board", ChannelID: "dm"},
 	}}
 }
 
@@ -598,7 +602,7 @@ func TestItemButtons(t *testing.T) {
 
 func pressOn(messageID, user, customID string) *discordgo.InteractionCreate {
 	i := press(user, customID)
-	i.Message = &discordgo.Message{ID: messageID, ChannelID: "dm"}
+	i.Message.ID = messageID
 	return i
 }
 
@@ -638,6 +642,45 @@ func TestQuestionButtons(t *testing.T) {
 	}
 	b.onInteraction(nil, pressOn("board", "owner", "ask:1:0"))
 	only(t, api, respond, `"type":4`, `"flags":64`, "もう終わっています")
+}
+
+func TestOldMessageButtonsPointToTheNewOne(t *testing.T) {
+	b, api, st := newBot(t)
+	addItem(t, st)
+	for _, act := range []string{"ack", "reject"} {
+		b.onInteraction(nil, pressOn("old", "owner", "item:1:"+act))
+		only(t, api, respond, `"type":4`, `"flags":64`, "新しいメッセージ")
+	}
+	if it := firstItem(st); it.Status != store.StatusOpen {
+		t.Errorf("item=%+v", it)
+	}
+}
+
+func TestResendMessages(t *testing.T) {
+	const deleteOld = "DELETE /channels/dm/messages/old"
+	b, api, _ := newBot(t)
+	if id, err := b.PostPlaceholder(t.Context(), store.Item{ID: 7, Title: "題"}); err != nil || id != "sent" {
+		t.Errorf("id=%q err=%v", id, err)
+	}
+	if c := only(t, api, "POST /channels/dm/messages", `"title":"#7 題"`, "出し直しています"); strings.Contains(c.body, "custom_id") {
+		t.Errorf("a placeholder must not have buttons: %s", c.body)
+	}
+	if err := b.DeleteMessage(t.Context(), "old"); err != nil {
+		t.Error(err)
+	}
+	only(t, api, deleteOld)
+	api.missing = map[string]bool{deleteOld: true}
+	if err := b.DeleteMessage(t.Context(), "old"); err != nil {
+		t.Errorf("a message already gone is done: %v", err)
+	}
+	api.missing = nil
+	api.refused[deleteOld], api.refused["POST /channels/dm/messages"] = true, true
+	if err := b.DeleteMessage(t.Context(), "old"); err == nil {
+		t.Error("want the API error")
+	}
+	if id, err := b.PostPlaceholder(t.Context(), store.Item{}); err == nil || id != "" {
+		t.Errorf("id=%q err=%v", id, err)
+	}
 }
 
 func TestRoutineQuestionShowsWhatFollows(t *testing.T) {

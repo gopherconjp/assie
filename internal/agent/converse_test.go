@@ -17,14 +17,12 @@ func session(st *store.Store, where string) (id, handoff string) {
 }
 
 func TestCommandsAnswerWithoutModel(t *testing.T) {
-	a, st, chat := newAgent(t, &RunnerMock{})
-	addOpenItem(t, st, store.Item{Title: "x"})
+	a, _, chat := newAgent(t, &RunnerMock{})
 	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: " !help\n"})
-	talk(t, a, Msg{ID: "m", Text: "!board"})
-	if got := sent(chat); !slices.Equal(got, []string{help, "- #1 [あなたの番] x\n"}) {
+	if got := sent(chat); !slices.Equal(got, []string{help}) {
 		t.Errorf("sent=%q", got)
 	}
-	if got := sentTo(chat); !slices.Equal(got, []string{"c9/m", "/m"}) {
+	if got := sentTo(chat); !slices.Equal(got, []string{"c9/m"}) {
 		t.Errorf("sentTo=%q", got)
 	}
 	if n := len(chat.AckCalls()); n != 0 {
@@ -38,10 +36,11 @@ func TestCommandsAnswerWithoutModel(t *testing.T) {
 }
 
 func TestChannelBoardAnswersInDM(t *testing.T) {
-	a, st, chat := newAgent(t, &RunnerMock{})
-	addOpenItem(t, st, store.Item{Title: "x"})
-	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: "!board"})
-	if got := sent(chat); !slices.Equal(got, []string{"- #1 [あなたの番] x\n"}) {
+	a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
+	if err := a.showBoard(t.Context(), Msg{ChannelID: "c9", ID: "m", Text: "!board"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(chat); !slices.Equal(got, []string{"1 件を、ボタン付きで出し直しました。\n"}) {
 		t.Errorf("sent=%q", got)
 	}
 	if got := sentTo(chat); !slices.Equal(got, []string{"/"}) {
@@ -53,8 +52,7 @@ func TestChannelBoardAnswersInDM(t *testing.T) {
 }
 
 func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
-	a, st, chat := newAgent(t, &RunnerMock{})
-	addOpenItem(t, st, store.Item{Title: "x"})
+	a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
 	failed := errors.New("DM closed")
 	chat.SendFunc = func(_ context.Context, channelID, _, _ string) error {
 		if channelID == "" {
@@ -62,7 +60,7 @@ func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
 		}
 		return nil
 	}
-	if err := a.Converse(t.Context(), Msg{ChannelID: "c9", ID: "m", Text: "!board"}); !errors.Is(err, failed) {
+	if err := a.showBoard(t.Context(), Msg{ChannelID: "c9", ID: "m", Text: "!board"}); !errors.Is(err, failed) {
 		t.Errorf("err=%v", err)
 	}
 	if got := sentTo(chat); !slices.Equal(got, []string{"/", "c9/m"}) {

@@ -44,11 +44,15 @@ routines:
   - {name: a, every: 1m, prompt: x}
   - {name: b, at: "25:00", prompt: x}
   - {name: c, every: 1h, at: "09:00", prompt: x}
+  - {name: d, at: "09:00", days: [1, 7], prompt: x}
+  - {name: e, every: 1h, days: [1], prompt: x}
+  - {name: f, every: 1h, prompt: x}
+  - {name: f, every: 2h, prompt: x}
 `))
 	if err == nil {
 		t.Fatal("want error")
 	}
-	for _, want := range []string{"guild_id", "owner_id", "workdir", "at least 5m", "HH:MM", "exactly one"} {
+	for _, want := range []string{"guild_id", "owner_id", "workdir", "at least 5m", "HH:MM", "exactly one", `"d": days must be 0 (Sunday) to 6 (Saturday), got 7`, `"e": days needs at`, `"f": duplicate name`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q missing %q", err, want)
 		}
@@ -62,5 +66,12 @@ func TestExampleConfigLoads(t *testing.T) {
 	}
 	if len(c.Routines) == 0 || len(c.ContextCommands) == 0 || c.Purpose == "" {
 		t.Errorf("example config lost sections: %+v", c)
+	}
+}
+
+func TestRoutineValidateAcceptsEveryWeekday(t *testing.T) {
+	r := Routine{Name: "a", At: "09:00", Days: []int{0, 1, 2, 3, 4, 5, 6}, Prompt: "x"}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }

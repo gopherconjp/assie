@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -20,24 +21,25 @@ type Msg struct {
 	questionID int
 }
 
-const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!skip` 消化が止まっている発言を飛ばす\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）"
+const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!skip` 消化が止まっている発言を飛ばす\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` と `!skip` の結果は、チャンネルで送っても DM に届きます。"
 
 func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	switch strings.TrimSpace(m.Text) {
 	case "!help":
 		return a.chat.Send(ctx, m.ChannelID, m.ID, help)
 	case "!board":
-		return a.chat.Send(ctx, m.ChannelID, m.ID, a.boardSummary())
+		return a.answerInDM(ctx, m, a.boardSummary())
 	case "!skip":
 		link, err := a.skip()
 		if err != nil {
 			return err
 		}
 		if link == "" {
-			return a.chat.Send(ctx, m.ChannelID, m.ID, "止まっている発言はありません。")
+			return a.answerInDM(ctx, m, "止まっている発言はありません。")
 		}
+		a.log.Info("skip", "link", link)
 		a.RequestReflect()
-		return a.chat.Send(ctx, m.ChannelID, m.ID, "飛ばしました: "+link)
+		return a.answerInDM(ctx, m, "飛ばしました: "+link)
 	case "!reflect":
 		a.RequestReflect()
 		return a.chat.Ack(ctx, m.ChannelID, m.ID)
@@ -66,6 +68,18 @@ func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
 	if !queued {
 		a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, m.ChannelID) })
 	}
+}
+
+const dmFailed = "処理は済みましたが、結果を DM に送れませんでした。"
+
+func (a *Agent) answerInDM(ctx context.Context, m Msg, text string) error {
+	if m.ChannelID == "" {
+		return a.chat.Send(ctx, "", m.ID, text)
+	}
+	if err := a.chat.Send(ctx, "", "", text); err != nil {
+		return errors.Join(err, a.chat.Send(ctx, m.ChannelID, m.ID, dmFailed))
+	}
+	return a.chat.Ack(ctx, m.ChannelID, m.ID)
 }
 
 func (a *Agent) converse(ctx context.Context, where string) {

@@ -63,15 +63,8 @@ func findCommand(name string) (command, bool) {
 }
 
 func resolve(args []string) (command, []string, error) {
-	if len(args) == 0 {
-		return command{run: runLegacyDaemon}, nil, nil
-	}
-	switch args[0] {
-	case "help", "-h", "-help", "--help":
+	if len(args) == 0 || slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
 		return command{run: func([]string) error { return writeHelp(os.Stdout) }}, nil, nil
-	}
-	if strings.HasPrefix(args[0], "-") {
-		return command{run: runLegacyDaemon}, args, nil
 	}
 	c, ok := findCommand(args[0])
 	if !ok {

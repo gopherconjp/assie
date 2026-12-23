@@ -67,7 +67,6 @@ func TestRunReportsOnlyChangedLines(t *testing.T) {
 	}
 	got := out.String()
 	for _, want := range []string{
-		marker + "\n",
 		"| **合計** | 50.0% | 4 | 2 | 1 | 1 |\n",
 		"**[L3](https://example.com/blob/abc/a.go#L3)** `A`",
 		"-a < b\n+a <= b\n",

@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	marker       = "<!-- gomu -->"
 	maxBytes     = 55000
 	maxCodeLines = 6
 	maxCodeRunes = 160
@@ -214,7 +213,7 @@ func (t tally) row(name string) string {
 
 func render(tallies map[string]tally, survivors map[string][]survivor, blob string) string {
 	var b strings.Builder
-	b.WriteString(marker + "\n## Mutation testing（gomu）\n\n")
+	b.WriteString("## Mutation testing（gomu）\n\n")
 	files := make([]string, 0, len(tallies))
 	var sum tally
 	for file, t := range tallies {

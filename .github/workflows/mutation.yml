@@ -37,14 +37,7 @@ jobs:
           MUTATION_BLOB_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/
       - run: cat bin/mutation/comment.md >> "$GITHUB_STEP_SUMMARY"
       - if: github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
-          COMMENT: repos/${{ github.repository }}/issues/comments
-        run: |
-          id=$(gh api --paginate "$COMMENTS" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- gomu -->"))) | .id' | sed -n 1p)
-          if [ -n "$id" ]; then
-            gh api -X PATCH "$COMMENT/$id" -F body=@bin/mutation/comment.md --silent
-          else
-            gh api "$COMMENTS" -F body=@bin/mutation/comment.md --silent
-          fi
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+        with:
+          header: gomu
+          path: bin/mutation/comment.md

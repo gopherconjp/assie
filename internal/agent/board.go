@@ -29,6 +29,12 @@ func (t *turn) begin(p place) {
 	t.place = p
 }
 
+func (t *turn) now() place {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.place
+}
+
 func (t *turn) end() []store.Item {
 	t.mu.Lock()
 	defer t.mu.Unlock()

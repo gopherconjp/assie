@@ -98,7 +98,7 @@ func TestAgentSystemMentionsCLIOnlyWhenKnown(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if !strings.Contains(with, "`/bin/assie --help`") || strings.Contains(without, "--help") {
+	if !strings.Contains(with, "`/bin/assie --help`") || !strings.Contains(with, "`/bin/assie ask`") || strings.Contains(without, "--help") {
 		t.Error("CLI usage must follow the binary")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -163,4 +164,58 @@ func permissionResult(d permission.Decision, timedOut bool) string {
 		return "時間切れ（断りました）"
 	}
 	return "断りました"
+}
+
+func optionLabel(q store.Question, n int) string {
+	if n == 0 && q.Recommended {
+		return q.Options[n].Label + "（推奨）"
+	}
+	return q.Options[n].Label
+}
+
+func questionEmbed(q store.Question) *discordgo.MessageEmbed {
+	color, footer := statusColor[store.StatusOpen], "ボタンで選ぶか、DM に書いて答えてください"
+	switch {
+	case q.Chosen != nil:
+		color, footer = statusColor[store.StatusDone], "答えました"
+	case q.Expired:
+		color, footer = statusColor[store.StatusRejected], "時間切れ（答えは DM に書いてください）"
+	}
+	e := &discordgo.MessageEmbed{Title: "質問", Description: q.Text, Color: color, Footer: &discordgo.MessageEmbedFooter{Text: footer}}
+	for n, o := range q.Options {
+		name := optionLabel(q, n)
+		if q.Chosen != nil && *q.Chosen == n {
+			name = "✅ " + name
+		}
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: name, Value: o.Description})
+	}
+	return e
+}
+
+func questionComponents(q store.Question) []discordgo.MessageComponent {
+	if q.Closed() {
+		return []discordgo.MessageComponent{}
+	}
+	btns := make([]discordgo.MessageComponent, len(q.Options))
+	for n := range q.Options {
+		style := discordgo.SecondaryButton
+		if n == 0 && q.Recommended {
+			style = discordgo.PrimaryButton
+		}
+		btns[n] = discordgo.Button{Label: optionLabel(q, n), Style: style, CustomID: fmt.Sprintf("ask:%d:%d", q.ID, n)}
+	}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
+}
+
+func parseQuestionID(s string) (id, choice int, ok bool) {
+	parts := strings.Split(s, ":")
+	if len(parts) != 3 || parts[0] != "ask" {
+		return 0, 0, false
+	}
+	id, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 0, 0, false
+	}
+	choice, err = strconv.Atoi(parts[2])
+	return id, choice, err == nil
 }

@@ -20,7 +20,7 @@ type Msg struct {
 	ReplyTo   *store.Event
 	Recent    []store.Event
 
-	questionID int
+	answered store.Question
 }
 
 const (
@@ -94,7 +94,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	}
 	if q, ok := a.answerByReply(m); ok {
 		answer := answerMsg(q)
-		m.Text, m.ReplyTo, m.questionID = answer.Text, nil, answer.questionID
+		m.Text, m.ReplyTo, m.answered = answer.Text, nil, q
 		go a.SyncQuestions(ctx)
 	}
 	a.enqueueMsg(ctx, m)
@@ -147,6 +147,7 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	res, err := a.runTurn(ctx, t, conversePrompt(where != "", handoff, msgs), session)
 	closed := a.turns.end(t)
 	stop()
+	a.SyncQuestions(ctx)
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
@@ -156,7 +157,7 @@ func (a *Agent) converse(ctx context.Context, where string) {
 		if where != "" {
 			detail = "。詳しくは Bot のログにあります。"
 		}
-		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）"+detail+closedNotice(closed))
+		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）"+detail+answerNotice(msgs)+closedNotice(closed))
 		return
 	}
 	a.updateSession(func(s *store.State) bool {

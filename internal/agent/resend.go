@@ -101,7 +101,7 @@ func boardNotice(done int, left []store.Item) string {
 }
 
 func (a *Agent) resendFromAgent(ctx context.Context, turnKey string, ids []int, all bool) (string, error) {
-	if place, routine := a.turns.of(turnKey).now(); place != inDM && routine == "" {
+	if _, ok := a.turns.of(turnKey).withOwner(); !ok {
 		return "", errors.New("項目を出し直せるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
 	if len(ids) == 0 && !all {

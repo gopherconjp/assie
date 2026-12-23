@@ -183,3 +183,22 @@ func TestChannelHandoffCannotReadTheBoard(t *testing.T) {
 		t.Errorf("errs=%v", errs)
 	}
 }
+
+func TestRoutineCannotRepeatAQuestionWithdrawnByTheOwnersTalk(t *testing.T) {
+	llm := &RunnerMock{}
+	a, st, _ := newAgent(t, llm)
+	runMonitor(t, a, llm, func(from func(Query) Query) {
+		q := from(mergeQuery("x"))
+		ask(t, a, q)
+		if _, err := withdraw(a, questions(st)[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.answer(t.Context(), q); err == nil || !strings.Contains(err.Error(), "同じ質問") {
+			t.Errorf("err=%v", err)
+		}
+		q = from(mergeQuery("y"))
+		ask(t, a, q)
+		ask(t, a, from(Query{Name: QueryWithdraw, QuestionIDs: []int{questions(st)[1].ID}}))
+		ask(t, a, q)
+	})
+}

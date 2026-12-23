@@ -4,7 +4,11 @@
      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.plist で常駐させる。
      USER と PATH は自分の環境に合わせる（claude・gh が見つかる PATH にする）。
      トークンは assie が設定ファイルと同じディレクトリの env から読む。
-     sh を挟まず直接起動するので、システム設定の「ログイン項目」にも assie と出る。 -->
+     sh を挟まず直接起動するので、システム設定の「ログイン項目」にも assie と出る。
+     ExitTimeOut は、止めるときに動いている作業の終わりを待つ秒数。過ぎると強制終了する。
+     macOS は 60 秒までしか待たず、これより大きくしても延びない。
+     このファイルを変えても kickstart では読み直されない。launchctl bootout gui/$(id -u)/jp.gophercon.assie で外し、
+     止まりきってから bootstrap し直す（その前だと失敗する）。 -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -23,6 +27,8 @@
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ExitTimeOut</key>
+  <integer>60</integer>
   <key>StandardErrorPath</key>
   <string>/Users/USER/.local/state/assie/agent.log</string>
 </dict>

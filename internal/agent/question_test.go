@@ -43,6 +43,10 @@ func askInDM(t *testing.T, a *Agent) {
 	ask(t, a, in(dm, releaseQuery()))
 }
 
+func deleted(c *ChatMock) []string {
+	return pluck(c.DeleteMessageCalls(), func(c ChatMockDeleteMessageCall) string { return c.MessageID })
+}
+
 func prompts(m *RunnerMock) []string {
 	return pluck(reqs(m), func(r claude.Request) string { return r.Prompt })
 }
@@ -154,7 +158,20 @@ func TestAnswerReachesDMConversationOnce(t *testing.T) {
 	if calls := chat.UpdateQuestionCalls(); len(calls) != 1 || calls[0].Q.ID != second || *calls[0].Q.Chosen != 1 {
 		t.Errorf("updates=%+v", calls)
 	}
+	if got := deleted(chat); len(got) != 0 {
+		t.Errorf("the message must stay until the answer is handed over: %q", got)
+	}
+	run := llm.RunFunc
+	llm.RunFunc = func(ctx context.Context, r claude.Request) (claude.Result, error) {
+		if _, saved := restart(t, a, newChat()); len(deleted(chat)) != 0 || !questions(saved)[1].Delivered {
+			t.Errorf("deleted=%q saved=%+v", deleted(chat), questions(saved))
+		}
+		return run(ctx, r)
+	}
 	runJobs(a)
+	if got := deleted(chat); !slices.Equal(got, []string{"question"}) {
+		t.Errorf("deleted=%q", got)
+	}
 	got := reqs(llm)
 	if len(got) != 1 || got[0].Resume != "s" {
 		t.Fatalf("reqs=%+v", got)
@@ -168,7 +185,7 @@ func TestAnswerReachesDMConversationOnce(t *testing.T) {
 			t.Errorf("missing %q in %s", want, quoted)
 		}
 	}
-	if to := sentTo(chat); !slices.Equal(to, []string{"/question"}) {
+	if to := sentTo(chat); !slices.Equal(to, []string{"/"}) {
 		t.Errorf("sentTo=%q", to)
 	}
 	if left := questions(st); len(left) != 1 || left[0].ID != first || left[0].Closed() {
@@ -230,8 +247,8 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 		t.Errorf("a delivered answer must not come back: %d", n)
 	}
 	d.SyncQuestions(t.Context())
-	if n := len(chat.UpdateQuestionCalls()); n != 1 || len(questions(st)) != 0 {
-		t.Errorf("the message must be closed after a restart: updates=%d questions=%+v", n, questions(st))
+	if got := deleted(chat); !slices.Equal(got, []string{"question"}) || len(questions(st)) != 0 {
+		t.Errorf("deleted=%q questions=%+v", got, questions(st))
 	}
 }
 
@@ -240,7 +257,7 @@ func TestQuestionsExpireAndRetryTheMessage(t *testing.T) {
 		a, st, chat := newAgent(t, &RunnerMock{})
 		a.cfg.Board.ExpireAfter = 90 * time.Second
 		var up atomic.Bool
-		chat.UpdateQuestionFunc = func(context.Context, store.Question) error {
+		chat.DeleteMessageFunc = func(context.Context, string) error {
 			if !up.Load() {
 				return errors.New("down")
 			}
@@ -255,8 +272,8 @@ func TestQuestionsExpireAndRetryTheMessage(t *testing.T) {
 		}
 		time.Sleep(60 * time.Second)
 		synctest.Wait()
-		if calls := chat.UpdateQuestionCalls(); len(calls) != 1 || !calls[0].Q.Expired || len(questions(st)) != 1 {
-			t.Fatalf("calls=%+v questions=%+v", calls, questions(st))
+		if got := deleted(chat); len(got) != 1 || len(questions(st)) != 1 || len(chat.UpdateQuestionCalls()) != 0 {
+			t.Fatalf("deleted=%q questions=%+v", got, questions(st))
 		}
 		if err := a.Answer(t.Context(), questions(st)[0].ID, "question", 0); !errors.Is(err, ErrQuestionClosed) {
 			t.Errorf("err=%v", err)
@@ -264,8 +281,8 @@ func TestQuestionsExpireAndRetryTheMessage(t *testing.T) {
 		up.Store(true)
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if n := len(chat.UpdateQuestionCalls()); n != 2 || len(questions(st)) != 0 {
-			t.Errorf("updates=%d questions=%+v", n, questions(st))
+		if got := deleted(chat); len(got) != 2 || len(questions(st)) != 0 {
+			t.Errorf("deleted=%q questions=%+v", got, questions(st))
 		}
 	})
 }
@@ -426,7 +443,7 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	if p := runMonitor(t, a, llm, idle); strings.Contains(p, "#12") {
 		t.Errorf("an overdue question must go: %s", p)
 	}
-	update(t, st, func(s *store.State) { s.Questions[0].Synced = false })
+	update(t, st, func(s *store.State) { s.Questions[0].Deleted = false })
 	a.SyncQuestions(t.Context())
 	if left := questions(st); len(left) != 0 {
 		t.Errorf("left=%+v", left)
@@ -516,4 +533,186 @@ func TestUndeliveredReplySurvivesRestart(t *testing.T) {
 			t.Errorf("prompts=%q", got)
 		}
 	})
+}
+
+func numberPosts(chat *ChatMock) {
+	chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) {
+		return "q" + strconv.Itoa(len(chat.PostQuestionCalls())), nil
+	}
+}
+
+func withdraw(a *Agent, ids ...int) (string, error) {
+	dm := a.turns.begin(inDM, "")
+	defer a.turns.end(dm)
+	return a.answer(context.Background(), in(dm, Query{Name: QueryWithdraw, QuestionIDs: ids}))
+}
+
+func TestWithdrawnQuestionIsNeverAnswered(t *testing.T) {
+	llm := replies(claude.Result{Text: "ok"}, nil)
+	a, st, chat := newAgent(t, llm)
+	numberPosts(chat)
+	for range 3 {
+		askInDM(t, a)
+	}
+	asked := questions(st)
+	for _, p := range []place{notTalking, inChannel} {
+		if _, err := a.answer(t.Context(), in(a.turns.begin(p, ""), Query{Name: QueryWithdraw, QuestionIDs: []int{asked[0].ID}})); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
+			t.Errorf("place=%v err=%v", p, err)
+		}
+	}
+	if err := a.Answer(t.Context(), asked[1].ID, "q2", 0); err != nil {
+		t.Fatal(err)
+	}
+	chat.DeleteMessageFunc = func(context.Context, string) error { return errors.New("down") }
+	out, err := withdraw(a, asked[0].ID, asked[1].ID, 9)
+	left := numbers([]int{asked[1].ID, 9}) + " は、答えを待っている質問ではありません"
+	if out != "" || err == nil || !strings.Contains(err.Error(), numbers([]int{asked[0].ID})+" を取り下げました") || !strings.Contains(err.Error(), left) {
+		t.Errorf("out=%q err=%v", out, err)
+	}
+	if err := a.Answer(t.Context(), asked[0].ID, "q1", 0); !errors.Is(err, ErrQuestionClosed) {
+		t.Errorf("err=%v", err)
+	}
+	if got := deleted(chat); !slices.Equal(got, []string{"q1"}) {
+		t.Errorf("deleted=%q", got)
+	}
+	b, st := restart(t, a, chat)
+	chat.DeleteMessageFunc = func(context.Context, string) error { return nil }
+	b.sweep(t.Context())
+	runJobs(b)
+	if got := deleted(chat); !slices.Equal(got, []string{"q1", "q1", "q2"}) {
+		t.Errorf("deleted=%q", got)
+	}
+	if n := len(llm.RunCalls()); n != 1 {
+		t.Errorf("only the answered question reaches the conversation: %d", n)
+	}
+	if out, err := withdraw(b, asked[2].ID); err != nil || !strings.Contains(out, "取り下げました") {
+		t.Errorf("out=%q err=%v", out, err)
+	}
+	if got := questions(st); len(got) != 0 {
+		t.Errorf("questions=%+v", got)
+	}
+}
+
+func TestMessageStaysUntilTheWithdrawalIsSaved(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	askInDM(t, a)
+	unblock := blockSaves(t, a)
+	if out, err := withdraw(a, questions(st)[0].ID); out != "" || err == nil || !strings.Contains(err.Error(), "まだ保存できていません") {
+		t.Errorf("out=%q err=%v", out, err)
+	}
+	a.SyncQuestions(t.Context())
+	if got := deleted(chat); len(got) != 0 {
+		t.Errorf("deleted=%q", got)
+	}
+	unblock()
+	a.sweep(t.Context())
+	if got := deleted(chat); !slices.Equal(got, []string{"question"}) || len(questions(st)) != 0 {
+		t.Errorf("deleted=%q questions=%+v", got, questions(st))
+	}
+}
+
+func TestListWaitingQuestions(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	list := Query{Name: QueryQuestions}
+	if got := ask(t, a, list); got != wrapExternal([]waitingView{}) {
+		t.Errorf("got=%s", got)
+	}
+	now := time.Now()
+	update(t, st, func(s *store.State) {
+		s.Questions = []store.Question{
+			{ID: 1, MessageID: "m", Text: "一", AskedAt: now, Options: mergeQuery("").Options},
+			{ID: 2, MessageID: "m", Text: "二", AskedAt: now, Routine: "monitor"},
+			{ID: 3, MessageID: "m", AskedAt: now, AnsweredAt: now},
+			{ID: 4, MessageID: "m", AskedAt: now, WithdrawnAt: now},
+			{ID: 5, MessageID: "m", AskedAt: now.Add(-a.cfg.Board.ExpireAfter)},
+			{ID: 6, AskedAt: now},
+		}
+	})
+	want := wrapExternal([]waitingView{{ID: 1, Question: "一", Options: []string{"はい", "いいえ"}, AskedAt: localTime(now)}, {ID: 2, Question: "二", AskedAt: localTime(now), Routine: "monitor"}})
+	if got := ask(t, a, list); got != want {
+		t.Errorf("got=%s want=%s", got, want)
+	}
+	if out, err := a.answer(t.Context(), in(a.turns.begin(inChannel, ""), list)); out != "" || err == nil {
+		t.Errorf("out=%q err=%v", out, err)
+	}
+}
+
+func TestReplaceWithdrawsOnlyAfterTheNewQuestionIsPosted(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	numberPosts(chat)
+	askInDM(t, a)
+	askInDM(t, a)
+	first, second := questions(st)[0].ID, questions(st)[1].ID
+	replace := in(a.turns.begin(inDM, ""), releaseQuery())
+	replace.QuestionIDs = []int{first, 9}
+	if _, err := a.answer(t.Context(), replace); err == nil || !strings.Contains(err.Error(), "質問を出しませんでした: #9 は、") || len(postedQuestions(chat)) != 2 {
+		t.Errorf("err=%v", err)
+	}
+	replace.QuestionIDs = []int{first, second}
+	post := chat.PostQuestionFunc
+	chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", errors.New("DM closed") }
+	if _, err := a.answer(t.Context(), replace); err == nil || questions(st)[0].Closed() || len(deleted(chat)) != 0 {
+		t.Errorf("err=%v questions=%+v", err, questions(st))
+	}
+	chat.PostQuestionFunc = func(ctx context.Context, q store.Question) (string, error) {
+		if got := deleted(chat); len(got) != 0 {
+			t.Errorf("deleted=%q", got)
+		}
+		if err := a.Answer(ctx, second, "q2", 0); err != nil {
+			t.Error(err)
+		}
+		return post(ctx, q)
+	}
+	out := ask(t, a, replace)
+	if !strings.Contains(out, numbers([]int{second})+" は、答えを待っている質問ではありません") || strings.Contains(out, strconv.Itoa(first)) {
+		t.Errorf("out=%q", out)
+	}
+	if got := deleted(chat); !slices.Equal(got, []string{"q1"}) {
+		t.Errorf("deleted=%q", got)
+	}
+	got := questions(st)
+	if last := got[len(got)-1]; last.Closed() || last.MessageID != "q4" || !strings.Contains(out, strconv.Itoa(last.ID)) || !got[0].Answered() {
+		t.Errorf("out=%q questions=%+v", out, got)
+	}
+}
+
+func TestRoutineSeesItsWithdrawnQuestion(t *testing.T) {
+	llm := &RunnerMock{}
+	a, st, chat := newAgent(t, llm)
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	runMonitor(t, a, llm, func(from func(Query) Query) { ask(t, a, from(mergeQuery("x"))) })
+	now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
+	if out, err := withdraw(a, questions(st)[0].ID); err != nil || !strings.HasSuffix(out, thenLabel+`: "x"`) {
+		t.Errorf("out=%q err=%v", out, err)
+	}
+	now = now.Add(time.Minute)
+	if p := runMonitor(t, a, llm, func(from func(Query) Query) {
+		ask(t, a, from(mergeQuery("x")))
+		q := from(mergeQuery("x"))
+		q.QuestionIDs = []int{questions(st)[1].ID}
+		now = now.Add(time.Second)
+		ask(t, a, q)
+	}); !strings.Contains(p, `"withdrawn": true`) {
+		t.Errorf("prompt=%s", p)
+	}
+	if n := len(deleted(chat)); n != 2 {
+		t.Errorf("deleted=%d", n)
+	}
+	now = now.Add(a.cfg.Board.ExpireAfter)
+	if p := runMonitor(t, a, llm, func(func(Query) Query) {}); strings.Contains(p, "#12") {
+		t.Errorf("prompt=%s", p)
+	}
+}
+
+func TestFailureTellsWhichAnswerWasLost(t *testing.T) {
+	a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("timeout")))
+	askInDM(t, a)
+	if err := a.Answer(t.Context(), questions(st)[0].ID, "question", 1); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(a)
+	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "timeout\n受けていた答え: 「次のリリースは どのバージョンにしますか」→「v0.3.0」") {
+		t.Errorf("sent=%q", got)
+	}
 }

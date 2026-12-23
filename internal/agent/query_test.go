@@ -88,7 +88,7 @@ func TestQueryRoutines(t *testing.T) {
 func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.self = "/bin/assie"
-	a.permAllowed, a.permMode = []string{"Read"}, "default"
+	a.permissions.allowed, a.permissions.mode = []string{"Read"}, "default"
 	a.cfg.Discord = config.Discord{TokenEnv: "SECRET_ENV", GuildID: "g1", OwnerID: "owner1", Channels: []string{"c1"}}
 	a.cfg.Purpose = "secret purpose"
 	a.cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"gh", "secret-arg"}}}

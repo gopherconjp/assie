@@ -2,6 +2,7 @@ package agent
 
 import (
 	"crypto/rand"
+	"slices"
 	"sync"
 
 	"github.com/gopherconjp/assie/internal/store"
@@ -22,7 +23,7 @@ type turn struct {
 	mu      sync.Mutex
 	place   place
 	routine string
-	settled []int
+	done    []int
 	closed  []store.Item
 }
 
@@ -30,6 +31,23 @@ func (t *turn) now() (place, string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.place, t.routine
+}
+
+func (t *turn) withOwner() (routine string, ok bool) {
+	place, routine := t.now()
+	return routine, place == inDM || routine != ""
+}
+
+func (t *turn) learnDone(questions []int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.done = append(t.done, questions...)
+}
+
+func (t *turn) knowsDone(question int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Contains(t.done, question)
 }
 
 func (t *turn) end() []store.Item {

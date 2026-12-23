@@ -24,15 +24,19 @@ type Query struct {
 	Options   []store.Option `json:"options,omitempty"`
 	Recommend int            `json:"recommend,omitempty"`
 	Then      string         `json:"then,omitempty"`
+
+	QuestionIDs []int `json:"question_ids,omitempty"`
 }
 
 const (
-	QueryRoutines = "routines"
-	QueryStatus   = "status"
-	QueryBoard    = "board"
-	QueryResend   = "resend"
-	QueryClose    = "close"
-	QueryAsk      = "ask"
+	QueryRoutines  = "routines"
+	QueryStatus    = "status"
+	QueryBoard     = "board"
+	QueryResend    = "resend"
+	QueryClose     = "close"
+	QueryAsk       = "ask"
+	QueryQuestions = "questions"
+	QueryWithdraw  = "withdraw"
 )
 
 func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
@@ -57,6 +61,10 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 		return a.closeFromDM(q.Turn, q.ItemID, q.Reason)
 	case QueryAsk:
 		return a.askOwner(ctx, q)
+	case QueryQuestions:
+		return a.waitingQuestions(q.Turn)
+	case QueryWithdraw:
+		return a.withdraw(ctx, q.Turn, q.QuestionIDs)
 	}
 	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 }
@@ -122,9 +130,7 @@ type watchView struct {
 }
 
 func (a *Agent) status() statusView {
-	a.permMu.Lock()
-	allowed, mode := a.permAllowed, a.permMode
-	a.permMu.Unlock()
+	allowed, mode := a.permissions.last()
 	d := a.cfg.Discord
 	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
 	mode, modeSwitched := a.effective(settingMode, mode)

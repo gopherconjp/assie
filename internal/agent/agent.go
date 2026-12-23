@@ -88,10 +88,7 @@ type Agent struct {
 	trigger        reflectTrigger
 	materials      materialCommands
 	pickers        pickers
-
-	permMu      sync.Mutex
-	permAllowed []string
-	permMode    string
+	permissions    permissionFile
 }
 
 func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log *slog.Logger) *Agent {
@@ -107,10 +104,9 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		conv:           map[string][]Msg{},
-		permAllowed:    cfg.Claude.AllowedTools,
-		permMode:       cfg.Claude.PermissionMode,
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
+		permissions:    permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
 	}
 	if self, err := os.Executable(); err == nil {
 		a.self = self
@@ -814,7 +810,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (claude.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
-	allowed, mode := a.permissions()
+	allowed, mode := a.permissions.reload()
 	model, _ := a.effective(settingModel, a.cfg.Claude.AgentModel)
 	mode, _ = a.effective(settingMode, mode)
 	req := claude.Request{
@@ -834,21 +830,6 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 		req.PermissionTool = permission.PromptTool
 	}
 	return a.llm.Run(ctx, req)
-}
-
-func (a *Agent) permissions() ([]string, string) {
-	if a.cfg.Path == "" {
-		return a.cfg.Claude.AllowedTools, a.cfg.Claude.PermissionMode
-	}
-	c, err := config.Load(a.cfg.Path)
-	a.permMu.Lock()
-	defer a.permMu.Unlock()
-	if err != nil {
-		a.log.Warn("reload config", "err", err)
-	} else {
-		a.permAllowed, a.permMode = c.Claude.AllowedTools, c.Claude.PermissionMode
-	}
-	return a.permAllowed, a.permMode
 }
 
 func (a *Agent) denyRules() []string {
@@ -1005,7 +986,7 @@ func (a *Agent) routines() ([]registered, []error) {
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
 	t := a.turns.begin(notTalking, r.Name)
-	t.settled = a.settledQuestions()
+	t.learnDone(a.doneQuestions())
 	res, err := a.runTurn(ctx, t, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
 	a.turns.end(t)
 	text := strings.TrimSpace(res.Text)

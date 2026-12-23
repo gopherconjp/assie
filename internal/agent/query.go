@@ -129,9 +129,7 @@ type watchView struct {
 }
 
 func (a *Agent) status() statusView {
-	a.permMu.Lock()
-	allowed, mode := a.permAllowed, a.permMode
-	a.permMu.Unlock()
+	allowed, mode := a.permissions.last()
 	d := a.cfg.Discord
 	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
 	mode, modeSwitched := a.effective(settingMode, mode)

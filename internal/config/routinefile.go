@@ -48,18 +48,12 @@ func AddRoutine(b []byte, r Routine) ([]byte, error) {
 		list.Style &^= yaml.FlowStyle
 	}
 	list.Content = append(list.Content, item)
-	var out []byte
-	if doc != nil {
-		out, err = encodeYAML(doc)
-	} else {
-		out, err = encodeYAML(list)
-		if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
-			out = append([]byte("\n"), out...)
-		}
-		out = append(bytes.Clone(b), out...)
-	}
+	out, err := encodeYAML(cmp.Or(doc, list))
 	if err != nil {
 		return nil, err
+	}
+	if doc == nil {
+		out = slices.Concat(b, []byte("\n"), out)
 	}
 	return verified(b, out, func(rs []Routine) []Routine { return append(rs, r) })
 }

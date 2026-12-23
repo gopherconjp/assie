@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -94,11 +95,7 @@ func (a *Agent) addRoutine(q Query) (string, error) {
 		if err != nil {
 			return nil, err
 		}
-		rs, err := config.ParseRoutines(next)
-		if err != nil {
-			return nil, err
-		}
-		return next, a.checkRoutine(rs, len(rs)-1)
+		return next, a.checkRoutine(next, 0)
 	}))
 }
 
@@ -111,11 +108,7 @@ func (a *Agent) changeRoutine(q Query) (string, error) {
 		if string(next) == string(b) {
 			return nil, errors.New("変わるところがありません")
 		}
-		rs, err := config.ParseRoutines(next)
-		if err != nil {
-			return nil, err
-		}
-		return next, a.checkRoutine(rs, q.Number-1)
+		return next, a.checkRoutine(next, q.Number)
 	}))
 }
 
@@ -128,16 +121,18 @@ func (a *Agent) removeRoutine(q Query) (string, error) {
 	return "消しました。後ろの項目の番号が変わったので、続けて直すなら --file で読み直してください。", nil
 }
 
-func (a *Agent) checkRoutine(rs []config.Routine, i int) error {
-	spec, err := rs[i].Schedule()
+func (a *Agent) checkRoutine(file []byte, number int) error {
+	rs, err := config.ParseRoutines(file)
 	if err != nil {
 		return err
 	}
-	key := registered{Routine: rs[i], spec: spec}.Key()
+	i := cmp.Or(number, len(rs)) - 1
+	var others []registered
 	for _, r := range slices.Concat(a.cfg.Routines, rs[:i], rs[i+1:]) {
-		if spec, err := r.Schedule(); err == nil && (registered{Routine: r, spec: spec}).Key() == key {
-			return fmt.Errorf("名前も時刻の指定も同じルーティン「%s」が、もうあります", r.Name)
+		if added, err := register(others, r); err == nil {
+			others = append(others, added)
 		}
 	}
-	return nil
+	_, err = register(others, rs[i])
+	return err
 }

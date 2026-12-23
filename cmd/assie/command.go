@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -178,35 +179,26 @@ func editRoutine(cmd *cobra.Command, version, change, remove, current string, ad
 	if len(empty) > 0 {
 		return fmt.Errorf("空の値は渡せません: %s%s", strings.Join(empty, " "), hint(cmd))
 	}
-	q := agent.Query{Name: agent.QueryAddRoutine, Version: version, Current: current, Routine: r}
-	number, picked := "", 0
-	if add {
-		picked++
-	}
-	if change != "" {
-		q.Name, number = agent.QueryChangeRoutine, change
-		picked++
-	}
-	if remove != "" {
-		q.Name, number = agent.QueryRemoveRoutine, remove
-		picked++
-	}
+	number := cmp.Or(change, remove)
 	switch {
-	case picked != 1:
+	case add == (number != "") || change != "" && remove != "":
 		return errors.New("--add・--change・--remove のどれか 1 つを渡してください" + hint(cmd))
 	case remove != "" && fields > 0:
-		return errors.New("--remove には、番号と版だけを渡してください" + hint(cmd))
+		return errors.New("--remove には、番号・今の名前・版だけを渡してください" + hint(cmd))
 	case add == cmd.Flags().Changed("current"):
 		return errors.New("--change と --remove には、項目の今の名前を --current に渡してください（--add には付けない）" + hint(cmd))
 	case version == "":
 		return errors.New("--file で読んだ版を --version に渡してください" + hint(cmd))
+	case add:
+		return ask(cmd, agent.Query{Name: agent.QueryAddRoutine, Version: version, Routine: r})
 	}
-	if number != "" {
-		n, err := itemID(number)
-		if err != nil {
-			return fmt.Errorf("項目の番号を渡してください: %q%s", number, hint(cmd))
-		}
-		q.Number = n
+	ids, err := parseIDs(cmd, "項目", []string{number})
+	if err != nil {
+		return err
+	}
+	q := agent.Query{Name: agent.QueryChangeRoutine, Version: version, Number: ids[0], Current: current, Routine: r}
+	if remove != "" {
+		q.Name = agent.QueryRemoveRoutine
 	}
 	return ask(cmd, q)
 }

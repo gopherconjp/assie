@@ -11,9 +11,7 @@ type noteFile struct {
 }
 
 func (n *noteFile) read() string {
-	n.mu.Lock()
-	b, err := os.ReadFile(n.path)
-	n.mu.Unlock()
+	b, err := n.current()
 	if err != nil {
 		return ""
 	}

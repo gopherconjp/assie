@@ -166,10 +166,31 @@ func TestReloadRestartsTheOldVersionWhenTheNewOneFailsAtStart(t *testing.T) {
 	d.stop(t, syscall.SIGTERM)
 }
 
+func TestReloadKeepsTheOldVersionWhenDiscordRefusesTheNewSettings(t *testing.T) {
+	t.Parallel()
+	e := newInstalledEnv(t)
+	discord := newFakeDiscord(t)
+	d := e.startReady(t, discord)
+	discord.refuseDM.Store(true)
+	e.ask(t, agent.QueryReload)
+	eventually(t, "the failure is shown", func() bool {
+		s, ok := e.reloadStatus()
+		return ok && s.State == "failed" && strings.Contains(s.Error, "open DM")
+	})
+	if got := discord.connections.Load(); got != 1 {
+		t.Errorf("connections=%d", got)
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
 func TestWorkerDoesNotOutliveItsParent(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
-	d := e.startReady(t, newFakeDiscord(t))
+	prompts, _ := e.blockingClaude(t)
+	discord := newFakeDiscord(t)
+	d := e.startReady(t, discord)
+	discord.say("50", "first")
+	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
 	d.stop(t, syscall.SIGKILL)
 	eventually(t, "the worker stops", func() bool {
 		_, serving := e.reloadStatus()

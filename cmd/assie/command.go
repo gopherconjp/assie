@@ -361,7 +361,7 @@ func permissionMCPCommand() *cobra.Command {
 func workerCommand() *cobra.Command {
 	var opts workerOptions
 	cmd := &cobra.Command{
-		Use:     workerCommandName + " --config PATH --state-dir PATH --self PATH [--debug]",
+		Use:     workerCommandName + " --config PATH --state-dir PATH --self PATH [--check] [--debug]",
 		Short:   "常駐の仕事をする子プロセス（daemon が起動する）",
 		GroupID: internalGroup,
 		Args:    noArgs,
@@ -370,6 +370,7 @@ func workerCommand() *cobra.Command {
 	cmd.Flags().StringVar(&opts.config, "config", "", "設定ファイルの `PATH`")
 	cmd.Flags().StringVar(&opts.stateDir, "state-dir", "", "daemon が使っている state_dir の `PATH`")
 	cmd.Flags().StringVar(&opts.self, "self", "", "本体に案内する assie の `PATH`")
+	cmd.Flags().BoolVar(&opts.check, "check", false, "起動の合図を待つ前に、Discord につながるかを確かめる")
 	cmd.Flags().BoolVar(&opts.debug, "debug", false, "詳しいログを出す")
 	return cmd
 }

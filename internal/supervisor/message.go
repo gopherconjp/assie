@@ -16,6 +16,7 @@ const (
 
 	tellStart  = "start"
 	tellLeave  = "leave"
+	tellStop   = "stop"
 	tellReload = "reload"
 )
 

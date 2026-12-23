@@ -38,14 +38,20 @@ func TestLinkIgnoresWhatItDoesNotKnow(t *testing.T) {
 func TestLinkStopsWithTheSupervisor(t *testing.T) {
 	in, parent := io.Pipe()
 	l, ctx := Connect(t.Context(), in, io.Discard)
-	_ = parent.Close()
+	go func() { _, _ = io.WriteString(parent, "{\"type\":\"stop\"}\n") }()
 	if ok, err := l.WaitStart(ctx, "v1"); ok || err != nil {
 		t.Errorf("started=%v err=%v", ok, err)
 	}
 	select {
-	case <-ctx.Done():
+	case <-l.Orphaned():
+		t.Error("the supervisor is still there")
+	default:
+	}
+	_ = parent.Close()
+	select {
+	case <-l.Orphaned():
 	case <-time.After(5 * time.Second):
-		t.Error("the context must end with the supervisor")
+		t.Error("the end of the supervisor must be noticed")
 	}
 }
 

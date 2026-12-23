@@ -29,7 +29,7 @@ type OwnerActions interface {
 	Accept() bool
 	Release()
 	Go(fn func())
-	StartDMs(latest string) error
+	StartDMs(channelID, latest string) error
 	TakeDM(messageID string) bool
 	Converse(ctx context.Context, m agent.Msg) error
 	Decide(ctx context.Context, id int, act agent.Action, reason string) error
@@ -47,6 +47,7 @@ type Bot struct {
 	log   *slog.Logger
 
 	dm     string
+	taking sync.Mutex
 	behind bool
 	ingest chan *discordgo.Message
 	roles  []string
@@ -74,15 +75,28 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	}, nil
 }
 
+func (b *Bot) openDM() (*discordgo.Channel, error) {
+	dm, err := b.s.UserChannelCreate(b.cfg.OwnerID)
+	if err != nil {
+		return nil, fmt.Errorf("open DM with owner: %w", err)
+	}
+	return dm, nil
+}
+
+func (b *Bot) Check() error {
+	_, err := b.openDM()
+	return err
+}
+
 func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error {
 	b.inbox = inbox
 	b.owner = owner
-	dm, err := b.s.UserChannelCreate(b.cfg.OwnerID)
+	dm, err := b.openDM()
 	if err != nil {
-		return fmt.Errorf("open DM with owner: %w", err)
+		return err
 	}
 	b.dm = dm.ID
-	if err := b.owner.StartDMs(cmp.Or(dm.LastMessageID, dm.ID)); err != nil {
+	if err := b.owner.StartDMs(dm.ID, cmp.Or(dm.LastMessageID, dm.ID)); err != nil {
 		return fmt.Errorf("save dm cursor: %w", err)
 	}
 	b.s.AddHandler(b.onReady)
@@ -229,10 +243,7 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		if m.Author.ID != b.cfg.OwnerID {
 			return
 		}
-		if b.behind {
-			b.catchUpDMs(ctx)
-		}
-		b.takeDM(ctx, m.Message)
+		b.onDM(ctx, m.Message)
 		return
 	}
 	if m.GuildID != b.cfg.GuildID {
@@ -249,7 +260,37 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 	b.ingest <- m.Message
 }
 
+func (b *Bot) onDM(ctx context.Context, m *discordgo.Message) {
+	b.taking.Lock()
+	defer b.taking.Unlock()
+	if b.behind {
+		b.readDMs(ctx)
+	}
+	if !b.behind {
+		b.takeDM(ctx, m)
+	}
+}
+
+const catchUpEvery = 30 * time.Second
+
 func (b *Bot) catchUpDMs(ctx context.Context) {
+	b.taking.Lock()
+	defer b.taking.Unlock()
+	if b.readDMs(ctx); b.behind {
+		time.AfterFunc(catchUpEvery, func() { b.retryDMs(ctx) })
+	}
+}
+
+func (b *Bot) retryDMs(ctx context.Context) {
+	b.taking.Lock()
+	behind := b.behind
+	b.taking.Unlock()
+	if behind && b.ingestCtx.Err() == nil {
+		b.catchUpDMs(ctx)
+	}
+}
+
+func (b *Bot) readDMs(ctx context.Context) {
 	msgs, err := b.s.ChannelMessages(b.dm, backfillLimit, "", "", "", discordgo.WithContext(b.ingestCtx))
 	b.behind = err != nil
 	if err != nil {

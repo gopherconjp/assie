@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -25,7 +26,7 @@ func cursorOf(st *store.Store) string {
 
 func TestCatchUpTakesOnlyNewDMsOfTheOwnerInOrder(t *testing.T) {
 	b, api, st := newBot(t)
-	if err := b.owner.StartDMs("20"); err != nil {
+	if err := b.owner.StartDMs("dm", "20"); err != nil {
 		t.Fatal(err)
 	}
 	api.replies[dmHistory] = `[{"id":"32","content":"","author":{"id":"owner"}},{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}},{"id":"25","content":"x","author":{"id":"bot"}},{"id":"20","content":"old","author":{"id":"owner"}}]`
@@ -58,6 +59,33 @@ func TestFailedCatchUpIsRetriedBeforeTheNextDM(t *testing.T) {
 	if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
 		t.Errorf("calls=%q", got)
 	}
+}
+
+func TestDMsWaitUntilTheHistoryIsRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		api.refused[dmHistory] = true
+		b.catchUpDMs(t.Context())
+		live := dmFrom("owner", "b")
+		live.ID = "31"
+		b.onMessage(t.Context(), b.s, live)
+		if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, dmHistory}) || cursorOf(st) != "" {
+			t.Errorf("calls=%q cursor=%s", got, cursorOf(st))
+		}
+		api.mu.Lock()
+		api.refused[dmHistory] = false
+		api.replies[dmHistory] = `[{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}}]`
+		api.mu.Unlock()
+		time.Sleep(catchUpEvery + time.Second)
+		synctest.Wait()
+		if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
+			t.Errorf("calls=%q", got)
+		}
+		time.Sleep(3 * catchUpEvery)
+		if got := api.take(); len(got) != 0 {
+			t.Errorf("must not retry after success: %q", got)
+		}
+	})
 }
 
 func TestNothingIsTakenAfterLeaving(t *testing.T) {

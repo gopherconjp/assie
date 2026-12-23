@@ -30,6 +30,7 @@ const (
 
 func (a *Agent) RequestReflect() {
 	a.trigger.request()
+	a.makeAllDue()
 }
 
 func (a *Agent) makeAllDue() {

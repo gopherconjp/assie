@@ -75,8 +75,11 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	s := supervisor.Supervisor{
 		Source: self,
 		Dir:    filepath.Join(cfg.StateDir, "worker"),
-		Command: func(bin string) *exec.Cmd {
+		Command: func(bin string, reload bool) *exec.Cmd {
 			cmd := exec.Command(bin, args...)
+			if reload {
+				cmd.Args = append(cmd.Args, "--check")
+			}
 			cmd.Stderr = os.Stderr
 			return cmd
 		},
@@ -93,6 +96,7 @@ type workerOptions struct {
 	config   string
 	stateDir string
 	self     string
+	check    bool
 	debug    bool
 }
 
@@ -121,6 +125,12 @@ func runWorker(ctx context.Context, opts workerOptions) error {
 	defer stop()
 	log := newLogger(opts.debug)
 	link, ctx := supervisor.Connect(ctx, os.Stdin, os.Stdout)
+	go func() {
+		<-link.Orphaned()
+		if pid := os.Getpid(); syscall.Getpgrp() == pid {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+		}
+	}()
 	err := serve(ctx, opts, link, log)
 	if err != nil {
 		if err := link.Fail(err); err != nil {
@@ -152,6 +162,15 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	if _, err := store.Open(cfg.StateDir); err != nil {
 		return err
 	}
+	bot, err := discordbot.New(cfg.Discord, token, log)
+	if err != nil {
+		return err
+	}
+	if opts.check {
+		if err := bot.Check(); err != nil {
+			return err
+		}
+	}
 	if start, err := link.WaitStart(ctx, agent.Version()); err != nil || !start {
 		return err
 	}
@@ -166,10 +185,6 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	bot, err := discordbot.New(cfg.Discord, token, log)
-	if err != nil {
-		return err
-	}
 	copied, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)

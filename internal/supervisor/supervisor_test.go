@@ -51,11 +51,12 @@ while read -r line; do
     ` + s.start + ` ;;
   *'"leave"'*) echo $name leave >> log
     ` + s.leave + ` ;;
+  *'"stop"'*) echo $name stop >> log
+    ` + s.stop + ` ;;
   *) echo "$name $line" >> status ;;
   esac
 done
-echo $name stop >> log
-` + s.stop + "\n"
+`
 	if err := os.WriteFile(filepath.Join(f.dir, file), []byte(body), 0o700); err != nil {
 		f.t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func supervise(t *testing.T, limits Limits, scripts ...script) *fakeWorkers {
 	def(&limits.Settle)
 	s := Supervisor{
 		Source: filepath.Join(f.dir, "source"), Dir: filepath.Join(f.dir, "copies"), Log: slog.New(slog.DiscardHandler), Limits: limits,
-		Command: func(bin string) *exec.Cmd {
+		Command: func(bin string, _ bool) *exec.Cmd {
 			cmd := exec.Command(bin)
 			cmd.Dir = f.dir
 			return cmd
@@ -223,6 +224,34 @@ func TestReloadAgainReplacesTheWaitingWorker(t *testing.T) {
 	}
 	if got := f.read("log"); strings.Contains(got, "v2 start") {
 		t.Errorf("the replaced worker started: %s", got)
+	}
+}
+
+func TestReloadAgainRestartsThePreparation(t *testing.T) {
+	first := script{start: serving + "\n" + reload + "\nwhile ! grep -q 'v2 begin' log; do sleep 0.02; done; mv later source; echo '{\"type\":\"reload\"}'"}
+	f := supervise(t, Limits{}, first, script{begin: hang}, script{})
+	f.wait("log", "v3 start")
+}
+
+func TestFailedReloadStillShowsTheWaitingWorker(t *testing.T) {
+	again := `if [ -e later ]; then mv later source; echo '{"type":"reload"}'; else exit 0; fi`
+	f := supervise(t, Limits{}, script{start: asksReload.start, leave: again}, script{}, script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`})
+	f.wait("status", "broken config")
+	lines := strings.Split(strings.TrimSpace(f.read("status")), "\n")
+	if last := lines[len(lines)-1]; !strings.Contains(last, `"state":"waiting","version":"v2"`) {
+		t.Errorf("status=%s", last)
+	}
+}
+
+func TestCrashedWorkerLeavesNothingRunning(t *testing.T) {
+	f := supervise(t, Limits{}, script{start: "(while :; do echo x >> alive; sleep 0.05; done) >/dev/null &\nsleep 0.3; exit 1"})
+	if err := f.ended(); err == nil {
+		t.Error("the failure must be reported")
+	}
+	before := f.read("alive")
+	time.Sleep(300 * time.Millisecond)
+	if before == "" || f.read("alive") != before {
+		t.Error("a child of the crashed worker is still running")
 	}
 }
 

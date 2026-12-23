@@ -144,12 +144,12 @@ func (a *Agent) LastSeen() string {
 	return last
 }
 
-func (a *Agent) StartDMs(latest string) error {
+func (a *Agent) StartDMs(channelID, latest string) error {
 	return a.st.Update(func(s *store.State) bool {
-		if s.DMCursor != "" {
+		if s.DMChannel == channelID {
 			return false
 		}
-		s.DMCursor = latest
+		s.DMChannel, s.DMCursor = channelID, latest
 		return true
 	})
 }

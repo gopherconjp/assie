@@ -6,7 +6,7 @@ type load struct {
 	mu     sync.Mutex
 	busy   int
 	closed bool
-	idle   func()
+	idle   func() bool
 }
 
 func (l *load) enter() bool {
@@ -26,7 +26,7 @@ func (l *load) exit() {
 	l.closeIfIdle()
 }
 
-func (l *load) closeWhenIdle(then func()) {
+func (l *load) closeWhenIdle(then func() bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.idle = then
@@ -35,8 +35,7 @@ func (l *load) closeWhenIdle(then func()) {
 
 func (l *load) closeIfIdle() {
 	if l.busy == 0 && l.idle != nil && !l.closed {
-		l.closed = true
-		l.idle()
+		l.closed = l.idle()
 	}
 }
 
@@ -54,4 +53,13 @@ func (a *Agent) Go(fn func()) {
 	}()
 }
 
-func (a *Agent) LeaveWhenIdle(leave func()) { a.load.closeWhenIdle(leave) }
+func (a *Agent) LeaveWhenIdle(leave func()) {
+	a.load.closeWhenIdle(func() bool {
+		if err := a.st.Flush(); err != nil {
+			a.log.Error("stay until the state is saved", "err", err)
+			return false
+		}
+		leave()
+		return true
+	})
+}

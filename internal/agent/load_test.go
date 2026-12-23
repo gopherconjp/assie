@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -101,7 +103,7 @@ func TestRunningWorkKeepsTheAgent(t *testing.T) {
 func TestEachDMIsTakenOnce(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	for _, latest := range []string{"100", "300"} {
-		if err := a.StartDMs(latest); err != nil {
+		if err := a.StartDMs("dm", latest); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -126,6 +128,47 @@ func TestEachDMIsTakenOnce(t *testing.T) {
 	}
 	if a.LastSeen() != "" {
 		t.Error("the DM cursor must not move the start of channels")
+	}
+}
+
+func TestAnotherDMStartsFromItsLatest(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	for _, start := range [][2]string{{"old", "100"}, {"new", "200"}} {
+		if err := a.StartDMs(start[0], start[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a.TakeDM("150") {
+		t.Error("a DM sent before the owner changed must not run")
+	}
+}
+
+func TestStaysUntilTheStateIsSaved(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	blocker := filepath.Join(a.cfg.StateDir, store.FileName+".tmp")
+	if err := os.Mkdir(blocker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Update(func(s *store.State) bool { s.DMCursor = "1"; return true })
+	left := leaving(a)
+	if left() || !a.Accept() {
+		t.Fatal("left with unsaved state")
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	a.Release()
+	if !left() {
+		t.Error("must leave once the state is saved")
+	}
+}
+
+func TestRequestedReflectSurvivesTheReload(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	enqueue(t, a, event("1", "x"))
+	a.RequestReflect()
+	if evs := inbox(st); len(evs) != 1 || !evs[0].EnqueuedAt.IsZero() {
+		t.Errorf("inbox=%+v", evs)
 	}
 }
 

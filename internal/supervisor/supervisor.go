@@ -10,13 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
 type Supervisor struct {
 	Source  string
 	Dir     string
-	Command func(bin string) *exec.Cmd
+	Command func(bin string, reload bool) *exec.Cmd
 	Log     *slog.Logger
 	Limits  Limits
 }
@@ -69,7 +70,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	r := &run{Supervisor: s, events: make(chan event), done: make(chan struct{})}
 	defer r.close()
 	var err error
-	if r.current, err = r.launchCopy(); err != nil {
+	if r.current, err = r.launchCopy(false); err != nil {
 		return err
 	}
 	stop := ctx.Done()
@@ -109,23 +110,25 @@ func (r *run) close() {
 
 func (r *run) stop() {
 	r.stopping = true
-	_ = r.current.stdin.Close()
+	r.tell(r.current, message{Type: tellStop})
 	r.kill(r.next)
 	r.kill(r.preparing)
 }
 
 func (r *run) kill(w *worker) {
 	if w != nil {
-		_ = w.cmd.Process.Kill()
+		killGroup(w)
 	}
 }
 
-func (r *run) launchCopy() (*worker, error) {
+func killGroup(w *worker) { _ = syscall.Kill(-w.cmd.Process.Pid, syscall.SIGKILL) }
+
+func (r *run) launchCopy(reload bool) (*worker, error) {
 	bin, err := copyInto(r.Dir, r.Source)
 	if err != nil {
 		return nil, err
 	}
-	w, err := r.launch(bin)
+	w, err := r.launch(bin, reload)
 	if err != nil {
 		r.remove(bin)
 		return nil, err
@@ -169,8 +172,9 @@ func (r *run) remove(bin string) {
 	}
 }
 
-func (r *run) launch(bin string) (*worker, error) {
-	w := &worker{bin: bin, cmd: r.Command(bin)}
+func (r *run) launch(bin string, reload bool) (*worker, error) {
+	w := &worker{bin: bin, cmd: r.Command(bin, reload)}
+	w.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var err error
 	if w.stdin, err = w.cmd.StdinPipe(); err != nil {
 		return nil, fmt.Errorf("start the worker: %w", err)
@@ -184,7 +188,11 @@ func (r *run) launch(bin string) (*worker, error) {
 	}
 	go func() {
 		receive(stdout, func(m message) { r.post(event{from: w, said: m}) })
-		r.post(event{from: w, exited: true, err: w.cmd.Wait()})
+		err := w.cmd.Wait()
+		if err != nil {
+			killGroup(w)
+		}
+		r.post(event{from: w, exited: true, err: err})
 	}()
 	return w, nil
 }
@@ -236,7 +244,11 @@ func (r *run) fail(w *worker, err error) {
 
 func (r *run) refuse(version, reason string) {
 	r.Log.Error("reload failed", "version", version, "reason", reason)
-	r.show(&Reload{State: Failed, Version: version, At: time.Now(), Error: reason})
+	shown := Reload{State: Failed, Version: version, At: time.Now(), Error: reason}
+	if r.next != nil {
+		shown.State, shown.Version = Waiting, r.next.version
+	}
+	r.show(&shown)
 }
 
 func (r *run) heard(w *worker, m message) {
@@ -266,10 +278,14 @@ func (r *run) heard(w *worker, m message) {
 }
 
 func (r *run) prepare() {
-	if r.stopping || r.preparing != nil {
+	if r.stopping {
 		return
 	}
-	w, err := r.launchCopy()
+	if r.preparing != nil {
+		r.discard(r.preparing)
+		r.preparing = nil
+	}
+	w, err := r.launchCopy(true)
 	if err != nil {
 		r.refuse("", err.Error())
 		return
@@ -279,10 +295,15 @@ func (r *run) prepare() {
 	r.show(&Reload{State: Preparing, At: time.Now()})
 }
 
+func (r *run) discard(w *worker) {
+	w.unlimited()
+	r.kill(w)
+	r.remove(w.bin)
+}
+
 func (r *run) offer() {
 	if r.next != nil {
-		r.kill(r.next)
-		r.remove(r.next.bin)
+		r.discard(r.next)
 	}
 	r.next, r.preparing = r.preparing, nil
 	r.Log.Info("reload waits for the running work", "version", r.next.version)
@@ -353,14 +374,14 @@ func (r *run) exited(w *worker, err error) (ended bool, _ error) {
 		r.start()
 		return false, nil
 	case w.leave:
-		r.current, err = r.launch(w.bin)
+		r.current, err = r.launch(w.bin, false)
 		return err != nil, err
 	case r.previous != "":
 		bin := r.previous
 		r.previous, r.settled = "", nil
 		r.fail(w, err)
 		r.remove(w.bin)
-		r.current, err = r.launch(bin)
+		r.current, err = r.launch(bin, false)
 		return err != nil, err
 	}
 	return true, err

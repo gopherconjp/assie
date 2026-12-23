@@ -43,6 +43,7 @@ type fakeDiscord struct {
 	requests    atomic.Int64
 	connections atomic.Int64
 	history     atomic.Value
+	refuseDM    atomic.Bool
 	events      chan string
 	posts       chan string
 }
@@ -53,6 +54,10 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 	f.history.Store(`[]`)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users/@me/channels", func(w http.ResponseWriter, _ *http.Request) {
+		if f.refuseDM.Load() {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		_, _ = io.WriteString(w, `{"id":"1"}`)
 	})
 	mux.HandleFunc("GET /channels/9", func(w http.ResponseWriter, _ *http.Request) {

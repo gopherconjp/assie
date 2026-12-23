@@ -40,7 +40,6 @@ claude:
     # ルーティンの質問をボタンで受け取るなら足す。ないと、質問を出す許可に答えるまで本体が止まる（パスは assie の絶対パス）
     # - Bash(/Users/you/go/bin/assie ask *)
     # ルーティンでボードの項目を出し直すなら足す
-    # - Bash(/Users/you/go/bin/assie resend)
     # - Bash(/Users/you/go/bin/assie resend *)
   permission_mode: default
   timeout: 20m

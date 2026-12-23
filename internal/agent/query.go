@@ -17,6 +17,7 @@ type Query struct {
 	Name      string         `json:"name"`
 	ItemID    int            `json:"item_id,omitempty"`
 	ItemIDs   []int          `json:"item_ids,omitempty"`
+	All       bool           `json:"all,omitempty"`
 	Reason    string         `json:"reason,omitempty"`
 	Text      string         `json:"text,omitempty"`
 	Options   []store.Option `json:"options,omitempty"`
@@ -50,7 +51,7 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 	case QueryBoard:
 		return a.openBoard()
 	case QueryResend:
-		return a.resendFromAgent(ctx, q.ItemIDs)
+		return a.resendFromAgent(ctx, q.ItemIDs, q.All)
 	case QueryClose:
 		return a.closeFromDM(q.ItemID, q.Reason)
 	case QueryAsk:

@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -317,7 +319,7 @@ func TestBoardCommandResendsOldestCardsFirst(t *testing.T) {
 		if got := dm.order(); !slices.Equal(got, []int{2, 12, 13, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11}) {
 			t.Errorf("order=%v", got)
 		}
-		want := "10 件を、ボタン付きで出し直しました。\n出し直していない項目:\n- #2 [進めています] t2\n- #12 [あなたの番] t12\n- #13 [あなたの番] t13\nもう一度 `!board` と送ると、続きを出し直します。\n"
+		want := "10 件を、ボタン付きで出し直しました。\n今回出し直していない項目:\n- #2 [進めています] t2\n- #12 [あなたの番] t12\n- #13 [あなたの番] t13\nもう一度 `!board` と送ると、古いメッセージの項目から出し直します。\n"
 		if got := sent(chat); !slices.Equal(got, []string{want}) || !slices.Equal(sentTo(chat), []string{"/m"}) {
 			t.Errorf("sent=%q to=%q", got, sentTo(chat))
 		}
@@ -338,7 +340,7 @@ func TestBoardNotice(t *testing.T) {
 	}{
 		{0, nil, "開いている項目はありません。"},
 		{2, nil, "2 件を、ボタン付きで出し直しました。\n"},
-		{0, []store.Item{running}, "出し直していない項目:\n- #1 [進めています] t\n"},
+		{0, []store.Item{running}, "今回出し直していない項目:\n- #1 [進めています] t\n"},
 	} {
 		if got := boardNotice(c.done, c.left); got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
@@ -355,7 +357,7 @@ func TestAgentResends(t *testing.T) {
 	if got := dm.order(); !slices.Equal(got[len(got)-3:], []int{12, 1, 3}) {
 		t.Errorf("order=%v", got)
 	}
-	if out := ask(t, a, Query{Name: QueryResend}); !strings.Contains(out, "残りは #1、#3。") {
+	if out := ask(t, a, Query{Name: QueryResend, All: true}); !strings.Contains(out, "残りは #1、#3。") {
 		t.Errorf("out=%s", out)
 	}
 	many := make([]int, maxResend+1)
@@ -369,8 +371,11 @@ func TestAgentResends(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "#1 を") || !strings.Contains(err.Error(), "#99: ") {
 		t.Errorf("err=%v", err)
 	}
+	if _, err := a.answer(t.Context(), Query{Name: QueryResend}); err == nil {
+		t.Error("no number must not mean every item")
+	}
 	update(t, st, func(s *store.State) { s.Items = nil })
-	if out := ask(t, a, Query{Name: QueryResend}); out != "出し直せる項目はありません。" {
+	if out := ask(t, a, Query{Name: QueryResend, All: true}); out != "出し直せる項目はありません。" {
 		t.Errorf("out=%s", out)
 	}
 }
@@ -398,4 +403,54 @@ func TestResendOnlyWhereTheOwnerIsTheReader(t *testing.T) {
 	if n := len(chat.PostPlaceholderCalls()); allowed != 2 || n != allowed {
 		t.Errorf("posted %d, then %d", allowed, n)
 	}
+}
+
+func TestResendReplacesAMessageThatIsGone(t *testing.T) {
+	a, st, _, dm := boardOf(t, &RunnerMock{}, 1)
+	update(t, st, func(s *store.State) {
+		s.Item(1).Status, s.Item(1).UpdatedAt = store.StatusFailed, time.Now()
+	})
+	dm.cards = map[string]store.Item{}
+	if err := a.resendItem(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := pressable(a, dm, 1); !slices.Equal(got, []string{itemOf(st, 1).MessageID}) {
+		t.Errorf("buttons=%v", got)
+	}
+}
+
+func TestOldMessageStaysUntilTheNewIDIsSaved(t *testing.T) {
+	a, _, chat, dm := boardOf(t, &RunnerMock{}, 1)
+	blocker := filepath.Join(a.cfg.StateDir, "state.json.tmp")
+	if err := os.Mkdir(blocker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.resendItem(t.Context(), 1); err == nil {
+		t.Error("want the save error")
+	}
+	a.syncItems(t.Context())
+	a.syncItems(t.Context())
+	if n := len(chat.DeleteMessageCalls()); n != 0 {
+		t.Errorf("deleted %d times before saving", n)
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	a.syncItems(t.Context())
+	_, st := restart(t, a, chat)
+	if got := dm.buttons(1); !slices.Equal(got, []string{itemOf(st, 1).MessageID}) {
+		t.Errorf("buttons=%v item=%+v", got, itemOf(st, 1))
+	}
+}
+
+func TestBoardCommandsTakeTurns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, _, _, dm := boardOf(t, &RunnerMock{}, maxResend+2)
+		talk(t, a, Msg{ID: "1", Text: "!board"})
+		talk(t, a, Msg{ID: "2", Text: "!board"})
+		synctest.Wait()
+		if got := dm.order(); !slices.Equal(got, []int{9, 10, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12}) {
+			t.Errorf("the second must start from what the first left: %v", got)
+		}
+	})
 }

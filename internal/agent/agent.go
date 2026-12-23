@@ -75,6 +75,7 @@ type Agent struct {
 	startedAt      time.Time
 	talking        turn
 	syncMu         sync.Mutex
+	resendMu       sync.Mutex
 	limit          int
 	freshFails     int
 	retryAt        time.Time
@@ -636,23 +637,19 @@ func (a *Agent) syncItems(ctx context.Context) {
 }
 
 func (a *Agent) syncItem(ctx context.Context, it store.Item) (store.Item, error) {
-	if it.SyncedAt.Before(it.UpdatedAt) {
-		msgID := it.MessageID
-		var err error
-		if msgID == "" {
-			msgID, err = a.chat.PostItem(ctx, it)
-		} else {
-			err = a.chat.UpdateItem(ctx, it)
-		}
-		if err != nil {
-			return it, err
-		}
-		if it, err = a.saveMessage(it.ID, func(p *store.Item) { p.MessageID, p.SyncedAt = msgID, it.UpdatedAt }); err != nil {
-			return it, err
-		}
+	msgID := it.MessageID
+	var err error
+	if msgID == "" {
+		msgID, err = a.chat.PostItem(ctx, it)
+	} else if it.SyncedAt.Before(it.UpdatedAt) {
+		err = a.chat.UpdateItem(ctx, it)
 	}
-	if it.OldMessageID == "" {
-		return it, nil
+	if err != nil {
+		return it, err
+	}
+	it, err = a.saveMessage(it.ID, func(p *store.Item) { p.MessageID, p.SyncedAt = msgID, it.UpdatedAt })
+	if err != nil || it.OldMessageID == "" {
+		return it, err
 	}
 	if err := a.chat.DeleteMessage(ctx, it.OldMessageID); err != nil {
 		a.log.Error("delete old item message", "id", it.ID, "err", err)

@@ -20,13 +20,18 @@ func (a *Agent) resendItem(ctx context.Context, id int) error {
 	if !it.Actionable() {
 		return errors.New("開いている項目か失敗した項目の番号ではありません")
 	}
-	unposted := it.MessageID == ""
-	it, err := a.syncItem(ctx, it)
-	if err != nil || unposted {
+	if it.MessageID == "" {
+		_, err := a.syncItem(ctx, it)
 		return err
 	}
 	if it.OldMessageID != "" {
-		return errors.New("前に出し直したときの古いメッセージを、まだ消せていません")
+		var err error
+		if it, err = a.syncItem(ctx, it); err != nil {
+			return err
+		}
+		if it.OldMessageID != "" {
+			return errors.New("前に出し直したときの古いメッセージを、まだ消せていません")
+		}
 	}
 	messageID, err := a.chat.PostPlaceholder(ctx, it)
 	if err != nil {
@@ -62,6 +67,8 @@ func (a *Agent) resend(ctx context.Context, ids []int) ([]int, error) {
 }
 
 func (a *Agent) resendBoard(ctx context.Context) (done []int, left []store.Item, err error) {
+	a.resendMu.Lock()
+	defer a.resendMu.Unlock()
 	done, err = a.resend(ctx, oldestCards(a.openItems()))
 	left = slices.DeleteFunc(a.openItems(), func(it store.Item) bool { return slices.Contains(done, it.ID) })
 	return done, left, err
@@ -97,22 +104,25 @@ func boardNotice(done int, left []store.Item) string {
 		fmt.Fprintf(&b, "%d 件を、ボタン付きで出し直しました。\n", done)
 	}
 	if len(left) > 0 {
-		b.WriteString("出し直していない項目:\n" + boardSummary(left))
+		b.WriteString("今回出し直していない項目:\n" + boardSummary(left))
 	}
 	if slices.ContainsFunc(left, store.Item.Actionable) {
-		b.WriteString("もう一度 `!board` と送ると、続きを出し直します。\n")
+		b.WriteString("もう一度 `!board` と送ると、古いメッセージの項目から出し直します。\n")
 	}
 	return b.String()
 }
 
-func (a *Agent) resendFromAgent(ctx context.Context, ids []int) (string, error) {
+func (a *Agent) resendFromAgent(ctx context.Context, ids []int, all bool) (string, error) {
 	if place, routine := a.talking.now(); place != inDM && routine == "" {
 		return "", errors.New("項目を出し直せるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
+	}
+	if len(ids) == 0 && !all {
+		return "", errors.New("出し直す項目の番号か、すべてを指定してください")
 	}
 	var done []int
 	var left []store.Item
 	var err error
-	if len(ids) == 0 {
+	if all {
 		done, left, err = a.resendBoard(ctx)
 	} else {
 		slices.Sort(ids)
@@ -130,7 +140,7 @@ func (a *Agent) resendFromAgent(ctx context.Context, ids []int) (string, error) 
 	}
 	left = slices.DeleteFunc(left, func(it store.Item) bool { return !it.Actionable() })
 	if len(left) > 0 {
-		fmt.Fprintf(&b, "残りは %s。もう一度打つと、続きを出し直します。\n", numbers(itemIDs(left)))
+		fmt.Fprintf(&b, "残りは %s。要るなら、番号を渡して（一度に %d 件まで）出し直してください。\n", numbers(itemIDs(left)), maxResend)
 	}
 	if b.Len() == 0 {
 		return "出し直せる項目はありません。", nil

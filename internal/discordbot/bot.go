@@ -382,7 +382,7 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			return
 		}
 		b.deferUpdate(i)
-		b.decide(id, act, "")
+		go b.decide(id, act, "")
 	case discordgo.InteractionModalSubmit:
 		data := i.ModalSubmitData()
 		id, act, ok := parseCustomID(data.CustomID)
@@ -390,7 +390,7 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			return
 		}
 		b.deferUpdate(i)
-		b.decide(id, act, modalValue(data))
+		go b.decide(id, act, modalValue(data))
 	default:
 	}
 }
@@ -533,7 +533,7 @@ func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, id, choice int) {
 		return
 	}
 	b.deferUpdate(i)
-	b.agent.SyncQuestions(b.ctx)
+	go b.agent.SyncQuestions(b.ctx)
 }
 
 func (b *Bot) Send(_ context.Context, channelID, replyTo, text string) error {

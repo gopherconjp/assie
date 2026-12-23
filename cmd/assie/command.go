@@ -124,12 +124,16 @@ func queryCommand(name, short, long string) *cobra.Command {
 }
 
 func resendCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   agent.QueryResend + " [番号]...",
+	var all bool
+	cmd := &cobra.Command{
+		Use:   agent.QueryResend + " <番号>... | --all",
 		Short: "ボードの項目を、ボタン付きのまま DM の一番下に出し直す（オーナーとの DM の会話中と、ルーティンの実行中だけ）",
-		Long:  "番号を省くと、開いている項目と失敗した項目をすべて出し直す。一度に 10 件までで、残りがあれば番号を出す。もう一度打つと続きを出し直す。\n古いメッセージは消え、新しいメッセージのボタンだけが効く。項目の状態・番号・自動で閉じるまでの期間は変わらない。出し直しは承認ではない。",
+		Long:  "番号は 3 のように書く。# を付けると、シェルがその先を捨てる。--all は、開いている項目と失敗した項目を、古いメッセージのものから出し直す。一度に 10 件までで、残りは番号を出す。残りも出すなら、その番号を渡す。\n古いメッセージは消え、新しいメッセージのボタンだけが効く。項目の状態・番号・自動で閉じるまでの期間は変わらない。出し直しは承認ではない。",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			q := agent.Query{Name: agent.QueryResend}
+			if all == (len(args) > 0) {
+				return errors.New("項目の番号か --all の、どちらかを渡してください（番号に # は付けない）" + hint(cmd))
+			}
+			q := agent.Query{Name: agent.QueryResend, All: all}
 			for _, arg := range args {
 				id, err := itemID(arg)
 				if err != nil {
@@ -140,6 +144,8 @@ func resendCommand() *cobra.Command {
 			return ask(cmd, q)
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "開いている項目と失敗した項目をすべて出し直す")
+	return cmd
 }
 
 func itemID(arg string) (int, error) {

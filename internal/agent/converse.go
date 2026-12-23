@@ -54,7 +54,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	if q, ok := a.answerByReply(m); ok {
 		answer := answerMsg(q)
 		m.Text, m.ReplyTo, m.questionID = answer.Text, nil, answer.questionID
-		a.SyncQuestions(ctx)
+		go a.SyncQuestions(ctx)
 	}
 	a.enqueueMsg(ctx, m)
 	return nil

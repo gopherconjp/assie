@@ -25,6 +25,7 @@ type fakeDiscord struct {
 	mu      sync.Mutex
 	replies map[string]string
 	refused map[string]bool
+	stalled map[string]chan struct{}
 	missing map[string]bool
 	calls   []apiCall
 }
@@ -39,6 +40,9 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		c.body = string(b)
+	}
+	if wait := f.stalled[c.route]; wait != nil {
+		<-wait
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -568,6 +572,11 @@ func press(user, customID string) *discordgo.InteractionCreate {
 	}}
 }
 
+func interact(b *Bot, i *discordgo.InteractionCreate) {
+	b.onInteraction(nil, i)
+	synctest.Wait()
+}
+
 func submitReason(customID string, comps ...discordgo.MessageComponent) *discordgo.InteractionCreate {
 	i := press("owner", "")
 	i.Type = discordgo.InteractionModalSubmit
@@ -578,7 +587,7 @@ func submitReason(customID string, comps ...discordgo.MessageComponent) *discord
 func addItem(t *testing.T, st *store.Store) {
 	t.Helper()
 	if err := st.Update(func(s *store.State) error {
-		it := s.AddItem(store.Item{Kind: store.KindInfo, Title: "題"}, time.Now())
+		it := s.AddItem(store.Item{Kind: store.KindInfo, Title: "題"}, time.Now().Add(-time.Minute))
 		it.MessageID, it.SyncedAt = "board", it.UpdatedAt
 		return nil
 	}); err != nil {
@@ -598,58 +607,62 @@ const (
 )
 
 func TestOnlyOwnerCanPress(t *testing.T) {
-	b, api, st := newBot(t)
-	addItem(t, st)
-	asMember := press("owner", "item:1:ack")
-	asMember.Member = &discordgo.Member{User: &discordgo.User{ID: "alice"}}
-	nobody := press("", "item:1:ack")
-	nobody.User = nil
-	for _, i := range []*discordgo.InteractionCreate{press("alice", "item:1:ack"), asMember, nobody} {
-		b.onInteraction(nil, i)
-		only(t, api, respond, `"type":4`, `"flags":64`, "オーナーだけ")
-	}
-	if it := firstItem(st); it.Status != store.StatusOpen {
-		t.Errorf("item=%+v", it)
-	}
-	asMember.Member.User.ID = "owner"
-	b.onInteraction(nil, asMember)
-	if calls := api.take(); !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
-		t.Errorf("calls=%q", calls)
-	}
-	if it := firstItem(st); it.Status != store.StatusDone {
-		t.Errorf("item=%+v", it)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addItem(t, st)
+		asMember := press("owner", "item:1:ack")
+		asMember.Member = &discordgo.Member{User: &discordgo.User{ID: "alice"}}
+		nobody := press("", "item:1:ack")
+		nobody.User = nil
+		for _, i := range []*discordgo.InteractionCreate{press("alice", "item:1:ack"), asMember, nobody} {
+			interact(b, i)
+			only(t, api, respond, `"type":4`, `"flags":64`, "オーナーだけ")
+		}
+		if it := firstItem(st); it.Status != store.StatusOpen {
+			t.Errorf("item=%+v", it)
+		}
+		asMember.Member.User.ID = "owner"
+		interact(b, asMember)
+		if calls := api.take(); !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
+			t.Errorf("calls=%q", calls)
+		}
+		if it := firstItem(st); it.Status != store.StatusDone {
+			t.Errorf("item=%+v", it)
+		}
+	})
 }
 
 func TestItemButtons(t *testing.T) {
-	b, api, st := newBot(t)
-	addItem(t, st)
-	for _, id := range []string{"unknown", "item:1:ack:x", "a:1:ack"} {
-		b.onInteraction(nil, press("owner", id))
-	}
-	b.onInteraction(nil, submitReason("unknown"))
-	if calls := api.take(); len(calls) != 0 {
-		t.Errorf("calls=%q", calls)
-	}
-	b.onInteraction(nil, press("owner", "item:1:reject"))
-	only(t, api, respond, `"type":9`, `"custom_id":"item:1:reject"`, `"custom_id":"reason"`, `"required":false`, `"max_length":500`)
-	if it := firstItem(st); it.Status != store.StatusOpen {
-		t.Errorf("must wait for the reason: %+v", it)
-	}
-	api.refused[respond] = true
-	b.onInteraction(nil, submitReason("item:1:reject", &discordgo.TextInput{CustomID: "reason"},
-		&discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			&discordgo.TextInput{CustomID: "other", Value: "違う"}, &discordgo.TextInput{CustomID: "reason", Value: " 個人の話 "},
-		}}))
-	if it := firstItem(st); it.Status != store.StatusRejected || it.Result != "しない: 個人の話" {
-		t.Errorf("a failed response must not lose the decision: %+v", it)
-	}
-	if calls := api.take(); !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
-		t.Errorf("calls=%q", calls)
-	}
-	if got := modalValue(discordgo.ModalSubmitInteractionData{}); got != "" {
-		t.Errorf("no reason: %q", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addItem(t, st)
+		for _, id := range []string{"unknown", "item:1:ack:x", "a:1:ack"} {
+			interact(b, press("owner", id))
+		}
+		interact(b, submitReason("unknown"))
+		if calls := api.take(); len(calls) != 0 {
+			t.Errorf("calls=%q", calls)
+		}
+		interact(b, press("owner", "item:1:reject"))
+		only(t, api, respond, `"type":9`, `"custom_id":"item:1:reject"`, `"custom_id":"reason"`, `"required":false`, `"max_length":500`)
+		if it := firstItem(st); it.Status != store.StatusOpen {
+			t.Errorf("must wait for the reason: %+v", it)
+		}
+		api.refused[respond] = true
+		interact(b, submitReason("item:1:reject", &discordgo.TextInput{CustomID: "reason"},
+			&discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+				&discordgo.TextInput{CustomID: "other", Value: "違う"}, &discordgo.TextInput{CustomID: "reason", Value: " 個人の話 "},
+			}}))
+		if it := firstItem(st); it.Status != store.StatusRejected || it.Result != "しない: 個人の話" {
+			t.Errorf("a failed response must not lose the decision: %+v", it)
+		}
+		if calls := api.take(); !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
+			t.Errorf("calls=%q", calls)
+		}
+		if got := modalValue(discordgo.ModalSubmitInteractionData{}); got != "" {
+			t.Errorf("no reason: %q", got)
+		}
+	})
 }
 
 func pressOn(messageID, user, customID string) *discordgo.InteractionCreate {
@@ -668,32 +681,34 @@ func addQuestion(t *testing.T, st *store.Store) store.Question {
 }
 
 func TestQuestionButtons(t *testing.T) {
-	b, api, st := newBot(t)
-	q := addQuestion(t, st)
-	if id, err := b.PostQuestion(t.Context(), q); err != nil || id != "sent" {
-		t.Fatalf("id=%q err=%v", id, err)
-	}
-	only(t, api, "POST /channels/dm/messages", `"description":"どのバージョンにしますか"`, `"name":"v0.2.2（推奨）","value":"修正だけ"`,
-		`"label":"v0.2.2（推奨）","style":1`, `"custom_id":"ask:1:0"`, `"label":"v0.3.0","style":2`, `"custom_id":"ask:1:1"`, `"allowed_mentions":{"parse":[]`)
-	b.onInteraction(nil, pressOn("board", "alice", "ask:1:1"))
-	only(t, api, respond, `"type":4`, "オーナーだけ")
-	for _, id := range []string{"ask:x:1", "ask:1:x", "ask:1", "ask:1:1:1"} {
-		b.onInteraction(nil, pressOn("board", "owner", id))
-	}
-	if calls := api.take(); len(calls) != 0 {
-		t.Errorf("calls=%q", calls)
-	}
-	api.refused[respond] = true
-	b.onInteraction(nil, pressOn("board", "owner", "ask:1:1"))
-	calls := api.take()
-	if !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
-		t.Fatalf("a failed response must not keep the buttons: %q", calls)
-	}
-	if !called(calls, editBoard, `"name":"✅ v0.3.0"`, `"text":"答えました"`, `"components":[]`) || strings.Contains(calls[1].body, "✅ v0.2.2") {
-		t.Errorf("only the chosen one is marked: %s", calls[1].body)
-	}
-	b.onInteraction(nil, pressOn("board", "owner", "ask:1:0"))
-	only(t, api, respond, `"type":4`, `"flags":64`, "もう終わっています")
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		q := addQuestion(t, st)
+		if id, err := b.PostQuestion(t.Context(), q); err != nil || id != "sent" {
+			t.Fatalf("id=%q err=%v", id, err)
+		}
+		only(t, api, "POST /channels/dm/messages", `"description":"どのバージョンにしますか"`, `"name":"v0.2.2（推奨）","value":"修正だけ"`,
+			`"label":"v0.2.2（推奨）","style":1`, `"custom_id":"ask:1:0"`, `"label":"v0.3.0","style":2`, `"custom_id":"ask:1:1"`, `"allowed_mentions":{"parse":[]`)
+		interact(b, pressOn("board", "alice", "ask:1:1"))
+		only(t, api, respond, `"type":4`, "オーナーだけ")
+		for _, id := range []string{"ask:x:1", "ask:1:x", "ask:1", "ask:1:1:1"} {
+			interact(b, pressOn("board", "owner", id))
+		}
+		if calls := api.take(); len(calls) != 0 {
+			t.Errorf("calls=%q", calls)
+		}
+		api.refused[respond] = true
+		interact(b, pressOn("board", "owner", "ask:1:1"))
+		calls := api.take()
+		if !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
+			t.Fatalf("a failed response must not keep the buttons: %q", calls)
+		}
+		if !called(calls, editBoard, `"name":"✅ v0.3.0"`, `"text":"答えました"`, `"components":[]`) || strings.Contains(calls[1].body, "✅ v0.2.2") {
+			t.Errorf("only the chosen one is marked: %s", calls[1].body)
+		}
+		interact(b, pressOn("board", "owner", "ask:1:0"))
+		only(t, api, respond, `"type":4`, `"flags":64`, "もう終わっています")
+	})
 }
 
 func TestOldMessageButtonsPointToTheNewOne(t *testing.T) {
@@ -706,6 +721,44 @@ func TestOldMessageButtonsPointToTheNewOne(t *testing.T) {
 	if it := firstItem(st); it.Status != store.StatusOpen {
 		t.Errorf("item=%+v", it)
 	}
+}
+
+func TestSlowEditDoesNotHoldUpTheNextPress(t *testing.T) {
+	b, api, st := newBot(t)
+	addItem(t, st)
+	addItem(t, st)
+	done := make(chan struct{})
+	api.stalled = map[string]chan struct{}{editBoard: done}
+	pressed := make(chan struct{})
+	go func() {
+		b.onInteraction(nil, press("owner", "item:1:ack"))
+		b.onInteraction(nil, press("owner", "item:2:ack"))
+		close(pressed)
+	}()
+	select {
+	case <-pressed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second press must not wait for the edit")
+	}
+	if got := routes(api.take()); !slices.Equal(got, []string{respond, respond}) {
+		t.Errorf("calls=%q", got)
+	}
+	close(done)
+	for deadline := time.Now().Add(5 * time.Second); !allDone(st); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("both messages must be edited in the end")
+		}
+	}
+}
+
+func allDone(st *store.Store) bool {
+	done := true
+	st.View(func(s store.State) {
+		for _, it := range s.Items {
+			done = done && it.Closed() && it.SyncedAt.Equal(it.UpdatedAt)
+		}
+	})
+	return done
 }
 
 func TestResendMessages(t *testing.T) {

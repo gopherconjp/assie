@@ -34,6 +34,7 @@ deps:
   claude:
     mayDependOn: [clip]
   config:
+    mayDependOn: [schedule]
     canUse: [yaml]
   permission:
     mayDependOn: [socket]

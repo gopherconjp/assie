@@ -47,6 +47,7 @@ type Agent struct {
 	convMu         sync.Mutex
 	conv           map[Dest][]Msg
 	talking        *exchange
+	resets         int
 	self           string
 	startedAt      time.Time
 	turns          turns

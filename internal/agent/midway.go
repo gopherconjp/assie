@@ -23,8 +23,9 @@ type exchange struct {
 	origin  string
 	notice  string
 	waiting []string
+	targets map[string]string
 	replies map[string]string
-	spoke   bool
+	next    bool
 	held    *outcome
 }
 
@@ -37,7 +38,7 @@ type outcome struct {
 
 func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchange {
 	last := msgs[len(msgs)-1].ID
-	x := &exchange{a: a, ctx: ctx, where: where, first: last, origin: last, notice: answerNotice(msgs), replies: map[string]string{}}
+	x := &exchange{a: a, ctx: ctx, where: where, first: last, origin: last, notice: answerNotice(msgs), targets: map[string]string{}, replies: map[string]string{}}
 	if where != OwnerDM {
 		return x
 	}
@@ -75,30 +76,35 @@ func (a *Agent) stopJoining() {
 	}
 }
 
+func (a *Agent) waitForReset(n int) {
+	a.convMu.Lock()
+	defer a.convMu.Unlock()
+	a.resets += n
+}
+
 func (x *exchange) taken(id string) {
 	x.a.convMu.Lock()
 	x.left = slices.DeleteFunc(x.left, func(m Msg) bool { return m.ID == id })
 	x.a.convMu.Unlock()
-	x.replies[id] = ""
-	if x.held == nil {
-		x.waiting = append(x.waiting, id)
-		return
+	x.targets[id] = id
+	x.waiting = append(x.waiting, id)
+	if x.next {
+		x.origin, x.notice, x.next = id, "", false
 	}
-	x.sendHeld()
-	x.origin, x.notice = id, ""
-	x.turn.extend()
 }
 
 var markedReply = regexp.MustCompile(`(?s)<reply dm="([^"]*)">(.*?)</reply>`)
 
 func (x *exchange) said(text string) {
 	for _, m := range markedReply.FindAllStringSubmatch(text, -1) {
-		id, reply := m[1], strings.TrimSpace(m[2])
-		sent, known := x.replies[id]
-		if !known || reply == "" || reply == sent {
+		if n := len(x.waiting); n > 0 && x.targets[m[1]] == "" {
+			x.targets[m[1]] = x.waiting[n-1]
+		}
+		id, reply := x.targets[m[1]], strings.TrimSpace(m[2])
+		if id == "" || reply == "" || reply == x.replies[id] {
 			continue
 		}
-		x.replies[id], x.spoke = reply, true
+		x.replies[id] = reply
 		x.waiting = slices.DeleteFunc(x.waiting, func(w string) bool { return w == id })
 		x.a.send(x.ctx, x.where, id, reply)
 	}
@@ -106,10 +112,10 @@ func (x *exchange) said(text string) {
 
 func (x *exchange) unmarked(text string) string {
 	return strings.TrimSpace(markedReply.ReplaceAllStringFunc(text, func(s string) string {
-		if _, known := x.replies[markedReply.FindStringSubmatch(s)[1]]; known {
-			return ""
+		if x.targets[markedReply.FindStringSubmatch(s)[1]] == "" {
+			return s
 		}
-		return s
+		return ""
 	}))
 }
 
@@ -117,6 +123,34 @@ func (x *exchange) finished(res claude.Result, err error) {
 	if x.held != nil && x.held.to != x.first {
 		x.sendHeld()
 	}
+	x.hold(res, err)
+	x.a.convMu.Lock()
+	x.next = len(x.left) > 0
+	x.a.convMu.Unlock()
+	if x.next {
+		x.sendHeld()
+		x.turn.extend()
+	}
+}
+
+func (x *exchange) end(res claude.Result, err error, closed string) {
+	switch {
+	case x.next:
+		if err != nil {
+			x.a.log.Error("converse", "err", err)
+		}
+		x.held = &outcome{to: x.origin}
+	case x.held == nil:
+		x.hold(res, err)
+	case err != nil && x.held.ok:
+		x.sendHeld()
+		x.hold(res, err)
+	}
+	x.held.text += closed
+	x.sendHeld()
+}
+
+func (x *exchange) hold(res claude.Result, err error) {
 	o := &outcome{to: x.origin, text: x.unmarked(res.Text), session: res.SessionID, ok: err == nil}
 	if n := len(x.waiting); n > 0 {
 		o.to = x.waiting[n-1]
@@ -129,10 +163,10 @@ func (x *exchange) finished(res claude.Result, err error) {
 			detail = "。詳しくは Bot のログにあります。"
 		}
 		o.text = "うまく動きませんでした（`!reset` で会話を新しく始められます）" + detail + x.notice
-	case o.text == "" && !x.spoke:
+	case strings.TrimSpace(res.Text) == "":
 		o.text = "（返事が空でした）"
 	}
-	x.waiting, x.spoke, x.held = nil, false, o
+	x.waiting, x.held = nil, o
 }
 
 func (x *exchange) sendHeld() {

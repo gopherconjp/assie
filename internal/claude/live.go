@@ -92,6 +92,7 @@ func userLine(key, text string) []byte {
 
 type liveOutput struct {
 	live *Live
+	tell chan func()
 	rest []byte
 	last []byte
 }
@@ -125,7 +126,7 @@ func (o *liveOutput) handle(line []byte) {
 	case m.Type == "user" && m.IsReplay:
 		if id, ok := o.live.take(m.UUID); ok {
 			o.last = nil
-			o.live.OnTaken(id)
+			o.tell <- func() { o.live.OnTaken(id) }
 		}
 	case m.Type == "assistant" && m.Parent == nil:
 		var blocks []struct {
@@ -137,20 +138,21 @@ func (o *liveOutput) handle(line []byte) {
 		}
 		for _, b := range blocks {
 			if b.Type == "text" {
-				o.live.OnText(b.Text)
+				o.tell <- func() { o.live.OnText(b.Text) }
 			}
 		}
 	case m.Type == "result":
 		o.last = bytes.Clone(line)
 		o.live.closeIfAllTaken()
-		o.live.OnResult(Parse(line))
+		res, err := Parse(line)
+		o.tell <- func() { o.live.OnResult(res, err) }
 	}
 }
 
 func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, error) {
 	defer req.Live.Close()
 	cmd, stderr := commandIn(ctx, req.Dir, req.Env, argv)
-	out := &liveOutput{live: req.Live}
+	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000)}
 	cmd.Stdout = out
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -163,6 +165,18 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, 
 		defer func() { _ = stdin.Close() }()
 		_, _ = io.Copy(stdin, io.MultiReader(bytes.NewReader(userLine(uuid.New().String(), req.Prompt)), req.Live))
 	}()
+	told := make(chan struct{})
+	go func() {
+		defer close(told)
+		for tell := range out.tell {
+			tell()
+		}
+	}()
 	err = cmd.Wait()
+	close(out.tell)
+	<-told
+	if err != nil && ctx.Err() != nil {
+		return nil, failure(err, stderr)
+	}
 	return out.last, failure(err, stderr)
 }

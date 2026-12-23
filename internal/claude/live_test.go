@@ -124,3 +124,43 @@ func TestLiveTimesOut(t *testing.T) {
 		t.Errorf("took %s", d)
 	}
 }
+
+func TestLiveReportsWorkCutAfterAResult(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	l := NewLive()
+	got := record(l)
+	res, err := stub(t, scriptHead+`result 始めた; exec sleep 30`).Run(ctx, Request{Prompt: "x", Dir: t.TempDir(), Live: l})
+	if err == nil || res.Text != "" || !slices.Equal(*got, []string{"result 始めた <nil>"}) {
+		t.Errorf("res=%+v err=%v got=%q", res, err, *got)
+	}
+}
+
+func TestLiveReadsOnWhileACallbackIsSlow(t *testing.T) {
+	l := NewLive()
+	got := record(l)
+	release := make(chan struct{})
+	l.OnText = func(string) { <-release }
+	l.Push("7", "x")
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		for deadline := time.Now().Add(5 * time.Second); !l.isClosed(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Error("stopped reading during a slow callback")
+				return
+			}
+		}
+	}()
+	go func() { <-read; close(release) }()
+	res, _, err := runLive(t, `read -r b; text 返事 null; taken "$b"; result 完了; cat >/dev/null`, l)
+	if err != nil || res.Text != "完了" || !slices.Equal(*got, []string{"taken 7", "result 完了 <nil>"}) {
+		t.Errorf("res=%+v err=%v got=%q", res, err, *got)
+	}
+}
+
+func (l *Live) isClosed() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closed
+}

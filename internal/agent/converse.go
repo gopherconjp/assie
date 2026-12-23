@@ -83,7 +83,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	case CommandReset:
 		key := m.Dest.stateKey()
 		if m.Dest == OwnerDM {
-			a.stopJoining()
+			a.waitForReset(1)
 		}
 		a.submitOrLog(untilStop, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) bool {
@@ -93,6 +93,9 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 				delete(s.Handoffs, key)
 				return session || handoff
 			})
+			if m.Dest == OwnerDM {
+				a.waitForReset(-1)
+			}
 			a.send(ctx, m.Dest, m.ID, "会話を新しく始めます。")
 		})
 		return nil
@@ -111,7 +114,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 
 func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
 	a.convMu.Lock()
-	if x := a.talking; ctx.Err() == nil && x.join(m) {
+	if x := a.talking; ctx.Err() == nil && a.resets == 0 && len(a.conv[OwnerDM]) == 0 && x.join(m) {
 		first := !x.requeued
 		x.requeued = true
 		a.convMu.Unlock()
@@ -173,11 +176,7 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func() []Msg) {
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
-	if x.held == nil {
-		x.finished(res, err)
-	}
-	x.held.text += closedNotice(closed)
-	x.sendHeld()
+	x.end(res, err, closedNotice(closed))
 	if err == nil && res.ContextUsed >= a.cfg.Claude.RotateAt {
 		a.rotate(ctx, where, res.SessionID)
 	}

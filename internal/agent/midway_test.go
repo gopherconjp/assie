@@ -89,7 +89,7 @@ func TestUnmarkedAnswerGoesToTheNewestDM(t *testing.T) {
 		say(t, a, dm("2", "A"), dm("3", "B"))
 		l.OnTaken("2")
 		l.OnTaken("3")
-		l.OnText(`<reply dm="99">だれ宛て</reply>`)
+		l.OnText("調べています。")
 		return finish(l, "まとめて答えます。")
 	})
 	talk(t, a, dm("1", "直して"))
@@ -118,10 +118,10 @@ func TestDMAtTheVeryEndGetsItsOwnAnswer(t *testing.T) {
 			if _, err := finish(l, "直しました。"); err != nil {
 				return "", err
 			}
-			l.OnTaken("2")
 			if got := replied(a.chat.(*ChatMock)); !slices.Equal(got, []string{"1: 直しました。"}) {
 				t.Errorf("before the next answer: %q", got)
 			}
+			l.OnTaken("2")
 			if !marked {
 				return finish(l, "済みました。")
 			}
@@ -283,9 +283,7 @@ func TestQuestionAnswersWaitForTheirTurn(t *testing.T) {
 		}
 		return finish(l, "直しました。")
 	}, answers("進めました。"))
-	update(t, st, func(s *store.State) {
-		s.Questions = []store.Question{{ID: 1, MessageID: "q", Text: "出しますか", AskedAt: a.now(), Options: []store.Option{{Label: "はい"}, {Label: "いいえ"}}}}
-	})
+	askedYesNo(t, a, st)
 	talk(t, a, dm("1", "直して"))
 	if got := sent(chat); !slices.Equal(got, []string{"直しました。", "進めました。"}) {
 		t.Errorf("sent=%q", got)
@@ -321,6 +319,129 @@ func TestLaterDMGetsTheWholeTimeout(t *testing.T) {
 		if id, _ := session(st, ""); id != "s" {
 			t.Errorf("the finished answer must keep its session: %q", id)
 		}
+	})
+}
+
+func TestReplyWithAnUnknownIDGoesToTheNewestDM(t *testing.T) {
+	const wrong = `<reply dm="99">15 時です。</reply>`
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		l.OnText(`例: <reply dm="98">引用</reply>`)
+		say(t, a, dm("2", "A"), dm("3", "B"))
+		l.OnTaken("2")
+		l.OnTaken("3")
+		l.OnText(wrong)
+		l.OnText(`<reply dm="2">半分です。</reply>`)
+		return finish(l, wrong+"直しました。")
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); !slices.Equal(got, []string{"3: 15 時です。", "2: 半分です。", "1: 直しました。"}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestEmptyEndIsReportedAfterAReply(t *testing.T) {
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("2", "進み具合は？"))
+		l.OnTaken("2")
+		l.OnText(`<reply dm="2">半分です。</reply>`)
+		return finish(l, "")
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: （返事が空でした）"}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestDMAfterAWaitingResetStartsANewConversation(t *testing.T) {
+	a, _, chat, llm := working(t, func(a *Agent, _ *claude.Live) (string, error) {
+		say(t, a, dm("2", "A"), dm("3", "!reset"))
+		return "チャンネルの答え", nil
+	}, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("4", "B"))
+		if pushed := pushedTo(l); pushed != "" {
+			t.Errorf("joined the conversation to be reset: %s", pushed)
+		}
+		return finish(l, "A の答え")
+	}, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("5", "C"))
+		l.OnTaken("5")
+		return finish(l, "B と C の答え")
+	})
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "1", Text: "調べて"})
+	if got := replied(chat); !slices.Equal(got, []string{"1: チャンネルの答え", "2: A の答え", "3: 会話を新しく始めます。", "5: B と C の答え"}) {
+		t.Errorf("replied=%q", got)
+	}
+	if got := reqs(llm); len(got) != 3 || got[2].Prompt != "B" || got[2].Resume != "" {
+		t.Errorf("reqs=%+v", got)
+	}
+}
+
+func TestDMDoesNotOvertakeAWaitingAnswer(t *testing.T) {
+	a, st, _, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		if err := a.Answer(t.Context(), 1, "q", 0); err != nil {
+			t.Error(err)
+		}
+		say(t, a, dm("2", "やっぱりいいえで"))
+		return finish(l, "直しました。")
+	}, answers("やめました。"))
+	askedYesNo(t, a, st)
+	talk(t, a, dm("1", "直して"))
+	if p := prompts(llm); len(p) != 2 || !strings.Contains(p[1], "出しますか") || !strings.Contains(p[1], "(2) やっぱりいいえで") {
+		t.Errorf("prompts=%q", p)
+	}
+}
+
+func TestDMAfterASwitchWaitsForTheNextRun(t *testing.T) {
+	a, _, _, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		if err := a.saveSetting(settingMode, "default"); err != nil {
+			t.Error(err)
+		}
+		say(t, a, dm("2", "次"))
+		if pushed := pushedTo(l); pushed != "" {
+			t.Errorf("joined the work of the old setting: %s", pushed)
+		}
+		return finish(l, "直しました。")
+	}, answers("次の答え"))
+	talk(t, a, dm("1", "直して"))
+	if got := reqs(llm); len(got) != 2 || got[1].Prompt != "次" || got[1].PermissionMode != "default" {
+		t.Errorf("reqs=%+v", got)
+	}
+}
+
+func TestWorkCutAfterItsAnswerIsReported(t *testing.T) {
+	a, st, chat, _ := working(t, func(_ *Agent, l *claude.Live) (string, error) {
+		if _, err := finish(l, "始めました。"); err != nil {
+			return "", err
+		}
+		return "", errors.New("killed")
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); len(got) != 2 || got[0] != "1: 始めました。" || !strings.HasPrefix(got[1], "1: うまく動きませんでした") {
+		t.Errorf("replied=%q", got)
+	}
+	if id, _ := session(st, ""); id != "s" {
+		t.Errorf("session=%q", id)
+	}
+}
+
+func TestAnswerIsNotRepeatedWhenTheNextRunNeverStarts(t *testing.T) {
+	for _, crash := range []error{nil, errors.New("crashed")} {
+		a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+			say(t, a, dm("2", "間際"))
+			text, _ := finish(l, "直しました。")
+			return text, crash
+		}, answers("次の答え"))
+		talk(t, a, dm("1", "直して"))
+		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: 次の答え"}) {
+			t.Errorf("replied=%q", got)
+		}
+	}
+}
+
+func askedYesNo(t *testing.T, a *Agent, st *store.Store) {
+	t.Helper()
+	update(t, st, func(s *store.State) {
+		s.Questions = []store.Question{{ID: 1, MessageID: "q", Text: "出しますか", AskedAt: a.now(), Options: []store.Option{{Label: "はい"}, {Label: "いいえ"}}}}
 	})
 }
 

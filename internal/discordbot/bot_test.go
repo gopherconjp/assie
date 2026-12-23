@@ -370,14 +370,14 @@ func TestOnMessageRoutes(t *testing.T) {
 		{"DM from the owner", in(message("1", "dm", "owner"), ""), true, false},
 		{"DM from someone else", in(message("1", "dm2", "alice"), ""), false, false},
 		{"another server", mention(in(message("1", "500", "owner"), "other")), false, false},
-		{"owner calls the bot", mention(message("1", "500", "owner")), true, false},
+		{"owner calls the bot", mention(message("510", "500", "owner")), true, false},
 		{"owner talks to others", message("1", "500", "owner"), false, true},
 		{"someone else calls the bot", mention(message("1", "500", "alice")), false, true},
 	}
 	for _, c := range cases {
 		b, api, _ := newBot(t)
 		b.onMessage(b.s, &discordgo.MessageCreate{Message: c.m})
-		ack := "PUT /channels/" + c.m.ChannelID + "/messages/1/reactions/👀/@me"
+		ack := "PUT /channels/" + c.m.ChannelID + "/messages/" + c.m.ID + "/reactions/👀/@me"
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
 		}

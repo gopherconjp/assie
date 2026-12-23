@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.2.0](https://github.com/gopherconjp/discord-agent/compare/v0.1.0...v0.2.0) - 2026-12-23
+
+- モデルに渡す時刻を手元の時間帯で出す by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/17
+- 常駐の起動を daemon サブコマンドにし、1 つの CLI に揃える by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/20
+- 本体が登録済みのルーティンと今の設定を CLI で確かめられるようにする by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/18
+- 会話で済んだボードの項目を本体が CLI で閉じられるようにする by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/19
+- CLI の名前を assie にする by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/21
+- CLI のコマンドとフラグを cobra で処理する by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/23
+
 ## [v0.1.0](https://github.com/gopherconjp/discord-agent/commits/v0.1.0) - 2026-12-22
 
 - golangci-lint と go-arch-lint を入れ、bot トークンの漏えい経路と承認画面の切り詰めを直す by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/2

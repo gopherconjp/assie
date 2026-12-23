@@ -41,7 +41,7 @@ func newPlaceBot(t *testing.T, cfg config.Discord, rest fakeREST) (*Bot, *InboxM
 	b.s.Client = &http.Client{Transport: rest}
 	b.s.State.User = &discordgo.User{ID: "1"}
 	in := newInbox("", nil)
-	b.inbox = in
+	b.ctx, b.inbox = t.Context(), in
 	return b, in
 }
 

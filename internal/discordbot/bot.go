@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -44,6 +45,8 @@ type Bot struct {
 	ingest chan *discordgo.Message
 	roles  []string
 
+	ingesting sync.WaitGroup
+
 	permissions *permissionAsker
 }
 
@@ -70,10 +73,10 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 	b.s.AddHandler(b.onReady)
 	b.s.AddHandler(b.onMessage)
 	b.s.AddHandler(b.onInteraction)
-	go b.ingestLoop()
 	if err := b.s.Open(); err != nil {
 		return fmt.Errorf("discord open: %w", err)
 	}
+	b.ingesting.Go(b.ingestLoop)
 	return nil
 }
 
@@ -94,7 +97,10 @@ func (b *Bot) ingestLoop() {
 	}
 }
 
-func (b *Bot) Close() error { return b.s.Close() }
+func (b *Bot) Close() error {
+	b.ingesting.Wait()
+	return b.s.Close()
+}
 
 func (b *Bot) onReady(_ *discordgo.Session, r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
@@ -138,7 +144,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	if !agent.SnowflakeLess(after, latest) {
 		return nil
 	}
-	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "")
+	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "", discordgo.WithContext(b.ctx))
 	if err != nil {
 		return err
 	}
@@ -155,7 +161,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 }
 
 func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error) {
-	chans, err := b.s.GuildChannels(b.cfg.GuildID)
+	chans, err := b.s.GuildChannels(b.cfg.GuildID, discordgo.WithContext(b.ctx))
 	if err != nil {
 		return nil, nil, fmt.Errorf("guild %s channels: %w", b.cfg.GuildID, err)
 	}
@@ -167,7 +173,7 @@ func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error)
 			out = append(out, ch)
 		}
 	}
-	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID)
+	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID, discordgo.WithContext(b.ctx))
 	if err != nil {
 		b.log.Warn("list active threads", "err", err)
 		return out, names, nil

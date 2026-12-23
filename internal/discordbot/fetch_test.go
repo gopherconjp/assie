@@ -8,7 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/gopherconjp/assie/internal/socket"
 )
 
 func TestFetchGoesThroughSocket(t *testing.T) {
@@ -17,21 +18,19 @@ func TestFetchGoesThroughSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "f.sock")
+	path := filepath.Join(dir, "f.sock")
 	ctx := t.Context()
 	b := &Bot{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	go func() { _ = b.ServeFetch(ctx, socket) }()
-	var out bytes.Buffer
-	for range 50 {
-		if err = Fetch(ctx, socket, "general", 10, &out); err == nil || !strings.Contains(err.Error(), "頼めません") {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	ln, err := socket.Listen(ctx, path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err == nil || !strings.Contains(err.Error(), "チャンネル ID") {
+	go func() { _ = b.ServeFetch(ctx, ln) }()
+	var out bytes.Buffer
+	if err := Fetch(ctx, path, "general", 10, &out); err == nil || !strings.Contains(err.Error(), "チャンネル ID") {
 		t.Fatalf("want target error from daemon, got %v", err)
 	}
-	if info, err := os.Stat(socket); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("socket mode: %v %v", info, err)
 	}
 }

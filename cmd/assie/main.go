@@ -15,6 +15,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/discordbot"
 	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -69,38 +70,38 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	bot, err := discordbot.New(cfg.Discord, token, log)
 	if err != nil {
 		return err
 	}
 	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, log)
-	if err := bot.Start(ctx, a, a); err != nil {
+	endpoints := []endpoint{
+		{"fetch", cfg.FetchSocket(), bot.ServeFetch},
+		{"query", cfg.QuerySocket(), a.ServeQueries},
+	}
+	if cfg.Claude.AsksPermission() {
+		endpoints = append(endpoints, endpoint{"permission", cfg.PermissionSocket(), func(ctx context.Context, ln *socket.Listener) error {
+			return permission.Serve(ctx, ln, bot, log)
+		}})
+	}
+	socks, err := openSockets(ctx, endpoints)
+	if err != nil {
 		return err
 	}
-	go func() {
-		if err := bot.ServeFetch(ctx, cfg.FetchSocket()); err != nil {
-			log.Error("fetch socket", "err", err)
-		}
-	}()
-	go func() {
-		if err := a.ServeQueries(ctx, cfg.QuerySocket()); err != nil {
-			log.Error("query socket", "err", err)
-		}
-	}()
-	if cfg.Claude.AsksPermission() {
-		go func() {
-			if err := permission.Listen(ctx, cfg.PermissionSocket(), bot, log); err != nil {
-				log.Error("permission socket", "err", err)
-			}
-		}()
+	if err := bot.Start(ctx, a, a); err != nil {
+		return errors.Join(err, socks.close())
 	}
+	socks.serve(ctx, cancel)
 	log.Info("assie started", "state", cfg.StateDir)
 	a.Run(ctx)
+	err = socks.close()
 	if err := bot.Close(); err != nil {
 		log.Warn("discord close", "err", err)
 	}
-	return nil
+	return err
 }
 
 func defaultConfigPath() string {

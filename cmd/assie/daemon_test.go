@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -19,11 +22,14 @@ import (
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/discordbot"
+	"github.com/gopherconjp/assie/internal/permission"
 )
 
 const fakeDiscordEnv = "ASSIE_TEST_DISCORD"
 
 func runAgainstFakeDiscord(url string) {
+	discordgo.EndpointAPI = url + "/"
 	discordgo.EndpointUsers = url + "/users/"
 	discordgo.EndpointGuilds = url + "/guilds/"
 	discordgo.EndpointChannels = url + "/channels/"
@@ -34,14 +40,27 @@ func runAgainstFakeDiscord(url string) {
 type fakeDiscord struct {
 	url      string
 	requests atomic.Int64
+	events   chan string
+	posts    chan string
 }
 
 func newFakeDiscord(t *testing.T) *fakeDiscord {
 	t.Helper()
-	f := &fakeDiscord{}
+	f := &fakeDiscord{events: make(chan string, 10), posts: make(chan string, 100)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users/@me/channels", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"1"}`)
+	})
+	mux.HandleFunc("GET /channels/9", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id":"9","guild_id":"3","name":"general"}`)
+	})
+	mux.HandleFunc("GET /channels/9/messages", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[]`)
+	})
+	mux.HandleFunc("POST /channels/1/messages", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		f.posts <- string(body)
+		_, _ = io.WriteString(w, `{"id":"100","channel_id":"1"}`)
 	})
 	mux.HandleFunc("GET /gateway", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"url":"ws://`+r.Host+`/ws"}`)
@@ -56,9 +75,21 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":10,"d":{"heartbeat_interval":60000}}`))
 		_, _, _ = conn.ReadMessage()
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":0,"s":1,"t":"READY","d":{"session_id":"s","user":{"id":"2","username":"bot"}}}`))
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			for {
+				if _, _, err := conn.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}()
 		for {
-			if _, _, err := conn.ReadMessage(); err != nil {
+			select {
+			case <-closed:
 				return
+			case ev := <-f.events:
+				_ = conn.WriteMessage(websocket.TextMessage, []byte(ev))
 			}
 		}
 	})
@@ -75,6 +106,7 @@ type daemonEnv struct {
 	home   string
 	state  string
 	config string
+	claude string
 }
 
 func newDaemonEnv(t *testing.T) *daemonEnv {
@@ -84,8 +116,8 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
-	e := &daemonEnv{home: home, state: filepath.Join(home, "state"), config: filepath.Join(home, "config.yaml")}
-	yaml := "discord: {guild_id: '3', owner_id: '4'}\nclaude: {bin: 'false', workdir: '" + home + "'}\nstate_dir: '" + e.state + "'\n"
+	e := &daemonEnv{home: home, state: filepath.Join(home, "state"), config: filepath.Join(home, "config.yaml"), claude: filepath.Join(home, "claude")}
+	yaml := "discord: {guild_id: '3', owner_id: '4'}\nclaude: {bin: '" + e.claude + "', workdir: '" + home + "'}\nstate_dir: '" + e.state + "'\n"
 	if err := os.WriteFile(e.config, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +144,9 @@ func (e *daemonEnv) launch(t *testing.T, discord *fakeDiscord) *daemon {
 	return d
 }
 
-func (e *daemonEnv) startReady(t *testing.T) *daemon {
+func (e *daemonEnv) startReady(t *testing.T, discord *fakeDiscord) *daemon {
 	t.Helper()
-	d := e.launch(t, newFakeDiscord(t))
+	d := e.launch(t, discord)
 	deadline := time.After(30 * time.Second)
 	for {
 		select {
@@ -141,11 +173,21 @@ func (e *daemonEnv) serving(t *testing.T) bool {
 	return agent.Ask(t.Context(), paths.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard) == nil
 }
 
-func (d *daemon) stop(t *testing.T, sig os.Signal) {
+func (d *daemon) signal(t *testing.T, sig os.Signal) {
 	t.Helper()
 	if err := d.cmd.Process.Signal(sig); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (d *daemon) stop(t *testing.T, sig os.Signal) {
+	t.Helper()
+	d.signal(t, sig)
+	d.waitStopped(t, sig)
+}
+
+func (d *daemon) waitStopped(t *testing.T, sig os.Signal) {
+	t.Helper()
 	select {
 	case err := <-d.done:
 		if sig == syscall.SIGTERM && err != nil {
@@ -159,7 +201,7 @@ func (d *daemon) stop(t *testing.T, sig os.Signal) {
 func TestSecondDaemonLeavesTheFirstAlone(t *testing.T) {
 	t.Parallel()
 	e := newDaemonEnv(t)
-	first := e.startReady(t)
+	first := e.startReady(t, newFakeDiscord(t))
 
 	discord := newFakeDiscord(t)
 	second := e.launch(t, discord)
@@ -192,8 +234,136 @@ func TestDaemonRestarts(t *testing.T) {
 			t.Parallel()
 			e := newDaemonEnv(t)
 			for range 3 {
-				e.startReady(t).stop(t, sig)
+				e.startReady(t, newFakeDiscord(t)).stop(t, sig)
 			}
 		})
+	}
+}
+
+func (e *daemonEnv) sockets() map[string]string {
+	paths := config.Paths{StateDir: e.state}
+	return map[string]string{"fetch": paths.FetchSocket(), "query": paths.QuerySocket(), "permission": paths.PermissionSocket()}
+}
+
+func TestDaemonFailsWhenASocketCannotOpen(t *testing.T) {
+	t.Parallel()
+	for name := range newDaemonEnv(t).sockets() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newDaemonEnv(t)
+			path := e.sockets()[name]
+			if err := os.MkdirAll(filepath.Join(path, "blocker"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			discord := newFakeDiscord(t)
+			d := e.launch(t, discord)
+			select {
+			case err := <-d.done:
+				if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+					t.Errorf("daemon exited with %v", err)
+				}
+				if out := d.stderr.String(); !strings.Contains(out, path) {
+					t.Errorf("daemon said %q", out)
+				}
+			case <-time.After(10 * time.Second):
+				t.Error("daemon kept running without the socket")
+				d.stop(t, syscall.SIGKILL)
+			}
+			if got := discord.requests.Load(); got != 0 {
+				t.Errorf("daemon sent %d requests to Discord", got)
+			}
+		})
+	}
+}
+
+func TestDaemonStopsWithIdleConnections(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	d := e.startReady(t, newFakeDiscord(t))
+	for name, path := range e.sockets() {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		defer func() { _ = conn.Close() }()
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
+var allowButton = regexp.MustCompile(`"custom_id":"(perm:[^"]*:allow)"`)
+
+func TestSocketsServeTheRunningJobUntilItEnds(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	started, finish := filepath.Join(e.home, "started"), filepath.Join(e.home, "finish")
+	script := "#!/bin/sh\n: > '" + started + "'\nwhile [ ! -e '" + finish + "' ]; do sleep 0.05; done\necho '{\"result\":\"job done\"}'\n"
+	if err := os.WriteFile(e.claude, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	discord := newFakeDiscord(t)
+	d := e.startReady(t, discord)
+	t.Cleanup(func() { _ = os.WriteFile(finish, nil, 0o600) })
+	discord.events <- `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":{"id":"50","channel_id":"1","content":"go","author":{"id":"4"}}}`
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the job did not start")
+		}
+	}
+
+	d.signal(t, syscall.SIGTERM)
+	time.Sleep(300 * time.Millisecond)
+
+	paths := config.Paths{StateDir: e.state}
+	if err := agent.Ask(t.Context(), paths.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard); err != nil {
+		t.Errorf("query while stopping: %v", err)
+	}
+	if err := discordbot.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {
+		t.Errorf("fetch while stopping: %v", err)
+	}
+	if got := askPermission(t, paths.PermissionSocket(), discord); !strings.Contains(got, `\"behavior\":\"allow\"`) {
+		t.Errorf("permission while stopping: %s", got)
+	}
+	select {
+	case err := <-d.done:
+		t.Fatalf("daemon stopped before the job ended: %v", err)
+	default:
+	}
+
+	if err := os.WriteFile(finish, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.waitStopped(t, syscall.SIGTERM)
+	select {
+	case post := <-discord.posts:
+		if !strings.Contains(post, "job done") {
+			t.Errorf("posted %s", post)
+		}
+	default:
+		t.Error("the result was not sent before Discord was closed")
+	}
+}
+
+func askPermission(t *testing.T, path string, discord *fakeDiscord) string {
+	t.Helper()
+	replied := make(chan string, 1)
+	go func() {
+		var out bytes.Buffer
+		in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"arguments":{"tool_name":"Bash","input":{"command":"true"}}}}`)
+		_ = permission.ServeMCP(t.Context(), in, &out, path)
+		replied <- out.String()
+	}()
+	select {
+	case post := <-discord.posts:
+		button := allowButton.FindStringSubmatch(post)
+		if button == nil {
+			t.Fatalf("no allow button in %s", post)
+		}
+		discord.events <- `{"op":0,"s":3,"t":"INTERACTION_CREATE","d":{"id":"60","token":"t","type":3,"user":{"id":"4"},"message":{"id":"100","channel_id":"1"},"data":{"custom_id":"` + button[1] + `","component_type":2}}}`
+		return <-replied
+	case got := <-replied:
+		return got
 	}
 }

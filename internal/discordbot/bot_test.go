@@ -207,6 +207,31 @@ func TestStartOpensDMFirst(t *testing.T) {
 	}
 }
 
+func TestCloseWaitsForIngest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, in := newInboxBot(t, "", nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		b.ctx = ctx
+		api.replies["GET /channels/500"] = coreChannel
+		saved := false
+		in.EnqueueFunc = func(...store.Event) error {
+			time.Sleep(time.Second)
+			saved = true
+			return nil
+		}
+		b.ingesting.Go(b.ingestLoop)
+		b.ingest <- message("1", "500", "alice")
+		synctest.Wait()
+		cancel()
+		if err := b.Close(); err != nil {
+			t.Error(err)
+		}
+		if !saved {
+			t.Error("closed while a message was being saved")
+		}
+	})
+}
+
 func TestReadyLearnsRolesAndBackfills(t *testing.T) {
 	b, api, _ := newBot(t)
 	ready := &discordgo.Ready{User: &discordgo.User{ID: "bot", Username: "assie"}}
@@ -1020,7 +1045,7 @@ func TestFetchReadsWatchedChannelOnly(t *testing.T) {
 	api.replies["GET /channels/501"] = `{"id":"501","guild_id":"g"}`
 	api.replies["GET /channels/502"] = `{"id":"502","guild_id":"other"}`
 	for target, want := range map[string]string{"501": "見張る対象", "502": "見張る対象", "503": "channel 503", "500": "messages in 500"} {
-		if out, err := b.fetch(target, 10); err == nil || !strings.Contains(err.Error(), want) || out != "" {
+		if out, err := b.fetch(t.Context(), target, 10); err == nil || !strings.Contains(err.Error(), want) || out != "" {
 			t.Errorf("%s: out=%q err=%v", target, out, err)
 		}
 	}
@@ -1032,7 +1057,7 @@ func TestFetchReadsWatchedChannelOnly(t *testing.T) {
 		query  string
 	}{{"500", 0, "limit=1"}, {"500", 101, "limit=100"}, {link, 20, "around=880&limit=20"}} {
 		api.take()
-		out, err := b.fetch(c.target, c.limit)
+		out, err := b.fetch(t.Context(), c.target, c.limit)
 		if err != nil || !strings.HasPrefix(out, "<external_event>") || !strings.Contains(out, `"id": "890"`) {
 			t.Errorf("out=%q err=%v", out, err)
 		}

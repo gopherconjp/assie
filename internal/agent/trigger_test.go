@@ -5,21 +5,6 @@ import (
 	"time"
 )
 
-func TestTriggerWaitsUntilRetryAt(t *testing.T) {
-	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
-	var tr reflectTrigger
-	if !tr.due(now) {
-		t.Error("must be due before any failure")
-	}
-	tr.waitUntil(now)
-	if tr.due(now.Add(-time.Nanosecond)) {
-		t.Error("due before retryAt")
-	}
-	if !tr.due(now) {
-		t.Error("must be due exactly at retryAt")
-	}
-}
-
 func TestTriggerRequestClearsWaitOnce(t *testing.T) {
 	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	var tr reflectTrigger

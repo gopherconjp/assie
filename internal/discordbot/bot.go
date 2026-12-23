@@ -200,7 +200,9 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	}
 	if m.Author.ID == b.cfg.OwnerID && b.mentioned(m.Message) {
 		b.converse(b.channelMsg(m.Message))
-		b.ingest <- &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}
+		if m.ID == m.ChannelID {
+			b.ingest <- &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}
+		}
 		return
 	}
 	b.ingest <- m.Message

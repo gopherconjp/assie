@@ -381,7 +381,7 @@ func TestOnMessageRoutes(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
 		}
-		if got := len(b.ingest) == 1 && <-b.ingest == c.m; got != c.ingested {
+		if got := len(b.ingest) == 1; got != c.ingested || (got && <-b.ingest != c.m) {
 			t.Errorf("%s: ingested=%v", c.name, got)
 		}
 	}

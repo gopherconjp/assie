@@ -272,6 +272,9 @@ func (a *Agent) Run(ctx context.Context) {
 }
 
 func (a *Agent) sweep(ctx context.Context) {
+	if err := a.st.Flush(); err != nil {
+		a.log.Error("save state", "err", err)
+	}
 	a.expireOpen()
 	a.expireQuestions()
 	a.SyncQuestions(ctx)
@@ -358,7 +361,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	now := a.now()
 	a.st.View(func(s store.State) {
 		batch, _ = a.nextBatch(s.Inbox, now)
-		bad = slices.Clone(s.Skipped)
+		bad = s.Skipped
 		for _, ev := range s.Inbox {
 			if ev.Attempts > 0 {
 				bad = append(bad, ev.ID)
@@ -894,7 +897,7 @@ func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
 		reasons[i] = err.Error()
 	}
 	var known []string
-	a.st.View(func(s store.State) { known = slices.Clone(s.RoutineSkip) })
+	a.st.View(func(s store.State) { known = s.RoutineSkip })
 	if slices.Equal(reasons, known) {
 		return
 	}

@@ -7,8 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -431,10 +429,7 @@ func TestResendReplacesAMessageThatIsGone(t *testing.T) {
 
 func TestOldMessageStaysUntilTheNewIDIsSaved(t *testing.T) {
 	a, _, chat, dm := boardOf(t, &RunnerMock{}, 1)
-	blocker := filepath.Join(a.cfg.StateDir, "state.json.tmp")
-	if err := os.Mkdir(blocker, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	unblock := blockSaves(t, a)
 	if err := a.resendItem(t.Context(), 1); err == nil {
 		t.Error("want the save error")
 	}
@@ -443,9 +438,7 @@ func TestOldMessageStaysUntilTheNewIDIsSaved(t *testing.T) {
 	if got := dm.buttons(1); len(chat.DeleteMessageCalls()) != 0 || !slices.Equal(got, []string{"1001"}) {
 		t.Errorf("only the saved message may have buttons: %v", got)
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
+	unblock()
 	a.syncItems(t.Context())
 	_, st := restart(t, a, chat)
 	if got := dm.buttons(1); !slices.Equal(got, []string{itemOf(st, 1).MessageID}) {

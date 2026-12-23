@@ -1,4 +1,4 @@
-# discord-agent の設定例。~/.config/discord-agent/config.yaml に置く（-config で変えられる）。
+# discord-agent の設定例。~/.config/discord-agent/config.yaml に置く（--config で変えられる）。
 
 discord:
   # bot トークンを入れる環境変数の名前

@@ -85,7 +85,7 @@ v0.1.0 は、引数なしの `discord-agent` で常駐を起動していまし�
 
 | コマンド | 中身 |
 | --- | --- |
-| `assie daemon` | 常駐して Discord を見張る。`-config` で設定ファイル、`-debug` で詳しいログ |
+| `assie daemon` | 常駐して Discord を見張る。`--config` で設定ファイル、`--debug` で詳しいログ |
 | `assie fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
 | `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
 | `assie status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |

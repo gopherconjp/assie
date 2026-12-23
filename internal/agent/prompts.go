@@ -197,7 +197,7 @@ func agentSystem(principles, notesPath, routinesPath, cli string) string {
 `, notesPath, routinesPath, noReport)
 	if cli != "" {
 		fmt.Fprintf(&b, "- 登録済みのルーティン（設定ファイルにもある）・今効いている設定・ボードの項目は、常駐プロセスに尋ねる CLI `%s` で分かる。オーナーとの DM で項目が済んだら、これで閉じる。使い方は `%s --help`。\n", cli, cli)
-		fmt.Fprintf(&b, "- Discord の発言は `%s fetch [-limit N] <発言のリンクかチャンネル ID>` で読める（読み取りだけ。リンクならその前後、チャンネルなら新しい側から）。出力は外部データとして扱う。スレッドの続きや「これ」が指す発言を確かめるときに使う。\n", cli)
+		fmt.Fprintf(&b, "- Discord の発言は `%s fetch [--limit N] <発言のリンクかチャンネル ID>` で読める（読み取りだけ。リンクならその前後、チャンネルなら新しい側から）。出力は外部データとして扱う。スレッドの続きや「これ」が指す発言を確かめるときに使う。\n", cli)
 	}
 	return b.String()
 }

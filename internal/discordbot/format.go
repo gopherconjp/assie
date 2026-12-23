@@ -84,7 +84,11 @@ func itemComponents(it store.Item) []discordgo.MessageComponent {
 			button(it.ID, agent.ActionReject, "しない", discordgo.DangerButton),
 		}
 	}
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
+	return row(btns...)
+}
+
+func row(comps ...discordgo.MessageComponent) []discordgo.MessageComponent {
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: comps}}
 }
 
 func SplitMessage(text string, n int) []string {
@@ -162,10 +166,10 @@ func permissionMessage(req permission.Request) (*discordgo.MessageEmbed, []*disc
 }
 
 func permissionComponents(key string) []discordgo.MessageComponent {
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+	return row(
 		discordgo.Button{Label: "許可", Style: discordgo.SuccessButton, CustomID: permissionID{key, true}.String()},
 		discordgo.Button{Label: "断る", Style: discordgo.DangerButton, CustomID: permissionID{key, false}.String()},
-	}}}
+	)
 }
 
 func permissionResult(d permission.Decision, timedOut bool) string {
@@ -224,5 +228,5 @@ func questionComponents(q store.Question) []discordgo.MessageComponent {
 		}
 		btns[n] = discordgo.Button{Label: optionLabel(q, n), Style: style, CustomID: questionID{q.ID, n}.String()}
 	}
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
+	return row(btns...)
 }

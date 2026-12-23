@@ -173,6 +173,8 @@ func (s *State) Prune(now time.Time, keep time.Duration) {
 	s.Items = kept
 }
 
+const FileName = "state.json"
+
 type Store struct {
 	mu   sync.Mutex
 	path string
@@ -183,7 +185,7 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create state dir: %w", err)
 	}
-	s := &Store{path: filepath.Join(dir, "state.json")}
+	s := &Store{path: filepath.Join(dir, FileName)}
 	b, err := os.ReadFile(s.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):

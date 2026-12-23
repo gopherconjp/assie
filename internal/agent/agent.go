@@ -814,12 +814,14 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
 	allowed, mode := a.permissions()
+	model, _ := a.effective(settingModel, a.cfg.Claude.AgentModel)
+	mode, _ = a.effective(settingMode, mode)
 	req := claude.Request{
-		Model:           cmp.Or(a.switched(settingModel), a.cfg.Claude.AgentModel),
+		Model:           model,
 		AppendSystem:    agentSystem(a.principles(), a.notes.path, a.cfg.RoutinesPath(), a.self),
 		Prompt:          prompt,
 		AllowedTools:    a.agentTools(allowed),
-		PermissionMode:  cmp.Or(a.switched(settingMode), mode),
+		PermissionMode:  mode,
 		Resume:          resume,
 		Persist:         true,
 		Dir:             a.cfg.Claude.Workdir,
@@ -848,7 +850,7 @@ func (a *Agent) permissions() ([]string, string) {
 }
 
 func (a *Agent) denyRules() []string {
-	rules := []string{"Edit(/" + filepath.ToSlash(filepath.Join(a.cfg.StateDir, "state.json")) + "*)"}
+	rules := []string{"Edit(/" + filepath.ToSlash(filepath.Join(a.cfg.StateDir, store.FileName)) + "*)"}
 	if a.cfg.Path == "" {
 		return rules
 	}

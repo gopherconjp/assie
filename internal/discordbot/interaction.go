@@ -77,28 +77,18 @@ func (b *Bot) respond(i *discordgo.InteractionCreate, kind discordgo.Interaction
 }
 
 func (b *Bot) askReason(i *discordgo.InteractionCreate, id int) {
-	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseModal,
-		Data: &discordgo.InteractionResponseData{
-			CustomID: itemID{id, agent.ActionReject}.String(),
-			Title:    "しない理由（任意）",
-			Components: []discordgo.MessageComponent{
-				discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-					discordgo.TextInput{
-						CustomID:    "reason",
-						Label:       "理由（次から判断の材料になります）",
-						Style:       discordgo.TextInputParagraph,
-						Required:    false,
-						MaxLength:   500,
-						Placeholder: "例: 個人の設定だけで済む話は上げなくていい",
-					},
-				}},
-			},
-		},
+	b.respond(i, discordgo.InteractionResponseModal, &discordgo.InteractionResponseData{
+		CustomID: itemID{id, agent.ActionReject}.String(),
+		Title:    "しない理由（任意）",
+		Components: row(discordgo.TextInput{
+			CustomID:    "reason",
+			Label:       "理由（次から判断の材料になります）",
+			Style:       discordgo.TextInputParagraph,
+			Required:    false,
+			MaxLength:   500,
+			Placeholder: "例: 個人の設定だけで済む話は上げなくていい",
+		}),
 	})
-	if err != nil {
-		b.log.Warn("open modal", "err", err)
-	}
 }
 
 func modalValue(data discordgo.ModalSubmitInteractionData) string {

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
-	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -47,6 +46,7 @@ type Picker struct {
 	Result  string
 
 	setting setting
+	used    bool
 }
 
 const (
@@ -68,25 +68,24 @@ type pickers struct {
 
 	mu     sync.Mutex
 	latest map[setting]Picker
-	used   map[string]bool
 }
 
 func (p *pickers) open(n Picker) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.latest == nil {
-		p.latest, p.used = map[setting]Picker{}, map[string]bool{}
+		p.latest = map[setting]Picker{}
 	}
-	delete(p.used, p.latest[n.setting].Key)
 	p.latest[n.setting] = n
 }
 
 func (p *pickers) take(key string, n int) (Picker, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, c := range p.latest {
-		if c.Key == key && !p.used[key] && n >= 0 && n < len(c.Choices) {
-			p.used[key] = true
+	for k, c := range p.latest {
+		if c.Key == key && !c.used && n >= 0 && n < len(c.Choices) {
+			c.used = true
+			p.latest[k] = c
 			return c, true
 		}
 	}
@@ -111,6 +110,11 @@ func (a *Agent) switched(k setting) string {
 	return v
 }
 
+func (a *Agent) effective(k setting, configured string) (value string, switched bool) {
+	v := a.switched(k)
+	return cmp.Or(v, configured), v != ""
+}
+
 func (a *Agent) offer(ctx context.Context, k setting) error {
 	a.pickers.offering.Lock()
 	defer a.pickers.offering.Unlock()
@@ -127,17 +131,17 @@ func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 		p.Title, configured = "本体のモデル", a.cfg.Claude.AgentModel
 		p.Choices, listErr = a.modelChoices(ctx)
 	} else {
-		configured = a.configuredMode()
+		_, configured = a.permissions()
 		p.Choices = slices.Clone(modes)
 	}
-	saved := a.switched(k)
-	current, source := cmp.Or(saved, configured), "設定ファイルの値"
-	if saved != "" {
+	current, switched := a.effective(k, configured)
+	source := "設定ファイルの値"
+	if switched {
 		source = "DM で切り替えた値"
 	}
 	p.Choices = append(p.Choices[:min(len(p.Choices), maxChoices-1)], Choice{Label: "設定ファイルの値に戻す", Description: "config.yaml の claude." + string(k) + " を使う"})
 	i := slices.IndexFunc(p.Choices, func(c Choice) bool { return c.value == current })
-	if i < 0 && saved == "" {
+	if i < 0 && !switched {
 		i = len(p.Choices) - 1
 	}
 	if i >= 0 {
@@ -148,17 +152,6 @@ func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 		p.Text += "\nモデルの一覧を claude から取れませんでした: " + listErr.Error()
 	}
 	return p
-}
-
-func (a *Agent) configuredMode() string {
-	if a.cfg.Path != "" {
-		if c, err := config.Load(a.cfg.Path); err == nil {
-			return c.Claude.PermissionMode
-		}
-	}
-	a.permMu.Lock()
-	defer a.permMu.Unlock()
-	return a.permMode
 }
 
 func (a *Agent) modelChoices(ctx context.Context) ([]Choice, error) {

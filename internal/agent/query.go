@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -126,14 +125,15 @@ func (a *Agent) status() statusView {
 	allowed, mode := a.permAllowed, a.permMode
 	a.permMu.Unlock()
 	d := a.cfg.Discord
-	newModel, newMode := a.switched(settingModel), a.switched(settingMode)
+	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
+	mode, modeSwitched := a.effective(settingMode, mode)
 	return statusView{
 		Version:         version(),
 		StartedAt:       localSecond(a.startedAt),
-		AgentModel:      cmp.Or(newModel, a.cfg.Claude.AgentModel),
-		ModelSwitched:   newModel != "",
-		PermissionMode:  cmp.Or(newMode, mode),
-		ModeSwitched:    newMode != "",
+		AgentModel:      model,
+		ModelSwitched:   modelSwitched,
+		PermissionMode:  mode,
+		ModeSwitched:    modeSwitched,
 		AllowedTools:    a.agentTools(allowed),
 		ContextCommands: contextCommandNames(a.cfg.ContextCommands),
 		Watch:           watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},

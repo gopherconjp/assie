@@ -27,10 +27,6 @@ var menuButtons = []menuButton{
 	{agent.CommandMode, "権限モード", discordgo.SecondaryButton},
 }
 
-func row(comps ...discordgo.MessageComponent) []discordgo.MessageComponent {
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: comps}}
-}
-
 func (b *Bot) PostMenu(_ context.Context, text string) error {
 	btns := make([]discordgo.MessageComponent, len(menuButtons))
 	for n, m := range menuButtons {
@@ -88,7 +84,7 @@ func (b *Bot) pressMenu(i *discordgo.InteractionCreate, c menuID) {
 		b.closeConfirm(i, "会話をやり直します。")
 	case c.command == agent.CommandReset:
 		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, &discordgo.InteractionResponseData{
-			Content:    "DM の会話を消して、新しく始めます。元には戻せません。やめるなら、何も押さなくてかまいません（ボタンは 10 分で効かなくなります）。",
+			Content:    fmt.Sprintf("DM の会話を消して、新しく始めます。元には戻せません。やめるなら、何も押さなくてかまいません（ボタンは %.0f 分で効かなくなります）。", confirmWithin.Minutes()),
 			Components: row(discordgo.Button{Label: "会話を消してやり直す", Style: discordgo.DangerButton, CustomID: menuID{c.command, true}.String()}),
 		})
 		return

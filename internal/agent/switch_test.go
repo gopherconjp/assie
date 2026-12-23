@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
-	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -175,7 +174,7 @@ func TestOwnerSwitchesModeAcrossRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := withModels()
 		a, _, chat := newAgent(t, llm)
-		a.permMode = "bypassPermissions"
+		a.cfg.Claude.PermissionMode = "bypassPermissions"
 		p := shown(t, a, chat, "!mode")
 		values := pluck(p.Choices, func(c Choice) string { return c.value })
 		if !slices.Equal(values, []string{"default", "acceptEdits", "auto", ""}) || !slices.Equal(current(p), []string{""}) || !strings.Contains(p.Text, "bypassPermissions（設定ファイルの値）") {
@@ -386,28 +385,17 @@ func TestStatusTellsSwitchedValues(t *testing.T) {
 	}
 }
 
-func TestStateFileIsDeniedToTheAgent(t *testing.T) {
-	llm := withModels()
-	a, _, _ := newAgent(t, llm)
-	a.cfg.Claude = config.Claude{Workdir: a.cfg.StateDir, Timeout: time.Minute}
-	want := "Edit(/" + filepath.Join(a.cfg.StateDir, "state.json") + "*)"
-	if got := lastRun(t, a, llm).DisallowedTools; !slices.Equal(got, []string{want}) {
-		t.Errorf("disallowed=%q", got)
-	}
-}
-
 func TestPickerShowsTheModeNowInTheConfigFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, _, chat := newAgent(t, withModels())
-		a.permMode = "default"
 		a.cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
 		writeFile(t, a.cfg.Path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  permission_mode: auto\n")
-		if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) || a.permMode != "default" {
-			t.Errorf("picker=%+v permMode=%q", p, a.permMode)
+		if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) {
+			t.Errorf("picker=%+v", p)
 		}
 		writeFile(t, a.cfg.Path, "discord: [broken")
-		if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"default"}) {
-			t.Errorf("picker=%+v", p)
+		if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) {
+			t.Errorf("a broken file keeps the last value: %+v", p)
 		}
 	})
 }

@@ -365,6 +365,9 @@ func TestRunAgentRequest(t *testing.T) {
 	if req.Prompt != "依頼" || req.Resume != "s1" || !req.Persist || req.Dir != a.cfg.Claude.Workdir || req.PermissionMode != "plan" {
 		t.Errorf("req=%+v", req)
 	}
+	if want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)"}; !slices.Equal(req.DisallowedTools, want) {
+		t.Errorf("disallowed=%q", req.DisallowedTools)
+	}
 	if req.MCPConfig != "" || req.PermissionTool != "" {
 		t.Errorf("must not ask when ask_permission is off: %+v", req)
 	}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -61,7 +60,7 @@ func itemTitle(it store.Item) string {
 }
 
 func button(id int, act agent.Action, label string, style discordgo.ButtonStyle) discordgo.Button {
-	return discordgo.Button{CustomID: customID(id, act), Label: label, Style: style}
+	return discordgo.Button{CustomID: itemID{id, act}.String(), Label: label, Style: style}
 }
 
 func itemComponents(it store.Item) []discordgo.MessageComponent {
@@ -164,17 +163,9 @@ func permissionMessage(req permission.Request) (*discordgo.MessageEmbed, []*disc
 
 func permissionComponents(key string) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "許可", Style: discordgo.SuccessButton, CustomID: "perm:" + key + ":allow"},
-		discordgo.Button{Label: "断る", Style: discordgo.DangerButton, CustomID: "perm:" + key + ":deny"},
+		discordgo.Button{Label: "許可", Style: discordgo.SuccessButton, CustomID: permissionID{key, true}.String()},
+		discordgo.Button{Label: "断る", Style: discordgo.DangerButton, CustomID: permissionID{key, false}.String()},
 	}}}
-}
-
-func parsePermissionID(s string) (key string, allow, ok bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) != 3 || parts[0] != "perm" || (parts[2] != "allow" && parts[2] != "deny") {
-		return "", false, false
-	}
-	return parts[1], parts[2] == "allow", true
 }
 
 func permissionResult(d permission.Decision, timedOut bool) string {
@@ -231,20 +222,7 @@ func questionComponents(q store.Question) []discordgo.MessageComponent {
 		if n == 0 && q.Recommended {
 			style = discordgo.PrimaryButton
 		}
-		btns[n] = discordgo.Button{Label: optionLabel(q, n), Style: style, CustomID: fmt.Sprintf("ask:%d:%d", q.ID, n)}
+		btns[n] = discordgo.Button{Label: optionLabel(q, n), Style: style, CustomID: questionID{q.ID, n}.String()}
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
-}
-
-func parseQuestionID(s string) (id, choice int, ok bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) != 3 || parts[0] != "ask" {
-		return 0, 0, false
-	}
-	id, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return 0, 0, false
-	}
-	choice, err = strconv.Atoi(parts[2])
-	return id, choice, err == nil
 }

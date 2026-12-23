@@ -1,0 +1,46 @@
+package discordbot
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/gopherconjp/assie/internal/agent"
+)
+
+func TestCustomIDRoundTrip(t *testing.T) {
+	cases := []struct {
+		id   fmt.Stringer
+		want string
+	}{
+		{itemID{42, agent.ActionApprove}, "item:42:approve"},
+		{itemID{42, agent.ActionReject}, "item:42:reject"},
+		{itemID{42, agent.ActionAck}, "item:42:ack"},
+		{itemID{42, agent.ActionDismiss}, "item:42:dismiss"},
+		{permissionID{"k1", true}, "perm:k1:allow"},
+		{permissionID{"k1", false}, "perm:k1:deny"},
+		{questionID{7, 0}, "ask:7:0"},
+		{questionID{7, 3}, "ask:7:3"},
+	}
+	for _, c := range cases {
+		s := c.id.String()
+		if s != c.want {
+			t.Errorf("got %q want %q", s, c.want)
+		}
+		if got := parseCustomID(s); got != c.id {
+			t.Errorf("parseCustomID(%q)=%#v want %#v", s, got, c.id)
+		}
+	}
+}
+
+func TestParseCustomIDRejectsUnknown(t *testing.T) {
+	for _, bad := range []string{
+		"", "item", "other:1:approve",
+		"item:1", "item:x:approve", "item:1:delete", "item:1:ack:x", "item:k:allow",
+		"perm:k", "perm:k:maybe", "perm:k:allow:x",
+		"ask:1", "ask:x:1", "ask:1:x", "ask:1:1:1",
+	} {
+		if got := parseCustomID(bad); got != nil {
+			t.Errorf("accepted %q as %#v", bad, got)
+		}
+	}
+}

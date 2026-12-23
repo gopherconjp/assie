@@ -120,18 +120,13 @@ func TestPermissionMessageShowsInput(t *testing.T) {
 }
 
 func TestPermissionButtonsDecide(t *testing.T) {
-	var got []bool
+	var got []string
 	for _, c := range permissionComponents("k")[0].(discordgo.ActionsRow).Components {
-		_, allow, _ := parsePermissionID(c.(discordgo.Button).CustomID)
-		got = append(got, allow)
+		btn := c.(discordgo.Button)
+		got = append(got, btn.Label+"="+btn.CustomID)
 	}
-	if !slices.Equal(got, []bool{true, false}) {
-		t.Errorf("allow=%v", got)
-	}
-	for _, bad := range []string{"", "perm:k", "perm:k:maybe", "perm:k:allow:x", "item:k:allow"} {
-		if key, allow, ok := parsePermissionID(bad); key != "" || allow || ok {
-			t.Errorf("accepted %q", bad)
-		}
+	if !slices.Equal(got, []string{"許可=perm:k:allow", "断る=perm:k:deny"}) {
+		t.Errorf("got %q", got)
 	}
 }
 

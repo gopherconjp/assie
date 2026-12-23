@@ -9,7 +9,6 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
@@ -27,20 +26,6 @@ func TestSplitMessage(t *testing.T) {
 	got = SplitMessage(strings.Repeat("x", 25), 10)
 	if len(got) != 3 || strings.Join(got, "") != strings.Repeat("x", 25) {
 		t.Errorf("hard split: %q", got)
-	}
-}
-
-func TestCustomIDRoundTrip(t *testing.T) {
-	for _, act := range []agent.Action{agent.ActionApprove, agent.ActionReject, agent.ActionAck, agent.ActionDismiss} {
-		id, got, ok := parseCustomID(customID(42, act))
-		if !ok || id != 42 || got != act {
-			t.Errorf("%s: id=%d act=%s ok=%v", act, id, got, ok)
-		}
-	}
-	for _, bad := range []string{"", "item:x:approve", "item:1:delete", "other:1:approve"} {
-		if _, _, ok := parseCustomID(bad); ok {
-			t.Errorf("accepted %q", bad)
-		}
 	}
 }
 
@@ -107,24 +92,6 @@ func TestParseTarget(t *testing.T) {
 	}
 	if _, _, err := parseTarget("general; rm -rf"); err == nil {
 		t.Error("want error")
-	}
-}
-
-func TestPermissionID(t *testing.T) {
-	comps := permissionComponents("k1")
-	row := comps[0].(discordgo.ActionsRow)
-	for _, c := range row.Components {
-		id := c.(discordgo.Button).CustomID
-		key, _, ok := parsePermissionID(id)
-		if !ok || key != "k1" {
-			t.Errorf("parsePermissionID(%q)=%q,%v", id, key, ok)
-		}
-		if _, _, ok := parseCustomID(id); ok {
-			t.Errorf("%q must not parse as an item button", id)
-		}
-	}
-	if _, _, ok := parsePermissionID("item:1:approve"); ok {
-		t.Error("item button parsed as permission")
 	}
 }
 

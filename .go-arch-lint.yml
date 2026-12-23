@@ -16,11 +16,13 @@ components:
   socket: { in: internal/socket }
   store: { in: internal/store }
 vendors:
+  cobra: { in: github.com/spf13/cobra }
   discordgo: { in: github.com/bwmarrin/discordgo }
   yaml: { in: gopkg.in/yaml.v3 }
 deps:
   main:
     mayDependOn: [agent, claude, config, discordbot, permission, store]
+    canUse: [cobra]
   discordbot:
     mayDependOn: [agent, config, permission, socket, store]
     canUse: [discordgo]

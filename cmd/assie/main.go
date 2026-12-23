@@ -7,8 +7,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 
 	"github.com/gopherconjp/discord-agent/internal/agent"
@@ -20,11 +18,7 @@ import (
 )
 
 func main() {
-	c, args, err := resolve(os.Args[1:])
-	if err == nil {
-		err = c.run(args)
-	}
-	if err != nil {
+	if err := newRoot().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -41,76 +35,17 @@ func takeToken(name string) (string, error) {
 	return token, nil
 }
 
-func runFetch(args []string) error {
-	fs := newFlags("fetch")
-	limit := fs.Int("limit", 30, "読む件数（100 まで）")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if fs.NArg() != 1 {
-		return fmt.Errorf("発言のリンクかチャンネル ID を 1 つ渡してください（使い方: %s fetch --help）", cliName)
-	}
-	return discordbot.Fetch(context.Background(), config.ForClient().FetchSocket(), fs.Arg(0), *limit, os.Stdout)
-}
-
-func runQuery(name string) func([]string) error {
-	return func(args []string) error {
-		fs := newFlags(name)
-		if err := parseNoArgs(fs, args); err != nil {
-			return err
-		}
-		return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: name}, os.Stdout)
-	}
-}
-
-func runClose(args []string) error {
-	fs := newFlags(agent.QueryClose)
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	id, reason, err := parseClose(fs.Args())
-	if err != nil {
-		return err
-	}
-	return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: agent.QueryClose, ItemID: id, Reason: reason}, os.Stdout)
-}
-
-func parseClose(args []string) (int, string, error) {
-	if len(args) == 2 && strings.TrimSpace(args[1]) != "" && !strings.HasPrefix(args[1], "-") {
-		if id, err := strconv.Atoi(strings.TrimPrefix(args[0], "#")); err == nil {
-			return id, args[1], nil
-		}
-	}
-	return 0, "", fmt.Errorf("項目の番号 1 つと、何をして済んだかを引用符で囲んで渡してください（使い方: %s close --help）", cliName)
-}
-
-func runPermissionMCP(args []string) error {
-	fs := newFlags("permission-mcp")
-	socket := fs.String("socket", "", "常駐プロセスの権限の確認の socket")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	return permission.ServeMCP(context.Background(), os.Stdin, os.Stdout, *socket)
-}
-
-func runDaemon(args []string) error {
-	fs := newFlags("daemon")
-	path := fs.String("config", defaultConfigPath(), "設定ファイル")
-	debug := fs.Bool("debug", false, "詳しいログを出す")
-	if err := parseNoArgs(fs, args); err != nil {
-		return err
-	}
-
+func runDaemon(ctx context.Context, path string, debug bool) error {
 	level := slog.LevelInfo
-	if *debug {
+	if debug {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
-	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(*path), "env")); err != nil {
+	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
 		return err
 	}
-	cfg, err := config.Load(*path)
+	cfg, err := config.Load(path)
 	if err != nil {
 		return err
 	}
@@ -126,7 +61,7 @@ func runDaemon(args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	bot, err := discordbot.New(cfg.Discord, token, log)

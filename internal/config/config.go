@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -142,16 +144,6 @@ func (c *Config) validate() error {
 	if c.Claude.Workdir == "" {
 		errs = append(errs, errors.New("claude.workdir is required"))
 	}
-	names := map[string]bool{}
-	for _, r := range c.Routines {
-		if err := r.Validate(); err != nil {
-			errs = append(errs, err)
-		}
-		if names[r.Name] {
-			errs = append(errs, fmt.Errorf("routine %q: duplicate name", r.Name))
-		}
-		names[r.Name] = true
-	}
 	for _, cc := range c.ContextCommands {
 		if cc.Name == "" || len(cc.Run) == 0 {
 			errs = append(errs, fmt.Errorf("context command %q: name and run are required", cc.Name))
@@ -185,6 +177,22 @@ func (r Routine) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (r Routine) Key() string {
+	if r.Every > 0 {
+		return fmt.Sprintf("every=%s %s", r.Every, r.Name)
+	}
+	at, _ := time.Parse("15:04", r.At)
+	spec := "at=" + at.Format("15:04")
+	if days := slices.Compact(slices.Sorted(slices.Values(r.Days))); len(days) > 0 && len(days) < 7 {
+		parts := make([]string, len(days))
+		for i, d := range days {
+			parts[i] = strconv.Itoa(d)
+		}
+		spec += ",days=" + strings.Join(parts, ".")
+	}
+	return spec + " " + r.Name
 }
 
 func (c *Config) RoutinesPath() string {

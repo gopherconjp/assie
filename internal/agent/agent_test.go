@@ -396,7 +396,7 @@ func TestRoutineNoReportIsSilent(t *testing.T) {
 		t.Errorf("sent=%v", got)
 	}
 	st.View(func(s store.State) {
-		if s.RoutineLast["mail"].IsZero() {
+		if s.RoutineLast["every=1h0m0s mail"].IsZero() {
 			t.Error("last run not recorded")
 		}
 	})

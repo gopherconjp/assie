@@ -39,23 +39,61 @@ routines:
 }
 
 func TestLoadValidates(t *testing.T) {
-	_, err := Load(write(t, `
-routines:
-  - {name: a, every: 1m, prompt: x}
-  - {name: b, at: "25:00", prompt: x}
-  - {name: c, every: 1h, at: "09:00", prompt: x}
-  - {name: d, at: "09:00", days: [1, 7], prompt: x}
-  - {name: e, every: 1h, days: [1], prompt: x}
-  - {name: f, every: 1h, prompt: x}
-  - {name: f, every: 2h, prompt: x}
-`))
+	_, err := Load(write(t, "{}"))
 	if err == nil {
 		t.Fatal("want error")
 	}
-	for _, want := range []string{"guild_id", "owner_id", "workdir", "at least 5m", "HH:MM", "exactly one", `"d": days must be 0 (Sunday) to 6 (Saturday), got 7`, `"e": days needs at`, `"f": duplicate name`} {
+	for _, want := range []string{"guild_id", "owner_id", "workdir"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q missing %q", err, want)
 		}
+	}
+}
+
+func TestLoadKeepsBrokenRoutines(t *testing.T) {
+	c, err := Load(write(t, `
+discord: {guild_id: "1", owner_id: "2"}
+claude: {workdir: /tmp/w}
+routines:
+  - {name: a, every: 1m, prompt: x}
+  - {name: b, every: 1h, prompt: x}
+`))
+	if err != nil {
+		t.Fatalf("a broken routine must not stop the daemon: %v", err)
+	}
+	if len(c.Routines) != 2 || c.Routines[0].Validate() == nil || c.Routines[1].Validate() != nil {
+		t.Errorf("routines=%+v", c.Routines)
+	}
+}
+
+func TestRoutineKey(t *testing.T) {
+	morning := Routine{Name: "確認", At: "09:00", Days: []int{1, 5}, Prompt: "x"}
+	same := []Routine{
+		{Name: "確認", At: "9:00", Days: []int{5, 1, 1}, Prompt: "言い回しを変えた"},
+	}
+	differ := []Routine{
+		{Name: "確認", At: "21:00", Days: []int{1, 5}},
+		{Name: "確認", At: "09:00", Days: []int{1}},
+		{Name: "確認", At: "09:00"},
+		{Name: "確認", Every: 9 * time.Hour},
+		{Name: "別の確認", At: "09:00", Days: []int{1, 5}},
+	}
+	for _, r := range same {
+		if r.Key() != morning.Key() {
+			t.Errorf("%+v: key %q, want %q", r, r.Key(), morning.Key())
+		}
+	}
+	for _, r := range differ {
+		if r.Key() == morning.Key() {
+			t.Errorf("%+v must differ from %q", r, morning.Key())
+		}
+	}
+	daily, every := Routine{Name: "a", At: "09:00"}, Routine{Name: "a", At: "09:00", Days: []int{6, 5, 4, 3, 2, 1, 0}}
+	if daily.Key() != every.Key() || daily.Key() != "at=09:00 a" {
+		t.Errorf("every weekday is daily: %q, %q", daily.Key(), every.Key())
+	}
+	if got := (Routine{Name: "at=09:00 a", Every: 4 * time.Hour}).Key(); got != "every=4h0m0s at=09:00 a" {
+		t.Errorf("key=%q", got)
 	}
 }
 
@@ -66,12 +104,5 @@ func TestExampleConfigLoads(t *testing.T) {
 	}
 	if len(c.Routines) == 0 || len(c.ContextCommands) == 0 || c.Purpose == "" {
 		t.Errorf("example config lost sections: %+v", c)
-	}
-}
-
-func TestRoutineValidateAcceptsEveryWeekday(t *testing.T) {
-	r := Routine{Name: "a", At: "09:00", Days: []int{0, 1, 2, 3, 4, 5, 6}, Prompt: "x"}
-	if err := r.Validate(); err != nil {
-		t.Fatal(err)
 	}
 }

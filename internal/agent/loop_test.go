@@ -800,6 +800,93 @@ func TestRoutinesContinuePastSkipped(t *testing.T) {
 	}
 }
 
+func TestBrokenRoutineInConfigDoesNotStopTheOthers(t *testing.T) {
+	llm := replies(claude.Result{Text: noReport}, nil)
+	a, _, chat := newAgent(t, llm)
+	a.cfg.Routines = []config.Routine{
+		{Name: "too often", Every: time.Minute, Prompt: "p1"},
+		{Name: "Sunday as 7", At: "09:00", Days: []int{7}, Prompt: "p2"},
+		{Name: "mail", Every: time.Hour, Prompt: "p3"},
+	}
+	a.runRoutines(t.Context())
+	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "p3") {
+		t.Errorf("ran %q", got)
+	}
+	got := sent(chat)
+	if len(got) != 1 || !strings.HasPrefix(got[0], skippedNotice) {
+		t.Fatalf("sent=%q", got)
+	}
+	for _, want := range []string{`config.yaml: routine "too often": every must be at least 5m`, `config.yaml: routine "Sunday as 7": days must be`} {
+		if !strings.Contains(got[0], "\n- "+want) {
+			t.Errorf("notice %q missing %q", got[0], want)
+		}
+	}
+}
+
+func TestRoutinesAreToldApartByNameAndSchedule(t *testing.T) {
+	llm := replies(claude.Result{Text: noReport}, nil)
+	a, st, _ := newAgent(t, llm)
+	a.now = func() time.Time { return time.Date(2026, 12, 23, 21, 30, 0, 0, time.Local) }
+	a.cfg.Routines = []config.Routine{
+		{Name: "確認", At: "12:30", Prompt: "昼"},
+		{Name: "確認", At: "21:00", Prompt: "夜"},
+		{Name: "確認", At: "21:00", Prompt: "夜の重なり"},
+	}
+	writeFile(t, a.cfg.RoutinesPath(), "- {name: 確認, at: \"21:00\", days: [6, 5, 4, 3, 2, 1, 0], prompt: ファイルの重なり}\n- {name: 確認, every: 1h, prompt: 毎時}\n")
+	rs, skipped := a.routines()
+	if len(rs) != 3 || len(skipped) != 2 || !strings.Contains(skipped[0].Error(), "config.yaml") || !strings.Contains(skipped[1].Error(), "routines.yaml") {
+		t.Fatalf("routines=%+v skipped=%v", rs, skipped)
+	}
+	a.runRoutines(t.Context())
+	a.runRoutines(t.Context())
+	if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "夜") || strings.Contains(got[0], "重なり") || !strings.Contains(got[1], "毎時") {
+		t.Errorf("ran %q", got)
+	}
+	st.View(func(s store.State) {
+		if len(s.RoutineLast) != 2 || s.RoutineLast["at=21:00 確認"].IsZero() || s.RoutineLast["every=1h0m0s 確認"].IsZero() {
+			t.Errorf("last=%v", s.RoutineLast)
+		}
+	})
+}
+
+func TestSkippedRoutinesAreToldOnce(t *testing.T) {
+	llm := replies(claude.Result{Text: noReport}, nil)
+	a, st, chat := newAgent(t, llm)
+	a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, Prompt: "p"}}
+	var failing error
+	chat.SendFunc = func(context.Context, string, string, string) error { return failing }
+	failing = errors.New("discord is down")
+	a.runRoutines(t.Context())
+	failing = nil
+	if len(sent(chat)) != 1 {
+		t.Fatalf("sent=%q", sent(chat))
+	}
+	a.runRoutines(t.Context())
+	a.runRoutines(t.Context())
+	if got := sent(chat); len(got) != 2 {
+		t.Fatalf("a failed notice is sent again, a delivered one is not: %q", got)
+	}
+	b := New(a.cfg, st, llm, chat, a.log)
+	b.runRoutines(t.Context())
+	if got := sent(chat); len(got) != 2 {
+		t.Errorf("told again after a restart: %q", got)
+	}
+	writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
+	b.runRoutines(t.Context())
+	b.runRoutines(t.Context())
+	got := sent(chat)
+	if len(got) != 3 || !strings.Contains(got[2], "routines.yaml") || strings.Contains(got[2], "at least 5m") {
+		t.Fatalf("only the new reason is told: %q", got)
+	}
+	writeFile(t, a.cfg.RoutinesPath(), "[]\n")
+	b.runRoutines(t.Context())
+	writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
+	b.runRoutines(t.Context())
+	if got := sent(chat); len(got) != 4 {
+		t.Errorf("a mistake that came back is told again: %q", got)
+	}
+}
+
 func TestPassRestoresPace(t *testing.T) {
 	a, _, _ := newAgent(t, poisoned(t, "haiku"))
 	a.limit, a.freshFails = 12, 2

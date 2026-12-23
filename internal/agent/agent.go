@@ -882,16 +882,14 @@ func StatusLabel(s store.Status) string {
 func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
 	rs, skipped := a.routines()
-	for _, err := range skipped {
-		a.log.Warn("routines file", "err", err)
-	}
+	a.reportSkipped(ctx, skipped)
 	for _, r := range rs {
 		var last time.Time
-		a.st.View(func(s store.State) { last = s.RoutineLast[r.Name] })
+		a.st.View(func(s store.State) { last = s.RoutineLast[r.key] })
 		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
 			continue
 		}
-		if err := a.st.Update(func(s *store.State) error { s.RoutineLast[r.Name] = now; return nil }); err != nil {
+		if err := a.st.Update(func(s *store.State) error { s.RoutineLast[r.key] = now; return nil }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 			continue
 		}
@@ -899,32 +897,65 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	}
 }
 
+func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
+	reasons := make([]string, len(skipped))
+	for i, err := range skipped {
+		reasons[i] = err.Error()
+	}
+	var known []string
+	a.st.View(func(s store.State) { known = slices.Clone(s.RoutineSkip) })
+	if slices.Equal(reasons, known) {
+		return
+	}
+	var b strings.Builder
+	for _, reason := range reasons {
+		if !slices.Contains(known, reason) {
+			a.log.Warn("skipped routine", "reason", reason)
+			fmt.Fprintf(&b, "\n- %s", reason)
+		}
+	}
+	if b.Len() > 0 {
+		if err := a.chat.Send(ctx, "", "", skippedNotice+b.String()); err != nil {
+			a.log.Error("send skipped routines", "err", err)
+			return
+		}
+	}
+	if err := a.st.Update(func(s *store.State) error { s.RoutineSkip = reasons; return nil }); err != nil {
+		a.log.Error("save skipped routines", "err", err)
+	}
+}
+
+const skippedNotice = "書き方に誤りがあって動かしていないルーティンがあります。ほかのルーティンは動いています。直すと次の1分から動きます（config.yaml の分は再起動のあと）。"
+
 type registered struct {
 	config.Routine
 	source string
+	key    string
 }
 
 func (a *Agent) routines() ([]registered, []error) {
-	rs := make([]registered, len(a.cfg.Routines))
-	for i, r := range a.cfg.Routines {
-		rs[i] = registered{Routine: r, source: "config.yaml"}
+	rs := []registered{}
+	var skipped []error
+	add := func(list []config.Routine, source string) {
+		for _, r := range list {
+			if err := r.Validate(); err != nil {
+				skipped = append(skipped, fmt.Errorf("%s: %w", source, err))
+				continue
+			}
+			key := r.Key()
+			if slices.ContainsFunc(rs, func(c registered) bool { return c.key == key }) {
+				skipped = append(skipped, fmt.Errorf("%s: routine %q: duplicate name and schedule", source, r.Name))
+				continue
+			}
+			rs = append(rs, registered{Routine: r, source: source, key: key})
+		}
 	}
+	add(a.cfg.Routines, "config.yaml")
 	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
 	if err != nil {
-		return rs, []error{err}
+		skipped = append(skipped, err)
 	}
-	var skipped []error
-	for _, r := range extra {
-		if err := r.Validate(); err != nil {
-			skipped = append(skipped, err)
-			continue
-		}
-		if slices.ContainsFunc(rs, func(c registered) bool { return c.Name == r.Name }) {
-			skipped = append(skipped, fmt.Errorf("routine %q: duplicate name", r.Name))
-			continue
-		}
-		rs = append(rs, registered{Routine: r, source: "routines.yaml"})
-	}
+	add(extra, "routines.yaml")
 	return rs, skipped
 }
 

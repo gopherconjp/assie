@@ -369,6 +369,8 @@ func TestThenLimits(t *testing.T) {
 		{"routine with too long then", long + "あ", true, false},
 		{"routine with longest then", long, true, true},
 		{"fence in then", "x\n```\ny", true, false},
+		{"invisible text in then", "x\u202ey", true, false},
+		{"lines in then", "x\n\ty", true, true},
 		{"DM without then", "", false, true},
 		{"DM with then", "x", false, true},
 		{"DM with too long then", long + "あ", false, false},
@@ -394,6 +396,9 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	runMonitor(t, a, llm, func() {
 		ask(t, a, mergeQuery("x"))
 		ask(t, a, mergeQuery("#13"))
+		other := mergeQuery("x")
+		other.Options[1].Label = "あとで"
+		ask(t, a, other)
 		if _, err := a.answer(t.Context(), mergeQuery("x")); err == nil || !strings.Contains(err.Error(), "同じ質問") {
 			t.Errorf("err=%v", err)
 		}
@@ -403,13 +408,18 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	ask(t, a, mergeQuery("x"))
 	a.talking.end()
 	idle := func() {}
-	if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 2 || !strings.Contains(p, `"then": "#13"`) || !strings.Contains(p, `"answer": ""`) {
+	if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 3 || !strings.Contains(p, `"then": "#13"`) || !strings.Contains(p, `"answer": ""`) {
 		t.Errorf("only its own waiting questions: %s", p)
 	}
 	now = now.Add(a.cfg.Board.ExpireAfter - 2*time.Second)
 	if err := a.Answer(t.Context(), questions(st)[1].ID, "question", 1); err != nil {
 		t.Fatal(err)
 	}
+	a.talking.beginRoutine("monitor")
+	if _, err := a.answer(t.Context(), mergeQuery("x")); err == nil {
+		t.Error("an answer not yet handed over must still block the same question")
+	}
+	a.talking.end()
 	runJobs(a)
 	now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
 	a.expireQuestions()
@@ -426,7 +436,7 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	if left := questions(st); len(left) != 0 {
 		t.Errorf("left=%+v", left)
 	}
-	if n := len(postedQuestions(chat)); n != 4 {
+	if n := len(postedQuestions(chat)); n != 5 {
 		t.Errorf("posts=%d", n)
 	}
 }

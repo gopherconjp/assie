@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
@@ -71,15 +72,15 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		if err := checkLength("答えのあとにすること（--then）", q.Then, maxThen); err != nil {
 			return "", err
 		}
-		if strings.Contains(q.Then, "```") {
-			return "", errors.New("答えのあとにすること（--then）に ``` は書けません（オーナーにコードブロックで見せるため）")
+		if strings.Contains(q.Then, "```") || strings.ContainsFunc(q.Then, hidden) {
+			return "", errors.New("答えのあとにすること（--then）に、``` と、見えない文字は書けません（渡す文をそのままオーナーに見せるため）")
 		}
 	}
 	q.AskedAt = a.now().Round(0)
 	q.ID = int(q.AskedAt.UnixNano())
 	if err := a.st.Update(func(s *store.State) error {
 		if slices.ContainsFunc(s.Questions, func(p store.Question) bool {
-			return p.Text == q.Text && p.Then == q.Then && !p.Closed() && a.shownBy(routine, p)
+			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !p.Delivered && a.shownBy(routine, p)
 		}) {
 			return errors.New("同じ質問が、もうオーナーの答えを待っています")
 		}
@@ -103,6 +104,14 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		return "質問を DM に出しました。答えを待たずに、このルーティンを終えてください。答えは DM の会話に届き、そこで続きを進めます。返事に質問を書き直さず、ほかに知らせることがなければ " + noReport + " とだけ返してください。", nil
 	}
 	return "質問を DM に出しました。答えを待たずに、この返事を終えてください。答えは、オーナーからの次の依頼として届きます。", nil
+}
+
+func sameLabel(a, b store.Option) bool {
+	return a.Label == b.Label
+}
+
+func hidden(r rune) bool {
+	return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf)
 }
 
 func (a *Agent) shownBy(routine string, q store.Question) bool {

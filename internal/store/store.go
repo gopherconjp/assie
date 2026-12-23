@@ -13,17 +13,20 @@ import (
 )
 
 type Event struct {
-	ID          string    `json:"id"`
-	ChannelID   string    `json:"channel_id"`
-	ChannelName string    `json:"channel_name"`
-	ParentName  string    `json:"parent_name,omitempty"`
-	AuthorID    string    `json:"author_id"`
-	AuthorName  string    `json:"author_name"`
-	Content     string    `json:"content"`
-	Link        string    `json:"link"`
-	Timestamp   time.Time `json:"timestamp"`
-	EnqueuedAt  time.Time `json:"enqueued_at,omitzero"`
-	Attempts    int       `json:"attempts,omitempty"`
+	ID           string    `json:"id"`
+	ChannelID    string    `json:"channel_id"`
+	ChannelName  string    `json:"channel_name"`
+	ParentName   string    `json:"parent_name,omitempty"`
+	AuthorID     string    `json:"author_id"`
+	AuthorName   string    `json:"author_name"`
+	Content      string    `json:"content"`
+	Link         string    `json:"link"`
+	Timestamp    time.Time `json:"timestamp"`
+	EnqueuedAt   time.Time `json:"enqueued_at,omitzero"`
+	Attempts     int       `json:"attempts,omitempty"`
+	Blamed       int       `json:"blamed,omitempty"`
+	RetryAt      time.Time `json:"retry_at,omitzero"`
+	OthersPassed bool      `json:"others_passed,omitempty"`
 }
 
 type Kind string
@@ -95,6 +98,7 @@ func (q Question) finished() bool {
 
 type State struct {
 	Inbox       []Event              `json:"inbox"`
+	Skipped     []string             `json:"skipped,omitempty"`
 	Items       []Item               `json:"items"`
 	NextItemID  int                  `json:"next_item_id"`
 	Questions   []Question           `json:"questions,omitempty"`

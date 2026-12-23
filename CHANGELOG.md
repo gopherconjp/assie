@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.2.1](https://github.com/gopherconjp/discord-agent/compare/v0.2.0...v0.2.1) - 2026-12-23
+
+- PR に mutation testing（gomu）の結果をコメントする by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/24
+- 起動時の取り込みで、チャンネルの場所にカテゴリ名を出さない by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/29
+- 同じ state_dir の daemon を2つ動かせないようにする by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/30
+
 ## [v0.2.0](https://github.com/gopherconjp/discord-agent/compare/v0.1.0...v0.2.0) - 2026-12-23
 
 - モデルに渡す時刻を手元の時間帯で出す by @rin2yh in https://github.com/gopherconjp/discord-agent/pull/17

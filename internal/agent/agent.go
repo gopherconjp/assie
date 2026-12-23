@@ -798,7 +798,11 @@ func StatusLabel(s store.Status) string {
 
 func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
-	for _, r := range a.routines() {
+	rs, skipped := a.routines()
+	for _, err := range skipped {
+		a.log.Warn("routines file", "err", err)
+	}
+	for _, r := range rs {
 		var last time.Time
 		a.st.View(func(s store.State) { last = s.RoutineLast[r.Name] })
 		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
@@ -812,25 +816,25 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	}
 }
 
-func (a *Agent) routines() []config.Routine {
+func (a *Agent) routines() ([]config.Routine, []error) {
 	rs := slices.Clone(a.cfg.Routines)
 	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
 	if err != nil {
-		a.log.Warn("routines file", "err", err)
-		return rs
+		return rs, []error{err}
 	}
+	var skipped []error
 	for _, r := range extra {
 		if err := r.Validate(); err != nil {
-			a.log.Warn("routines file", "err", err)
+			skipped = append(skipped, err)
 			continue
 		}
 		if slices.ContainsFunc(rs, func(c config.Routine) bool { return c.Name == r.Name }) {
-			a.log.Warn("routines file: duplicate name", "name", r.Name)
+			skipped = append(skipped, fmt.Errorf("routine %q: duplicate name", r.Name))
 			continue
 		}
 		rs = append(rs, r)
 	}
-	return rs
+	return rs, skipped
 }
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {

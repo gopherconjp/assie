@@ -241,6 +241,7 @@ func routinePrompt(name, prompt string, asked []askedView) string {
 	if len(asked) > 0 {
 		section(&b, "このルーティンが前に出した質問", "answer が空なら、答えか、その続きを待っている。answer があれば、DM の会話が続きを受け持った。withdrawn が true なら、文章で答えをもらったか、要らなくなって取り下げた。どれも、事情が変わらない限り同じことを尋ねず、報告にも書かない。\n"+WrapExternal(asked))
 	}
+	b.WriteString("作業ディレクトリのリポジトリで、add・commit・ブランチの切り替え・pull などが「Operation not permitted」で失敗したら、会話と共有のチェックアウトをルーティンから変えられないようにしてあるため。回避せず、git fetch と git worktree add で別の worktree を作り、その中で続ける。新しい clone は作業ディレクトリの外に作る。\n\n")
 	fmt.Fprintf(&b, "オーナーに知らせることがなければ %s とだけ返してください。", noReport)
 	return b.String()
 }

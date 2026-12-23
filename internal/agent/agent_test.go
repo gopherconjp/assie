@@ -96,7 +96,9 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 		t.Fatal(err)
 	}
 	chat := newChat()
-	return New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil))), st, chat
+	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
+	return a, st, chat
 }
 
 func replies(res claude.Result, err error) *RunnerMock {

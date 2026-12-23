@@ -760,7 +760,7 @@ func (a *Agent) fetchCommand() string {
 	if a.self == "" {
 		return ""
 	}
-	return a.self + " fetch -socket " + a.cfg.FetchSocket()
+	return a.self + " fetch"
 }
 
 func (a *Agent) boardSummary() string {

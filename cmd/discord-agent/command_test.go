@@ -14,8 +14,6 @@ func TestResolve(t *testing.T) {
 		run  func([]string) error
 		rest []string
 	}{
-		{nil, runLegacyDaemon, nil},
-		{[]string{"-config", "x.yaml", "-debug"}, runLegacyDaemon, []string{"-config", "x.yaml", "-debug"}},
 		{[]string{"daemon", "-debug"}, runDaemon, []string{"-debug"}},
 		{[]string{"fetch", "-limit", "5", "1"}, runFetch, []string{"-limit", "5", "1"}},
 		{[]string{"permission-mcp", "-socket", "s"}, runPermissionMCP, []string{"-socket", "s"}},
@@ -28,8 +26,10 @@ func TestResolve(t *testing.T) {
 			t.Errorf("%q: command=%q rest=%q", c.args, got.name, rest)
 		}
 	}
-	if _, _, err := resolve([]string{"fetchh"}); err == nil {
-		t.Error("unknown command must not start the daemon")
+	for _, args := range [][]string{{"fetchh"}, {"-config", "x.yaml"}} {
+		if _, _, err := resolve(args); err == nil {
+			t.Errorf("%q must be an error", args)
+		}
 	}
 }
 

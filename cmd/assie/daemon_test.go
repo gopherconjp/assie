@@ -43,8 +43,8 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 	mux.HandleFunc("POST /users/@me/channels", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"1"}`)
 	})
-	mux.HandleFunc("GET /gateway", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"url":"`+strings.Replace(f.url, "http", "ws", 1)+`/ws"}`)
+	mux.HandleFunc("GET /gateway", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"url":"ws://`+r.Host+`/ws"}`)
 	})
 	mux.HandleFunc("GET /ws/", func(w http.ResponseWriter, r *http.Request) {
 		var up websocket.Upgrader
@@ -72,10 +72,9 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 }
 
 type daemonEnv struct {
-	discord *fakeDiscord
-	home    string
-	state   string
-	config  string
+	home   string
+	state  string
+	config string
 }
 
 func newDaemonEnv(t *testing.T) *daemonEnv {
@@ -85,7 +84,7 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
-	e := &daemonEnv{discord: newFakeDiscord(t), home: home, state: filepath.Join(home, "state"), config: filepath.Join(home, "config.yaml")}
+	e := &daemonEnv{home: home, state: filepath.Join(home, "state"), config: filepath.Join(home, "config.yaml")}
 	yaml := "discord: {guild_id: '3', owner_id: '4'}\nclaude: {bin: 'false', workdir: '" + home + "'}\nstate_dir: '" + e.state + "'\n"
 	if err := os.WriteFile(e.config, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
@@ -99,12 +98,12 @@ type daemon struct {
 	done   chan error
 }
 
-func (e *daemonEnv) launch(t *testing.T) *daemon {
+func (e *daemonEnv) launch(t *testing.T, discord *fakeDiscord) *daemon {
 	t.Helper()
 	d := &daemon{cmd: exec.CommandContext(t.Context(), os.Args[0], "daemon", "--config", e.config), done: make(chan error, 1)}
 	d.cmd.Env = append(os.Environ(),
 		"HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
-		"DISCORD_TOKEN=dummy", fakeDiscordEnv+"="+e.discord.url)
+		"DISCORD_TOKEN=dummy", fakeDiscordEnv+"="+discord.url)
 	d.cmd.Stderr = &d.stderr
 	if err := d.cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -115,11 +114,14 @@ func (e *daemonEnv) launch(t *testing.T) *daemon {
 
 func (e *daemonEnv) startReady(t *testing.T) *daemon {
 	t.Helper()
-	d := e.launch(t)
+	d := e.launch(t, newFakeDiscord(t))
+	deadline := time.After(30 * time.Second)
 	for {
 		select {
 		case err := <-d.done:
 			t.Fatalf("daemon exited before serving: %v\n%s", err, d.stderr.String())
+		case <-deadline:
+			t.Fatal("daemon did not start serving")
 		case <-time.After(50 * time.Millisecond):
 		}
 		if e.serving(t) {
@@ -130,12 +132,13 @@ func (e *daemonEnv) startReady(t *testing.T) *daemon {
 
 func (e *daemonEnv) serving(t *testing.T) bool {
 	t.Helper()
-	for _, name := range []string{"fetch.sock", "permission.sock"} {
-		if _, err := os.Stat(filepath.Join(e.state, name)); err != nil {
+	cfg := config.Config{StateDir: e.state}
+	for _, path := range []string{cfg.FetchSocket(), cfg.PermissionSocket()} {
+		if _, err := os.Stat(path); err != nil {
 			return false
 		}
 	}
-	return agent.Ask(t.Context(), filepath.Join(e.state, "query.sock"), agent.Query{Name: agent.QueryStatus}, io.Discard) == nil
+	return agent.Ask(t.Context(), cfg.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard) == nil
 }
 
 func (d *daemon) stop(t *testing.T, sig os.Signal) {
@@ -157,10 +160,9 @@ func TestSecondDaemonLeavesTheFirstAlone(t *testing.T) {
 	t.Parallel()
 	e := newDaemonEnv(t)
 	first := e.startReady(t)
-	time.Sleep(200 * time.Millisecond)
-	requests := e.discord.requests.Load()
 
-	second := e.launch(t)
+	discord := newFakeDiscord(t)
+	second := e.launch(t, discord)
 	select {
 	case err := <-second.done:
 		if err == nil {
@@ -174,8 +176,8 @@ func TestSecondDaemonLeavesTheFirstAlone(t *testing.T) {
 		second.stop(t, syscall.SIGTERM)
 	}
 
-	if got := e.discord.requests.Load(); got != requests {
-		t.Errorf("second daemon sent %d requests to Discord", got-requests)
+	if got := discord.requests.Load(); got != 0 {
+		t.Errorf("second daemon sent %d requests to Discord", got)
 	}
 	if !e.serving(t) {
 		t.Error("first daemon is unreachable after the second one")

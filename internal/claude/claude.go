@@ -60,8 +60,6 @@ type CLI struct {
 	Bin string
 }
 
-const waitDelay = 10 * time.Second
-
 var noTools = []string{"--tools", "", "--strict-mcp-config", "--setting-sources", ""}
 
 func Args(req Request) []string {
@@ -153,11 +151,16 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
-func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, argv []string) ([]byte, error) {
+func command(ctx context.Context, argv ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.WaitDelay = 10 * time.Second
+	return cmd
+}
+
+func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, argv []string) ([]byte, error) {
+	cmd := command(ctx, argv...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
-	cmd.WaitDelay = waitDelay
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -76,8 +76,7 @@ func KeepCheckouts(ctx context.Context, dir string) ([]string, error) {
 		}
 	}
 	wrap = append(wrap, "-p", profile.String())
-	probe := command(ctx, sandboxExec, append(wrap[1:len(wrap):len(wrap)], "/usr/bin/true")...)
-	if out, err := probe.CombinedOutput(); err != nil {
+	if out, err := command(ctx, slices.Concat(wrap, []string{"/usr/bin/true"})...).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("sandbox-exec: %w: %s", err, out)
 	}
 	return wrap, nil
@@ -89,10 +88,4 @@ func gitDir(ctx context.Context, dir string) string {
 		return ""
 	}
 	return strings.TrimSuffix(string(out), "\n")
-}
-
-func command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.WaitDelay = waitDelay
-	return cmd
 }

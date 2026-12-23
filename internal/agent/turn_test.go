@@ -297,8 +297,9 @@ func TestOnlyRoutinesKeepCheckouts(t *testing.T) {
 	failure = errors.New("使えない")
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
 	got := reqs(llm)
-	if len(got) != 5 || !slices.Equal(got[0].Wrap, []string{"wrap"}) || got[1].Wrap != nil || got[2].Wrap != nil || got[3].Wrap != nil || got[4].Wrap != nil {
-		t.Errorf("wraps=%q", pluck(got, func(r claude.Request) []string { return r.Wrap }))
+	wraps := pluck(got, func(r claude.Request) string { return strings.Join(r.Wrap, " ") })
+	if !slices.Equal(wraps, []string{"wrap", "", "", "", ""}) {
+		t.Fatalf("wraps=%q", wraps)
 	}
 	if !slices.Equal(dirs, []string{a.cfg.Claude.Workdir, a.cfg.Claude.Workdir}) {
 		t.Errorf("dirs=%q", dirs)

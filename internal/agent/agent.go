@@ -49,8 +49,7 @@ type Agent struct {
 	self           string
 	startedAt      time.Time
 	turns          turns
-	syncMu         sync.Mutex
-	resendMu       sync.Mutex
+	cards          cards
 	limit          int
 	freshFails     int
 	trigger        reflectTrigger

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/clip"
@@ -22,6 +23,11 @@ const (
 )
 
 const recentClosed = 3 * 24 * time.Hour
+
+type cards struct {
+	syncing   sync.Mutex
+	resending sync.Mutex
+}
 
 func (a *Agent) expireOpen() {
 	now := a.now()
@@ -131,8 +137,8 @@ func (a *Agent) addItem(o op) {
 }
 
 func (a *Agent) syncItems(ctx context.Context) {
-	a.syncMu.Lock()
-	defer a.syncMu.Unlock()
+	a.cards.syncing.Lock()
+	defer a.cards.syncing.Unlock()
 	var todo []store.Item
 	a.st.View(func(s store.State) {
 		for _, it := range s.Items {

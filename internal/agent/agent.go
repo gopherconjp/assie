@@ -24,6 +24,8 @@ import (
 type Chat interface {
 	PostItem(ctx context.Context, it store.Item) (string, error)
 	UpdateItem(ctx context.Context, it store.Item) error
+	PostQuestion(ctx context.Context, q store.Question) (string, error)
+	UpdateQuestion(ctx context.Context, q store.Question) error
 	Send(ctx context.Context, channelID, replyTo, text string) error
 	Ack(ctx context.Context, channelID, messageID string) error
 	Typing(ctx context.Context, channelID string) error
@@ -102,6 +104,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		a.self = self
 	}
 	a.recoverRunning()
+	a.recoverAnswers()
 	return a
 }
 
@@ -235,6 +238,8 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-tick.C:
 			if n%30 == 0 {
 				a.expireOpen()
+				a.expireQuestions()
+				a.SyncQuestions(ctx)
 				a.syncItems(ctx)
 			}
 			if !a.shouldReflect() {
@@ -558,11 +563,20 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 	}
 }
 
+func actionOf(kind store.Kind, action, title string) string {
+	action = strings.TrimSpace(action)
+	if action == "" && kind == store.KindTask {
+		return title
+	}
+	return action
+}
+
 func (a *Agent) addItem(o op) {
 	kind := store.Kind(o.Kind)
 	if kind != store.KindTask && kind != store.KindDecide && kind != store.KindInfo {
 		kind = store.KindInfo
 	}
+	o.Action = actionOf(kind, o.Action, o.Title)
 	err := a.st.Update(func(s *store.State) error {
 		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
 		return nil
@@ -689,6 +703,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 		}
 		switch act {
 		case ActionApprove:
+			it.Action = actionOf(it.Kind, it.Action, it.Title)
 			if it.Kind == store.KindTask || it.Action != "" {
 				it.Status = store.StatusRunning
 			} else {

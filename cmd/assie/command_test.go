@@ -70,6 +70,8 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 		{"board"},
 		{"close", "3", "送った"},
 		{"close", "#3", "送った"},
+		{"ask", "どれにしますか", "A=早い", "B=x=y"},
+		{"ask", "--recommend", "1", "どれにしますか", "A=早い", "B=安い"},
 	} {
 		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "常駐プロセスに頼めません") {
 			t.Errorf("%q: err=%v", args, err)
@@ -98,6 +100,9 @@ func TestInvalidArguments(t *testing.T) {
 		{"引用符で囲んで", []string{"close", "3", " "}},
 		{"引用符で囲んで", []string{"close", "3", "4", "両方送った"}},
 		{"引用符で囲んで", []string{"close", "x", "送った"}},
+		{"引用符で囲んで", []string{"ask"}},
+		{"ラベル=説明", []string{"ask", "どれにしますか", "A=早い", "B"}},
+		{"フラグを読めません", []string{"ask", "--recommend", "A", "どれにしますか"}},
 	} {
 		out, err := execute(t, c.args...)
 		if out != "" || err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {

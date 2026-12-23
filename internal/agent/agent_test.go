@@ -35,12 +35,14 @@ func reqs(m *RunnerMock) []claude.Request {
 
 func newChat() *ChatMock {
 	return &ChatMock{
-		PostItemFunc:   func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
-		UpdateItemFunc: func(context.Context, store.Item) error { return nil },
-		SendFunc:       func(context.Context, string, string, string) error { return nil },
-		AckFunc:        func(context.Context, string, string) error { return nil },
-		TypingFunc:     func(context.Context, string) error { return nil },
-		BeforeFunc:     func(context.Context, string, string, int) ([]store.Event, error) { return nil, nil },
+		PostItemFunc:       func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
+		UpdateItemFunc:     func(context.Context, store.Item) error { return nil },
+		PostQuestionFunc:   func(context.Context, store.Question) (string, error) { return "question", nil },
+		UpdateQuestionFunc: func(context.Context, store.Question) error { return nil },
+		SendFunc:           func(context.Context, string, string, string) error { return nil },
+		AckFunc:            func(context.Context, string, string) error { return nil },
+		TypingFunc:         func(context.Context, string) error { return nil },
+		BeforeFunc:         func(context.Context, string, string, int) ([]store.Event, error) { return nil, nil },
 	}
 }
 

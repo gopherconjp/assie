@@ -1,6 +1,7 @@
 package discordbot
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,22 +112,17 @@ const backfillLimit = 100
 
 func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) error {
 	after := b.agent.Cursor(ch.ID)
-	if after == "" && lastSeen != "" {
+	if after == "" {
 		after = lastSeen
-		if agent.SnowflakeLess(after, ch.ID) {
-			after = ch.ID
-		}
 	}
+	latest := cmp.Or(ch.LastMessageID, ch.ID)
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
-			if ch.LastMessageID != "" {
-				return b.agent.SetCursor(ch.ID, ch.LastMessageID)
-			}
-			return nil
+			return b.agent.SetCursor(ch.ID, latest)
 		}
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
-	if !agent.SnowflakeLess(after, ch.LastMessageID) {
+	if !agent.SnowflakeLess(after, latest) {
 		return nil
 	}
 	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "")
@@ -204,6 +200,9 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	}
 	if m.Author.ID == b.cfg.OwnerID && b.mentioned(m.Message) {
 		b.converse(b.channelMsg(m.Message))
+		if m.ID == m.ChannelID {
+			b.ingest <- &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}
+		}
 		return
 	}
 	b.ingest <- m.Message
@@ -359,6 +358,10 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			b.deferUpdate(i)
 			return
 		}
+		if id, choice, ok := parseQuestionID(i.MessageComponentData().CustomID); ok {
+			b.answerQuestion(i, id, choice)
+			return
+		}
 		id, act, ok := parseCustomID(i.MessageComponentData().CustomID)
 		if !ok {
 			return
@@ -446,28 +449,61 @@ func modalValue(data discordgo.ModalSubmitInteractionData) string {
 
 var noMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
 
-func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
+func (b *Bot) postCard(embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
 	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{itemEmbed(it)},
-		Components:      itemComponents(it),
+		Embeds:          []*discordgo.MessageEmbed{embed},
+		Components:      comps,
 		AllowedMentions: noMentions,
 	})
 	if err != nil {
-		return "", fmt.Errorf("post item: %w", err)
+		return "", err
 	}
 	return msg.ID, nil
 }
 
-func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
-	embeds := []*discordgo.MessageEmbed{itemEmbed(it)}
-	comps := itemComponents(it)
-	_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
-		ID: it.MessageID, Channel: b.dm, Embeds: &embeds, Components: &comps,
-	})
+func (b *Bot) editCard(messageID string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) error {
+	embeds := []*discordgo.MessageEmbed{embed}
+	_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: messageID, Channel: b.dm, Embeds: &embeds, Components: &comps})
+	return err
+}
+
+func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
+	id, err := b.postCard(itemEmbed(it), itemComponents(it))
 	if err != nil {
+		return "", fmt.Errorf("post item: %w", err)
+	}
+	return id, nil
+}
+
+func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
+	if err := b.editCard(it.MessageID, itemEmbed(it), itemComponents(it)); err != nil {
 		return fmt.Errorf("edit item: %w", err)
 	}
 	return nil
+}
+
+func (b *Bot) PostQuestion(_ context.Context, q store.Question) (string, error) {
+	id, err := b.postCard(questionEmbed(q), questionComponents(q))
+	if err != nil {
+		return "", fmt.Errorf("post question: %w", err)
+	}
+	return id, nil
+}
+
+func (b *Bot) UpdateQuestion(_ context.Context, q store.Question) error {
+	if err := b.editCard(q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
+		return fmt.Errorf("edit question: %w", err)
+	}
+	return nil
+}
+
+func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, id, choice int) {
+	if err := b.agent.Answer(b.ctx, id, i.Message.ID, choice); err != nil {
+		b.respondEphemeral(i, err.Error())
+		return
+	}
+	b.deferUpdate(i)
+	b.agent.SyncQuestions(b.ctx)
 }
 
 func (b *Bot) Send(_ context.Context, channelID, replyTo, text string) error {

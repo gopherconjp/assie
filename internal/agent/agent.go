@@ -54,6 +54,12 @@ const (
 	stageTimeout   = 10 * time.Minute
 	contextLimit   = 5
 	contextTimeout = 30 * time.Second
+
+	reflectCheckEvery = 2 * time.Second
+	sweepEvery        = time.Minute
+	routineCheckEvery = time.Minute
+	materialTimeout   = 30 * time.Second
+	materialWaitDelay = 5 * time.Second
 )
 
 type Agent struct {
@@ -124,7 +130,7 @@ func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
 }
 
 func (a *Agent) work(ctx context.Context) {
-	tick := time.NewTicker(time.Minute)
+	tick := time.NewTicker(routineCheckEvery)
 	defer tick.Stop()
 	jctx := context.WithoutCancel(ctx)
 	for {
@@ -244,20 +250,18 @@ func (a *Agent) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { a.work(ctx) })
 	defer wg.Wait()
-	tick := time.NewTicker(2 * time.Second)
+	tick := time.NewTicker(reflectCheckEvery)
 	defer tick.Stop()
-	for n := 0; ; n++ {
+	sweepTimer := time.NewTimer(0)
+	defer sweepTimer.Stop()
+	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-sweepTimer.C:
+			a.sweep(ctx)
+			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			if n%30 == 0 {
-				a.expireOpen()
-				a.expireQuestions()
-				a.SyncQuestions(ctx)
-				a.syncItems(ctx)
-				a.notifyRecovery(ctx)
-			}
 			if !a.shouldReflect() {
 				continue
 			}
@@ -269,6 +273,14 @@ func (a *Agent) Run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func (a *Agent) sweep(ctx context.Context) {
+	a.expireOpen()
+	a.expireQuestions()
+	a.SyncQuestions(ctx)
+	a.syncItems(ctx)
+	a.notifyRecovery(ctx)
 }
 
 func (a *Agent) expireOpen() {
@@ -540,10 +552,10 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 func (a *Agent) materials(ctx context.Context) map[string]string {
 	out := make(map[string]string, len(a.cfg.ContextCommands))
 	for _, cc := range a.cfg.ContextCommands {
-		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		cctx, cancel := context.WithTimeout(ctx, materialTimeout)
 		cmd := exec.CommandContext(cctx, cc.Run[0], cc.Run[1:]...)
 		cmd.Dir = a.cfg.Claude.Workdir
-		cmd.WaitDelay = 5 * time.Second
+		cmd.WaitDelay = materialWaitDelay
 		b, err := cmd.Output()
 		cancel()
 		text := string(b)

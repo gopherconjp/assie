@@ -1,0 +1,50 @@
+name: mutation
+
+on:
+  pull_request:
+    paths:
+      - "**.go"
+      - "go.mod"
+      - "go.sum"
+      - "mise.toml"
+      - ".gomuignore"
+      - ".github/workflows/mutation.yml"
+
+permissions: {}
+
+concurrency:
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.15
+      - run: mise run mutation
+        env:
+          MUTATION_BASE: HEAD^1
+          MUTATION_BLOB_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/
+      - run: cat bin/mutation/comment.md >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+          COMMENT: repos/${{ github.repository }}/issues/comments
+        run: |
+          id=$(gh api --paginate "$COMMENTS" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- gomu -->"))) | .id' | sed -n 1p)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "$COMMENT/$id" -F body=@bin/mutation/comment.md --silent
+          else
+            gh api "$COMMENTS" -F body=@bin/mutation/comment.md --silent
+          fi

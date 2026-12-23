@@ -3,6 +3,7 @@ go = "1.27.5"
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = { version = "2.16.0", install_env = { CGO_ENABLED = "0" } }
 "go:github.com/fe3dback/go-arch-lint" = "1.19.3"
 "go:github.com/sivchari/mimic/cmd/mimic" = "0.1.1"
+"go:github.com/sivchari/gomu/cmd/gomu" = "0.3.1-0.20261222085245-772bb86eb672"
 
 [tasks.build]
 description = "Build the discord-agent binary"
@@ -18,6 +19,25 @@ run = "go test -race ./..."
 [tasks."test:nocomment"]
 dir = "tools/nocomment"
 run = "go test ./..."
+
+[tasks.mutation]
+description = "Run mutation testing on the files changed since MUTATION_BASE (default origin/main) and write the PR comment to bin/mutation/comment.md"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+out=bin/mutation
+rm -rf "$out"
+mkdir -p "$out"
+base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
+rm -f mutation-report.json
+gomu run . --base-sha "$base" --fail-on-gate=false --output json
+if [ -f mutation-report.json ]; then
+  mv mutation-report.json "$out/report.json"
+  gomu survivors --format json > "$out/survivors.json"
+fi
+git diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$base" HEAD -- '*.go' |
+  go run ./tools/mutationcomment -report "$out/report.json" -survivors "$out/survivors.json" -blob "${MUTATION_BLOB_URL:-}" > "$out/comment.md"
+'''
 
 [tasks.e2e]
 description = "Run the permission prompt against the real claude CLI (uses quota)"

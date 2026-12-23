@@ -12,12 +12,13 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-const (
-	outageNotifyAfter = 30 * time.Minute
-	outageMinFailures = 3
-)
+const outageNotifyAfter = 30 * time.Minute
 
-var secretLike = regexp.MustCompile(`[A-Za-z0-9_\-.=+/~:%@]{32,}`)
+var secretLike = regexp.MustCompile(`[A-Za-z0-9_\-.=+/~:%@]{32,}|[A-Za-z0-9_\-.=+/~:%@]+…`)
+
+func (a *Agent) outageGap() time.Duration {
+	return 2 * (a.cfg.Reflect.MaxWait + 2*stageTimeout)
+}
 
 func outageHint(err error) string {
 	text := err.Error()
@@ -40,14 +41,15 @@ func outageNotice(since time.Time, err error) string {
 	return text
 }
 
-func (a *Agent) outageFailed(ctx context.Context, cause error) {
+func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	now := a.now().Round(0)
 	var o store.Outage
 	err := a.st.Update(func(s *store.State) error {
-		if s.Outage == nil {
+		if s.Outage == nil || (!s.Outage.Notified && now.Sub(s.Outage.Last) > a.outageGap()) {
 			s.Outage = &store.Outage{Since: now}
 		}
-		s.Outage.Failures++
+		s.Outage.Last = now
+		s.Outage.Reflector = s.Outage.Reflector || reflector
 		s.Outage.Until = time.Time{}
 		o = *s.Outage
 		return nil
@@ -56,7 +58,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error) {
 		a.log.Error("record outage", "err", err)
 		return
 	}
-	if o.Notified || o.Failures < outageMinFailures || now.Sub(o.Since) < outageNotifyAfter {
+	if o.Notified || now.Sub(o.Since) < outageNotifyAfter {
 		return
 	}
 	if err := a.chat.Send(ctx, "", "", outageNotice(o.Since, cause)); err != nil {
@@ -68,11 +70,11 @@ func (a *Agent) outageFailed(ctx context.Context, cause error) {
 	}
 }
 
-func (a *Agent) outageOver(ctx context.Context) {
+func (a *Agent) outageOver(ctx context.Context, reflected bool) {
 	now := a.now().Round(0)
 	err := a.st.Update(func(s *store.State) error {
 		switch {
-		case s.Outage == nil || !s.Outage.Until.IsZero():
+		case s.Outage == nil || !s.Outage.Until.IsZero() || (s.Outage.Reflector && !reflected):
 			return store.ErrNoChange
 		case s.Outage.Notified:
 			s.Outage.Until = now

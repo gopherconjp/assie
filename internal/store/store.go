@@ -97,10 +97,11 @@ func (q Question) finished() bool {
 }
 
 type Outage struct {
-	Since    time.Time `json:"since"`
-	Failures int       `json:"failures"`
-	Notified bool      `json:"notified,omitempty"`
-	Until    time.Time `json:"until,omitzero"`
+	Since     time.Time `json:"since"`
+	Last      time.Time `json:"last"`
+	Reflector bool      `json:"reflector,omitempty"`
+	Notified  bool      `json:"notified,omitempty"`
+	Until     time.Time `json:"until,omitzero"`
 }
 
 type State struct {

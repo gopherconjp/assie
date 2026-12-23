@@ -406,7 +406,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	notes := a.notes()
 	read, err := a.readInContext(ctx, notes, open, bad, batch)
 	if err != nil {
-		return a.failed(ctx, err, batch, func(ctx context.Context) error {
+		return a.failed(ctx, err, batch, false, func(ctx context.Context) error {
 			_, err := a.read(ctx, notes, open, nil, []store.Event{probe})
 			return err
 		})
@@ -420,7 +420,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if len(sums) > 0 {
 		ops, err := a.reflect(ctx, notes, recent, sums)
 		if err != nil {
-			return a.failed(ctx, err, batch, func(ctx context.Context) error {
+			return a.failed(ctx, err, batch, true, func(ctx context.Context) error {
 				_, err := a.reflect(ctx, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
 				return err
 			})
@@ -429,7 +429,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		a.syncItems(ctx)
 	}
 	a.limit, a.freshFails = min(a.limit*2, maxBatch), 0
-	a.outageOver(ctx)
+	a.outageOver(ctx, len(sums) > 0)
 	return a.resolve(batch, func(s *store.State) {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.Attempts > 0 && len(sums) > 0 {
@@ -672,10 +672,10 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 	return it, changed, err
 }
 
-func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try func(context.Context) error) error {
+func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, reflector bool, try func(context.Context) error) error {
 	if perr := try(ctx); perr != nil {
 		if ctx.Err() == nil {
-			a.outageFailed(ctx, perr)
+			a.outageFailed(ctx, perr, reflector)
 		}
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
 	}

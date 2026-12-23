@@ -126,7 +126,7 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
 	res, parseErr := Parse(stdout.Bytes())
-	if runErr != nil && parseErr != nil {
+	if runErr != nil && errors.Is(parseErr, errUnparsed) {
 		return Result{}, fmt.Errorf("claude: %w: %s", runErr, truncate(stderr.String(), 500))
 	}
 	if parseErr != nil {
@@ -135,10 +135,12 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
+var errUnparsed = errors.New("claude: parse output")
+
 func Parse(b []byte) (Result, error) {
 	var o output
 	if err := json.Unmarshal(bytes.TrimSpace(b), &o); err != nil {
-		return Result{}, fmt.Errorf("claude: parse output: %w", err)
+		return Result{}, fmt.Errorf("%w: %w", errUnparsed, err)
 	}
 	res := Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed()}
 	if len(o.StructuredOutput) > 0 && string(o.StructuredOutput) != "null" {

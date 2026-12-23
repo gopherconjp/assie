@@ -97,7 +97,7 @@ func TestShortOutageIsSilent(t *testing.T) {
 		defer stop()
 		time.Sleep(20 * time.Minute)
 		synctest.Wait()
-		if o := outageOf(st); o == nil || o.Failures != 4 || o.Notified {
+		if o := outageOf(st); o == nil || o.Notified {
 			t.Fatalf("outage=%+v", o)
 		}
 		time.Sleep(2 * time.Hour)
@@ -108,22 +108,24 @@ func TestShortOutageIsSilent(t *testing.T) {
 	})
 }
 
-func TestOutageNoticeNeedsBothTimeAndFailures(t *testing.T) {
+func TestOutageNoticeNeedsUnbrokenFailures(t *testing.T) {
 	cases := []struct {
-		name     string
-		ago      time.Duration
-		failures int
-		want     int
+		name      string
+		since     time.Duration
+		last      time.Duration
+		want      int
+		wantSince time.Duration
 	}{
-		{name: "long and repeated", ago: outageNotifyAfter, failures: outageMinFailures - 1, want: 1},
-		{name: "repeated but short", ago: outageNotifyAfter - time.Second, failures: 10, want: 0},
-		{name: "long but one failure after a sleep", ago: 8 * time.Hour, failures: outageMinFailures - 2, want: 0},
+		{name: "long", since: 30 * time.Minute, last: 5 * time.Minute, want: 1, wantSince: 30 * time.Minute},
+		{name: "short", since: 30*time.Minute - time.Second, last: 5 * time.Minute, want: 0, wantSince: 30*time.Minute - time.Second},
+		{name: "slow retries", since: 45 * time.Minute, last: 50 * time.Minute, want: 1, wantSince: 45 * time.Minute},
+		{name: "asleep since the last failure", since: 8 * time.Hour, last: 50*time.Minute + time.Second, want: 0},
 	}
 	for _, c := range cases {
-		now := time.Now()
+		now := time.Now().Round(0)
 		a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
 		a.now = func() time.Time { return now }
-		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: now.Add(-c.ago), Failures: c.failures} })
+		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: now.Add(-c.since), Last: now.Add(-c.last)} })
 		enqueue(t, a, event("1", "x"))
 		if err := a.Reflect(t.Context()); err == nil {
 			t.Fatal("reflect passed")
@@ -131,16 +133,68 @@ func TestOutageNoticeNeedsBothTimeAndFailures(t *testing.T) {
 		if got := sent(chat); len(got) != c.want {
 			t.Errorf("%s: sent=%q", c.name, got)
 		}
-		if o := outageOf(st); o.Failures != c.failures+1 || o.Notified != (c.want == 1) {
+		if o := outageOf(st); !o.Since.Equal(now.Add(-c.wantSince)) || !o.Last.Equal(now) || o.Notified != (c.want == 1) {
 			t.Errorf("%s: outage=%+v", c.name, o)
 		}
+	}
+}
+
+func TestReflectorOutageEndsOnlyWhenReflectorPasses(t *testing.T) {
+	now := time.Now().Round(0)
+	relevant := false
+	reflectorDown := true
+	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		if req.Model == "sonnet" {
+			if reflectorDown {
+				return claude.Result{}, errors.New("prompt is too long")
+			}
+			return structured(t, reflectorOutput{}), nil
+		}
+		return structured(t, readerOutput{Events: []readEvent{{ID: "1", Relevant: relevant}, {ID: "2", Relevant: true}}}), nil
+	}}
+	a, st, chat := newAgent(t, llm)
+	a.now = func() time.Time { return now }
+	update(t, st, func(s *store.State) {
+		s.Outage = &store.Outage{Since: now.Add(-time.Hour), Last: now.Add(-time.Minute), Reflector: true, Notified: true}
+	})
+	enqueue(t, a, event("1", "雑談"))
+	if err := a.Reflect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if o := outageOf(st); len(sent(chat)) != 0 || o == nil || !o.Until.IsZero() {
+		t.Fatalf("chatter ended the outage: sent=%q outage=%+v", sent(chat), o)
+	}
+	enqueue(t, a, event("2", "依頼"))
+	if err := a.Reflect(t.Context()); err == nil || !outageOf(st).Reflector {
+		t.Fatalf("err=%v outage=%+v", err, outageOf(st))
+	}
+	reflectorDown = false
+	if err := a.Reflect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "再開しました") || outageOf(st) != nil {
+		t.Errorf("sent=%q outage=%+v", got, outageOf(st))
+	}
+}
+
+func TestReaderOutageEndsWhenChatterPasses(t *testing.T) {
+	a, st, chat := newAgent(t, replies(structured(t, readerOutput{}), nil))
+	update(t, st, func(s *store.State) {
+		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Notified: true}
+	})
+	enqueue(t, a, event("1", "雑談"))
+	if err := a.Reflect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(chat); len(got) != 1 || outageOf(st) != nil {
+		t.Errorf("sent=%q outage=%+v", got, outageOf(st))
 	}
 }
 
 func TestOutageNoticeIsNotRepeatedAfterRestart(t *testing.T) {
 	since := time.Now().Add(-time.Hour)
 	a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
-	update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: since, Failures: 9} })
+	update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: since, Last: time.Now()} })
 	enqueue(t, a, event("1", "x"))
 	if err := a.Reflect(t.Context()); err == nil {
 		t.Fatal("reflect passed")
@@ -224,7 +278,7 @@ func TestRelapseBeforeRecoveryNoticeStaysOneOutage(t *testing.T) {
 	now := time.Now()
 	a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
 	update(t, st, func(s *store.State) {
-		s.Outage = &store.Outage{Since: now.Add(-time.Hour), Failures: 9, Notified: true, Until: now.Add(-time.Minute)}
+		s.Outage = &store.Outage{Since: now.Add(-time.Hour), Last: now.Add(-2 * time.Minute), Notified: true, Until: now.Add(-time.Minute)}
 	})
 	enqueue(t, a, event("1", "x"))
 	if err := a.Reflect(t.Context()); err == nil {
@@ -248,6 +302,10 @@ func TestOutageNoticeHidesSecretsAndLongOutput(t *testing.T) {
 	}
 	if strings.Contains(got, "直し方") {
 		t.Errorf("guessed a fix: %s", got)
+	}
+	cut := outageNotice(time.Now(), errors.New("reader: claude: exit status 1: Bearer "+token[:20]+"…"))
+	if strings.Contains(cut, token[:20]) {
+		t.Errorf("cut secret shown: %s", cut)
 	}
 }
 

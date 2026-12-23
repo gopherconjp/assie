@@ -196,7 +196,7 @@ func TestOwnerSwitchesModeAcrossRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		again := New(a.cfg, reopened, llm, chat, a.log)
+		again := New(a.cfg, reopened, llm, chat, "/bin/assie", a.log)
 		if got := lastRun(t, again, llm); got.PermissionMode != "acceptEdits" {
 			t.Errorf("mode=%q", got.PermissionMode)
 		}

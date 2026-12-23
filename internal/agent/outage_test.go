@@ -319,7 +319,7 @@ func TestOutageNoticeIsNotRepeatedAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, reopened, a.llm, chat, a.log)
+	b := New(a.cfg, reopened, a.llm, chat, "/bin/assie", a.log)
 	if err := b.Reflect(t.Context()); err == nil {
 		t.Fatal("reflect passed")
 	}

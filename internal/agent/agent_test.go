@@ -90,7 +90,7 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 		t.Fatal(err)
 	}
 	chat := newChat()
-	return New(cfg, st, llm, chat, slog.New(slog.NewTextHandler(io.Discard, nil))), st, chat
+	return New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil))), st, chat
 }
 
 func replies(res claude.Result, err error) *RunnerMock {
@@ -276,7 +276,7 @@ func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat := newChat()
-	b := New(a.cfg, st, a.llm, chat, a.log)
+	b, st := restart(t, a, chat)
 	st.View(func(s store.State) {
 		if s.Item(id).Status != store.StatusFailed {
 			t.Errorf("status=%s", s.Item(id).Status)
@@ -287,6 +287,52 @@ func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
 	if got := updated(chat); len(got) != 1 || got[0].Status != store.StatusFailed {
 		t.Errorf("updated=%v", got)
 	}
+}
+
+func stopMidway(t *testing.T, st *store.Store) int {
+	t.Helper()
+	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
+	setStatus(t, st, id, store.StatusRunning)
+	update(t, st, func(s *store.State) {
+		s.Questions = []store.Question{{ID: 1, Text: "q", Reply: "r", AnsweredAt: time.Now()}}
+	})
+	return id
+}
+
+func TestNewTouchesNothing(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	id := stopMidway(t, st)
+	path := filepath.Join(a.cfg.StateDir, store.FileName)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	b := New(a.cfg, st, a.llm, chat, "/bin/assie", a.log)
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("state.json was written: %v", err)
+	}
+	if got := itemOf(st, id).Status; got != store.StatusRunning {
+		t.Errorf("status=%s", got)
+	}
+	if len(b.jobs) != 0 || len(b.conv) != 0 {
+		t.Errorf("jobs=%d conv=%v", len(b.jobs), b.conv)
+	}
+}
+
+func TestRecoverHandsOverNothingWhenItCannotSave(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	stopMidway(t, st)
+	blockSaves(t, a)
+	if err := a.Recover(); err == nil {
+		t.Error("want the save error")
+	}
+	if len(a.jobs) != 0 {
+		t.Errorf("jobs=%d", len(a.jobs))
+	}
+	st.View(func(s store.State) {
+		if s.Questions[0].Delivered {
+			t.Error("the answer must stay undelivered")
+		}
+	})
 }
 
 func TestDecideRefusedAfterShutdown(t *testing.T) {
@@ -592,7 +638,7 @@ func TestRunAgentRereadsPermissions(t *testing.T) {
 	base, st, chat := newAgent(t, llm)
 	cfg := *base.cfg
 	cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
-	a := New(&cfg, st, llm, chat, base.log)
+	a := New(&cfg, st, llm, chat, "/bin/assie", base.log)
 	a.self = ""
 	write := func(body string) {
 		t.Helper()

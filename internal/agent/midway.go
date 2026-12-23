@@ -11,13 +11,11 @@ import (
 )
 
 type exchange struct {
-	a        *Agent
-	ctx      context.Context
-	where    Dest
-	live     *claude.Live
-	turn     *turn
-	left     []Msg
-	requeued bool
+	a     *Agent
+	ctx   context.Context
+	where Dest
+	live  *claude.Live
+	left  []Msg
 
 	first   string
 	origin  string
@@ -30,10 +28,9 @@ type exchange struct {
 }
 
 type outcome struct {
-	to      string
-	text    string
-	session string
-	ok      bool
+	to   string
+	text string
+	ok   bool
 }
 
 func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchange {
@@ -42,18 +39,23 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchan
 	if where != OwnerDM {
 		return x
 	}
-	x.live = claude.NewLive()
+	x.live = claude.NewLive(a.cfg.Claude.Timeout)
 	x.live.OnTaken, x.live.OnText, x.live.OnResult = x.taken, x.said, x.finished
 	a.talking = x
 	return x
 }
 
-func (x *exchange) join(m Msg) bool {
-	if x == nil || m.Dest != OwnerDM || m.answered.Answered() || !x.live.Push(m.ID, midwayPrompt(m)) {
-		return false
+func (a *Agent) handOver(ctx context.Context, m Msg) (takeLeft func() []Msg, first bool) {
+	x := a.talking
+	if x == nil || m.Dest != OwnerDM || m.answered.Answered() || ctx.Err() != nil || a.resets > 0 || len(a.conv[OwnerDM]) > 0 {
+		return nil, false
 	}
+	if !x.live.Push(m.ID, midwayPrompt(m)) {
+		return nil, false
+	}
+	first = len(x.left) == 0
 	x.left = append(x.left, m)
-	return true
+	return x.takeLeft, first
 }
 
 func (x *exchange) takeLeft() []Msg {
@@ -119,17 +121,14 @@ func (x *exchange) unmarked(text string) string {
 	}))
 }
 
-func (x *exchange) finished(res claude.Result, err error) {
+func (x *exchange) finished(res claude.Result, err error, more bool) {
 	if x.held != nil && x.held.to != x.first {
 		x.sendHeld()
 	}
 	x.hold(res, err)
-	x.a.convMu.Lock()
-	x.next = len(x.left) > 0
-	x.a.convMu.Unlock()
-	if x.next {
+	x.next = more
+	if more {
 		x.sendHeld()
-		x.turn.extend()
 	}
 }
 
@@ -151,7 +150,10 @@ func (x *exchange) end(res claude.Result, err error, closed string) {
 }
 
 func (x *exchange) hold(res claude.Result, err error) {
-	o := &outcome{to: x.origin, text: x.unmarked(res.Text), session: res.SessionID, ok: err == nil}
+	if err == nil {
+		x.a.saveSession(x.where, res.SessionID)
+	}
+	o := &outcome{to: x.origin, text: x.unmarked(res.Text), ok: err == nil}
 	if n := len(x.waiting); n > 0 {
 		o.to = x.waiting[n-1]
 	}
@@ -172,9 +174,6 @@ func (x *exchange) hold(res claude.Result, err error) {
 func (x *exchange) sendHeld() {
 	o := x.held
 	x.held = nil
-	if o.ok {
-		x.a.saveSession(x.where, o.session)
-	}
 	if text := strings.TrimSpace(o.text); text != "" {
 		x.a.send(x.ctx, x.where, o.to, text)
 	}

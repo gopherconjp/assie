@@ -3,12 +3,12 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
@@ -40,7 +40,7 @@ func working(t *testing.T, runs ...func(a *Agent, l *claude.Live) (string, error
 		}
 		n++
 		if req.Live == nil {
-			req.Live = claude.NewLive()
+			req.Live = claude.NewLive(time.Minute)
 			req.Live.Close()
 		}
 		text, err := runs[n-1](a, req.Live)
@@ -54,7 +54,11 @@ func answers(text string) func(*Agent, *claude.Live) (string, error) {
 }
 
 func finish(l *claude.Live, text string) (string, error) {
-	l.OnResult(claude.Result{Text: text, SessionID: "s"}, nil)
+	return finishWith(l, text, false)
+}
+
+func finishWith(l *claude.Live, text string, more bool) (string, error) {
+	l.OnResult(claude.Result{Text: text, SessionID: "s"}, nil, more)
 	return text, nil
 }
 
@@ -115,7 +119,7 @@ func TestDMAtTheVeryEndGetsItsOwnAnswer(t *testing.T) {
 	for _, marked := range []bool{true, false} {
 		a, _, chat, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "もう1つ"))
-			if _, err := finish(l, "直しました。"); err != nil {
+			if _, err := finishWith(l, "直しました。", true); err != nil {
 				return "", err
 			}
 			if got := replied(a.chat.(*ChatMock)); !slices.Equal(got, []string{"1: 直しました。"}) {
@@ -227,15 +231,11 @@ func TestStopDuringWorkHandsOverNothingMore(t *testing.T) {
 
 func pushedTo(l *claude.Live) string {
 	l.Close()
-	var b strings.Builder
-	buf := make([]byte, 4096)
-	for {
-		n, err := l.Read(buf)
-		b.Write(buf[:n])
-		if err != nil {
-			return b.String()
-		}
+	b, err := io.ReadAll(l)
+	if err != nil {
+		return err.Error()
 	}
+	return string(b)
 }
 
 func TestOnlyOwnerDMsJoinTheWork(t *testing.T) {
@@ -274,52 +274,21 @@ func TestOnlyOwnerDMsJoinTheWork(t *testing.T) {
 }
 
 func TestQuestionAnswersWaitForTheirTurn(t *testing.T) {
-	a, st, chat, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
-		if err := a.Answer(t.Context(), 1, "q", 0); err != nil {
-			t.Error(err)
-		}
+	a, _, chat, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		pressFirst(t, a)
 		if pushed := pushedTo(l); pushed != "" {
 			t.Errorf("pushed=%s", pushed)
 		}
 		return finish(l, "直しました。")
 	}, answers("進めました。"))
-	askedYesNo(t, a, st)
+	askInDM(t, a)
 	talk(t, a, dm("1", "直して"))
 	if got := sent(chat); !slices.Equal(got, []string{"直しました。", "進めました。"}) {
 		t.Errorf("sent=%q", got)
 	}
-	if p := prompts(llm); len(p) != 2 || !strings.Contains(p[1], "出しますか") {
+	if p := prompts(llm); len(p) != 2 || !strings.Contains(p[1], "どのバージョンにしますか") {
 		t.Errorf("prompts=%q", p)
 	}
-}
-
-func TestLaterDMGetsTheWholeTimeout(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var a *Agent
-		llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
-			say(t, a, dm("2", "間際"))
-			time.Sleep(a.cfg.Claude.Timeout - time.Second)
-			if _, err := finish(req.Live, "直しました。"); err != nil {
-				return claude.Result{}, err
-			}
-			req.Live.OnTaken("2")
-			time.Sleep(a.cfg.Claude.Timeout - time.Second)
-			if ctx.Err() != nil {
-				t.Error("cut before the timeout")
-			}
-			time.Sleep(2 * time.Second)
-			if ctx.Err() == nil {
-				t.Error("not cut after the timeout")
-			}
-			return claude.Result{}, errors.New("killed")
-		}}
-		var st *store.Store
-		a, st, _ = newAgent(t, llm)
-		talk(t, a, dm("1", "直して"))
-		if id, _ := session(st, ""); id != "s" {
-			t.Errorf("the finished answer must keep its session: %q", id)
-		}
-	})
 }
 
 func TestReplyWithAnUnknownIDGoesToTheNewestDM(t *testing.T) {
@@ -377,16 +346,14 @@ func TestDMAfterAWaitingResetStartsANewConversation(t *testing.T) {
 }
 
 func TestDMDoesNotOvertakeAWaitingAnswer(t *testing.T) {
-	a, st, _, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
-		if err := a.Answer(t.Context(), 1, "q", 0); err != nil {
-			t.Error(err)
-		}
+	a, _, _, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		pressFirst(t, a)
 		say(t, a, dm("2", "やっぱりいいえで"))
 		return finish(l, "直しました。")
 	}, answers("やめました。"))
-	askedYesNo(t, a, st)
+	askInDM(t, a)
 	talk(t, a, dm("1", "直して"))
-	if p := prompts(llm); len(p) != 2 || !strings.Contains(p[1], "出しますか") || !strings.Contains(p[1], "(2) やっぱりいいえで") {
+	if p := prompts(llm); len(p) != 2 || !strings.Contains(p[1], "どのバージョンにしますか") || !strings.Contains(p[1], "(2) やっぱりいいえで") {
 		t.Errorf("prompts=%q", p)
 	}
 }
@@ -428,7 +395,7 @@ func TestAnswerIsNotRepeatedWhenTheNextRunNeverStarts(t *testing.T) {
 	for _, crash := range []error{nil, errors.New("crashed")} {
 		a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "間際"))
-			text, _ := finish(l, "直しました。")
+			text, _ := finishWith(l, "直しました。", true)
 			return text, crash
 		}, answers("次の答え"))
 		talk(t, a, dm("1", "直して"))
@@ -438,11 +405,12 @@ func TestAnswerIsNotRepeatedWhenTheNextRunNeverStarts(t *testing.T) {
 	}
 }
 
-func askedYesNo(t *testing.T, a *Agent, st *store.Store) {
+func pressFirst(t *testing.T, a *Agent) {
 	t.Helper()
-	update(t, st, func(s *store.State) {
-		s.Questions = []store.Question{{ID: 1, MessageID: "q", Text: "出しますか", AskedAt: a.now(), Options: []store.Option{{Label: "はい"}, {Label: "いいえ"}}}}
-	})
+	q := questions(a.st)[0]
+	if err := a.Answer(t.Context(), q.ID, q.MessageID, 0); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestE2EDMDuringWorkIsAnswered(t *testing.T) {

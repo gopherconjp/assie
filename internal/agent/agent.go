@@ -177,12 +177,15 @@ func (a *Agent) purpose() string {
 }
 
 func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
-	return a.runTurn(ctx, &turn{}, prompt, resume)
+	return a.runTurn(ctx, &turn{}, nil, prompt, resume)
 }
 
-func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (claude.Result, error) {
-	ctx, cancel := t.limit(ctx, a.cfg.Claude.Timeout)
-	defer cancel()
+func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt, resume string) (claude.Result, error) {
+	if live == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, a.cfg.Claude.Timeout)
+		defer cancel()
+	}
 	allowed, mode := a.permissions.reload()
 	model, _ := a.effective(settingModel, a.cfg.Claude.AgentModel)
 	mode, _ = a.effective(settingMode, mode)
@@ -197,7 +200,7 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.denyRules(),
 		Env:             []string{TurnEnv + "=" + t.key},
-		Live:            t.live,
+		Live:            live,
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket(), t.name())

@@ -61,12 +61,14 @@ type CLI struct {
 	Bin string
 }
 
+var streamJSON = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
+
 var noTools = []string{"--tools", "", "--strict-mcp-config", "--setting-sources", ""}
 
 func Args(req Request) []string {
 	args := []string{"-p", "--output-format", "json"}
 	if req.Live != nil {
-		args = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages"}
+		args = slices.Concat(streamJSON, []string{"--replay-user-messages"})
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
@@ -196,7 +198,7 @@ func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, a
 const initializeRequest = `{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}` + "\n"
 
 func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
-	argv := append([]string{c.Bin, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"}, noTools...)
+	argv := slices.Concat([]string{c.Bin}, streamJSON, []string{"--no-session-persistence"}, noTools)
 	stdout, err := c.exec(ctx, dir, nil, initializeRequest, argv)
 	if err != nil {
 		return nil, err

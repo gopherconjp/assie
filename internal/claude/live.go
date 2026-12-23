@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 	"uuid"
 )
 
 type Live struct {
 	OnTaken  func(id string)
 	OnText   func(text string)
-	OnResult func(Result, error)
+	OnResult func(res Result, err error, more bool)
+
+	timeout time.Duration
 
 	mu      sync.Mutex
 	changed *sync.Cond
@@ -22,11 +25,12 @@ type Live struct {
 	closed  bool
 }
 
-func NewLive() *Live {
+func NewLive(timeout time.Duration) *Live {
 	l := &Live{
 		OnTaken:  func(string) {},
 		OnText:   func(string) {},
-		OnResult: func(Result, error) {},
+		OnResult: func(Result, error, bool) {},
+		timeout:  timeout,
 		waiting:  map[string]string{},
 	}
 	l.changed = sync.NewCond(&l.mu)
@@ -70,13 +74,15 @@ func (l *Live) take(key string) (id string, ok bool) {
 	return id, ok
 }
 
-func (l *Live) closeIfAllTaken() {
+func (l *Live) closeIfAllTaken() (more bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.waiting) == 0 {
-		l.closed = true
-		l.changed.Broadcast()
+	if len(l.waiting) > 0 {
+		return true
 	}
+	l.closed = true
+	l.changed.Broadcast()
+	return false
 }
 
 func userLine(key, text string) []byte {
@@ -93,6 +99,7 @@ func userLine(key, text string) []byte {
 type liveOutput struct {
 	live *Live
 	tell chan func()
+	next func()
 	rest []byte
 	last []byte
 }
@@ -143,16 +150,23 @@ func (o *liveOutput) handle(line []byte) {
 		}
 	case m.Type == "result":
 		o.last = bytes.Clone(line)
-		o.live.closeIfAllTaken()
+		more := o.live.closeIfAllTaken()
+		if more {
+			o.next()
+		}
 		res, err := Parse(line)
-		o.tell <- func() { o.live.OnResult(res, err) }
+		o.tell <- func() { o.live.OnResult(res, err, more) }
 	}
 }
 
 func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, error) {
 	defer req.Live.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	limit := time.AfterFunc(req.Live.timeout, cancel)
+	defer limit.Stop()
 	cmd, stderr := commandIn(ctx, req.Dir, req.Env, argv)
-	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000)}
+	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000), next: func() { limit.Reset(req.Live.timeout) }}
 	cmd.Stdout = out
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

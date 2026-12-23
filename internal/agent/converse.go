@@ -114,27 +114,22 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 
 func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
 	a.convMu.Lock()
-	if x := a.talking; ctx.Err() == nil && a.resets == 0 && len(a.conv[OwnerDM]) == 0 && x.join(m) {
-		first := !x.requeued
-		x.requeued = true
-		a.convMu.Unlock()
-		if first {
-			a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, OwnerDM, x.takeLeft) })
-		}
-		return
+	take, first := a.handOver(ctx, m)
+	if take == nil {
+		first = len(a.conv[m.Dest]) == 0
+		a.conv[m.Dest] = append(a.conv[m.Dest], m)
+		take = func() []Msg { return a.takeQueued(m.Dest) }
 	}
-	queued := len(a.conv[m.Dest]) > 0
-	a.conv[m.Dest] = append(a.conv[m.Dest], m)
 	a.convMu.Unlock()
-	if !queued {
-		a.submitOrLog(ctx, func(ctx context.Context) {
-			a.converse(ctx, m.Dest, func() []Msg {
-				msgs := a.conv[m.Dest]
-				delete(a.conv, m.Dest)
-				return msgs
-			})
-		})
+	if first {
+		a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
 	}
+}
+
+func (a *Agent) takeQueued(where Dest) []Msg {
+	msgs := a.conv[where]
+	delete(a.conv, where)
+	return msgs
 }
 
 const dmFailed = "処理は済みましたが、結果を DM に送れませんでした。"
@@ -166,11 +161,10 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func() []Msg) {
 		handoff = ""
 	}
 	stop := a.typing(ctx, where)
-	x.turn = a.turns.begin(where.place, "")
-	x.turn.live = x.live
-	res, err := a.runTurn(ctx, x.turn, conversePrompt(where != OwnerDM, handoff, msgs), session)
+	t := a.turns.begin(where.place, "")
+	res, err := a.runTurn(ctx, t, x.live, conversePrompt(where != OwnerDM, handoff, msgs), session)
 	x.close()
-	closed := a.turns.end(x.turn)
+	closed := a.turns.end(t)
 	stop()
 	a.SyncQuestions(ctx)
 	if len(closed) > 0 {
@@ -232,7 +226,7 @@ func (a *Agent) rotate(ctx context.Context, where Dest, session string) {
 		t = a.turns.begin(inChannel, "")
 		defer a.turns.end(t)
 	}
-	res, err := a.runTurn(ctx, t, handoffPrompt, session)
+	res, err := a.runTurn(ctx, t, nil, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
 	if err != nil || text == "" {
 		a.log.Warn("handoff", "where", key, "err", err)

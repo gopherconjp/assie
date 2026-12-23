@@ -77,7 +77,7 @@ func runClose(args []string) error {
 	if err != nil || reason == "" {
 		return errors.New("項目の番号と、何をして済んだかを渡してください（使い方: discord-agent close --help）")
 	}
-	return agent.Ask(context.Background(), config.ClientQuerySocket(), agent.Query{Name: agent.QueryClose, ItemID: id, Reason: reason}, os.Stdout)
+	return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: agent.QueryClose, ItemID: id, Reason: reason}, os.Stdout)
 }
 
 func runPermissionMCP(args []string) error {

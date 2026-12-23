@@ -517,11 +517,20 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 	}
 }
 
+func actionOf(kind store.Kind, action, title string) string {
+	action = strings.TrimSpace(action)
+	if action == "" && kind == store.KindTask {
+		return title
+	}
+	return action
+}
+
 func (a *Agent) addItem(o op) {
 	kind := store.Kind(o.Kind)
 	if kind != store.KindTask && kind != store.KindDecide && kind != store.KindInfo {
 		kind = store.KindInfo
 	}
+	o.Action = actionOf(kind, o.Action, o.Title)
 	err := a.st.Update(func(s *store.State) error {
 		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
 		return nil
@@ -648,6 +657,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 		}
 		switch act {
 		case ActionApprove:
+			it.Action = actionOf(it.Kind, it.Action, it.Title)
 			if it.Kind == store.KindTask || it.Action != "" {
 				it.Status = store.StatusRunning
 			} else {

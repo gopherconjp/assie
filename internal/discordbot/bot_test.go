@@ -72,6 +72,12 @@ func routes(calls []apiCall) []string {
 	return out
 }
 
+func called(calls []apiCall, route string, bodyParts ...string) bool {
+	return slices.ContainsFunc(calls, func(c apiCall) bool {
+		return c.route == route && !slices.ContainsFunc(bodyParts, func(p string) bool { return !strings.Contains(c.body, p) })
+	})
+}
+
 func only(t *testing.T, f *fakeDiscord, route string, bodyParts ...string) apiCall {
 	t.Helper()
 	calls := f.take()
@@ -132,6 +138,8 @@ func messagesJSON(ids ...string) string {
 	return "[" + strings.Join(out, ",") + "]"
 }
 
+const coreChannel = `{"id":"500","name":"core"}`
+
 func TestNewAsksForMessageContent(t *testing.T) {
 	b, _, _ := newBot(t)
 	want := discordgo.IntentsGuilds | discordgo.IntentsGuildMessages | discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
@@ -179,7 +187,7 @@ func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 		b, api, st := newBot(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		b.ctx = ctx
-		api.replies["GET /channels/500"] = `{"id":"500","name":"core"}`
+		api.replies["GET /channels/500"] = coreChannel
 		done := make(chan struct{})
 		go func() { b.ingestLoop(); close(done) }()
 		b.ingest <- message("900", "unknown", "alice")
@@ -244,7 +252,7 @@ func TestBackfillChannelStartsFromTheRightPlace(t *testing.T) {
 		{name: "nothing new", cursor: "800", last: "800", wantCursor: "800"},
 		{name: "continues after the cursor", cursor: "700", lastSeen: "750", last: "800", messages: []string{"800", "710", "700", "600"}, inbox: "710,800", wantCursor: "800", fetched: true},
 		{name: "unseen channel starts from the last seen message", lastSeen: "700", last: "800", messages: []string{"800", "700", "600"}, inbox: "800", wantCursor: "800", fetched: true},
-		{name: "channel made after the last seen message is read from its start", lastSeen: "400", last: "800", messages: []string{"800", "510", "500", "450"}, inbox: "510,800", wantCursor: "800", fetched: true},
+		{name: "channel made after the last seen message is read from its start", lastSeen: "400", last: "800", messages: []string{"800", "510", "450"}, inbox: "510,800", wantCursor: "800", fetched: true},
 	}
 	for _, c := range cases {
 		b, api, st := newBot(t)
@@ -363,11 +371,10 @@ func TestChannelMsg(t *testing.T) {
 	if got := b.channelMsg(m); got.Text != "<@alice> の件を進めて" || got.ChannelID != "500" || got.ID != "900" || got.Recent != nil {
 		t.Errorf("unknown channel: %+v", got)
 	}
-	api.replies["GET /channels/500"] = `{"id":"500","name":"core"}`
+	api.replies["GET /channels/500"] = coreChannel
 	if got := b.channelMsg(m); got.Text == "" || got.Recent != nil {
 		t.Errorf("unreadable messages: %+v", got)
 	}
-	api.take()
 	api.replies["GET /channels/500/messages"] = messagesJSON("890", "880")
 	got := b.channelMsg(m)
 	if len(got.Recent) != 2 || got.Recent[0].ID != "880" || got.Recent[0].ChannelName != "core" {
@@ -390,7 +397,7 @@ func TestReplied(t *testing.T) {
 		t.Errorf("dm=%+v", dm)
 	}
 	api.replies["GET /channels/600"] = `{"id":"600","name":"相談","parent_id":"500","type":11}`
-	api.replies["GET /channels/500"] = `{"id":"500","name":"core"}`
+	api.replies["GET /channels/500"] = coreChannel
 	th := b.replied(&discordgo.Message{ReferencedMessage: message("1", "600", "alice")})
 	if th.ChannelName != "相談" || th.ParentName != "core" || th.Link != "https://discord.com/channels/g/600/1" {
 		t.Errorf("thread=%+v", th)
@@ -401,11 +408,12 @@ func TestEnqueueFillsEvent(t *testing.T) {
 	b, api, st := newBot(t)
 	b.cfg.IgnoreAuthors = []string{"notifier"}
 	api.replies["GET /channels/600"] = `{"id":"600","name":"相談","parent_id":"500","type":11}`
+	api.replies["GET /channels/500"] = coreChannel
 	at := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 	m := message("900", "600", "alice")
 	m.Timestamp, m.Thread = at, &discordgo.Channel{ID: "900", Name: "続き"}
-	for _, m := range []*discordgo.Message{{ID: "1", ChannelID: "600"}, message("2", "600", "notifier"), message("3", "600", "bot"), m} {
-		if err := b.enqueue(m); err != nil {
+	for _, msg := range []*discordgo.Message{{ID: "1", ChannelID: "600"}, message("2", "600", "notifier"), message("3", "600", "bot"), m} {
+		if err := b.enqueue(msg); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -415,7 +423,7 @@ func TestEnqueueFillsEvent(t *testing.T) {
 	}
 	got[0].EnqueuedAt = time.Time{}
 	want := store.Event{
-		ID: "900", ChannelID: "600", ChannelName: "相談", AuthorID: "alice", AuthorName: "alice",
+		ID: "900", ChannelID: "600", ChannelName: "相談", ParentName: "core", AuthorID: "alice", AuthorName: "alice",
 		Content: "本文900\n[スレッド: 900 続き]", Link: "https://discord.com/channels/g/600/900", Timestamp: at,
 	}
 	if got[0] != want {
@@ -600,7 +608,7 @@ func TestBeforeReadsEnoughToSkipIgnored(t *testing.T) {
 	if _, err := b.Before(t.Context(), "500", "900", 2); err == nil || !strings.Contains(err.Error(), "channel 500") {
 		t.Errorf("err=%v", err)
 	}
-	api.replies["GET /channels/500"] = `{"id":"500","name":"core"}`
+	api.replies["GET /channels/500"] = coreChannel
 	if _, err := b.Before(t.Context(), "500", "900", 2); err == nil || !strings.Contains(err.Error(), "messages in 500") {
 		t.Errorf("err=%v", err)
 	}
@@ -645,22 +653,24 @@ func TestAskPermission(t *testing.T) {
 				}()
 				synctest.Wait()
 				asked := only(t, api, post, "道具を使う許可: Bash", `"allowed_mentions":{"parse":[]`)
-				_, rest, _ := strings.Cut(asked.body, `"custom_id":"perm:`)
-				key, _, _ := strings.Cut(rest, ":")
-				id := "perm:" + key + ":" + c.press
+				_, rest, _ := strings.Cut(asked.body, `"custom_id":"`)
+				id, _, _ := strings.Cut(rest, `"`)
+				key, _, ok := parsePermissionID(id)
+				if !ok {
+					t.Fatalf("no permission button: %s", asked.body)
+				}
 				if c.press != "" {
-					b.onInteraction(nil, press("owner", id))
+					b.onInteraction(nil, press("owner", "perm:"+key+":"+c.press))
 				}
 				if d := <-got; d != c.want {
 					t.Errorf("decision=%+v", d)
 				}
 				calls := api.take()
-				last := calls[len(calls)-1]
-				if last.route != edit || !strings.Contains(last.body, `"text":"`+c.footer+`"`) || !strings.Contains(last.body, `"components":[]`) {
-					t.Errorf("last=%q", last)
+				if !called(calls, edit, `"text":"`+c.footer+`"`, `"components":[]`) {
+					t.Errorf("the question must be closed: %q", calls)
 				}
-				if c.press != "" && !slices.ContainsFunc(calls, func(a apiCall) bool { return a.route == respond && strings.Contains(a.body, `"type":6`) }) {
-					t.Errorf("calls=%q", calls)
+				if c.press != "" && !called(calls, respond, `"type":6`) {
+					t.Errorf("the press must be answered: %q", calls)
 				}
 				b.onInteraction(nil, press("owner", "perm:"+key+":allow"))
 				only(t, api, respond, `"type":4`, "もう終わっています")

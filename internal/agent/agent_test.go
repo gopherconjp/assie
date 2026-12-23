@@ -635,9 +635,11 @@ func TestRoutinesFileIsReadEachTime(t *testing.T) {
 
 func TestRunAgentRereadsPermissions(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
-	a, _, _ := newAgent(t, llm)
+	base, st, chat := newAgent(t, llm)
+	cfg := *base.cfg
+	cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
+	a := New(&cfg, st, llm, chat, "/bin/assie", base.log)
 	a.self = ""
-	a.cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
 	write := func(body string) {
 		t.Helper()
 		if err := os.WriteFile(a.cfg.Path, []byte(body), 0o600); err != nil {

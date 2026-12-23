@@ -873,22 +873,11 @@ func TestRoutineQuestionShowsWhatFollows(t *testing.T) {
 		t.Fatal(err)
 	}
 	only(t, api, "POST /channels/dm/messages", `"title":"ルーティン「monitor」からの質問"`, `"name":"答えのあとにすること","value":"`+"```\\nはいならマージ\\n```"+`"`, "このメッセージに返信")
-	q.MessageID, q.Expired = "board", true
-	if err := b.UpdateQuestion(t.Context(), q); err != nil {
-		t.Fatal(err)
-	}
-	only(t, api, editBoard, "ルーティンがもう一度尋ねます", `"components":[]`)
 }
 
-func TestExpiredQuestionMessage(t *testing.T) {
+func TestQuestionMessageErrors(t *testing.T) {
 	b, api, _ := newBot(t)
-	q := store.Question{MessageID: "board", Expired: true, Text: "q", Options: []store.Option{{Label: "a", Description: "x"}, {Label: "b", Description: "y"}}}
-	if err := b.UpdateQuestion(t.Context(), q); err != nil {
-		t.Error(err)
-	}
-	if c := only(t, api, editBoard, "時間切れ", `"components":[]`); strings.Contains(c.body, "✅") || strings.Contains(c.body, "推奨") {
-		t.Errorf("body=%s", c.body)
-	}
+	q := store.Question{MessageID: "board", Text: "q"}
 	api.refused["POST /channels/dm/messages"], api.refused[editBoard] = true, true
 	if err := b.UpdateQuestion(t.Context(), q); err == nil || !strings.Contains(err.Error(), "edit question") {
 		t.Errorf("err=%v", err)

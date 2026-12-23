@@ -177,7 +177,7 @@ func TestOwnerSwitchesModeAcrossRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := withModels()
 		a, _, chat := newAgent(t, llm)
-		a.cfg.Claude.PermissionMode = "bypassPermissions"
+		a.permissions.mode = "bypassPermissions"
 		p := shown(t, a, chat, "!mode")
 		values := pluck(p.Choices, func(c Choice) string { return c.value })
 		if !slices.Equal(values, []string{"default", "acceptEdits", "auto", ""}) || !slices.Equal(current(p), []string{""}) || !strings.Contains(p.Text, "bypassPermissions（設定ファイルの値）") {
@@ -210,7 +210,7 @@ func TestSavedModeOutsideTheChoicesIsIgnored(t *testing.T) {
 	for _, bad := range []string{"bypassPermissions", "dontAsk", "plan", "x"} {
 		llm := withModels()
 		a, st, _ := newAgent(t, llm)
-		a.cfg.Claude.PermissionMode = "plan"
+		a.permissions.mode = "plan"
 		update(t, st, func(s *store.State) { s.PermissionMode = bad })
 		if got := lastRun(t, a, llm); got.PermissionMode != "plan" {
 			t.Errorf("%s: mode=%q", bad, got.PermissionMode)
@@ -218,7 +218,7 @@ func TestSavedModeOutsideTheChoicesIsIgnored(t *testing.T) {
 	}
 	llm := withModels()
 	a, _, _ := newAgent(t, llm)
-	a.cfg.Claude.PermissionMode = "bypassPermissions"
+	a.permissions.mode = "bypassPermissions"
 	if got := lastRun(t, a, llm); got.PermissionMode != "bypassPermissions" {
 		t.Errorf("the config file is trusted as before: %q", got.PermissionMode)
 	}
@@ -295,8 +295,7 @@ func TestAgentCannotSwitch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := withModels()
 		a, st, chat := newAgent(t, llm)
-		a.cfg.Claude.PermissionMode = "default"
-		a.permMode = "default"
+		a.permissions.mode = "default"
 		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 			if req.Prompt == "聞いて" {
 				q := Query{Name: QueryAsk, Text: "どれ", Options: []store.Option{{Label: "!mode", Description: "auto"}, {Label: "!model", Description: "haiku"}}}
@@ -370,7 +369,7 @@ func TestMenuWordsAloneOpenTheMenu(t *testing.T) {
 
 func TestStatusTellsSwitchedValues(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
-	a.permMode = "default"
+	a.permissions.mode = "default"
 	status := func() string {
 		var got map[string]any
 		if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &got); err != nil {
@@ -391,12 +390,12 @@ func TestStatusTellsSwitchedValues(t *testing.T) {
 func TestPickerShowsTheModeNowInTheConfigFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, _, chat := newAgent(t, withModels())
-		a.cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
-		writeFile(t, a.cfg.Path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  permission_mode: auto\n")
+		a.permissions.path = filepath.Join(t.TempDir(), "config.yaml")
+		writeFile(t, a.permissions.path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  permission_mode: auto\n")
 		if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) {
 			t.Errorf("picker=%+v", p)
 		}
-		writeFile(t, a.cfg.Path, "discord: [broken")
+		writeFile(t, a.permissions.path, "discord: [broken")
 		if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) {
 			t.Errorf("a broken file keeps the last value: %+v", p)
 		}

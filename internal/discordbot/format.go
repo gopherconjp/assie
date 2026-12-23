@@ -14,12 +14,6 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
-var kindLabel = map[store.Kind]string{
-	store.KindTask:   "やること",
-	store.KindDecide: "決めること",
-	store.KindInfo:   "お知らせ",
-}
-
 var statusColor = map[store.Status]int{
 	store.StatusOpen:     0xF0B232,
 	store.StatusRunning:  0x5865F2,
@@ -33,7 +27,7 @@ func itemEmbed(it store.Item) *discordgo.MessageEmbed {
 		Title:       itemTitle(it),
 		Description: clip.Fit(it.Detail, store.MaxDetail),
 		Color:       statusColor[it.Status],
-		Footer:      &discordgo.MessageEmbedFooter{Text: kindLabel[it.Kind] + " ・ " + agent.StatusLabel(it.Status)},
+		Footer:      &discordgo.MessageEmbedFooter{Text: it.Kind.Label() + " ・ " + it.Status.Label()},
 	}
 	if strings.TrimSpace(it.Action) != "" {
 		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: clip.Fit(it.Action, store.MaxAction)})

@@ -206,7 +206,7 @@ func (a *Agent) typing(ctx context.Context, channelID string) func() {
 
 const handoffPrompt = `会話が長くなったので、ここで新しい会話に引き継ぐ。次の会話の始めに渡す引き継ぎを書く。
 - 進めている作業と、その次の一手
-- 決まったこと・オーナーの好み（知見メモに書くべきものは、ここで notes.md にも書いておく）
+- 決まったこと・オーナーの好み（知見メモに書くべきものは、ここで知見メモにも書いておく。チャンネルの会話では書けないので、引き継ぎにだけ残す）
 - まだ答えていない依頼・確認待ちのこと
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
@@ -248,7 +248,7 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	if inChannel {
 		b.WriteString("チャンネルで bot が呼ばれた。返事はそのチャンネルの依頼への返信になり、運営メンバーも読む。\n\n")
 		if len(last.Recent) > 0 {
-			section(&b, "このチャンネルの直近の発言（古い順）", wrapExternal(eventViews(last.Recent)))
+			section(&b, "このチャンネルの直近の発言（古い順）", FormatEvents(last.Recent))
 		}
 	}
 	var replied []store.Event
@@ -258,7 +258,7 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 		}
 	}
 	if len(replied) > 0 {
-		section(&b, "オーナーが返信した先の発言", wrapExternal(eventViews(replied)))
+		section(&b, "オーナーが返信した先の発言", FormatEvents(replied))
 	}
 	if b.Len() == 0 && len(msgs) == 1 {
 		return last.request()

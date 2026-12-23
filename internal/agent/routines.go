@@ -115,21 +115,29 @@ func (r registered) Key() string {
 	return r.spec.Key() + " " + r.Name
 }
 
+func register(rs []registered, r config.Routine) (registered, error) {
+	spec, err := r.Schedule()
+	if err != nil {
+		return registered{}, err
+	}
+	added := registered{Routine: r, spec: spec}
+	if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == added.Key() }) {
+		return registered{}, fmt.Errorf("routine %q: duplicate name and schedule", r.Name)
+	}
+	return added, nil
+}
+
 func (a *Agent) routines() ([]registered, []error) {
 	rs := []registered{}
 	var skipped []error
 	add := func(list []config.Routine, source string) {
 		for _, r := range list {
-			spec, err := r.Schedule()
+			added, err := register(rs, r)
 			if err != nil {
 				skipped = append(skipped, fmt.Errorf("%s: %w", source, err))
 				continue
 			}
-			added := registered{Routine: r, spec: spec, source: source}
-			if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == added.Key() }) {
-				skipped = append(skipped, fmt.Errorf("%s: routine %q: duplicate name and schedule", source, r.Name))
-				continue
-			}
+			added.source = source
 			rs = append(rs, added)
 		}
 	}

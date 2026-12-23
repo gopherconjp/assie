@@ -45,7 +45,7 @@ func (a *Agent) resendItem(ctx context.Context, id int) error {
 
 func (a *Agent) Superseded(id int, messageID string) bool {
 	it := a.item(id)
-	return !it.SyncedAt.IsZero() && SnowflakeLess(messageID, it.MessageID)
+	return !it.SyncedAt.IsZero() && store.CompareMessageIDs(messageID, it.MessageID) < 0
 }
 
 func (a *Agent) resend(ctx context.Context, ids []int) ([]int, error) {
@@ -72,7 +72,7 @@ func (a *Agent) resendBoard(ctx context.Context) (done []int, left []store.Item,
 
 func oldestCards(open []store.Item) []int {
 	open = slices.DeleteFunc(open, func(it store.Item) bool { return !it.Actionable() })
-	slices.SortStableFunc(open, func(a, b store.Item) int { return compareSnowflakes(a.MessageID, b.MessageID) })
+	slices.SortStableFunc(open, func(a, b store.Item) int { return store.CompareMessageIDs(a.MessageID, b.MessageID) })
 	ids := itemIDs(open[:min(len(open), maxResend)])
 	slices.Sort(ids)
 	return ids

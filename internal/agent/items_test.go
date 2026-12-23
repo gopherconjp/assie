@@ -303,9 +303,6 @@ func TestBoardSummary(t *testing.T) {
 	if got, want := boardSummary(a.openItems()), "- #1 [あなたの番] t\n- #2 [進めています] t\n- #3 [失敗] t（理由 詳細）\n- #4 [失敗] t\n"; got != want {
 		t.Errorf("got %q", got)
 	}
-	if StatusLabel(store.StatusDone) != "完了" || StatusLabel(store.StatusRejected) != "しない" || StatusLabel("x") != "x" {
-		t.Error("labels")
-	}
 }
 
 func TestOwnerTextsOverrideDefaults(t *testing.T) {
@@ -366,7 +363,7 @@ func TestRunAgentRequest(t *testing.T) {
 	if req.Prompt != "依頼" || req.Resume != "s1" || !req.Persist || req.Dir != a.cfg.Claude.Workdir || req.PermissionMode != "plan" {
 		t.Errorf("req=%+v", req)
 	}
-	if want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)"}; !slices.Equal(req.DisallowedTools, want) {
+	if want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)", "Edit(/" + a.cfg.StateDir + "/notes.md*)", "Edit(/" + a.cfg.StateDir + "/routines.yaml*)"}; !slices.Equal(req.DisallowedTools, want) {
 		t.Errorf("disallowed=%q", req.DisallowedTools)
 	}
 	if req.MCPConfig != "" || req.PermissionTool != "" {

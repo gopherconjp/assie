@@ -303,29 +303,13 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 func boardSummary(items []store.Item) string {
 	var b strings.Builder
 	for _, it := range items {
-		fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, StatusLabel(it.Status), it.Title)
+		fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, it.Status.Label(), it.Title)
 		if it.Status == store.StatusFailed && it.Result != "" {
 			fmt.Fprintf(&b, "（%s）", oneLine(it.Result))
 		}
 		b.WriteString("\n")
 	}
 	return b.String()
-}
-
-func StatusLabel(s store.Status) string {
-	switch s {
-	case store.StatusOpen:
-		return "あなたの番"
-	case store.StatusRunning:
-		return "進めています"
-	case store.StatusFailed:
-		return "失敗"
-	case store.StatusDone:
-		return "完了"
-	case store.StatusRejected:
-		return "しない"
-	}
-	return string(s)
 }
 
 func mergeLinks(a, b []string) []string {

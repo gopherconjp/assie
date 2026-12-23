@@ -3,19 +3,15 @@ package agent
 import (
 	"fmt"
 	"os"
-	"sync"
 	"time"
 )
 
 type noteFile struct {
-	path string
-	mu   sync.Mutex
+	sharedFile
 }
 
 func (n *noteFile) read() string {
-	n.mu.Lock()
-	b, err := os.ReadFile(n.path)
-	n.mu.Unlock()
+	b, err := n.current()
 	if err != nil {
 		return ""
 	}

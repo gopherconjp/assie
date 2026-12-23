@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"log/slog"
 	"os"
@@ -42,6 +41,7 @@ type Agent struct {
 	now  func() time.Time
 
 	notes          noteFile
+	routineFile    sharedFile
 	principlesPath string
 	jobs           chan func(context.Context)
 	convMu         sync.Mutex
@@ -66,7 +66,8 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		chat:           chat,
 		log:            log,
 		now:            time.Now,
-		notes:          noteFile{path: filepath.Join(cfg.StateDir, "notes.md")},
+		notes:          noteFile{sharedFile{path: filepath.Join(cfg.StateDir, "notes.md")}},
+		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		conv:           map[string][]Msg{},
@@ -121,7 +122,7 @@ func (a *Agent) LastSeen() string {
 	var last string
 	a.st.View(func(s store.State) {
 		for _, c := range s.Cursors {
-			if SnowflakeLess(last, c) {
+			if store.CompareMessageIDs(last, c) < 0 {
 				last = c
 			}
 		}
@@ -131,11 +132,7 @@ func (a *Agent) LastSeen() string {
 
 func (a *Agent) SetCursor(channelID, messageID string) error {
 	return a.st.Update(func(s *store.State) bool {
-		if !SnowflakeLess(s.Cursors[channelID], messageID) {
-			return false
-		}
-		s.Cursors[channelID] = messageID
-		return true
+		return s.Advance(channelID, messageID)
 	})
 }
 
@@ -144,10 +141,9 @@ func (a *Agent) Enqueue(evs ...store.Event) error {
 	return a.st.Update(func(s *store.State) bool {
 		changed := false
 		for _, ev := range evs {
-			if !SnowflakeLess(s.Cursors[ev.ChannelID], ev.ID) {
+			if !s.Advance(ev.ChannelID, ev.ID) {
 				continue
 			}
-			s.Cursors[ev.ChannelID] = ev.ID
 			changed = true
 			if strings.TrimSpace(ev.Content) != "" {
 				ev.EnqueuedAt = now
@@ -206,7 +202,10 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 }
 
 func (a *Agent) denyRules() []string {
-	rules := []string{"Edit(/" + filepath.ToSlash(filepath.Join(a.cfg.StateDir, store.FileName)) + "*)"}
+	var rules []string
+	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.notes.path, a.routineFile.path} {
+		rules = append(rules, "Edit(/"+filepath.ToSlash(path)+"*)")
+	}
 	if a.cfg.Path == "" {
 		return rules
 	}
@@ -219,12 +218,4 @@ func (a *Agent) agentTools(allowed []string) []string {
 		return allowed
 	}
 	return append(slices.Clone(allowed), "Bash("+a.self+" fetch *)")
-}
-
-func SnowflakeLess(a, b string) bool {
-	return compareSnowflakes(a, b) < 0
-}
-
-func compareSnowflakes(a, b string) int {
-	return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
 }

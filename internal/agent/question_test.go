@@ -609,7 +609,7 @@ func TestMessageStaysUntilTheWithdrawalIsSaved(t *testing.T) {
 func TestListWaitingQuestions(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	list := Query{Name: QueryQuestions}
-	if got := ask(t, a, list); got != wrapExternal([]waitingView{}) {
+	if got := ask(t, a, list); got != WrapExternal([]waitingView{}) {
 		t.Errorf("got=%s", got)
 	}
 	now := time.Now()
@@ -623,7 +623,7 @@ func TestListWaitingQuestions(t *testing.T) {
 			{ID: 6, AskedAt: now},
 		}
 	})
-	want := wrapExternal([]waitingView{{ID: 1, Question: "一", Options: []string{"はい", "いいえ"}, AskedAt: localTime(now)}, {ID: 2, Question: "二", AskedAt: localTime(now), Routine: "monitor"}})
+	want := WrapExternal([]waitingView{{ID: 1, Question: "一", Options: []string{"はい", "いいえ"}, AskedAt: localTime(now)}, {ID: 2, Question: "二", AskedAt: localTime(now), Routine: "monitor"}})
 	if got := ask(t, a, list); got != want {
 		t.Errorf("got=%s want=%s", got, want)
 	}

@@ -26,6 +26,13 @@ type Query struct {
 	Then      string         `json:"then,omitempty"`
 
 	QuestionIDs []int `json:"question_ids,omitempty"`
+
+	Version string         `json:"version,omitempty"`
+	Old     string         `json:"old,omitempty"`
+	New     string         `json:"new,omitempty"`
+	Number  int            `json:"number,omitempty"`
+	Current string         `json:"current,omitempty"`
+	Routine config.Routine `json:"routine,omitzero"`
 }
 
 const (
@@ -37,6 +44,13 @@ const (
 	QueryAsk       = "ask"
 	QueryQuestions = "questions"
 	QueryWithdraw  = "withdraw"
+
+	QueryNotes         = "notes"
+	QueryEditNotes     = "edit-notes"
+	QueryRoutineItems  = "routine-items"
+	QueryAddRoutine    = "add-routine"
+	QueryChangeRoutine = "change-routine"
+	QueryRemoveRoutine = "remove-routine"
 )
 
 func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
@@ -67,6 +81,8 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 		return a.waitingQuestions(t)
 	case QueryWithdraw:
 		return a.withdraw(ctx, t, q.QuestionIDs)
+	case QueryNotes, QueryEditNotes, QueryRoutineItems, QueryAddRoutine, QueryChangeRoutine, QueryRemoveRoutine:
+		return a.answerFile(t, q)
 	}
 	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 }

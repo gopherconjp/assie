@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
@@ -78,5 +80,46 @@ func TestPermissionMCPTellsWhichWorkAsks(t *testing.T) {
 		}
 	default:
 		t.Error("the owner was not asked")
+	}
+}
+
+func TestEditsReachTheDaemonAsWritten(t *testing.T) {
+	t.Setenv(config.StateDirEnv, shortDir(t))
+	t.Setenv("ASSIE_TURN", "k1")
+	ln := listen(t, config.ForClient().QuerySocket())
+	got := make(chan agent.Query, 1)
+	go func() {
+		_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q agent.Query) (string, error) {
+			got <- q
+			return "", nil
+		}, slog.New(slog.DiscardHandler))
+	}()
+	for _, c := range []struct {
+		args []string
+		want agent.Query
+	}{
+		{[]string{"notes"}, agent.Query{Name: agent.QueryNotes}},
+		{[]string{"notes", "--version", "v", "--old", "- a", "--new", ""}, agent.Query{Name: agent.QueryEditNotes, Version: "v", Old: "- a"}},
+		{[]string{"routines", "--file"}, agent.Query{Name: agent.QueryRoutineItems}},
+		{
+			[]string{"routines", "--version", "v", "--add", "--name", "朝", "--at", "09:00", "--days", "0,5", "--prompt", "- p\n- q"},
+			agent.Query{Name: agent.QueryAddRoutine, Version: "v", Routine: config.Routine{Name: "朝", At: "09:00", Days: []int{0, 5}, Prompt: "- p\n- q"}},
+		},
+		{
+			[]string{"routines", "--version", "v", "--change", "2", "--current", "朝", "--every", "90m"},
+			agent.Query{Name: agent.QueryChangeRoutine, Version: "v", Number: 2, Current: "朝", Routine: config.Routine{Every: 90 * time.Minute}},
+		},
+		{[]string{"routines", "--version", "v", "--remove", "#3", "--current", "朝"}, agent.Query{Name: agent.QueryRemoveRoutine, Version: "v", Number: 3, Current: "朝"}},
+	} {
+		root := newRoot()
+		root.SetOut(io.Discard)
+		root.SetArgs(c.args)
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%q: %v", c.args, err)
+		}
+		c.want.Turn = "k1"
+		if q := <-got; !reflect.DeepEqual(q, c.want) {
+			t.Errorf("%q: got %+v, want %+v", c.args, q, c.want)
+		}
 	}
 }

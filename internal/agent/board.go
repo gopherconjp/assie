@@ -12,7 +12,7 @@ func (a *Agent) openBoard(t *turn) (string, error) {
 	if t.readByOthers() {
 		return "", errors.New("チャンネルの会話ではボードを見られません（返事をほかの人も読むため）")
 	}
-	return wrapExternal(boardViews(a.openItems())), nil
+	return WrapExternal(boardViews(a.openItems())), nil
 }
 
 func (a *Agent) openItems() []store.Item {

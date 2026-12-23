@@ -32,7 +32,7 @@ func TestNotesFile(t *testing.T) {
 }
 
 func TestLongNotesKeepHeadAndTail(t *testing.T) {
-	n := noteFile{path: filepath.Join(t.TempDir(), "notes.md")}
+	n := noteFile{sharedFile{path: filepath.Join(t.TempDir(), "notes.md")}}
 	whole := strings.Repeat("頭", 4000) + strings.Repeat("尾", 8000)
 	writeFile(t, n.path, whole)
 	if n.read() != whole {

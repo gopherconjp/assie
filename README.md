@@ -73,7 +73,7 @@ go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest   # ま
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 ```
 
-v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動していました。今は引数なしだと使い方を出して終わるので、更新と一緒に plist の `ProgramArguments` に `<string>daemon</string>` を足し、`kickstart` の代わりに `launchctl bootout` と `launchctl bootstrap` で plist を読み込み直します。
+v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動していました。今は引数なしだと使い方をログに出して終わるので、更新と一緒に plist の `ProgramArguments` に `<string>daemon</string>` を足し、`kickstart` の代わりに `launchctl bootout` と `launchctl bootstrap` で plist を読み込み直します。
 
 ## コマンド
 

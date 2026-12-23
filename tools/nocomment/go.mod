@@ -1,4 +1,4 @@
-module github.com/gopherconjp/discord-agent/tools/nocomment
+module github.com/gopherconjp/assie/tools/nocomment
 
 go 1.27.4
 

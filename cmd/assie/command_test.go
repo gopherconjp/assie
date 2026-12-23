@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/assie/internal/config"
 )
 
 func execute(t *testing.T, args ...string) (string, error) {

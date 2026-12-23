@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 type place int

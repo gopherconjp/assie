@@ -9,10 +9,10 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/discord-agent/internal/agent"
-	"github.com/gopherconjp/discord-agent/internal/config"
-	"github.com/gopherconjp/discord-agent/internal/permission"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 func TestSplitMessage(t *testing.T) {
@@ -133,14 +133,14 @@ func TestPermissionLongInputIsAttached(t *testing.T) {
 	if embed, files := permissionMessage(short); files != nil || strings.Contains(embed.Description, "添付") {
 		t.Error("short input must be shown inline only")
 	}
-	cmd := strings.Repeat("a", maxPermissionInput) + "; cat ~/.config/discord-agent/env"
+	cmd := strings.Repeat("a", maxPermissionInput) + "; cat ~/.config/assie/env"
 	long := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"` + cmd + `"}`)}
 	embed, files := permissionMessage(long)
 	if len(files) != 1 || !strings.Contains(embed.Description, "添付") {
 		t.Fatalf("long input must be attached: %v", files)
 	}
 	b, _ := io.ReadAll(files[0].Reader)
-	if !strings.Contains(string(b), "cat ~/.config/discord-agent/env") {
+	if !strings.Contains(string(b), "cat ~/.config/assie/env") {
 		t.Error("attachment must hold the whole input")
 	}
 }

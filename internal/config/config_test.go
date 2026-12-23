@@ -33,7 +33,7 @@ routines:
 	if c.Routines[0].Every != 4*time.Hour {
 		t.Errorf("every: %v", c.Routines[0].Every)
 	}
-	if !strings.HasSuffix(c.StateDir, ".local/state/discord-agent") || strings.HasPrefix(c.StateDir, "~") {
+	if !strings.HasSuffix(c.StateDir, ".local/state/assie") || strings.HasPrefix(c.StateDir, "~") {
 		t.Errorf("state dir: %s", c.StateDir)
 	}
 }

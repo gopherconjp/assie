@@ -20,7 +20,7 @@ func TestApplyDefaultsFillsEmpty(t *testing.T) {
 		},
 		Reflect:  Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute},
 		Board:    Board{ExpireAfter: 72 * time.Hour},
-		StateDir: "/home/x/.local/state/discord-agent",
+		StateDir: "/home/x/.local/state/assie",
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %+v\nwant %+v", c, want)

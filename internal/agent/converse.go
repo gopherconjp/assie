@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 type Msg struct {

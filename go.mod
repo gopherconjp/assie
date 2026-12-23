@@ -1,4 +1,4 @@
-module github.com/gopherconjp/discord-agent
+module github.com/gopherconjp/assie
 
 go 1.27.4
 

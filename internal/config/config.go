@@ -6,12 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/gopherconjp/assie/internal/schedule"
 )
 
 type Config struct {
@@ -178,10 +178,11 @@ func (c *Config) validate() error {
 	return errors.Join(errs...)
 }
 
-func (r Routine) Validate() error {
+func (r Routine) Schedule() (schedule.Spec, error) {
 	if r.broken != "" {
-		return fmt.Errorf("routine %q: %s", r.Name, r.broken)
+		return schedule.Spec{}, fmt.Errorf("routine %q: %s", r.Name, r.broken)
 	}
+	spec := schedule.Spec{Every: r.Every}
 	var errs []error
 	if r.Name == "" || r.Prompt == "" {
 		errs = append(errs, fmt.Errorf("routine %q: name and prompt are required", r.Name))
@@ -193,9 +194,11 @@ func (r Routine) Validate() error {
 		errs = append(errs, fmt.Errorf("routine %q: every must be at least 5m", r.Name))
 	}
 	if r.At != "" {
-		if _, err := time.Parse("15:04", r.At); err != nil {
+		at, err := time.Parse("15:04", r.At)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("routine %q: at must be HH:MM", r.Name))
 		}
+		spec.Hour, spec.Minute = at.Hour(), at.Minute()
 	}
 	if len(r.Days) > 0 && r.At == "" {
 		errs = append(errs, fmt.Errorf("routine %q: days needs at", r.Name))
@@ -204,24 +207,9 @@ func (r Routine) Validate() error {
 		if d < 0 || d > 6 {
 			errs = append(errs, fmt.Errorf("routine %q: days must be 0 (Sunday) to 6 (Saturday), got %d", r.Name, d))
 		}
+		spec.Days = append(spec.Days, time.Weekday(d))
 	}
-	return errors.Join(errs...)
-}
-
-func (r Routine) Key() string {
-	if r.Every > 0 {
-		return fmt.Sprintf("every=%s %s", r.Every, r.Name)
-	}
-	at, _ := time.Parse("15:04", r.At)
-	spec := "at=" + at.Format("15:04")
-	if days := slices.Compact(slices.Sorted(slices.Values(r.Days))); len(days) > 0 && len(days) < 7 {
-		parts := make([]string, len(days))
-		for i, d := range days {
-			parts[i] = strconv.Itoa(d)
-		}
-		spec += ",days=" + strings.Join(parts, ".")
-	}
-	return spec + " " + r.Name
+	return spec, errors.Join(errs...)
 }
 
 func (p Paths) RoutinesPath() string {

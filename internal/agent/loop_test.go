@@ -873,6 +873,45 @@ func TestRoutinesAreToldApartByNameAndSchedule(t *testing.T) {
 	})
 }
 
+func TestRoutineKeysMatchSavedState(t *testing.T) {
+	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
+	cases := []struct {
+		r    config.Routine
+		want string
+	}{
+		{config.Routine{Name: "at=09:00 a", Every: 4 * time.Hour}, "every=4h0m0s at=09:00 a"},
+		{config.Routine{Name: "確認", At: "9:05"}, "at=09:05 確認"},
+		{config.Routine{Name: "確認", At: "23:59", Days: []int{5, 1, 0, 1}}, "at=23:59,days=0.1.5 確認"},
+	}
+	for _, c := range cases {
+		c.r.Prompt = "p"
+		a.cfg.Routines = []config.Routine{c.r}
+		rs, skipped := a.routines()
+		if len(rs) != 1 || len(skipped) != 0 {
+			t.Errorf("%+v: routines=%+v skipped=%v", c.r, rs, skipped)
+			continue
+		}
+		if got := rs[0].Key(); got != c.want {
+			t.Errorf("%+v: key=%q want %q", c.r, got, c.want)
+		}
+	}
+}
+
+func TestSkippedReasonListsEveryMistake(t *testing.T) {
+	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
+	a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, At: "later", Days: []int{7, -1}}}
+	want := `config.yaml: routine "a": name and prompt are required
+routine "a": set exactly one of every or at
+routine "a": every must be at least 5m
+routine "a": at must be HH:MM
+routine "a": days must be 0 (Sunday) to 6 (Saturday), got 7
+routine "a": days must be 0 (Sunday) to 6 (Saturday), got -1`
+	rs, skipped := a.routines()
+	if len(rs) != 0 || len(skipped) != 1 || skipped[0].Error() != want {
+		t.Errorf("routines=%+v skipped=%v\nwant %s", rs, skipped, want)
+	}
+}
+
 func TestSkippedRoutinesAreToldOnce(t *testing.T) {
 	llm := replies(claude.Result{Text: noReport}, nil)
 	a, st, chat := newAgent(t, llm)

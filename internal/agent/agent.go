@@ -268,6 +268,9 @@ func (a *Agent) Run(ctx context.Context) {
 }
 
 func (a *Agent) sweep(ctx context.Context) {
+	if err := a.st.Flush(); err != nil {
+		a.log.Error("save state", "err", err)
+	}
 	a.expireOpen()
 	a.expireQuestions()
 	a.SyncQuestions(ctx)
@@ -289,7 +292,6 @@ func (a *Agent) expireOpen() {
 	})
 	if err != nil {
 		a.log.Error("expire items", "err", err)
-		return
 	}
 	for _, it := range expired {
 		if err := a.AppendNote(fmt.Sprintf("%s「%s」→ 反応なし", it.Kind, it.Title)); err != nil {
@@ -355,7 +357,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	now := a.now()
 	a.st.View(func(s store.State) {
 		batch, _ = a.nextBatch(s.Inbox, now)
-		bad = slices.Clone(s.Skipped)
+		bad = s.Skipped
 		for _, ev := range s.Inbox {
 			if ev.Attempts > 0 {
 				bad = append(bad, ev.ID)
@@ -506,9 +508,9 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 		o.Detail = clip.Fit(o.Detail, store.MaxDetail)
 		o.Action = clip.Fit(o.Action, store.MaxAction)
 		switch o.Op {
-		case "add":
+		case opAdd:
 			a.addItem(o)
-		case "update":
+		case opUpdate:
 			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Closed() || it.Status == store.StatusRunning {
 					return false
@@ -522,7 +524,7 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 				it.Links = mergeLinks(it.Links, o.Links)
 				return true
 			})
-		case "close":
+		case opClose:
 			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Status != store.StatusOpen {
 					return false
@@ -531,6 +533,8 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 				it.Result = "自動で閉じた: " + o.Reason
 				return true
 			})
+		default:
+			a.log.Warn("unknown op", "op", o.Op, "item", o.ItemID)
 		}
 	}
 }
@@ -544,8 +548,8 @@ func actionOf(kind store.Kind, action, title string) string {
 }
 
 func (a *Agent) addItem(o op) {
-	kind := store.Kind(o.Kind)
-	if kind != store.KindTask && kind != store.KindDecide && kind != store.KindInfo {
+	kind := o.Kind
+	if !slices.Contains(itemKinds, kind) {
 		kind = store.KindInfo
 	}
 	o.Action = actionOf(kind, o.Action, o.Title)
@@ -625,7 +629,6 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 	it, changed, err := a.updateItem(id, fn)
 	if err != nil {
 		a.log.Error("update item", "id", id, "err", err)
-		return store.Item{}, false
 	}
 	if changed {
 		a.syncItems(ctx)
@@ -861,12 +864,11 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	for _, r := range rs {
 		var last time.Time
 		a.st.View(func(s store.State) { last = s.RoutineLast[r.Key()] })
-		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
+		if !schedule.Due(r.spec, last, now) {
 			continue
 		}
 		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
-			continue
 		}
 		a.runRoutine(ctx, r.Routine)
 	}
@@ -878,7 +880,7 @@ func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
 		reasons[i] = err.Error()
 	}
 	var known []string
-	a.st.View(func(s store.State) { known = slices.Clone(s.RoutineSkip) })
+	a.st.View(func(s store.State) { known = s.RoutineSkip })
 	if slices.Equal(reasons, known) {
 		return
 	}
@@ -906,7 +908,12 @@ const skippedNotice = "書き方に誤りがあって動かしていないルー
 
 type registered struct {
 	config.Routine
+	spec   schedule.Spec
 	source string
+}
+
+func (r registered) Key() string {
+	return r.spec.Key() + " " + r.Name
 }
 
 func (a *Agent) routines() ([]registered, []error) {
@@ -914,15 +921,17 @@ func (a *Agent) routines() ([]registered, []error) {
 	var skipped []error
 	add := func(list []config.Routine, source string) {
 		for _, r := range list {
-			if err := r.Validate(); err != nil {
+			spec, err := r.Schedule()
+			if err != nil {
 				skipped = append(skipped, fmt.Errorf("%s: %w", source, err))
 				continue
 			}
-			if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == r.Key() }) {
+			added := registered{Routine: r, spec: spec, source: source}
+			if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == added.Key() }) {
 				skipped = append(skipped, fmt.Errorf("%s: routine %q: duplicate name and schedule", source, r.Name))
 				continue
 			}
-			rs = append(rs, registered{Routine: r, source: source})
+			rs = append(rs, added)
 		}
 	}
 	add(a.cfg.Routines, "config.yaml")

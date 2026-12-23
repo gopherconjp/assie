@@ -24,6 +24,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/discordbot"
 	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 const fakeDiscordEnv = "ASSIE_TEST_DISCORD"
@@ -304,6 +305,33 @@ func TestDaemonStopsWithIdleConnections(t *testing.T) {
 		defer func() { _ = conn.Close() }()
 	}
 	d.stop(t, syscall.SIGTERM)
+}
+
+func TestDaemonSavesUnsavedStateBeforeItStops(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	path := filepath.Join(e.state, store.FileName)
+	blocker := path + ".tmp"
+	if err := os.MkdirAll(blocker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"items":[{"id":1,"status":"running","message_id":"100"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := e.startReady(t, newFakeDiscord(t))
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	d.stop(t, syscall.SIGTERM)
+	st, err := store.Open(e.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.View(func(s store.State) {
+		if got := s.Item(1).Status; got != store.StatusFailed {
+			t.Errorf("status=%s", got)
+		}
+	})
 }
 
 var allowButton = regexp.MustCompile(`"custom_id":"(perm:[^"]*:allow)"`)

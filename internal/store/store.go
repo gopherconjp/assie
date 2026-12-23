@@ -114,6 +114,7 @@ func (q Question) finished() bool {
 type Outage struct {
 	Since     time.Time `json:"since"`
 	Last      time.Time `json:"last"`
+	Failures  int       `json:"failures"`
 	Reflector bool      `json:"reflector,omitempty"`
 	Notified  bool      `json:"notified,omitempty"`
 	Until     time.Time `json:"until,omitzero"`

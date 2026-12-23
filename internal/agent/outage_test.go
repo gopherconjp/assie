@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -113,19 +114,23 @@ func TestOutageNoticeNeedsUnbrokenFailures(t *testing.T) {
 		name      string
 		since     time.Duration
 		last      time.Duration
+		failures  int
 		want      int
 		wantSince time.Duration
 	}{
-		{name: "long", since: 30 * time.Minute, last: 5 * time.Minute, want: 1, wantSince: 30 * time.Minute},
-		{name: "short", since: 30*time.Minute - time.Second, last: 5 * time.Minute, want: 0, wantSince: 30*time.Minute - time.Second},
-		{name: "slow retries", since: 45 * time.Minute, last: 50 * time.Minute, want: 1, wantSince: 45 * time.Minute},
-		{name: "asleep since the last failure", since: 8 * time.Hour, last: 50*time.Minute + time.Second, want: 0},
+		{name: "long", since: 30 * time.Minute, last: 5 * time.Minute, failures: 2, want: 1, wantSince: 30 * time.Minute},
+		{name: "short", since: 30*time.Minute - time.Second, last: 5 * time.Minute, failures: 9, want: 0, wantSince: 30*time.Minute - time.Second},
+		{name: "slow retries", since: 45 * time.Minute, last: 50 * time.Minute, failures: 2, want: 1, wantSince: 45 * time.Minute},
+		{name: "asleep since the last failure", since: 8 * time.Hour, last: 50*time.Minute + time.Second, failures: 9, want: 0},
+		{name: "one failure on each side of a nap", since: 45 * time.Minute, last: 45 * time.Minute, failures: 1, want: 0, wantSince: 45 * time.Minute},
 	}
 	for _, c := range cases {
 		now := time.Now().Round(0)
 		a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
 		a.now = func() time.Time { return now }
-		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: now.Add(-c.since), Last: now.Add(-c.last)} })
+		update(t, st, func(s *store.State) {
+			s.Outage = &store.Outage{Since: now.Add(-c.since), Last: now.Add(-c.last), Failures: c.failures}
+		})
 		enqueue(t, a, event("1", "x"))
 		if err := a.Reflect(t.Context()); err == nil {
 			t.Fatal("reflect passed")
@@ -161,7 +166,7 @@ func TestReflectorOutageEndsOnlyWhenReflectorPasses(t *testing.T) {
 	if err := a.Reflect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if o := outageOf(st); len(sent(chat)) != 0 || o == nil || !o.Until.IsZero() {
+	if o := outageOf(st); len(sent(chat)) != 0 || o == nil || !o.Until.IsZero() || len(inbox(st)) != 0 {
 		t.Fatalf("chatter ended the outage: sent=%q outage=%+v", sent(chat), o)
 	}
 	enqueue(t, a, event("2", "依頼"))
@@ -174,6 +179,71 @@ func TestReflectorOutageEndsOnlyWhenReflectorPasses(t *testing.T) {
 	}
 	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "再開しました") || outageOf(st) != nil {
 		t.Errorf("sent=%q outage=%+v", got, outageOf(st))
+	}
+}
+
+func TestReflectorOutageEndsWhenProbePassesAfterChatter(t *testing.T) {
+	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		if req.Model == "sonnet" {
+			return structured(t, reflectorOutput{}), nil
+		}
+		return structured(t, readerOutput{}), nil
+	}}
+	a, st, chat := newAgent(t, llm)
+	update(t, st, func(s *store.State) {
+		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Reflector: true, Notified: true}
+	})
+	for _, id := range []string{"1", "2"} {
+		enqueue(t, a, event(id, "雑談"))
+		if err := a.Reflect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := sent(chat); len(got) != 1 || outageOf(st) != nil {
+		t.Errorf("sent=%q outage=%+v", got, outageOf(st))
+	}
+	if n := len(llm.RunCalls()); n != 3 {
+		t.Errorf("probed again after the outage ended: %d calls", n)
+	}
+}
+
+func TestOutageIsNoticedOnceWhenStateCannotBeSaved(t *testing.T) {
+	a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
+	update(t, st, func(s *store.State) {
+		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Failures: 9}
+	})
+	enqueue(t, a, event("1", "x"))
+	if err := os.Mkdir(filepath.Join(a.cfg.StateDir, "state.json.tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := a.Reflect(t.Context()); err == nil {
+			t.Fatal("reflect passed")
+		}
+	}
+	if got := sent(chat); len(got) != 1 {
+		t.Errorf("sent=%q", got)
+	}
+}
+
+func TestOutageHintForRealStartFailures(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain")
+	writeFile(t, plain, "x")
+	cases := []struct {
+		bin, dir string
+		want     bool
+	}{
+		{bin: "no-such-claude", dir: dir, want: true},
+		{bin: filepath.Join(dir, "gone"), dir: dir, want: true},
+		{bin: plain, dir: dir, want: true},
+		{bin: "/bin/sh", dir: filepath.Join(dir, "gone"), want: false},
+	}
+	for _, c := range cases {
+		_, err := claude.CLI{Bin: c.bin}.Run(t.Context(), claude.Request{Dir: c.dir})
+		if got := outageHint(err); err == nil || strings.Contains(got, "claude.bin") != c.want {
+			t.Errorf("%s: err=%v hint=%q", c.bin, err, got)
+		}
 	}
 }
 
@@ -194,7 +264,7 @@ func TestReaderOutageEndsWhenChatterPasses(t *testing.T) {
 func TestOutageNoticeIsNotRepeatedAfterRestart(t *testing.T) {
 	since := time.Now().Add(-time.Hour)
 	a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
-	update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: since, Last: time.Now()} })
+	update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: since, Last: time.Now(), Failures: 9} })
 	enqueue(t, a, event("1", "x"))
 	if err := a.Reflect(t.Context()); err == nil {
 		t.Fatal("reflect passed")
@@ -316,7 +386,9 @@ func TestOutageHintOnlyForKnownCauses(t *testing.T) {
 	}{
 		{err: errors.New("reader: claude: success: Invalid API key · Please run /login"), want: "/login"},
 		{err: errors.New("reader: claude: exit status 1: Not logged in. Run claude auth login to authenticate"), want: "/login"},
-		{err: fmt.Errorf("reader: claude: %w: ", &exec.Error{Name: "claude", Err: exec.ErrNotFound}), want: "claude.bin"},
+		{err: errors.New("reader: claude: success: Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token"), want: "/login"},
+		{err: errors.New("reader: claude: success: Failed to authenticate: OAuth session expired and could not be refreshed"), want: "/login"},
+		{err: errors.New("reader: claude: success: Failed to authenticate. API Error: 403 forbidden")},
 		{err: errors.New("reader: claude: exit status 1: see docs.example/login for details")},
 		{err: fmt.Errorf("reader: %w", context.DeadlineExceeded)},
 		{err: errors.New("reader: decode: unexpected end of JSON input")},

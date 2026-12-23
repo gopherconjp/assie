@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,6 +88,7 @@ func Args(req Request) []string {
 type output struct {
 	Result           string          `json:"result"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
+	Errors           []string        `json:"errors"`
 	SessionID        string          `json:"session_id"`
 	IsError          bool            `json:"is_error"`
 	Subtype          string          `json:"subtype"`
@@ -126,8 +128,12 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
 	res, parseErr := Parse(stdout.Bytes())
-	if runErr != nil && errors.Is(parseErr, errUnparsed) {
-		return Result{}, fmt.Errorf("claude: %w: %s", runErr, truncate(stderr.String(), 500))
+	if runErr != nil && parseErr != nil {
+		exit := fmt.Errorf("claude: %w: %s", runErr, truncate(stderr.String(), 500))
+		if errors.Is(parseErr, errUnparsed) {
+			return Result{}, exit
+		}
+		return Result{}, fmt.Errorf("%w（%w）", parseErr, exit)
 	}
 	if parseErr != nil {
 		return Result{}, parseErr
@@ -147,7 +153,7 @@ func Parse(b []byte) (Result, error) {
 		res.Structured = o.StructuredOutput
 	}
 	if o.IsError {
-		return res, errors.New("claude: " + o.Subtype + ": " + truncate(o.Result, 500))
+		return res, errors.New("claude: " + o.Subtype + ": " + truncate(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500))
 	}
 	return res, nil
 }

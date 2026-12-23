@@ -4,15 +4,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-const outageNotifyAfter = 30 * time.Minute
+const (
+	outageNotifyAfter = 30 * time.Minute
+	outageMinFailures = 3
+)
+
+var loginErrors = []string{
+	"Please run /login",
+	"claude auth login",
+	"Failed to authenticate. API Error: 401",
+	"Failed to authenticate: OAuth session expired",
+}
 
 var secretLike = regexp.MustCompile(`[A-Za-z0-9_\-.=+/~:%@]{32,}|[A-Za-z0-9_\-.=+/~:%@]+…`)
 
@@ -20,13 +32,20 @@ func (a *Agent) outageGap() time.Duration {
 	return 2 * (a.cfg.Reflect.MaxWait + 2*stageTimeout)
 }
 
+func notRunnable(err error) bool {
+	if errors.Is(err, exec.ErrNotFound) {
+		return true
+	}
+	start, ok := errors.AsType[*fs.PathError](err)
+	return ok && start.Op == "fork/exec" && (errors.Is(start, fs.ErrNotExist) || errors.Is(start, fs.ErrPermission))
+}
+
 func outageHint(err error) string {
 	text := err.Error()
-	var notRunnable *exec.Error
 	switch {
-	case strings.Contains(text, "Please run /login"), strings.Contains(text, "claude auth login"):
+	case slices.ContainsFunc(loginErrors, func(s string) bool { return strings.Contains(text, s) }):
 		return "Bot を動かしているマシンで `claude` を開き、`/login` でログインし直す。"
-	case errors.As(err, &notRunnable):
+	case notRunnable(err):
 		return "設定の `claude.bin` と、Bot から見える PATH を確かめる。"
 	}
 	return ""
@@ -49,6 +68,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 			s.Outage = &store.Outage{Since: now}
 		}
 		s.Outage.Last = now
+		s.Outage.Failures++
 		s.Outage.Reflector = s.Outage.Reflector || reflector
 		s.Outage.Until = time.Time{}
 		o = *s.Outage
@@ -56,9 +76,8 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	})
 	if err != nil {
 		a.log.Error("record outage", "err", err)
-		return
 	}
-	if o.Notified || now.Sub(o.Since) < outageNotifyAfter {
+	if o.Notified || o.Failures < outageMinFailures || now.Sub(o.Since) < outageNotifyAfter {
 		return
 	}
 	if err := a.chat.Send(ctx, "", "", outageNotice(o.Since, cause)); err != nil {
@@ -70,11 +89,17 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	}
 }
 
-func (a *Agent) outageOver(ctx context.Context, reflected bool) {
+func (a *Agent) reflectorDown() bool {
+	down := false
+	a.st.View(func(s store.State) { down = s.Outage != nil && s.Outage.Until.IsZero() && s.Outage.Reflector })
+	return down
+}
+
+func (a *Agent) outageOver(ctx context.Context) {
 	now := a.now().Round(0)
 	err := a.st.Update(func(s *store.State) error {
 		switch {
-		case s.Outage == nil || !s.Outage.Until.IsZero() || (s.Outage.Reflector && !reflected):
+		case s.Outage == nil || !s.Outage.Until.IsZero():
 			return store.ErrNoChange
 		case s.Outage.Notified:
 			s.Outage.Until = now

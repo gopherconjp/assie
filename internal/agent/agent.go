@@ -411,6 +411,10 @@ func (a *Agent) Reflect(ctx context.Context) error {
 			return err
 		})
 	}
+	tryReflector := func(ctx context.Context) error {
+		_, err := a.reflect(ctx, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
+		return err
+	}
 	var sums []summarized
 	for _, ev := range batch {
 		if r, ok := read[ev.ID]; ok && r.Relevant {
@@ -420,23 +424,23 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if len(sums) > 0 {
 		ops, err := a.reflect(ctx, notes, recent, sums)
 		if err != nil {
-			return a.failed(ctx, err, batch, true, func(ctx context.Context) error {
-				_, err := a.reflect(ctx, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
-				return err
-			})
+			return a.failed(ctx, err, batch, true, tryReflector)
 		}
 		a.apply(ctx, ops)
 		a.syncItems(ctx)
 	}
 	a.limit, a.freshFails = min(a.limit*2, maxBatch), 0
-	a.outageOver(ctx, len(sums) > 0)
-	return a.resolve(batch, func(s *store.State) {
+	err = a.resolve(batch, func(s *store.State) {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.Attempts > 0 && len(sums) > 0 {
 				e.OthersPassed = true
 			}
 		}
 	})
+	if len(sums) > 0 || !a.reflectorDown() || tryReflector(ctx) == nil {
+		a.outageOver(ctx)
+	}
+	return err
 }
 
 func (a *Agent) readInContext(ctx context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]readEvent, error) {

@@ -204,7 +204,7 @@ func (a *Agent) waitingQuestions(t *turn) (string, error) {
 			}
 		}
 	})
-	return wrapExternal(waiting), nil
+	return WrapExternal(waiting), nil
 }
 
 func sameLabel(a, b store.Option) bool {
@@ -340,7 +340,7 @@ func askedContext(q store.Question) string {
 	if q.Routine != "" {
 		b.WriteString("尋ねたのはルーティン（routine）で、この会話とは別に動いた。前提が今も変わっていないかを、進める前に現物で確かめる。\n")
 	}
-	b.WriteString(wrapExternal(viewAsked(q)))
+	b.WriteString(WrapExternal(viewAsked(q)))
 	if q.Then != "" {
 		b.WriteString("\n" + thenLabel + ": " + toJSON(q.Then))
 	}

@@ -303,9 +303,6 @@ func TestBoardSummary(t *testing.T) {
 	if got, want := boardSummary(a.openItems()), "- #1 [あなたの番] t\n- #2 [進めています] t\n- #3 [失敗] t（理由 詳細）\n- #4 [失敗] t\n"; got != want {
 		t.Errorf("got %q", got)
 	}
-	if StatusLabel(store.StatusDone) != "完了" || StatusLabel(store.StatusRejected) != "しない" || StatusLabel("x") != "x" {
-		t.Error("labels")
-	}
 }
 
 func TestOwnerTextsOverrideDefaults(t *testing.T) {

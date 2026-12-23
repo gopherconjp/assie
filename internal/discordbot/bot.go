@@ -150,7 +150,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 		}
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
-	if !agent.SnowflakeLess(after, latest) {
+	if store.CompareMessageIDs(after, latest) >= 0 {
 		return nil
 	}
 	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "", discordgo.WithContext(b.ingestCtx))
@@ -159,7 +159,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	}
 	var evs []store.Event
 	for _, m := range slices.Backward(msgs) {
-		if !agent.SnowflakeLess(after, m.ID) {
+		if store.CompareMessageIDs(after, m.ID) >= 0 {
 			continue
 		}
 		if ev, ok := b.event(m, ch, parent); ok {

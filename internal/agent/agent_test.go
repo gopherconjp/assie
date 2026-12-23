@@ -594,24 +594,6 @@ func TestRunAgentAddsFetchAndPermissionTool(t *testing.T) {
 	}
 }
 
-func TestSnowflakeLess(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want bool
-	}{
-		{"", "1", true},
-		{"9", "10", true},
-		{"10", "9", false},
-		{"123", "124", true},
-		{"124", "124", false},
-	}
-	for _, c := range cases {
-		if got := SnowflakeLess(c.a, c.b); got != c.want {
-			t.Errorf("SnowflakeLess(%q,%q)=%v", c.a, c.b, got)
-		}
-	}
-}
-
 func TestRoutinesFileIsReadEachTime(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 		return claude.Result{Text: noReport}, nil

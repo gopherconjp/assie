@@ -15,6 +15,7 @@ type Msg struct {
 	ChannelID string
 	ID        string
 	Text      string
+	Files     []string
 	ReplyTo   *store.Event
 	Recent    []store.Event
 
@@ -171,6 +172,15 @@ func (a *Agent) rotate(ctx context.Context, where, session string) {
 	a.log.Info("rotated conversation", "where", where, "context_used", fmt.Sprintf("%.2f", res.ContextUsed))
 }
 
+func (m Msg) request() string {
+	var b strings.Builder
+	b.WriteString(m.Text)
+	for _, name := range m.Files {
+		fmt.Fprintf(&b, "\n[添付: %s]", name)
+	}
+	return strings.TrimSpace(b.String())
+}
+
 func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	var b strings.Builder
 	if handoff != "" {
@@ -193,15 +203,15 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 		section(&b, "オーナーが返信した先の発言", wrapExternal(eventViews(replied)))
 	}
 	if b.Len() == 0 && len(msgs) == 1 {
-		return last.Text
+		return last.request()
 	}
 	if len(msgs) == 1 {
-		section(&b, "オーナーからの依頼", last.Text)
+		section(&b, "オーナーからの依頼", last.request())
 		return b.String()
 	}
 	var req strings.Builder
 	for i, m := range msgs {
-		fmt.Fprintf(&req, "(%d) %s\n", i+1, m.Text)
+		fmt.Fprintf(&req, "(%d) %s\n", i+1, m.request())
 	}
 	section(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
 	return b.String()

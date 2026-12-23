@@ -28,6 +28,8 @@ set -euo pipefail
 out=bin/mutation
 rm -rf "$out"
 mkdir -p "$out"
+echo '{}' > "$out/report.json"
+echo '[]' > "$out/survivors.json"
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
 rm -f mutation-report.json
 gomu run . --base-sha "$base" --fail-on-gate=false --output json
@@ -35,8 +37,10 @@ if [ -f mutation-report.json ]; then
   mv mutation-report.json "$out/report.json"
   gomu survivors --format json > "$out/survivors.json"
 fi
-git diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$base" HEAD -- '*.go' |
-  go run ./tools/mutationcomment -report "$out/report.json" -survivors "$out/survivors.json" -blob "${MUTATION_BLOB_URL:-}" > "$out/comment.md"
+changed=$(git diff -U0 "$base" HEAD -- '*.go' |
+  awk '/^\+\+\+ b\// { f = substr($2, 3) } /^@@/ { n = split(substr($3, 2), a, ",") < 2 ? 1 : a[2]; for (i = 0; i < n; i++) print f ":" a[1] + i }')
+jq -rn -f tools/mutation-comment.jq --arg root "$PWD" --arg blob "${MUTATION_BLOB_URL:-}" --arg changed "$changed" \
+  --slurpfile report "$out/report.json" --slurpfile survivors "$out/survivors.json" > "$out/comment.md"
 '''
 
 [tasks.e2e]

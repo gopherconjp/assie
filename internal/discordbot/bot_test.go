@@ -639,7 +639,9 @@ func TestItemButtons(t *testing.T) {
 		for _, id := range []string{"unknown", "item:1:ack:x", "a:1:ack"} {
 			interact(b, press("owner", id))
 		}
-		interact(b, submitReason("unknown"))
+		for _, id := range []string{"unknown", "perm:k:allow", "ask:1:0"} {
+			interact(b, submitReason(id))
+		}
 		if calls := api.take(); len(calls) != 0 {
 			t.Errorf("calls=%q", calls)
 		}
@@ -937,12 +939,12 @@ func TestAskPermission(t *testing.T) {
 				asked := only(t, api, post, "道具を使う許可: Bash", `"allowed_mentions":{"parse":[]`)
 				_, rest, _ := strings.Cut(asked.body, `"custom_id":"`)
 				id, _, _ := strings.Cut(rest, `"`)
-				key, _, ok := parsePermissionID(id)
+				perm, ok := parseCustomID(id).(permissionID)
 				if !ok {
 					t.Fatalf("no permission button: %s", asked.body)
 				}
 				if c.press != "" {
-					b.onInteraction(nil, press("owner", "perm:"+key+":"+c.press))
+					b.onInteraction(nil, press("owner", "perm:"+perm.key+":"+c.press))
 				}
 				if d := <-got; d != c.want {
 					t.Errorf("decision=%+v", d)
@@ -954,7 +956,7 @@ func TestAskPermission(t *testing.T) {
 				if c.press != "" && !called(calls, respond, `"type":6`) {
 					t.Errorf("the press must be answered: %q", calls)
 				}
-				b.onInteraction(nil, press("owner", "perm:"+key+":allow"))
+				b.onInteraction(nil, press("owner", "perm:"+perm.key+":allow"))
 				only(t, api, respond, `"type":4`, "もう終わっています")
 			})
 		})

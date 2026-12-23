@@ -1,0 +1,100 @@
+package discordbot
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/gopherconjp/assie/internal/agent"
+)
+
+const (
+	itemPrefix       = "item"
+	permissionPrefix = "perm"
+	questionPrefix   = "ask"
+
+	permissionAllow = "allow"
+	permissionDeny  = "deny"
+)
+
+func joinCustomID(prefix, target, choice string) string {
+	return prefix + ":" + target + ":" + choice
+}
+
+func parseCustomID(s string) fmt.Stringer {
+	parts := strings.Split(s, ":")
+	if len(parts) != 3 {
+		return nil
+	}
+	switch parts[0] {
+	case itemPrefix:
+		return parseItemID(parts[1], parts[2])
+	case permissionPrefix:
+		return parsePermissionID(parts[1], parts[2])
+	case questionPrefix:
+		return parseQuestionID(parts[1], parts[2])
+	}
+	return nil
+}
+
+type itemID struct {
+	id  int
+	act agent.Action
+}
+
+func (c itemID) String() string {
+	return joinCustomID(itemPrefix, strconv.Itoa(c.id), string(c.act))
+}
+
+func parseItemID(target, choice string) fmt.Stringer {
+	id, err := strconv.Atoi(target)
+	if err != nil {
+		return nil
+	}
+	act := agent.Action(choice)
+	switch act {
+	case agent.ActionApprove, agent.ActionReject, agent.ActionAck, agent.ActionDismiss:
+		return itemID{id, act}
+	}
+	return nil
+}
+
+type permissionID struct {
+	key   string
+	allow bool
+}
+
+func (c permissionID) String() string {
+	if c.allow {
+		return joinCustomID(permissionPrefix, c.key, permissionAllow)
+	}
+	return joinCustomID(permissionPrefix, c.key, permissionDeny)
+}
+
+func parsePermissionID(target, choice string) fmt.Stringer {
+	switch choice {
+	case permissionAllow, permissionDeny:
+		return permissionID{target, choice == permissionAllow}
+	}
+	return nil
+}
+
+type questionID struct {
+	id, choice int
+}
+
+func (c questionID) String() string {
+	return joinCustomID(questionPrefix, strconv.Itoa(c.id), strconv.Itoa(c.choice))
+}
+
+func parseQuestionID(target, choice string) fmt.Stringer {
+	id, err := strconv.Atoi(target)
+	if err != nil {
+		return nil
+	}
+	n, err := strconv.Atoi(choice)
+	if err != nil {
+		return nil
+	}
+	return questionID{id, n}
+}

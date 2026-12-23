@@ -1,8 +1,6 @@
 package discordbot
 
 import (
-	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -21,40 +19,35 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 	}
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
-		if key, allow, ok := parsePermissionID(i.MessageComponentData().CustomID); ok {
-			if !b.permissions.answer(key, allow) {
+		switch c := parseCustomID(i.MessageComponentData().CustomID).(type) {
+		case permissionID:
+			if !b.permissions.answer(c.key, c.allow) {
 				b.respondEphemeral(i, "この確認はもう終わっています。")
 				return
 			}
 			b.deferUpdate(i)
-			return
+		case questionID:
+			b.answerQuestion(i, c.id, c.choice)
+		case itemID:
+			if b.agent.Superseded(c.id, i.Message.ID) {
+				b.respondEphemeral(i, "この項目は出し直しました。下にある新しいメッセージのボタンを押してください。")
+				return
+			}
+			if c.act == agent.ActionReject {
+				b.askReason(i, c.id)
+				return
+			}
+			b.deferUpdate(i)
+			go b.decide(c.id, c.act, "")
 		}
-		if id, choice, ok := parseQuestionID(i.MessageComponentData().CustomID); ok {
-			b.answerQuestion(i, id, choice)
-			return
-		}
-		id, act, ok := parseCustomID(i.MessageComponentData().CustomID)
-		if !ok {
-			return
-		}
-		if b.agent.Superseded(id, i.Message.ID) {
-			b.respondEphemeral(i, "この項目は出し直しました。下にある新しいメッセージのボタンを押してください。")
-			return
-		}
-		if act == agent.ActionReject {
-			b.askReason(i, id)
-			return
-		}
-		b.deferUpdate(i)
-		go b.decide(id, act, "")
 	case discordgo.InteractionModalSubmit:
 		data := i.ModalSubmitData()
-		id, act, ok := parseCustomID(data.CustomID)
+		c, ok := parseCustomID(data.CustomID).(itemID)
 		if !ok {
 			return
 		}
 		b.deferUpdate(i)
-		go b.decide(id, act, modalValue(data))
+		go b.decide(c.id, c.act, modalValue(data))
 	default:
 	}
 }
@@ -86,7 +79,7 @@ func (b *Bot) askReason(i *discordgo.InteractionCreate, id int) {
 	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{
-			CustomID: customID(id, agent.ActionReject),
+			CustomID: itemID{id, agent.ActionReject}.String(),
 			Title:    "しない理由（任意）",
 			Components: []discordgo.MessageComponent{
 				discordgo.ActionsRow{Components: []discordgo.MessageComponent{
@@ -129,25 +122,4 @@ func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, id, choice int) {
 	}
 	b.deferUpdate(i)
 	go b.agent.SyncQuestions(b.ctx)
-}
-
-func customID(id int, act agent.Action) string {
-	return fmt.Sprintf("item:%d:%s", id, act)
-}
-
-func parseCustomID(s string) (int, agent.Action, bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) != 3 || parts[0] != "item" {
-		return 0, "", false
-	}
-	id, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return 0, "", false
-	}
-	act := agent.Action(parts[2])
-	switch act {
-	case agent.ActionApprove, agent.ActionReject, agent.ActionAck, agent.ActionDismiss:
-		return id, act, true
-	}
-	return 0, "", false
 }

@@ -1,0 +1,160 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/schedule"
+	"github.com/gopherconjp/assie/internal/store"
+)
+
+const (
+	routineCheckEvery = time.Minute
+	routineSettle     = time.Minute
+)
+
+func (a *Agent) workRoutines(ctx context.Context) {
+	tick := time.NewTicker(routineCheckEvery)
+	defer tick.Stop()
+	jctx := context.WithoutCancel(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if !a.routinesChanging() {
+				a.runRoutines(jctx)
+			}
+		}
+	}
+}
+
+func (a *Agent) runRoutines(ctx context.Context) {
+	now := a.now()
+	rs, skipped := a.routines()
+	a.reportSkipped(ctx, skipped)
+	for {
+		r, ok := a.firstDue(rs, now)
+		if !ok {
+			return
+		}
+		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
+			a.log.Error("routine", "name", r.Name, "err", err)
+		}
+		a.runRoutine(ctx, r.Routine)
+		if a.routinesChanging() {
+			return
+		}
+		rs, _ = a.routines()
+	}
+}
+
+func (a *Agent) firstDue(rs []registered, now time.Time) (registered, bool) {
+	var last map[string]time.Time
+	a.st.View(func(s store.State) { last = s.RoutineLast })
+	i := slices.IndexFunc(rs, func(r registered) bool { return schedule.Due(r.spec, last[r.Key()], now) })
+	if i < 0 {
+		return registered{}, false
+	}
+	return rs[i], true
+}
+
+func (a *Agent) routinesChanging() bool {
+	info, err := os.Stat(a.cfg.RoutinesPath())
+	if err != nil {
+		return false
+	}
+	age := a.now().Sub(info.ModTime())
+	return age >= 0 && age < routineSettle
+}
+
+func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
+	reasons := make([]string, len(skipped))
+	for i, err := range skipped {
+		reasons[i] = err.Error()
+	}
+	var known []string
+	a.st.View(func(s store.State) { known = s.RoutineSkip })
+	if slices.Equal(reasons, known) {
+		return
+	}
+	var b strings.Builder
+	for _, reason := range reasons {
+		if i := slices.Index(known, reason); i >= 0 {
+			known = slices.Delete(known, i, i+1)
+			continue
+		}
+		a.log.Warn("skipped routine", "reason", reason)
+		fmt.Fprintf(&b, "\n- %s", reason)
+	}
+	if b.Len() > 0 {
+		if err := a.chat.Send(ctx, "", "", skippedNotice+b.String()); err != nil {
+			a.log.Error("send skipped routines", "err", err)
+			return
+		}
+	}
+	if err := a.st.Update(func(s *store.State) bool { s.RoutineSkip = reasons; return true }); err != nil {
+		a.log.Error("save skipped routines", "err", err)
+	}
+}
+
+const skippedNotice = "書き方に誤りがあって動かしていないルーティンがあります。ほかのルーティンは動いています（routines.yaml を読めないときは、その中のものは全部止まります）。直すと次の1分から動きます（config.yaml の分は再起動のあと）。"
+
+type registered struct {
+	config.Routine
+	spec   schedule.Spec
+	source string
+}
+
+func (r registered) Key() string {
+	return r.spec.Key() + " " + r.Name
+}
+
+func (a *Agent) routines() ([]registered, []error) {
+	rs := []registered{}
+	var skipped []error
+	add := func(list []config.Routine, source string) {
+		for _, r := range list {
+			spec, err := r.Schedule()
+			if err != nil {
+				skipped = append(skipped, fmt.Errorf("%s: %w", source, err))
+				continue
+			}
+			added := registered{Routine: r, spec: spec, source: source}
+			if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == added.Key() }) {
+				skipped = append(skipped, fmt.Errorf("%s: routine %q: duplicate name and schedule", source, r.Name))
+				continue
+			}
+			rs = append(rs, added)
+		}
+	}
+	add(a.cfg.Routines, "config.yaml")
+	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
+	if err != nil {
+		skipped = append(skipped, err)
+	}
+	add(extra, "routines.yaml")
+	return rs, skipped
+}
+
+func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
+	t := a.turns.begin(notTalking, r.Name)
+	t.learnDone(a.doneQuestions())
+	res, err := a.runTurn(ctx, t, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
+	a.turns.end(t)
+	text := strings.TrimSpace(res.Text)
+	if err != nil {
+		text = "実行に失敗しました: " + err.Error()
+	}
+	if text == "" || text == noReport {
+		return
+	}
+	if err := a.chat.Send(ctx, "", "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
+		a.log.Error("routine send", "name", r.Name, "err", err)
+	}
+}

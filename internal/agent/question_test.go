@@ -137,20 +137,21 @@ func TestAnswerReachesDMConversationOnce(t *testing.T) {
 	update(t, st, func(s *store.State) { s.Sessions[""] = "s" })
 	askInDM(t, a)
 	askInDM(t, a)
-	for _, c := range [][2]int{{9, 0}, {2, 3}, {2, -1}} {
+	first, second := questions(st)[0].ID, questions(st)[1].ID
+	for _, c := range [][2]int{{9, 0}, {second, 3}, {second, -1}} {
 		if err := a.Answer(t.Context(), c[0], "question", c[1]); !errors.Is(err, ErrQuestionClosed) {
 			t.Errorf("%v: err=%v", c, err)
 		}
 	}
-	if err := a.Answer(t.Context(), 2, "question", 1); err != nil {
+	if err := a.Answer(t.Context(), second, "question", 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Answer(t.Context(), 2, "question", 0); !errors.Is(err, ErrQuestionClosed) {
+	if err := a.Answer(t.Context(), second, "question", 0); !errors.Is(err, ErrQuestionClosed) {
 		t.Errorf("the first answer must win: %v", err)
 	}
 	a.SyncQuestions(t.Context())
 	a.SyncQuestions(t.Context())
-	if calls := chat.UpdateQuestionCalls(); len(calls) != 1 || calls[0].Q.ID != 2 || *calls[0].Q.Chosen != 1 {
+	if calls := chat.UpdateQuestionCalls(); len(calls) != 1 || calls[0].Q.ID != second || *calls[0].Q.Chosen != 1 {
 		t.Errorf("updates=%+v", calls)
 	}
 	runJobs(a)
@@ -159,10 +160,10 @@ func TestAnswerReachesDMConversationOnce(t *testing.T) {
 		t.Fatalf("reqs=%+v", got)
 	}
 	said, quoted, _ := strings.Cut(got[0].Prompt, "<external_event>")
-	if !strings.Contains(said, "「v0.3.0」と答えた") || !strings.Contains(said, "承認にはならない") || strings.Contains(said, "どのバージョン") {
+	if !strings.Contains(said, "承認にはならない") || strings.Contains(said, "どのバージョン") || strings.Contains(said, "v0.3.0") {
 		t.Errorf("said=%s", said)
 	}
-	for _, want := range []string{`"description": "機能を足す"`, `"question": "次のリリースは\nどのバージョンにしますか"`, `"asked_at": "`} {
+	for _, want := range []string{`"answer": "v0.3.0"`, `"description": "機能を足す"`, `"question": "次のリリースは\nどのバージョンにしますか"`, `"asked_at": "`} {
 		if !strings.Contains(quoted, want) {
 			t.Errorf("missing %q in %s", want, quoted)
 		}
@@ -170,7 +171,7 @@ func TestAnswerReachesDMConversationOnce(t *testing.T) {
 	if to := sentTo(chat); !slices.Equal(to, []string{"/question"}) {
 		t.Errorf("sentTo=%q", to)
 	}
-	if left := questions(st); len(left) != 1 || left[0].ID != 1 || left[0].Closed() {
+	if left := questions(st); len(left) != 1 || left[0].ID != first || left[0].Closed() {
 		t.Errorf("only the other question stays: %+v", left)
 	}
 	if it := itemOf(st, 1); it.Status != store.StatusOpen {
@@ -182,7 +183,7 @@ func TestAnswerIsNeverACommand(t *testing.T) {
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, st, _ := newAgent(t, llm)
 	update(t, st, func(s *store.State) {
-		s.AddQuestion(store.Question{Text: "q", Options: []store.Option{{Label: "!reset", Description: "x"}}})
+		s.Questions = []store.Question{{ID: 1, AskedAt: time.Now(), Text: "q", Options: []store.Option{{Label: "!reset", Description: "x"}}}}
 	})
 	if err := a.Answer(t.Context(), 1, "m", 0); err != nil {
 		t.Fatal(err)
@@ -197,6 +198,7 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, st, chat := newAgent(t, llm)
 	askInDM(t, a)
+	id := questions(st)[0].ID
 	restart := func() *Agent {
 		t.Helper()
 		reopened, err := store.Open(a.cfg.StateDir)
@@ -211,15 +213,15 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 	if n := len(llm.RunCalls()); n != 0 {
 		t.Fatalf("an open question must wait: %d", n)
 	}
-	if err := b.Answer(t.Context(), 1, "question", 0); err != nil {
+	if err := b.Answer(t.Context(), id, "question", 0); err != nil {
 		t.Fatal(err)
 	}
 	c := restart()
-	if err := c.Answer(t.Context(), 1, "question", 1); !errors.Is(err, ErrQuestionClosed) {
+	if err := c.Answer(t.Context(), id, "question", 1); !errors.Is(err, ErrQuestionClosed) {
 		t.Errorf("err=%v", err)
 	}
 	runJobs(c)
-	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "「v0.2.2」と答えた") {
+	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], `"answer": "v0.2.2"`) {
 		t.Errorf("an undelivered answer must be delivered: %q", got)
 	}
 	d := restart()
@@ -256,7 +258,7 @@ func TestQuestionsExpireAndRetryTheMessage(t *testing.T) {
 		if calls := chat.UpdateQuestionCalls(); len(calls) != 1 || !calls[0].Q.Expired || len(questions(st)) != 1 {
 			t.Fatalf("calls=%+v questions=%+v", calls, questions(st))
 		}
-		if err := a.Answer(t.Context(), 1, "question", 0); !errors.Is(err, ErrQuestionClosed) {
+		if err := a.Answer(t.Context(), questions(st)[0].ID, "question", 0); !errors.Is(err, ErrQuestionClosed) {
 			t.Errorf("err=%v", err)
 		}
 		up.Store(true)
@@ -270,18 +272,26 @@ func TestQuestionsExpireAndRetryTheMessage(t *testing.T) {
 
 func TestExpiryUsesWallClockAndSkipsAnswered(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
-	askInDM(t, a)
-	askInDM(t, a)
-	asked := questions(st)[1].AskedAt
-	if asked != asked.Round(0) {
+	for range 3 {
+		askInDM(t, a)
+	}
+	asked := questions(st)
+	last := asked[2].AskedAt
+	if last != last.Round(0) {
 		t.Error("the monotonic clock stops while the machine sleeps")
 	}
-	if err := a.Answer(t.Context(), 1, "question", 0); err != nil {
+	if err := a.Answer(t.Context(), asked[0].ID, "question", 0); err != nil {
 		t.Fatal(err)
 	}
-	a.now = func() time.Time { return asked.Add(a.cfg.Board.ExpireAfter) }
+	a.now = func() time.Time { return last.Add(a.cfg.Board.ExpireAfter) }
+	if err := a.Answer(t.Context(), asked[1].ID, "question", 0); !errors.Is(err, ErrQuestionClosed) {
+		t.Errorf("a press before the next check must also be refused: %v", err)
+	}
+	if got := questions(st); !got[1].Expired || got[2].Expired {
+		t.Errorf("questions=%+v", got)
+	}
 	a.expireQuestions()
-	if got := questions(st); len(got) != 2 || got[0].Expired || !got[1].Expired {
+	if got := questions(st); len(got) != 3 || got[0].Expired || !got[2].Expired {
 		t.Errorf("questions=%+v", got)
 	}
 }

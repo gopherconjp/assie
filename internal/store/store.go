@@ -98,7 +98,6 @@ type State struct {
 	Items       []Item               `json:"items"`
 	NextItemID  int                  `json:"next_item_id"`
 	Questions   []Question           `json:"questions,omitempty"`
-	NextAskID   int                  `json:"next_ask_id,omitempty"`
 	Cursors     map[string]string    `json:"cursors"`
 	Sessions    map[string]string    `json:"sessions"`
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`
@@ -122,13 +121,6 @@ func (s *State) AddItem(it Item, now time.Time) *Item {
 	it.UpdatedAt = now
 	s.Items = append(s.Items, it)
 	return &s.Items[len(s.Items)-1]
-}
-
-func (s *State) AddQuestion(q Question) Question {
-	s.NextAskID++
-	q.ID = s.NextAskID
-	s.Questions = append(s.Questions, q)
-	return q
 }
 
 func (s *State) Question(id int) *Question {

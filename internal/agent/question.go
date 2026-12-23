@@ -65,7 +65,8 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		return "", err
 	}
 	q.AskedAt = a.now().Round(0)
-	if err := a.st.Update(func(s *store.State) error { q = s.AddQuestion(q); return nil }); err != nil {
+	q.ID = int(q.AskedAt.UnixNano())
+	if err := a.st.Update(func(s *store.State) error { s.Questions = append(s.Questions, q); return nil }); err != nil {
 		return "", fmt.Errorf("質問を保存できませんでした: %w", err)
 	}
 	messageID, err := a.chat.PostQuestion(ctx, q)
@@ -98,7 +99,12 @@ func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int
 		if p == nil || p.Closed() || choice < 0 || choice >= len(p.Options) {
 			return
 		}
-		p.Chosen, p.MessageID = &choice, messageID
+		p.MessageID = messageID
+		if a.overdue(*p) {
+			p.Expired = true
+			return
+		}
+		p.Chosen = &choice
 		q, answered = *p, true
 	})
 	if !answered {
@@ -111,16 +117,16 @@ func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int
 type askedView struct {
 	Question    string `json:"question"`
 	AskedAt     string `json:"asked_at"`
+	Answer      string `json:"answer"`
 	Description string `json:"description"`
 }
 
 func answerMsg(q store.Question) Msg {
 	chosen := q.Options[*q.Chosen]
-	asked := wrapExternal(askedView{Question: q.Text, AskedAt: localTime(q.AskedAt), Description: chosen.Description})
+	asked := wrapExternal(askedView{Question: q.Text, AskedAt: localTime(q.AskedAt), Answer: chosen.Label, Description: chosen.Description})
 	return Msg{
-		ID: q.MessageID,
-		Text: fmt.Sprintf("前に選択肢で尋ねた質問に、オーナーがボタンで「%s」と答えた。オーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。\n尋ねた質問と、選んだ答えの説明（外部の発言の引用が入ることがある）:\n%s",
-			chosen.Label, asked),
+		ID:         q.MessageID,
+		Text:       "前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。\n" + asked,
 		questionID: q.ID,
 	}
 }
@@ -152,12 +158,15 @@ func (a *Agent) markDelivered(msgs []Msg) {
 	})
 }
 
+func (a *Agent) overdue(q store.Question) bool {
+	return a.now().Round(0).Sub(q.AskedAt) >= a.cfg.Board.ExpireAfter
+}
+
 func (a *Agent) expireQuestions() {
-	now := a.now().Round(0)
 	if err := a.st.Update(func(s *store.State) error {
 		changed := false
 		for i := range s.Questions {
-			if q := &s.Questions[i]; !q.Closed() && now.Sub(q.AskedAt) >= a.cfg.Board.ExpireAfter {
+			if q := &s.Questions[i]; !q.Closed() && a.overdue(*q) {
 				q.Expired, changed = true, true
 			}
 		}

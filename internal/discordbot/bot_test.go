@@ -108,7 +108,7 @@ func newBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 		t.Fatal(err)
 	}
 	b.ctx, b.dm = t.Context(), "dm"
-	b.agent = agent.New(&config.Config{StateDir: dir}, st, nil, b, log)
+	b.agent = agent.New(&config.Config{StateDir: dir, Board: config.Board{ExpireAfter: time.Hour}}, st, nil, b, log)
 	return b, api, st
 }
 
@@ -546,8 +546,8 @@ func pressOn(messageID, user, customID string) *discordgo.InteractionCreate {
 
 func addQuestion(t *testing.T, st *store.Store) store.Question {
 	t.Helper()
-	q := store.Question{Text: "どのバージョンにしますか", Recommended: true, Options: []store.Option{{Label: "v0.2.2", Description: "修正だけ"}, {Label: "v0.3.0", Description: "機能も"}}}
-	if err := st.Update(func(s *store.State) error { q = s.AddQuestion(q); return nil }); err != nil {
+	q := store.Question{ID: 1, AskedAt: time.Now(), Text: "どのバージョンにしますか", Recommended: true, Options: []store.Option{{Label: "v0.2.2", Description: "修正だけ"}, {Label: "v0.3.0", Description: "機能も"}}}
+	if err := st.Update(func(s *store.State) error { s.Questions = append(s.Questions, q); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	return q

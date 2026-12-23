@@ -336,7 +336,7 @@ func TestRunAgentRequest(t *testing.T) {
 	a, _, _ := newAgent(t, llm)
 	a.self = "/opt/assie"
 	a.cfg.Claude.AskPermission = new(false)
-	a.cfg.Claude.PermissionMode = "plan"
+	a.permissions.mode = "plan"
 	if _, err := a.runAgent(t.Context(), "依頼", "s1"); err != nil {
 		t.Fatal(err)
 	}

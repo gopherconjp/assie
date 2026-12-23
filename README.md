@@ -85,6 +85,8 @@ v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動してい�
 | `discord-agent fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
 | `discord-agent routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
 | `discord-agent status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |
+| `discord-agent board` | ボードの開いている項目 |
+| `discord-agent close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
 
 本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
 
@@ -92,6 +94,8 @@ v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動してい�
     - Bash(/Users/you/go/bin/discord-agent --help)
     - Bash(/Users/you/go/bin/discord-agent routines)
     - Bash(/Users/you/go/bin/discord-agent status)
+    - Bash(/Users/you/go/bin/discord-agent board)
+    - Bash(/Users/you/go/bin/discord-agent close *)
 ```
 
 ## 使い方
@@ -100,6 +104,7 @@ v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動してい�
 | --- | --- |
 | 項目が届いたら | 「する」で本体が実行して結果を返信、「しない」で理由（任意）を残す。お知らせは「既読」「不要」 |
 | 頼みたいとき | bot に DM する。返信で送ると、返信先（ボードの項目など）も本体に渡る。👀 が付いたら受け取り済みで、終わったら返事が来る |
+| 項目を会話で済ませたとき | DM で頼んで済んだ項目は、本体が閉じる。閉じた項目は返事に出る |
 | チャンネルで頼みたいとき | bot（か bot のロール）をメンションして書く。そのチャンネルの直近の発言を添えて本体に渡り、返事はそこに返る |
 | 許可を聞かれたら | 「許可」か「断る」。答えないまま本体の時間切れになると断ったことになる |
 | 一覧を見たい | `!board`（開いている項目）・`!reflect`（今すぐ消化）・`!skip`（消化が止まっている発言を飛ばす）・`!reset`（会話をやり直す）・`!help` |
@@ -130,7 +135,7 @@ v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動してい�
 | --- | --- |
 | `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
 | `fetch.sock` | 本体が Discord を読む `discord-agent fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `discord-agent routines`・`status` の問い合わせを受ける unix socket |
+| `query.sock` | `discord-agent routines`・`status`・`board`・`close` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `discord-agent permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

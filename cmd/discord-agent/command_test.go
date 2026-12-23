@@ -51,3 +51,16 @@ func TestHelpListsCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestParseClose(t *testing.T) {
+	for _, args := range [][]string{{"3", "送った"}, {"#3", "送った"}} {
+		if id, reason, err := parseClose(args); id != 3 || reason != "送った" || err != nil {
+			t.Errorf("%q: %d %q %v", args, id, reason, err)
+		}
+	}
+	for _, args := range [][]string{nil, {"3"}, {"3", " "}, {"3", "--help"}, {"3", "4", "両方送った"}, {"x", "送った"}} {
+		if _, _, err := parseClose(args); err == nil {
+			t.Errorf("%q must be an error", args)
+		}
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/gopherconjp/discord-agent/internal/agent"
@@ -60,6 +62,27 @@ func runQuery(name string) func([]string) error {
 		}
 		return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: name}, os.Stdout)
 	}
+}
+
+func runClose(args []string) error {
+	fs := newFlags(agent.QueryClose)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	id, reason, err := parseClose(fs.Args())
+	if err != nil {
+		return err
+	}
+	return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: agent.QueryClose, ItemID: id, Reason: reason}, os.Stdout)
+}
+
+func parseClose(args []string) (int, string, error) {
+	if len(args) == 2 && strings.TrimSpace(args[1]) != "" && !strings.HasPrefix(args[1], "-") {
+		if id, err := strconv.Atoi(strings.TrimPrefix(args[0], "#")); err == nil {
+			return id, args[1], nil
+		}
+	}
+	return 0, "", errors.New("項目の番号 1 つと、何をして済んだかを引用符で囲んで渡してください（使い方: discord-agent close --help）")
 }
 
 func runPermissionMCP(args []string) error {

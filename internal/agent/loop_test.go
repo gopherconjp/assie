@@ -298,7 +298,7 @@ func TestPoisonEventIsSkippedWithoutHoldingOthers(t *testing.T) {
 			if got := ids(inbox(st)); !slices.Equal(got, []string{"17"}) {
 				t.Fatalf("%s: others must go first: %v", model, got)
 			}
-			time.Sleep(a.cfg.Reflect.MaxWait * (maxAttempts - 2))
+			time.Sleep(a.cfg.Reflect.MaxWait * 14)
 			enqueue(t, a, event("40", "y"))
 			time.Sleep(20 * time.Second)
 			synctest.Wait()
@@ -361,7 +361,7 @@ func TestHungReadIsProbedWithFreshDeadline(t *testing.T) {
 		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("err=%v", err)
 		}
-		if d := time.Since(start); d != reflectTimeout {
+		if d := time.Since(start); d != stageTimeout {
 			t.Errorf("took %s", d)
 		}
 		if got := inbox(st); got[0].Attempts != 1 {
@@ -392,15 +392,125 @@ func TestEventIsNotBlamedForItsContext(t *testing.T) {
 		chat.BeforeFunc = func(context.Context, string, string, int) ([]store.Event, error) {
 			return []store.Event{event("1", "壊れた")}, nil
 		}
-		enqueue(t, a, event("2", "x"))
+		enqueue(t, a, event("2", "x"), event("3", "y"))
 		stop := running(t.Context(), a)
 		defer stop()
-		time.Sleep(time.Hour)
+		time.Sleep(3 * time.Hour)
 		synctest.Wait()
 		if len(inbox(st)) != 0 || len(sent(chat)) != 0 {
 			t.Errorf("inbox=%v sent=%q", inbox(st), sent(chat))
 		}
 	})
+}
+
+func TestKnownBadEventsAreLeftOutOfContext(t *testing.T) {
+	llm := poisoned(t, "haiku", "壊れた", "飛ばした")
+	a, st, chat := newAgent(t, llm)
+	chat.BeforeFunc = func(context.Context, string, string, int) ([]store.Event, error) {
+		return []store.Event{event("10", "飛ばした"), event("11", "壊れた"), event("12", "ふつう")}, nil
+	}
+	enqueue(t, a, event("11", "壊れた"), event("13", "x"))
+	update(t, st, func(s *store.State) {
+		s.Skipped = []string{"10"}
+		s.Inbox[0].Attempts, s.Inbox[0].RetryAt = 1, time.Now().Add(time.Hour)
+	})
+	if err := a.Reflect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := reqs(llm); len(got) != 1 || !strings.Contains(got[0].Prompt, "ふつう") {
+		t.Errorf("reqs=%+v", got)
+	}
+}
+
+func TestRetryKeepsContext(t *testing.T) {
+	llm := poisoned(t, "haiku")
+	a, st, chat := newAgent(t, llm)
+	chat.BeforeFunc = func(context.Context, string, string, int) ([]store.Event, error) {
+		return []store.Event{event("1", "送ってください")}, nil
+	}
+	enqueue(t, a, event("2", "送信済み"))
+	update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
+	if err := a.Reflect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := reqs(llm); len(got) != 1 || !strings.Contains(got[0].Prompt, "送ってください") {
+		t.Errorf("reqs=%+v", got)
+	}
+}
+
+func TestNothingIsSkippedUntilAnotherEventPasses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			if !isProbe(req) && time.Since(start) < 24*time.Hour {
+				return claude.Result{}, errors.New("connection reset")
+			}
+			return structured(t, readerOutput{}), nil
+		}}
+		a, st, chat := newAgent(t, llm)
+		for i := 10; i < 30; i++ {
+			enqueue(t, a, event(strconv.Itoa(i), "x"))
+		}
+		stop := running(t.Context(), a)
+		defer stop()
+		time.Sleep(23 * time.Hour)
+		synctest.Wait()
+		if got := inbox(st); len(got) != 20 || got[0].Attempts < maxAttempts {
+			t.Fatalf("left %d: %+v", len(got), got)
+		}
+		time.Sleep(5 * time.Hour)
+		synctest.Wait()
+		if len(inbox(st)) != 0 || len(sent(chat)) != 0 {
+			t.Errorf("inbox=%v sent=%q", inbox(st), sent(chat))
+		}
+	})
+}
+
+func TestSlowStagesAreNotTheEventsFault(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+			select {
+			case <-ctx.Done():
+				return claude.Result{}, ctx.Err()
+			case <-time.After(6 * time.Minute):
+			}
+			return structured(t, readerOutput{Events: []readEvent{{ID: "2", Relevant: req.Model == "haiku"}}}), nil
+		}}
+		a, st, _ := newAgent(t, llm)
+		enqueue(t, a, event("2", "x"))
+		if err := a.Reflect(t.Context()); err != nil || len(inbox(st)) != 0 {
+			t.Errorf("err=%v inbox=%v", err, inbox(st))
+		}
+	})
+}
+
+func TestReadyFreshEventsGoBeforeRetries(t *testing.T) {
+	now := time.Now()
+	a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
+	a.now = func() time.Time { return now }
+	enqueue(t, a, event("1", "壊れた"), event("2", "x"))
+	update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
+	pick := func() []string {
+		batch, _ := a.nextBatch(inbox(st), now)
+		return ids(batch)
+	}
+	if got := pick(); !slices.Equal(got, []string{"1"}) || !a.shouldReflect() {
+		t.Errorf("a due retry must not wait for quiet: %v", got)
+	}
+	now = now.Add(a.cfg.Reflect.Quiet)
+	if got := pick(); !slices.Equal(got, []string{"2"}) {
+		t.Errorf("picked %v", got)
+	}
+}
+
+func TestRetryDoesNotRestartNarrowing(t *testing.T) {
+	a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
+	enqueue(t, a, event("1", "壊れた"))
+	update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
+	a.limit = 4
+	if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) || a.limit != 4 {
+		t.Errorf("err=%v limit=%d", err, a.limit)
+	}
 }
 
 func TestAttemptsContinueAfterRestart(t *testing.T) {
@@ -415,13 +525,22 @@ func TestAttemptsContinueAfterRestart(t *testing.T) {
 		if a.RequestReflect(); a.shouldReflect() {
 			t.Fatal("must wait before the next try")
 		}
-		now = now.Add(a.cfg.Reflect.MaxWait)
+		now = now.Add(a.cfg.Reflect.MaxWait << maxBackoff)
 	}
+	enqueue(t, a, event("2", "y"))
+	if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
+		t.Fatalf("err=%v", err)
+	}
+	now = now.Add(a.cfg.Reflect.Quiet)
+	if err := a.Reflect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(a.cfg.Reflect.MaxWait << maxBackoff)
 	reopened, err := store.Open(a.cfg.StateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := inbox(reopened); len(got) != 1 || got[0].Attempts != maxAttempts-1 || got[0].RetryAt.IsZero() {
+	if got := inbox(reopened); len(got) != 1 || got[0].Attempts != maxAttempts || got[0].RetryAt.IsZero() {
 		t.Fatalf("inbox=%+v", got)
 	}
 	chat := newChat()
@@ -443,7 +562,7 @@ func TestEventStaysUntilNoticeIsSent(t *testing.T) {
 	a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
 	a.now = func() time.Time { return now }
 	enqueue(t, a, event("1", "壊れた"))
-	update(t, st, func(s *store.State) { s.Inbox[0].Attempts = maxAttempts - 1 })
+	update(t, st, func(s *store.State) { s.Inbox[0].Attempts, s.Inbox[0].OthersPassed = maxAttempts-1, true })
 	closed := errors.New("DM closed")
 	chat.SendFunc = func(context.Context, string, string, string) error { return closed }
 	if err := a.Reflect(t.Context()); !errors.Is(err, closed) {
@@ -453,7 +572,7 @@ func TestEventStaysUntilNoticeIsSent(t *testing.T) {
 		t.Fatalf("dropped silently: %d", n)
 	}
 	chat.SendFunc = newChat().SendFunc
-	now = now.Add(a.cfg.Reflect.MaxWait)
+	now = now.Add(a.cfg.Reflect.MaxWait << maxBackoff)
 	if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
 		t.Errorf("err=%v", err)
 	}

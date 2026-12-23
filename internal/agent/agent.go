@@ -45,7 +45,9 @@ const (
 	keepClosed     = 7 * 24 * time.Hour
 	recentClosed   = 3 * 24 * time.Hour
 	maxMaterial    = 20000
-	reflectTimeout = 10 * time.Minute
+	maxBackoff     = 5
+	maxSkipped     = 100
+	stageTimeout   = 10 * time.Minute
 	contextLimit   = 5
 	contextTimeout = 30 * time.Second
 )
@@ -187,35 +189,37 @@ func (a *Agent) RequestReflect() {
 	a.pendMu.Unlock()
 }
 
-func nextBatch(inbox []store.Event, now time.Time, limit int) []store.Event {
-	var fresh []store.Event
+func (a *Agent) nextBatch(inbox []store.Event, now time.Time) (batch []store.Event, ready bool) {
+	var fresh, retry []store.Event
 	for _, ev := range inbox {
 		if ev.Attempts == 0 {
 			fresh = append(fresh, ev)
-		} else if !now.Before(ev.RetryAt) {
-			return []store.Event{ev}
+		} else if retry == nil && !now.Before(ev.RetryAt) {
+			retry = []store.Event{ev}
 		}
 	}
-	return fresh[:min(len(fresh), limit)]
+	if n := len(fresh); n > 0 {
+		ready = now.Sub(fresh[n-1].EnqueuedAt) >= a.cfg.Reflect.Quiet || now.Sub(fresh[0].EnqueuedAt) >= a.cfg.Reflect.MaxWait
+	}
+	if !ready && retry != nil {
+		return retry, true
+	}
+	return fresh[:min(len(fresh), a.limit)], ready
 }
 
 func (a *Agent) shouldReflect() bool {
 	now := a.now()
 	var batch []store.Event
-	a.st.View(func(s store.State) { batch = nextBatch(s.Inbox, now, len(s.Inbox)) })
+	var ready bool
+	a.st.View(func(s store.State) { batch, ready = a.nextBatch(s.Inbox, now) })
 	a.pendMu.Lock()
 	defer a.pendMu.Unlock()
 	force := a.force
 	a.force = false
-	switch {
-	case len(batch) == 0:
-		return false
-	case force:
-		return true
-	case now.Before(a.retryAt):
+	if len(batch) == 0 {
 		return false
 	}
-	return now.Sub(batch[len(batch)-1].EnqueuedAt) >= a.cfg.Reflect.Quiet || now.Sub(batch[0].EnqueuedAt) >= a.cfg.Reflect.MaxWait
+	return force || (ready && !now.Before(a.retryAt))
 }
 
 func (a *Agent) Run(ctx context.Context) {
@@ -365,26 +369,33 @@ var probe = store.Event{ID: "1", ChannelName: "probe", AuthorName: "probe", Cont
 
 func (a *Agent) Reflect(ctx context.Context) error {
 	var batch []store.Event
+	var bad []string
 	var open, recent []store.Item
 	now := a.now()
 	a.st.View(func(s store.State) {
-		batch = nextBatch(s.Inbox, now, a.limit)
+		batch, _ = a.nextBatch(s.Inbox, now)
+		bad = slices.Clone(s.Skipped)
+		for _, ev := range s.Inbox {
+			if ev.Attempts > 0 {
+				bad = append(bad, ev.ID)
+			}
+		}
 		open = boardFor(s, now, false)
 		recent = boardFor(s, now, true)
 	})
 	if len(batch) == 0 {
 		return nil
 	}
-	a.limit = maxBatch
+	if batch[0].Attempts == 0 {
+		a.limit = maxBatch
+	}
 	notes := a.notes()
-	rctx, cancel := context.WithTimeout(ctx, reflectTimeout)
-	defer cancel()
 
 	var before []store.Event
-	if batch[0].Attempts == 0 {
-		before = a.contextFor(rctx, batch)
+	if batch[0].Attempts < maxAttempts-1 {
+		before = slices.DeleteFunc(a.contextFor(ctx, batch), func(e store.Event) bool { return slices.Contains(bad, e.ID) })
 	}
-	read, err := a.read(rctx, notes, open, before, batch)
+	read, err := a.read(ctx, notes, open, before, batch)
 	if err != nil {
 		return a.failed(ctx, err, batch, func(ctx context.Context) error {
 			_, err := a.read(ctx, notes, open, nil, []store.Event{probe})
@@ -398,20 +409,26 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		}
 	}
 	if len(sums) > 0 {
-		ops, err := a.reflect(rctx, notes, recent, sums)
+		ops, err := a.reflect(ctx, notes, recent, sums)
 		if err != nil {
 			return a.failed(ctx, err, batch, func(ctx context.Context) error {
 				_, err := a.reflect(ctx, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
 				return err
 			})
 		}
-		a.apply(rctx, ops)
-		a.syncItems(rctx)
+		a.apply(ctx, ops)
+		a.syncItems(ctx)
 	}
-	return a.resolve(batch)
+	return a.resolve(batch, func(s *store.State) {
+		for i := range s.Inbox {
+			s.Inbox[i].OthersPassed = s.Inbox[i].Attempts > 0
+		}
+	})
 }
 
 func (a *Agent) read(ctx context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]readEvent, error) {
+	ctx, cancel := context.WithTimeout(ctx, stageTimeout)
+	defer cancel()
 	res, err := a.llm.Run(ctx, claude.Request{
 		Model:   a.cfg.Claude.ReaderModel,
 		System:  readerSystem,
@@ -459,6 +476,8 @@ func (a *Agent) contextFor(ctx context.Context, batch []store.Event) []store.Eve
 }
 
 func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, sums []summarized) ([]op, error) {
+	ctx, cancel := context.WithTimeout(ctx, stageTimeout)
+	defer cancel()
 	res, err := a.llm.Run(ctx, claude.Request{
 		Model:   a.cfg.Claude.ReflectorModel,
 		System:  reflectorSystem,
@@ -617,8 +636,6 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 }
 
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(ctx, reflectTimeout)
-	defer cancel()
 	if perr := try(ctx); perr != nil {
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
 	}
@@ -628,31 +645,35 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try 
 		return err
 	}
 	ev := batch[0]
-	if ev.Attempts+1 >= maxAttempts {
-		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", maxAttempts, ev.Link)
+	if ev.Attempts+1 >= maxAttempts && ev.OthersPassed {
+		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
 		serr := a.chat.Send(ctx, "", "", msg)
 		if serr == nil {
 			a.log.Warn("skipped event", "link", ev.Link)
-			return errors.Join(err, a.resolve(batch))
+			return errors.Join(err, a.resolve(batch, func(s *store.State) {
+				s.Skipped = append(s.Skipped, ev.ID)
+				s.Skipped = s.Skipped[max(0, len(s.Skipped)-maxSkipped):]
+			}))
 		}
 		err = errors.Join(err, fmt.Errorf("send skip notice: %w", serr))
 	}
 	return errors.Join(err, a.st.Update(func(s *store.State) error {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.ID == ev.ID {
+				e.RetryAt = a.now().Add(a.cfg.Reflect.MaxWait << min(e.Attempts, maxBackoff))
 				e.Attempts++
-				e.RetryAt = a.now().Add(a.cfg.Reflect.MaxWait)
 			}
 		}
 		return nil
 	}))
 }
 
-func (a *Agent) resolve(batch []store.Event) error {
+func (a *Agent) resolve(batch []store.Event, then func(*store.State)) error {
 	return a.st.Update(func(s *store.State) error {
 		s.Inbox = slices.DeleteFunc(s.Inbox, func(e store.Event) bool {
 			return slices.ContainsFunc(batch, func(b store.Event) bool { return b.ID == e.ID })
 		})
+		then(s)
 		s.Prune(a.now(), keepClosed)
 		return nil
 	})

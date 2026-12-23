@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/assie/internal/config"
 )
 
 func TestMain(m *testing.M) {

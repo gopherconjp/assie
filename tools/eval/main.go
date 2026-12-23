@@ -18,10 +18,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/gopherconjp/discord-agent/internal/agent"
-	"github.com/gopherconjp/discord-agent/internal/claude"
-	"github.com/gopherconjp/discord-agent/internal/config"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 type evalCase struct {
@@ -150,7 +150,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	ctx, cancel := context.WithTimeout(ctx, caseTimeout)
 	defer cancel()
 
-	dir, err := os.MkdirTemp("", "discord-agent-eval-")
+	dir, err := os.MkdirTemp("", "assie-eval-")
 	if err != nil {
 		return verdict{}, "", err
 	}

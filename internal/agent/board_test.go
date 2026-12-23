@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gopherconjp/discord-agent/internal/claude"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 func closeDuringRun(a *Agent, llm *RunnerMock, result error, ids ...int) *[]error {

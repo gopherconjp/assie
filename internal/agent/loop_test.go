@@ -10,9 +10,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/discord-agent/internal/claude"
-	"github.com/gopherconjp/discord-agent/internal/config"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 func enqueue(t *testing.T, a *Agent, evs ...store.Event) {
@@ -90,6 +90,27 @@ func TestRunKeepsBoardInSyncAndExpires(t *testing.T) {
 		synctest.Wait()
 		if got := updated(chat); len(got) != 1 || got[0].Status != store.StatusRejected {
 			t.Errorf("updated=%v", got)
+		}
+	})
+}
+
+func TestSlowSweepsAreSpacedApart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const slow = sweepEvery + 20*time.Second
+		a, _, chat := newAgent(t, &RunnerMock{})
+		start := time.Now()
+		var began []time.Duration
+		chat.PostItemFunc = func(context.Context, store.Item) (string, error) {
+			began = append(began, time.Since(start))
+			time.Sleep(slow)
+			return "", errors.New("timeout")
+		}
+		a.addItem(op{Kind: "task", Title: "x"})
+		stop := running(t.Context(), a)
+		time.Sleep(2*(slow+sweepEvery) + time.Second)
+		stop()
+		if want := []time.Duration{0, slow + sweepEvery, 2 * (slow + sweepEvery)}; !slices.Equal(began, want) {
+			t.Errorf("began=%v want %v", began, want)
 		}
 	})
 }

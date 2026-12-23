@@ -244,8 +244,8 @@ func LoadRoutines(path string) ([]Routine, error) {
 }
 
 const (
-	StateDirEnv     = "DISCORD_AGENT_STATE_DIR"
-	defaultStateDir = "~/.local/state/discord-agent"
+	StateDirEnv     = "ASSIE_STATE_DIR"
+	defaultStateDir = "~/.local/state/assie"
 )
 
 func ForClient() Paths {

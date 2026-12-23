@@ -139,7 +139,7 @@ func TestQuestionEndsWhenCallerLeaves(t *testing.T) {
 }
 
 func TestMCPConfig(t *testing.T) {
-	want := `{"mcpServers":{"discordagent":{"args":["permission-mcp","--socket","/s"],"command":"/bin/assie"}}}`
+	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s"],"command":"/bin/assie"}}}`
 	if got := MCPConfig("/bin/assie", "/s"); got != want {
 		t.Errorf("got %s", got)
 	}

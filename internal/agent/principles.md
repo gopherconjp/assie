@@ -1,4 +1,4 @@
-# discord-agent: 行動原則
+# assie: 行動原則
 
 ## 目的
 

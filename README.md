@@ -1,4 +1,4 @@
-# discord-agent
+# assie
 
 **Discord を見張り、あなたがやること・決めることだけを DM のボードに集める常駐エージェント**（Go）。
 
@@ -8,6 +8,10 @@
 | DM で頼む・チャンネルで bot をメンションして頼む | 調べる・書く・直す・定期の見回り |
 | 道具の許可を DM のボタンで答える | 許されていない道具を使う前に尋ねる |
 | 質問に DM のボタンで答える | 決めてほしいことを、選択肢を付けて尋ねる |
+
+## 名前の由来
+
+assie は「アッシー」と読みます。GopherCon Japan の運営を手伝うアシスタント（assistant）の愛称で、綴りはネッシー（Nessie）にならいました。
 
 ## しくみ
 
@@ -49,30 +53,30 @@ flowchart LR
 
 ```sh
 # go install（~/go/bin に入る）
-go install github.com/gopherconjp/discord-agent/cmd/assie@latest
+go install github.com/gopherconjp/assie/cmd/assie@latest
 
 # mise（Release のバイナリを入れる）
-mise use -g github:gopherconjp/discord-agent
+mise use -g github:gopherconjp/assie
 ```
 
 ### 3. 設定して動かす
 
 ```sh
-mkdir -p ~/.config/discord-agent
-cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
-printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env   # 本体はこのディレクトリを読めない
+mkdir -p ~/.config/assie
+cp config.example.yaml ~/.config/assie/config.yaml   # guild_id・owner_id・workdir を埋める
+printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/assie/env && chmod 600 ~/.config/assie/env   # 本体はこのディレクトリを読めない
 assie daemon   # 設定ファイルと同じディレクトリの env も読む
 ```
 
-常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/installs/github-gopherconjp-discord-agent/latest/assie` にします。shim を起動すると、本体が打つコマンドのパスに版が入り、`allowed_tools` の許可が更新のたびに外れます。
+常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/installs/github-gopherconjp-assie/latest/assie` にします。shim を起動すると、本体が打つコマンドのパスに版が入り、`allowed_tools` の許可が更新のたびに外れます。
 
 ### 4. 更新する
 
 入れ直して、常駐を再起動します。
 
 ```sh
-go install github.com/gopherconjp/discord-agent/cmd/assie@latest   # または mise up github:gopherconjp/discord-agent
-launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
+go install github.com/gopherconjp/assie/cmd/assie@latest   # または mise up github:gopherconjp/assie
+launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 ```
 
 ## コマンド
@@ -137,7 +141,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 
 ## データの置き場所
 
-`state_dir`（既定 `~/.local/state/discord-agent`）。
+`state_dir`（既定 `~/.local/state/assie`）。
 
 | ファイル | 中身 |
 | --- | --- |

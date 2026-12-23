@@ -8,9 +8,9 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/gopherconjp/discord-agent/internal/config"
-	"github.com/gopherconjp/discord-agent/internal/socket"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/socket"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 type Query struct {
@@ -140,11 +140,13 @@ func contextCommandNames(cs []config.ContextCommand) []string {
 	return names
 }
 
+const queryPrecision = time.Second
+
 func localSecond(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
 	}
-	return t.Local().Truncate(time.Second)
+	return t.Local().Truncate(queryPrecision)
 }
 
 func version() string {

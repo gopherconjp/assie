@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 const maxResend = 10

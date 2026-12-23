@@ -10,11 +10,11 @@ import (
 	"log/slog"
 	"net"
 
-	"github.com/gopherconjp/discord-agent/internal/socket"
+	"github.com/gopherconjp/assie/internal/socket"
 )
 
 const (
-	ServerName = "discordagent"
+	ServerName = "assie"
 	ToolName   = "approve"
 	MCPCommand = "permission-mcp"
 	SocketFlag = "socket"

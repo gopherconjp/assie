@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gopherconjp/discord-agent/internal/clip"
+	"github.com/gopherconjp/assie/internal/clip"
 )
 
 type Request struct {

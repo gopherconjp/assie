@@ -1,7 +1,7 @@
 package agent
 
 //go:generate mimic gen -o chat_mock_test.go -pkg agent -skip-ensure . Chat
-//go:generate mimic gen -o runner_mock_test.go -pkg agent github.com/gopherconjp/discord-agent/internal/claude Runner
+//go:generate mimic gen -o runner_mock_test.go -pkg agent github.com/gopherconjp/assie/internal/claude Runner
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/discord-agent/internal/claude"
-	"github.com/gopherconjp/discord-agent/internal/config"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 func pluck[C, T any](calls []C, f func(C) T) []T {
@@ -613,11 +613,11 @@ func TestRunAgentRereadsPermissions(t *testing.T) {
 func TestRunAgentDeniesConfigDir(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 	a, _, _ := newAgent(t, llm)
-	a.cfg.Path = "/home/u/.config/discord-agent/config.yaml"
+	a.cfg.Path = "/home/u/.config/assie/config.yaml"
 	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Read(//home/u/.config/discord-agent/**)", "Edit(//home/u/.config/discord-agent/**)"}
+	want := []string{"Read(//home/u/.config/assie/**)", "Edit(//home/u/.config/assie/**)"}
 	if got := reqs(llm)[0].DisallowedTools; !slices.Equal(got, want) {
 		t.Errorf("disallowed tools: %v", got)
 	}

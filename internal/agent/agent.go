@@ -570,7 +570,7 @@ func actionOf(kind store.Kind, action, title string) string {
 }
 
 func (a *Agent) addItem(o op) {
-	kind := store.Kind(o.Kind)
+	kind := o.Kind
 	if !slices.Contains(itemKinds, kind) {
 		kind = store.KindInfo
 	}

@@ -3,7 +3,6 @@ package agent
 import (
 	"encoding/json"
 	"reflect"
-	"slices"
 	"testing"
 )
 
@@ -59,10 +58,8 @@ func checkSchema(t *testing.T, path string, n schemaNode, typ reflect.Type) {
 		}
 		checkSchema(t, path+"[]", *n.Items, typ.Elem())
 	case reflect.Struct:
-		var names []string
 		for f := range typ.Fields() {
 			name := f.Tag.Get("json")
-			names = append(names, name)
 			p, ok := n.Properties[name]
 			if !ok {
 				t.Errorf("%s: %s is not in the schema", path, name)
@@ -70,11 +67,11 @@ func checkSchema(t *testing.T, path string, n schemaNode, typ reflect.Type) {
 			}
 			checkSchema(t, path+"."+name, p, f.Type)
 		}
-		if len(n.Properties) != len(names) {
-			t.Errorf("%s: schema has %d properties for fields %v", path, len(n.Properties), names)
+		if len(n.Properties) != typ.NumField() {
+			t.Errorf("%s: schema has %d properties for %d fields of %s", path, len(n.Properties), typ.NumField(), typ)
 		}
 		for _, r := range n.Required {
-			if !slices.Contains(names, r) {
+			if _, ok := n.Properties[r]; !ok {
 				t.Errorf("%s: required %s is not a field of %s", path, r, typ)
 			}
 		}

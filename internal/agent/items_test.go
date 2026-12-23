@@ -86,7 +86,7 @@ func TestApplyLogsUnknownOp(t *testing.T) {
 
 func TestApplyAddsWithKnownKind(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
-	for _, kind := range []string{"task", "decide", "info", "other"} {
+	for _, kind := range []store.Kind{"task", "decide", "info", "other"} {
 		a.apply(t.Context(), []op{{Op: opAdd, Kind: kind, Title: "t", Detail: "d", Action: "a", Links: []string{"l", "l"}}})
 	}
 	want := []store.Kind{store.KindTask, store.KindDecide, store.KindInfo, store.KindInfo}
@@ -100,7 +100,10 @@ func TestApplyAddsWithKnownKind(t *testing.T) {
 
 func TestApplyFixesWhatTaskRuns(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
-	for i, c := range []struct{ kind, action, want string }{
+	for i, c := range []struct {
+		kind         store.Kind
+		action, want string
+	}{
 		{"task", " 作る\n", "作る"}, {"task", " \n", "旧"}, {"decide", " \n", ""},
 	} {
 		a.apply(t.Context(), []op{{Op: opAdd, Kind: c.kind, Title: "旧", Action: c.action}, {Op: opUpdate, ItemID: i + 1, Title: "新"}})

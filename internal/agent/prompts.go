@@ -2,7 +2,6 @@ package agent
 
 import (
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -51,90 +50,6 @@ var (
 	itemKinds = []store.Kind{store.KindTask, store.KindDecide, store.KindInfo}
 )
 
-type schema struct {
-	Type       string     `json:"type"`
-	Properties properties `json:"properties,omitempty"`
-	Items      *schema    `json:"items,omitempty"`
-	Enum       []string   `json:"enum,omitempty"`
-	Required   []string   `json:"required,omitempty"`
-}
-
-type property struct {
-	name   string
-	schema schema
-}
-
-type properties []property
-
-func (ps properties) MarshalJSON() ([]byte, error) {
-	b := []byte{'{'}
-	for i, p := range ps {
-		name, err := json.Marshal(p.name)
-		if err != nil {
-			return nil, err
-		}
-		value, err := json.Marshal(p.schema)
-		if err != nil {
-			return nil, err
-		}
-		if i > 0 {
-			b = append(b, ',')
-		}
-		b = append(append(append(b, name...), ':'), value...)
-	}
-	return append(b, '}'), nil
-}
-
-func arraySchema(items schema) schema {
-	return schema{Type: "array", Items: &items}
-}
-
-func enumSchema[T ~string](values []T) schema {
-	s := schema{Type: "string"}
-	for _, v := range values {
-		s.Enum = append(s.Enum, string(v))
-	}
-	return s
-}
-
-func listSchema(name string, item schema) json.RawMessage {
-	b, err := json.Marshal(schema{Type: "object", Properties: properties{{name, arraySchema(item)}}, Required: []string{name}})
-	if err != nil {
-		panic(err)
-	}
-	return b
-}
-
-func readerSchema() json.RawMessage {
-	return listSchema("events", schema{
-		Type: "object",
-		Properties: properties{
-			{"id", schema{Type: "string"}},
-			{"relevant", schema{Type: "boolean"}},
-			{"summary", schema{Type: "string"}},
-			{"suggestion", schema{Type: "string"}},
-		},
-		Required: []string{"id", "relevant", "summary", "suggestion"},
-	})
-}
-
-func reflectorSchema() json.RawMessage {
-	return listSchema("ops", schema{
-		Type: "object",
-		Properties: properties{
-			{"op", enumSchema(opTypes)},
-			{"item_id", schema{Type: "integer"}},
-			{"kind", enumSchema(itemKinds)},
-			{"title", schema{Type: "string"}},
-			{"detail", schema{Type: "string"}},
-			{"action", schema{Type: "string"}},
-			{"links", arraySchema(schema{Type: "string"})},
-			{"reason", schema{Type: "string"}},
-		},
-		Required: []string{"op"},
-	})
-}
-
 type readEvent struct {
 	ID         string `json:"id"`
 	Relevant   bool   `json:"relevant"`
@@ -147,14 +62,14 @@ type readerOutput struct {
 }
 
 type op struct {
-	Op     opType   `json:"op"`
-	ItemID int      `json:"item_id"`
-	Kind   string   `json:"kind"`
-	Title  string   `json:"title"`
-	Detail string   `json:"detail"`
-	Action string   `json:"action"`
-	Links  []string `json:"links"`
-	Reason string   `json:"reason"`
+	Op     opType     `json:"op"`
+	ItemID int        `json:"item_id"`
+	Kind   store.Kind `json:"kind"`
+	Title  string     `json:"title"`
+	Detail string     `json:"detail"`
+	Action string     `json:"action"`
+	Links  []string   `json:"links"`
+	Reason string     `json:"reason"`
 }
 
 type reflectorOutput struct {

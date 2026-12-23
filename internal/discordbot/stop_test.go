@@ -6,8 +6,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/bwmarrin/discordgo"
-
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -35,7 +33,7 @@ func TestOwnerIsAnsweredWhileStopping(t *testing.T) {
 		{"request", say("進めて"), []string{ack}},
 		{"reply to a question", func(ctx context.Context, b *Bot) {
 			m := dmFrom("owner", "v0.3.0 で")
-			m.ReferencedMessage = &discordgo.Message{ID: "question", ChannelID: "dm", Author: &discordgo.User{ID: "bot"}}
+			m.ReferencedMessage = message("question", "dm", "bot")
 			b.onMessage(ctx, b.s, m)
 		}, []string{ack, "PATCH /channels/dm/messages/question"}},
 		{"answer", func(ctx context.Context, b *Bot) { b.onInteraction(ctx, nil, pressOn("question", "owner", "ask:1:1")) }, []string{respond, "PATCH /channels/dm/messages/question"}},
@@ -74,7 +72,8 @@ func TestPickIsAppliedWhileStopping(t *testing.T) {
 		id := openModePicker(t, b, api)
 		ctx, stop := context.WithCancel(t.Context())
 		stop()
-		interact(ctx, b, selectOn("owner", id, "0"))
+		b.onInteraction(ctx, nil, selectOn("owner", id, "0"))
+		synctest.Wait()
 		calls := api.take()
 		if len(calls) != 2 || !called(calls, respond, `"type":6`) || !called(calls, editBoard, "切り替えました") {
 			t.Errorf("calls=%q", calls)

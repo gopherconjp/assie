@@ -19,10 +19,7 @@ func stoppedByPosts(t *testing.T, llm claude.Runner) (context.Context, *Agent, *
 	post := func(ctx context.Context) error { stop(); return ctx.Err() }
 	chat.PostItemFunc = func(ctx context.Context, it store.Item) (string, error) { return "msg-" + it.Title, post(ctx) }
 	chat.UpdateItemFunc = func(ctx context.Context, _ store.Item) error { return post(ctx) }
-	chat.PostPlaceholderFunc = func(ctx context.Context, it store.Item) (string, error) { return "msg-" + it.Title, post(ctx) }
-	chat.DeleteMessageFunc = func(ctx context.Context, _ string) error { return post(ctx) }
 	chat.PostQuestionFunc = func(ctx context.Context, _ store.Question) (string, error) { return "question", post(ctx) }
-	chat.UpdateQuestionFunc = func(ctx context.Context, _ store.Question) error { return post(ctx) }
 	chat.SendFunc = func(ctx context.Context, _, _, _ string) error { return post(ctx) }
 	return ctx, a, st, chat
 }
@@ -127,18 +124,15 @@ func TestDecisionIsShownWhenStopped(t *testing.T) {
 	if err := a.Decide(ctx, id, ActionAck, ""); err != nil {
 		t.Fatal(err)
 	}
-	st.View(func(s store.State) {
-		if it := s.Item(id); it.SyncedAt.Before(it.UpdatedAt) {
-			t.Errorf("item=%+v", it)
-		}
-	})
+	if it := itemOf(st, id); it.SyncedAt.Before(it.UpdatedAt) {
+		t.Errorf("item=%+v", it)
+	}
 }
 
 func TestQuestionFromAgentIsPostedWhenStopped(t *testing.T) {
 	ctx, a, _, _ := stoppedByPosts(t, &RunnerMock{})
 	a.talking.begin(inDM)
-	q := Query{Name: QueryAsk, Text: "どれにしますか", Options: []store.Option{{Label: "a", Description: "x"}, {Label: "b", Description: "y"}}}
-	if _, err := a.answer(ctx, q); err != nil {
+	if _, err := a.answer(ctx, releaseQuery()); err != nil {
 		t.Error(err)
 	}
 }

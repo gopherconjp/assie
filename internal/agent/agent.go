@@ -662,9 +662,8 @@ func (a *Agent) editItem(id int, fn func(*store.Item) bool) (store.Item, bool, e
 }
 
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, reflector bool, try func(context.Context) error) error {
-	untilStop, ctx := ctx, context.WithoutCancel(ctx)
-	if perr := try(untilStop); perr != nil {
-		if untilStop.Err() == nil {
+	if perr := try(ctx); perr != nil {
+		if ctx.Err() == nil {
 			a.outageFailed(ctx, perr, reflector)
 		}
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
@@ -680,7 +679,7 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, refl
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
-		serr := a.chat.Send(ctx, "", "", msg)
+		serr := a.chat.Send(context.WithoutCancel(ctx), "", "", msg)
 		if serr == nil {
 			a.log.Warn("skipped event", "link", ev.Link)
 			return errors.Join(err, a.resolve(batch, func(s *store.State) {
@@ -720,11 +719,10 @@ func (a *Agent) resolve(batch []store.Event, then func(*store.State)) error {
 }
 
 func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) error {
-	untilStop, ctx := ctx, context.WithoutCancel(ctx)
-	if untilStop.Err() != nil {
+	if ctx.Err() != nil {
 		return errors.New("shutting down")
 	}
-	it, ok := a.changeItem(ctx, id, func(it *store.Item) bool {
+	it, ok := a.changeItem(context.WithoutCancel(ctx), id, func(it *store.Item) bool {
 		if !it.Actionable() {
 			return false
 		}
@@ -766,7 +764,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 			a.log.Error("note", "err", err)
 		}
 	}
-	if it.Status == store.StatusRunning && !a.submit(untilStop, func(ctx context.Context) { a.execute(ctx, it) }) {
+	if it.Status == store.StatusRunning && !a.submit(ctx, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
 	return nil

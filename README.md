@@ -73,7 +73,11 @@ go install github.com/gopherconjp/discord-agent/cmd/assie@latest   # または m
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 ```
 
-以前の plist は、コマンドなしの `discord-agent` で常駐を起動していました。当面はそのままでも動きますが、起動のたびにログに警告が出ます。`ProgramArguments` に `<string>daemon</string>` を足し、`launchctl bootout` と `launchctl bootstrap` で plist を読み込み直してください。先に v0.1.0 より新しい版に更新してから変えます。
+v0.1.0 は、引数なしの `discord-agent` で常駐を起動していました。v0.1.0 から更新するときは、再起動の前に次も変えます。
+
+- plist の `ProgramArguments` を、`assie` のパスと `<string>daemon</string>` にする。`kickstart` では plist を読み直さないので、`launchctl bootout` と `launchctl bootstrap` で読み込み直す。
+- `claude.allowed_tools` に[コマンド](#コマンド)の許可を足す。`discord-agent` のパスで書いた許可があれば消す。
+- `go install` で入れていたら、`~/go/bin/discord-agent` を消す。
 
 ## コマンド
 

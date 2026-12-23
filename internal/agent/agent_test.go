@@ -554,7 +554,7 @@ func TestRunAgentAddsFetchAndPermissionTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := reqs(llm)[0]
-	fetch := "/opt/assie fetch -socket " + a.cfg.FetchSocket()
+	fetch := "/opt/assie fetch"
 	if !slices.Contains(req.AllowedTools, "Bash("+fetch+" *)") || !strings.Contains(req.AppendSystem, fetch) {
 		t.Errorf("fetch tool: %v", req.AllowedTools)
 	}

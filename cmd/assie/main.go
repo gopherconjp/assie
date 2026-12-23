@@ -43,7 +43,6 @@ func takeToken(name string) (string, error) {
 
 func runFetch(args []string) error {
 	fs := newFlags("fetch")
-	path := fs.String("socket", config.ClientFetchSocket(), "常駐プロセスの fetch の socket")
 	limit := fs.Int("limit", 30, "読む件数（100 まで）")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -51,7 +50,7 @@ func runFetch(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("発言のリンクかチャンネル ID を 1 つ渡してください（使い方: %s fetch --help）", cliName)
 	}
-	return discordbot.Fetch(context.Background(), *path, fs.Arg(0), *limit, os.Stdout)
+	return discordbot.Fetch(context.Background(), config.ForClient().FetchSocket(), fs.Arg(0), *limit, os.Stdout)
 }
 
 func runQuery(name string) func([]string) error {
@@ -63,7 +62,7 @@ func runQuery(name string) func([]string) error {
 		if fs.NArg() > 0 {
 			return fmt.Errorf("余分な引数です: %q", fs.Args())
 		}
-		return agent.Ask(context.Background(), config.ClientQuerySocket(), agent.Query{Name: name}, os.Stdout)
+		return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: name}, os.Stdout)
 	}
 }
 
@@ -77,7 +76,7 @@ func runClose(args []string) error {
 	if err != nil || reason == "" {
 		return fmt.Errorf("項目の番号と、何をして済んだかを渡してください（使い方: %s close --help）", cliName)
 	}
-	return agent.Ask(context.Background(), config.ClientQuerySocket(), agent.Query{Name: agent.QueryClose, ItemID: id, Reason: reason}, os.Stdout)
+	return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: agent.QueryClose, ItemID: id, Reason: reason}, os.Stdout)
 }
 
 func runPermissionMCP(args []string) error {
@@ -89,11 +88,7 @@ func runPermissionMCP(args []string) error {
 	return permission.ServeMCP(context.Background(), os.Stdin, os.Stdout, *socket)
 }
 
-func runDaemon(args []string) error { return daemon(args, false) }
-
-func runLegacyDaemon(args []string) error { return daemon(args, true) }
-
-func daemon(args []string, legacy bool) error {
+func runDaemon(args []string) error {
 	fs := newFlags("daemon")
 	path := fs.String("config", defaultConfigPath(), "設定ファイル")
 	debug := fs.Bool("debug", false, "詳しいログを出す")
@@ -109,9 +104,6 @@ func daemon(args []string, legacy bool) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-	if legacy {
-		log.Warn("コマンドなしの起動は今後やめる予定です。launchd の plist などの起動を `" + cliName + " daemon` に変えてください")
-	}
 
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(*path), "env")); err != nil {
 		return err

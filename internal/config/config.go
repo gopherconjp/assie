@@ -198,7 +198,7 @@ const (
 	defaultStateDir = "~/.local/state/discord-agent"
 )
 
-func client() *Config {
+func ForClient() *Config {
 	dir := os.Getenv(StateDirEnv)
 	if dir == "" {
 		dir = expandHome(defaultStateDir)
@@ -206,13 +206,9 @@ func client() *Config {
 	return &Config{StateDir: dir}
 }
 
-func ClientFetchSocket() string { return client().FetchSocket() }
-
 func (c *Config) FetchSocket() string {
 	return filepath.Join(c.StateDir, "fetch.sock")
 }
-
-func ClientQuerySocket() string { return client().QuerySocket() }
 
 func (c *Config) QuerySocket() string {
 	return filepath.Join(c.StateDir, "query.sock")

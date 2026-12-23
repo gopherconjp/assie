@@ -289,7 +289,7 @@ func TestOnlyRoutinesKeepCheckouts(t *testing.T) {
 	}
 	for _, p := range []place{inDM, inChannel} {
 		talk := a.turns.begin(p, "")
-		if _, err := a.runTurn(t.Context(), talk, "依頼", ""); err != nil {
+		if _, err := a.runTurn(t.Context(), talk, nil, "依頼", ""); err != nil {
 			t.Fatal(err)
 		}
 		a.turns.end(talk)

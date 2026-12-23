@@ -153,7 +153,7 @@ func (a *Agent) routines() ([]registered, []error) {
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
 	t := a.turns.begin(notTalking, r.Name)
 	t.learnDone(a.doneQuestions())
-	res, err := a.runTurn(ctx, t, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
+	res, err := a.runTurn(ctx, t, nil, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
 	a.turns.end(t)
 	text := strings.TrimSpace(res.Text)
 	if err != nil {

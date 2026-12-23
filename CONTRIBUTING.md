@@ -15,7 +15,7 @@ mise run test   # go test -race ./...
 mise run lint   # nocomment 入りの golangci-lint・go-arch-lint check・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
 mise run mutation  # origin/main から変わったファイルで mutation testing（gomu）を動かし、結果を bin/mutation/comment.md に書く
-mise run e2e    # 本物の claude で権限の確認を通す（利用枠を使う）
+mise run e2e    # 本物の claude で、権限の確認と、作業中に届いた DM への返事を通す（利用枠を使う）
 mise run eval   # tools/eval/cases/*.yaml の場面で読み手・内省役を動かし、LLM が期待どおりか採点する（利用枠を使う）
 mise run generate  # mimic でモックを作り直す
 ```
@@ -33,7 +33,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 | --- | --- |
 | `internal/agent` | 通知の消化・ボード・会話・ルーティン（Discord とモデルはインターフェース越し） |
 | `internal/discordbot` | gateway・取り込み・DM のボタンとモーダル |
-| `internal/claude` | `claude -p --output-format json` の呼び出し |
+| `internal/claude` | `claude -p --output-format json` の呼び出し（オーナーとの DM の会話は stream-json） |
 | `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
 | `internal/store` | `state.json` の読み書きと、発言の順序・項目の種類と状態の表示名 |
 | `internal/supervisor` | 常駐の親プロセス（子の起動・入れ替え・巻き戻し）と、子とのやり取り |

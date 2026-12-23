@@ -8,7 +8,7 @@
 
 ## 判断
 
-- `--output-format json` で呼び、結果・構造化出力・session ID・使った context を読む。
+- `--output-format json` で呼び、結果・構造化出力・session ID・使った context を読む。オーナーとの DM の会話だけは stream-json で呼ぶ（[20261223223454](20261223223454-hand-dms-to-running-claude.md)）。
 - プロンプトは引数でなく stdin で渡す。引数の長さの上限と、`ps` への露出を避ける。
 - `exec.Cmd.WaitDelay` を 10 秒にする。殺したあと、孫プロセスが出力をつかんだままでも待ち続けない。外すと時間切れが効かず、本体や消化が止まる。材料コマンドも同じ。
 - 本体は既定の system prompt を残し、`--append-system-prompt` で環境の説明と行動原則を足す。行動原則は `state_dir/principles.md` があればそれを、なければ同梱のものを使う。

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -82,10 +83,16 @@ func (f *fakeDiscord) say(id, text string) {
 	f.events <- `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":` + dm(id, text) + `}`
 }
 
-func (e *daemonEnv) blockingClaude(t *testing.T) (prompts func() string, finish func()) {
+func (e *daemonEnv) blockingClaude(t *testing.T, takes bool) (prompts func() string, finish func()) {
 	t.Helper()
 	log, done := filepath.Join(e.home, "prompts"), filepath.Join(e.home, "finish")
-	writeExecutable(t, e.claude, []byte("#!/bin/sh\ncat >> '"+log+"'\necho >> '"+log+"'\nwhile [ ! -e '"+done+"' ]; do sleep 0.05; done\necho '{\"result\":\"job done\"}'\n"))
+	take, rest := "", ""
+	if takes {
+		take = "exec 3<&0\nwhile read -r line <&3; do printf '%s\\n' \"$line\" >> '" + log + "'; printf '{\"isReplay\":true,%s\\n' \"${line#?}\"; done &\n"
+		rest = "wait\n"
+	}
+	writeExecutable(t, e.claude, []byte("#!/bin/sh\nread -r line\nprintf '%s\\n' \"$line\" >> '"+log+"'\n"+take+
+		"while [ ! -e '"+done+"' ]; do sleep 0.05; done\necho '{\"type\":\"result\",\"result\":\"job done\"}'\n"+rest))
 	finish = func() { _ = os.WriteFile(done, nil, 0o600) }
 	t.Cleanup(finish)
 	return func() string {
@@ -96,38 +103,46 @@ func (e *daemonEnv) blockingClaude(t *testing.T) (prompts func() string, finish 
 
 func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 	t.Parallel()
-	e := newInstalledEnv(t)
-	prompts, finish := e.blockingClaude(t)
-	discord := newFakeDiscord(t)
-	d := e.startReady(t, discord)
-	discord.say("50", "first")
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+	for name, takes := range map[string]bool{"handed over": true, "queued again": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newInstalledEnv(t)
+			prompts, finish := e.blockingClaude(t, takes)
+			discord := newFakeDiscord(t)
+			d := e.startReady(t, discord)
+			discord.say("50", "first")
+			eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
 
-	e.ask(t, agent.QueryReload)
-	eventually(t, "the new version waits", func() bool {
-		s, ok := e.reloadStatus()
-		return ok && s.State == "waiting"
-	})
-	discord.say("51", "second")
-	time.Sleep(300 * time.Millisecond)
-	if got := discord.connections.Load(); got != 1 {
-		t.Fatalf("switched while a job was running: %d connections", got)
-	}
+			e.ask(t, agent.QueryReload)
+			eventually(t, "the new version waits", func() bool {
+				s, ok := e.reloadStatus()
+				return ok && s.State == "waiting"
+			})
+			discord.say("51", "second")
+			if takes {
+				eventually(t, "the running job takes the DM", func() bool { return strings.Contains(prompts(), "second") })
+			}
+			time.Sleep(300 * time.Millisecond)
+			if got := discord.connections.Load(); got != 1 {
+				t.Fatalf("switched while a job was running: %d connections", got)
+			}
 
-	discord.history.Store("[" + dm("60", "third") + "," + dm("51", "second") + "," + dm("50", "first") + "]")
-	finish()
-	eventually(t, "every request runs", func() bool { return strings.Contains(prompts(), "third") })
-	if got := strings.Fields(prompts()); strings.Join(got, " ") != "first second third" {
-		t.Errorf("prompts=%q", got)
+			discord.history.Store("[" + dm("60", "third") + "," + dm("51", "second") + "," + dm("50", "first") + "]")
+			finish()
+			eventually(t, "every request runs", func() bool { return strings.Contains(prompts(), "third") })
+			if got := regexp.MustCompile("first|second|third").FindAllString(prompts(), -1); strings.Join(got, " ") != "first second third" {
+				t.Errorf("prompts=%q", got)
+			}
+			if got := discord.connections.Load(); got != 2 {
+				t.Errorf("connections=%d", got)
+			}
+			eventually(t, "the reload is over", func() bool {
+				s, ok := e.reloadStatus()
+				return ok && s == reloadStatus{}
+			})
+			d.stop(t, syscall.SIGTERM)
+		})
 	}
-	if got := discord.connections.Load(); got != 2 {
-		t.Errorf("connections=%d", got)
-	}
-	eventually(t, "the reload is over", func() bool {
-		s, ok := e.reloadStatus()
-		return ok && s == reloadStatus{}
-	})
-	d.stop(t, syscall.SIGTERM)
 }
 
 func TestReloadKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
@@ -186,7 +201,7 @@ func TestReloadKeepsTheOldVersionWhenDiscordRefusesTheNewSettings(t *testing.T) 
 func TestWorkerDoesNotOutliveItsParent(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
-	prompts, _ := e.blockingClaude(t)
+	prompts, _ := e.blockingClaude(t, true)
 	discord := newFakeDiscord(t)
 	d := e.startReady(t, discord)
 	discord.say("50", "first")

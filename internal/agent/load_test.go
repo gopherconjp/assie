@@ -59,6 +59,35 @@ func TestLeavesAfterEverythingAccepted(t *testing.T) {
 	}
 }
 
+func TestDMHandedToTheRunningWorkKeepsTheAgent(t *testing.T) {
+	var left func() bool
+	stays := func(when string) {
+		t.Helper()
+		if left() {
+			t.Errorf("left %s", when)
+		}
+	}
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		left = leaving(a)
+		say(t, a, dm("2", "渡る"))
+		l.OnTaken("2")
+		stays("while the work has a DM")
+		if _, err := finishWith(l, "直しました。", true); err != nil {
+			return "", err
+		}
+		say(t, a, dm("3", "渡らない"))
+		stays("before the next answer of the same run")
+		return "", errors.New("crashed")
+	}, func(*Agent, *claude.Live) (string, error) {
+		stays("before the DM queued again was answered")
+		return "答え", nil
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); !left() || len(got) == 0 || got[len(got)-1] != "3: 答え" {
+		t.Errorf("left=%v replied=%q", left(), got)
+	}
+}
+
 func TestRunningWorkKeepsTheAgent(t *testing.T) {
 	for name, setup := range map[string]func(*testing.T, *Agent){
 		"routine": func(_ *testing.T, a *Agent) {

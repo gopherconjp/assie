@@ -283,11 +283,11 @@ func TestBackfillReadsNewThreadsFromTheirFirstMessage(t *testing.T) {
 	cases := []struct {
 		name, seen, last, messages, inbox, wantCursor string
 	}{
-		{name: "forum post without replies", seen: "400", last: `"600"`, messages: "[" + post + "]", inbox: "600", wantCursor: "600"},
-		{name: "forum post without a last message ID", seen: "400", last: "null", messages: "[" + post + "]", inbox: "600", wantCursor: "600"},
-		{name: "forum post with replies", seen: "400", last: `"610"`, messages: "[" + reply + "," + post + "]", inbox: "600,610", wantCursor: "610"},
-		{name: "thread made from a message", seen: "400", last: `"610"`, messages: "[" + reply + "," + starter + "]", inbox: "610", wantCursor: "610"},
-		{name: "first run skips a forum post without a last message ID", last: "null", messages: "[" + post + "]", wantCursor: "600"},
+		{name: "forum post without replies", seen: "400", last: `"600"`, messages: post, inbox: "600", wantCursor: "600"},
+		{name: "forum post without a last message ID", seen: "400", last: "null", messages: post, inbox: "600", wantCursor: "600"},
+		{name: "forum post with replies", seen: "400", last: `"610"`, messages: reply + "," + post, inbox: "600,610", wantCursor: "610"},
+		{name: "thread made from a message", seen: "400", last: `"610"`, messages: reply + "," + starter, inbox: "610", wantCursor: "610"},
+		{name: "first run skips a forum post without a last message ID", last: "null", messages: post, wantCursor: "600"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -297,9 +297,9 @@ func TestBackfillReadsNewThreadsFromTheirFirstMessage(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			api.replies["GET /guilds/g/channels"] = `[{"id":"500","name":"相談","type":15,"last_message_id":"600"}]`
+			api.replies["GET /guilds/g/channels"] = `[{"id":"500","name":"相談","type":15}]`
 			api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":` + c.last + `}]}`
-			api.replies["GET /channels/600/messages"] = c.messages
+			api.replies["GET /channels/600/messages"] = "[" + c.messages + "]"
 			for range 2 {
 				b.backfill()
 				if got := inboxIDs(st); got != c.inbox || b.agent.Cursor("600") != c.wantCursor {

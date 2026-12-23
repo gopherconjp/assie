@@ -73,9 +73,8 @@ type Agent struct {
 	log  *slog.Logger
 	now  func() time.Time
 
-	notesPath      string
+	notes          noteFile
 	principlesPath string
-	notesMu        sync.Mutex
 	jobs           chan func(context.Context)
 	convMu         sync.Mutex
 	conv           map[string][]Msg
@@ -105,7 +104,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		log:            log,
 		now:            time.Now,
 		startedAt:      time.Now(),
-		notesPath:      filepath.Join(cfg.StateDir, "notes.md"),
+		notes:          noteFile{path: filepath.Join(cfg.StateDir, "notes.md")},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		conv:           map[string][]Msg{},
@@ -336,43 +335,8 @@ func (a *Agent) principles() string {
 	return defaultPrinciples
 }
 
-func (a *Agent) notes() string {
-	a.notesMu.Lock()
-	b, err := os.ReadFile(a.notesPath)
-	a.notesMu.Unlock()
-	if err != nil {
-		return ""
-	}
-	const head, tail = 4000, 8000
-	r := []rune(string(b))
-	if len(r) <= head+tail {
-		return string(r)
-	}
-	return string(r[:head]) + "\n…（中略）…\n" + string(r[len(r)-tail:])
-}
-
 func (a *Agent) AppendNote(line string) error {
-	a.notesMu.Lock()
-	defer a.notesMu.Unlock()
-	f, err := os.OpenFile(a.notesPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("open notes: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return fmt.Errorf("stat notes: %w", err)
-	}
-	if info.Size() == 0 {
-		if _, err := f.WriteString("# 知見\n\n# 判定の記録\n\n"); err != nil {
-			return fmt.Errorf("write notes: %w", err)
-		}
-	}
-	_, err = fmt.Fprintf(f, "- %s %s\n", a.now().Format("01/02"), oneLine(line))
-	if err != nil {
-		return fmt.Errorf("write notes: %w", err)
-	}
-	return nil
+	return a.notes.append(line, a.now)
 }
 
 func (a *Agent) purpose() string {
@@ -415,7 +379,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if len(batch) == 0 {
 		return nil
 	}
-	notes := a.notes()
+	notes := a.notes.read()
 	read, err := a.readInContext(ctx, notes, open, bad, batch)
 	if err != nil {
 		return a.failed(ctx, err, batch, false, func(ctx context.Context) error {
@@ -858,7 +822,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 	allowed, mode := a.permissions()
 	req := claude.Request{
 		Model:           a.cfg.Claude.AgentModel,
-		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), a.self),
+		AppendSystem:    agentSystem(a.principles(), a.notes.path, a.cfg.RoutinesPath(), a.self),
 		Prompt:          prompt,
 		AllowedTools:    a.agentTools(allowed),
 		PermissionMode:  mode,

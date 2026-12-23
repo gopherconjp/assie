@@ -251,15 +251,15 @@ func (a *Agent) Run(ctx context.Context) {
 	defer wg.Wait()
 	tick := time.NewTicker(reflectCheckEvery)
 	defer tick.Stop()
-	sweep := time.NewTimer(0)
-	defer sweep.Stop()
+	sweepTimer := time.NewTimer(0)
+	defer sweepTimer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-sweep.C:
+		case <-sweepTimer.C:
 			a.sweep(ctx)
-			sweep.Reset(sweepEvery)
+			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
 			if !a.shouldReflect() {
 				continue

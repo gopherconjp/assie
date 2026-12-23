@@ -22,6 +22,69 @@ type Msg struct {
 	questionID int
 }
 
+type place int
+
+const (
+	notTalking place = iota
+	inDM
+	inChannel
+)
+
+type turn struct {
+	mu      sync.Mutex
+	place   place
+	routine string
+	closed  []store.Item
+}
+
+func (t *turn) begin(p place) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.place = p
+}
+
+func (t *turn) beginRoutine(name string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.routine = name
+}
+
+func (t *turn) now() (place, string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.place, t.routine
+}
+
+func (t *turn) end() []store.Item {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	closed := t.closed
+	t.place, t.routine, t.closed = notTalking, "", nil
+	return closed
+}
+
+func (t *turn) unlessInChannel(items func() []store.Item) ([]store.Item, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.place == inChannel {
+		return nil, false
+	}
+	return items(), true
+}
+
+func (t *turn) closeInDM(closeItem func() (store.Item, bool, error)) (isDM, closed bool, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.place != inDM {
+		return false, false, nil
+	}
+	it, closed, err := closeItem()
+	if closed {
+		t.closed = append(t.closed, it)
+	}
+	return true, closed, err
+}
+
 const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
 
 func (a *Agent) Converse(ctx context.Context, m Msg) error {
@@ -40,9 +103,12 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		return a.chat.Ack(ctx, m.ChannelID, m.ID)
 	case "!reset":
 		a.submitOrLog(ctx, func(ctx context.Context) {
-			a.updateSession(func(s *store.State) {
+			a.updateSession(func(s *store.State) bool {
+				_, session := s.Sessions[m.ChannelID]
+				_, handoff := s.Handoffs[m.ChannelID]
 				delete(s.Sessions, m.ChannelID)
 				delete(s.Handoffs, m.ChannelID)
+				return session || handoff
 			})
 			a.send(ctx, m.ChannelID, m.ID, "会話を新しく始めます。")
 		})
@@ -118,9 +184,13 @@ func (a *Agent) converse(ctx context.Context, where string) {
 		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）"+detail+closedNotice(closed))
 		return
 	}
-	a.updateSession(func(s *store.State) {
+	a.updateSession(func(s *store.State) bool {
+		if s.Sessions[where] == res.SessionID && s.Handoffs[where] == "" {
+			return false
+		}
 		s.Sessions[where] = res.SessionID
 		delete(s.Handoffs, where)
+		return true
 	})
 	reply := strings.TrimSpace(res.Text)
 	if reply == "" {
@@ -170,9 +240,10 @@ func (a *Agent) rotate(ctx context.Context, where, session string) {
 		a.log.Warn("handoff", "where", where, "err", err)
 		return
 	}
-	a.updateSession(func(s *store.State) {
+	a.updateSession(func(s *store.State) bool {
 		delete(s.Sessions, where)
 		s.Handoffs[where] = text
+		return true
 	})
 	a.log.Info("rotated conversation", "where", where, "context_used", fmt.Sprintf("%.2f", res.ContextUsed))
 }
@@ -228,8 +299,8 @@ func (a *Agent) submitOrLog(ctx context.Context, job func(context.Context)) {
 	}
 }
 
-func (a *Agent) updateSession(fn func(*store.State)) {
-	if err := a.st.Update(func(s *store.State) error { fn(s); return nil }); err != nil {
+func (a *Agent) updateSession(fn func(*store.State) bool) {
+	if err := a.st.Update(fn); err != nil {
 		a.log.Error("save session", "err", err)
 	}
 }

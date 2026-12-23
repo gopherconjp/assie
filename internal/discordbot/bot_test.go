@@ -586,10 +586,10 @@ func submitReason(customID string, comps ...discordgo.MessageComponent) *discord
 
 func addItem(t *testing.T, st *store.Store) {
 	t.Helper()
-	if err := st.Update(func(s *store.State) error {
+	if err := st.Update(func(s *store.State) bool {
 		it := s.AddItem(store.Item{Kind: store.KindInfo, Title: "題"}, time.Now().Add(-time.Minute))
 		it.MessageID, it.SyncedAt = "board", it.UpdatedAt
-		return nil
+		return true
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -674,7 +674,7 @@ func pressOn(messageID, user, customID string) *discordgo.InteractionCreate {
 func addQuestion(t *testing.T, st *store.Store) store.Question {
 	t.Helper()
 	q := store.Question{ID: 1, AskedAt: time.Now(), Text: "どのバージョンにしますか", Recommended: true, Options: []store.Option{{Label: "v0.2.2", Description: "修正だけ"}, {Label: "v0.3.0", Description: "機能も"}}}
-	if err := st.Update(func(s *store.State) error { s.Questions = append(s.Questions, q); return nil }); err != nil {
+	if err := st.Update(func(s *store.State) bool { s.Questions = append(s.Questions, q); return true }); err != nil {
 		t.Fatal(err)
 	}
 	return q

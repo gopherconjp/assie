@@ -3,9 +3,12 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/store"
@@ -88,6 +91,41 @@ func TestResetForgetsOnlyThatConversation(t *testing.T) {
 	}
 	if got := sent(chat); !slices.Equal(got, []string{"会話を新しく始めます。"}) {
 		t.Errorf("sent=%q", got)
+	}
+}
+
+func TestStateIsWrittenOnlyWhenChanged(t *testing.T) {
+	makeAllDue := func(_ *testing.T, a *Agent) { a.makeAllDue() }
+	say := func(text string) func(*testing.T, *Agent) {
+		return func(t *testing.T, a *Agent) { talk(t, a, Msg{ID: "m", Text: text}) }
+	}
+	cases := []struct {
+		name  string
+		setup func(*store.State)
+		act   func(*testing.T, *Agent)
+	}{
+		{"fresh event", func(s *store.State) { s.Inbox = []store.Event{{ID: "1", EnqueuedAt: time.Now()}} }, makeAllDue},
+		{"failed event", func(s *store.State) { s.Inbox = []store.Event{{ID: "1", RetryAt: time.Now()}} }, makeAllDue},
+		{"reset session", func(s *store.State) { s.Sessions[""] = "old" }, say("!reset")},
+		{"reset handoff", func(s *store.State) { s.Handoffs[""] = "h" }, say("!reset")},
+		{"new session", func(s *store.State) { s.Sessions[""] = "old" }, say("x")},
+		{"used handoff", func(s *store.State) { s.Sessions[""], s.Handoffs[""] = "s", "h" }, say("x")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, st, _ := newAgent(t, replies(claude.Result{Text: "ok", SessionID: "s"}, nil))
+			update(t, st, c.setup)
+			path := filepath.Join(a.cfg.StateDir, "state.json")
+			for _, want := range []bool{true, false} {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				c.act(t, a)
+				if _, err := os.Stat(path); (err == nil) != want {
+					t.Errorf("written=%v, want %v", err == nil, want)
+				}
+			}
+		})
 	}
 }
 

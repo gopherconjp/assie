@@ -34,7 +34,7 @@ func talk(t *testing.T, a *Agent, m Msg) {
 
 func setStatus(t *testing.T, st *store.Store, id int, status store.Status) {
 	t.Helper()
-	if err := st.Update(func(s *store.State) error { s.Item(id).Status = status; return nil }); err != nil {
+	if err := st.Update(func(s *store.State) bool { s.Item(id).Status = status; return true }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -113,7 +113,7 @@ func TestCloseOutsideDMIsRefused(t *testing.T) {
 			errs := closeDuringRun(a, llm, nil, 1)
 			addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "無関係"})
 			run(t, a, st)
-			if len(*errs) != 1 || (*errs)[0] == nil {
+			if len(*errs) != 1 || (*errs)[0] == nil || !strings.Contains((*errs)[0].Error(), "DM の会話中だけ") {
 				t.Errorf("errs=%v", *errs)
 			}
 			if it := itemOf(st, 1); it.Status != store.StatusOpen {

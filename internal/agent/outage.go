@@ -99,8 +99,9 @@ func (a *Agent) reflectorPasses(ctx context.Context, try func(context.Context) e
 	if a.now().Sub(o.Last) < a.cfg.Reflect.MaxWait {
 		return false
 	}
-	err := try(ctx)
-	if err != nil && ctx.Err() == nil {
+	untilStop, ctx := ctx, context.WithoutCancel(ctx)
+	err := try(untilStop)
+	if err != nil && untilStop.Err() == nil {
 		a.log.Error("reflector still down", "err", err)
 		a.outageFailed(ctx, err, true)
 	}

@@ -255,7 +255,7 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-sweepTimer.C:
-			a.sweep(ctx)
+			a.sweep(context.WithoutCancel(ctx))
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
 			if !a.shouldReflect() {
@@ -355,6 +355,7 @@ var errEvents = errors.New("発言のせいで消化に失敗しました")
 var probe = store.Event{ID: "1", ChannelName: "probe", AuthorName: "probe", Content: "おはようございます"}
 
 func (a *Agent) Reflect(ctx context.Context) error {
+	untilStop, ctx := ctx, context.WithoutCancel(ctx)
 	var batch []store.Event
 	var bad []string
 	var open, recent []store.Item
@@ -374,9 +375,9 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		return nil
 	}
 	notes := a.notes.read()
-	read, err := a.readInContext(ctx, notes, open, bad, batch)
+	read, err := a.readInContext(untilStop, notes, open, bad, batch)
 	if err != nil {
-		return a.failed(ctx, err, batch, false, func(ctx context.Context) error {
+		return a.failed(untilStop, err, batch, false, func(ctx context.Context) error {
 			_, err := a.read(ctx, notes, open, nil, []store.Event{probe})
 			return err
 		})
@@ -392,9 +393,9 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		}
 	}
 	if len(sums) > 0 {
-		ops, err := a.reflect(ctx, notes, recent, sums)
+		ops, err := a.reflect(untilStop, notes, recent, sums)
 		if err != nil {
-			return a.failed(ctx, err, batch, true, tryReflector)
+			return a.failed(untilStop, err, batch, true, tryReflector)
 		}
 		a.apply(ctx, ops)
 		a.syncItems(ctx)
@@ -409,7 +410,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if len(sums) > 0 || a.reflectorPasses(ctx, tryReflector) {
+	if len(sums) > 0 || a.reflectorPasses(untilStop, tryReflector) {
 		a.outageOver(ctx)
 	}
 	return nil
@@ -665,8 +666,9 @@ func (a *Agent) editItem(id int, fn func(*store.Item) bool) (store.Item, bool, e
 }
 
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, reflector bool, try func(context.Context) error) error {
-	if perr := try(ctx); perr != nil {
-		if ctx.Err() == nil {
+	untilStop, ctx := ctx, context.WithoutCancel(ctx)
+	if perr := try(untilStop); perr != nil {
+		if untilStop.Err() == nil {
 			a.outageFailed(ctx, perr, reflector)
 		}
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
@@ -722,7 +724,8 @@ func (a *Agent) resolve(batch []store.Event, then func(*store.State)) error {
 }
 
 func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) error {
-	if ctx.Err() != nil {
+	untilStop, ctx := ctx, context.WithoutCancel(ctx)
+	if untilStop.Err() != nil {
 		return errors.New("shutting down")
 	}
 	it, ok := a.changeItem(ctx, id, func(it *store.Item) bool {
@@ -767,7 +770,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 			a.log.Error("note", "err", err)
 		}
 	}
-	if it.Status == store.StatusRunning && !a.submit(ctx, func(ctx context.Context) { a.execute(ctx, it) }) {
+	if it.Status == store.StatusRunning && !a.submit(untilStop, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
 	return nil

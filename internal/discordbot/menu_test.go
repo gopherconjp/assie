@@ -41,7 +41,7 @@ var pickerRE = regexp.MustCompile(`"pick:[^"]+"`)
 
 func openModePicker(t *testing.T, b *Bot, api *fakeDiscord) string {
 	t.Helper()
-	b.onMessage(b.s, dmFrom("owner", "!mode"))
+	b.onMessage(t.Context(), b.s, dmFrom("owner", "!mode"))
 	synctest.Wait()
 	call := only(t, api, postDM, `"title":"本体の権限モード"`, `"label":"auto"`, `"label":"設定ファイルの値に戻す"`, `"default":true`)
 	if strings.Contains(call.body, "bypassPermissions") {
@@ -54,32 +54,32 @@ func TestOnlyOwnersSelectionInDMSwitches(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, api, st := newBot(t)
 		for _, user := range []string{"bot", "alice"} {
-			b.onMessage(b.s, dmFrom(user, "!mode"))
-			b.onMessage(b.s, dmFrom(user, "menu"))
+			b.onMessage(t.Context(), b.s, dmFrom(user, "!mode"))
+			b.onMessage(t.Context(), b.s, dmFrom(user, "menu"))
 		}
 		synctest.Wait()
 		if calls := api.take(); len(calls) != 0 {
 			t.Errorf("calls=%q", calls)
 		}
 		id := openModePicker(t, b, api)
-		interact(b, selectOn("alice", id, "1"))
+		interact(t.Context(), b, selectOn("alice", id, "1"))
 		only(t, api, respond, `"flags":64`, "オーナーだけ")
 		elsewhere := selectOn("owner", id, "1")
 		elsewhere.Message.ChannelID = "500"
-		interact(b, elsewhere)
+		interact(t.Context(), b, elsewhere)
 		only(t, api, respond, `"type":6`)
 		for _, bad := range []string{"x", "9"} {
-			interact(b, selectOn("owner", id, bad))
+			interact(t.Context(), b, selectOn("owner", id, bad))
 			only(t, api, respond, `"flags":64`)
 		}
 		if got := modeOf(st); got != "" {
 			t.Fatalf("mode=%q", got)
 		}
-		interact(b, selectOn("owner", id, "1"))
+		interact(t.Context(), b, selectOn("owner", id, "1"))
 		if calls := api.take(); !called(calls, respond, `"type":6`) || !called(calls, editBoard, "acceptEdits に切り替えました", `"components":[]`) {
 			t.Errorf("calls=%q", calls)
 		}
-		interact(b, selectOn("owner", id, "2"))
+		interact(t.Context(), b, selectOn("owner", id, "2"))
 		only(t, api, respond, `"flags":64`, "古くなっています")
 		if got := modeOf(st); got != "acceptEdits" {
 			t.Errorf("mode=%q", got)
@@ -92,7 +92,7 @@ func TestOldSelectDoesNotSwitch(t *testing.T) {
 		b, api, st := newBot(t)
 		old := openModePicker(t, b, api)
 		openModePicker(t, b, api)
-		interact(b, selectOn("owner", old, "2"))
+		interact(t.Context(), b, selectOn("owner", old, "2"))
 		only(t, api, respond, `"flags":64`, "古くなっています")
 		if got := modeOf(st); got != "" {
 			t.Errorf("mode=%q", got)
@@ -102,7 +102,7 @@ func TestOldSelectDoesNotSwitch(t *testing.T) {
 
 func TestMenuShowsEveryButton(t *testing.T) {
 	b, api, _ := newBot(t)
-	b.onMessage(b.s, dmFrom("owner", "メニュー"))
+	b.onMessage(t.Context(), b.s, dmFrom("owner", "メニュー"))
 	call := only(t, api, postDM, "使えるコマンド")
 	var body struct {
 		Components []struct {
@@ -135,20 +135,20 @@ func TestMenuPressRunsTheCommandOnce(t *testing.T) {
 				b, api, _ := newBot(t)
 				id := menuID{command: c.command}.String()
 				for range 2 {
-					interact(b, press("owner", id))
+					interact(t.Context(), b, press("owner", id))
 					calls := api.take()
 					if len(calls) != 2 || !called(calls, respond, c.response) || !called(calls, c.effect, c.body) {
 						t.Errorf("calls=%q", calls)
 					}
-					interact(b, press("owner", id))
+					interact(t.Context(), b, press("owner", id))
 					only(t, api, respond, `"type":6`)
 					time.Sleep(pressAgainAfter)
 				}
-				interact(b, press("alice", id))
+				interact(t.Context(), b, press("alice", id))
 				only(t, api, respond, "オーナーだけ")
 				elsewhere := press("owner", id)
 				elsewhere.Message.ChannelID = "500"
-				interact(b, elsewhere)
+				interact(t.Context(), b, elsewhere)
 				only(t, api, respond, `"type":6`)
 			})
 		})
@@ -170,26 +170,26 @@ func TestMenuResetAsksFirst(t *testing.T) {
 		defer synctest.Wait()
 		defer cancel()
 		go b.owner.(*agent.Agent).Run(ctx)
-		interact(b, press("owner", "menu:!reset:press"))
+		interact(t.Context(), b, press("owner", "menu:!reset:press"))
 		only(t, api, respond, `"type":4`, `"custom_id":"menu:!reset:confirm"`, "元には戻せません")
 		if session() != "s1" {
 			t.Fatal("the first press must only ask")
 		}
 		stale := snowflakeAt(time.Now().Add(-confirmWithin - time.Second))
-		interact(b, pressOn(stale, "owner", "menu:!reset:confirm"))
+		interact(t.Context(), b, pressOn(stale, "owner", "menu:!reset:confirm"))
 		only(t, api, respond, `"type":7`, `"components":[]`, "会話はそのまま")
 		if session() != "s1" {
 			t.Fatal("an old confirmation must not reset")
 		}
 		fresh := snowflakeAt(time.Now())
-		interact(b, pressOn(fresh, "owner", "menu:!reset:confirm"))
+		interact(t.Context(), b, pressOn(fresh, "owner", "menu:!reset:confirm"))
 		if calls := api.take(); len(calls) != 2 || !called(calls, respond, `"type":7`, `"components":[]`) || !called(calls, postDM, "会話を新しく始めます") {
 			t.Errorf("calls=%q", calls)
 		}
 		if session() != "" {
 			t.Error("the conversation must be reset")
 		}
-		interact(b, pressOn(fresh, "owner", "menu:!reset:confirm"))
+		interact(t.Context(), b, pressOn(fresh, "owner", "menu:!reset:confirm"))
 		only(t, api, respond, `"type":6`)
 	})
 }

@@ -178,13 +178,3 @@ func TestOpenRefusesBrokenState(t *testing.T) {
 		t.Errorf("unreadable state: %v", err)
 	}
 }
-
-func TestClip(t *testing.T) {
-	for _, c := range []struct {
-		in, want string
-	}{{"あい", "あい"}, {"あいう", "あいう"}, {"あいうえ", "あい…"}} {
-		if got := Clip(c.in, 3); got != c.want {
-			t.Errorf("Clip(%q)=%q want %q", c.in, got, c.want)
-		}
-	}
-}

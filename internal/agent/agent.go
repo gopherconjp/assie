@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/discord-agent/internal/claude"
+	"github.com/gopherconjp/discord-agent/internal/clip"
 	"github.com/gopherconjp/discord-agent/internal/config"
 	"github.com/gopherconjp/discord-agent/internal/permission"
 	"github.com/gopherconjp/discord-agent/internal/schedule"
@@ -553,19 +554,16 @@ func (a *Agent) materials(ctx context.Context) map[string]string {
 		if err != nil {
 			text = "（取得に失敗: " + err.Error() + "）"
 		}
-		if r := []rune(text); len(r) > maxMaterial {
-			text = string(r[:maxMaterial]) + "\n…（以下略）"
-		}
-		out[cc.Name] = text
+		out[cc.Name] = clip.CutAndMark(text, maxMaterial, "\n…（以下略）")
 	}
 	return out
 }
 
 func (a *Agent) apply(ctx context.Context, ops []op) {
 	for _, o := range ops {
-		o.Title = store.Clip(o.Title, store.MaxTitle)
-		o.Detail = store.Clip(o.Detail, store.MaxDetail)
-		o.Action = store.Clip(o.Action, store.MaxAction)
+		o.Title = clip.Fit(o.Title, store.MaxTitle)
+		o.Detail = clip.Fit(o.Detail, store.MaxDetail)
+		o.Action = clip.Fit(o.Action, store.MaxAction)
 		switch o.Op {
 		case "add":
 			a.addItem(o)
@@ -860,7 +858,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.secretRules(),
 	}
-	if *a.cfg.Claude.AskPermission && a.self != "" {
+	if a.cfg.Claude.AsksPermission() && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket())
 		req.PermissionTool = permission.PromptTool
 	}

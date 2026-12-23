@@ -10,6 +10,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/discord-agent/internal/agent"
+	"github.com/gopherconjp/discord-agent/internal/clip"
 	"github.com/gopherconjp/discord-agent/internal/permission"
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
@@ -31,18 +32,18 @@ var statusColor = map[store.Status]int{
 func itemEmbed(it store.Item) *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{
 		Title:       itemTitle(it),
-		Description: store.Clip(it.Detail, store.MaxDetail),
+		Description: clip.Fit(it.Detail, store.MaxDetail),
 		Color:       statusColor[it.Status],
 		Footer:      &discordgo.MessageEmbedFooter{Text: kindLabel[it.Kind] + " ・ " + agent.StatusLabel(it.Status)},
 	}
 	if strings.TrimSpace(it.Action) != "" {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: store.Clip(it.Action, store.MaxAction)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "承認したら実行すること", Value: clip.Fit(it.Action, store.MaxAction)})
 	}
 	if len(it.Links) > 0 {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "根拠", Value: store.Clip(strings.Join(it.Links, "\n"), 1000)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "根拠", Value: clip.Fit(strings.Join(it.Links, "\n"), 1000)})
 	}
 	if strings.TrimSpace(it.Result) != "" {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: store.Clip(it.Result, 1000)})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: clip.Fit(it.Result, 1000)})
 	}
 	return e
 }
@@ -56,7 +57,7 @@ func placeholderEmbed(it store.Item) *discordgo.MessageEmbed {
 }
 
 func itemTitle(it store.Item) string {
-	return store.Clip(fmt.Sprintf("#%d %s", it.ID, it.Title), 256)
+	return clip.Fit(fmt.Sprintf("#%d %s", it.ID, it.Title), 256)
 }
 
 func button(id int, act agent.Action, label string, style discordgo.ButtonStyle) discordgo.Button {
@@ -130,10 +131,10 @@ func messageText(m *discordgo.Message) string {
 	}
 	for _, e := range m.Embeds {
 		if e.Title != "" || e.Description != "" {
-			fmt.Fprintf(&b, "\n[埋め込み: %s %s]", e.Title, store.Clip(e.Description, 300))
+			fmt.Fprintf(&b, "\n[埋め込み: %s %s]", e.Title, clip.Fit(e.Description, 300))
 		}
 		for _, f := range e.Fields {
-			fmt.Fprintf(&b, "\n[%s: %s]", f.Name, store.Clip(f.Value, 300))
+			fmt.Fprintf(&b, "\n[%s: %s]", f.Name, clip.Fit(f.Value, 300))
 		}
 	}
 	return b.String()
@@ -148,9 +149,9 @@ func permissionMessage(req permission.Request) (*discordgo.MessageEmbed, []*disc
 		input = pretty.String()
 	}
 	escaped := strings.ReplaceAll(input, "```", "'''")
-	shown := store.Clip(escaped, maxPermissionInput)
+	shown := clip.Fit(escaped, maxPermissionInput)
 	embed := &discordgo.MessageEmbed{
-		Title:       store.Clip("道具を使う許可: "+req.ToolName, 256),
+		Title:       clip.Fit("道具を使う許可: "+req.ToolName, 256),
 		Description: "```json\n" + shown + "\n```",
 		Color:       statusColor[store.StatusRunning],
 	}

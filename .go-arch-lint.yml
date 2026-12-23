@@ -11,6 +11,7 @@ components:
   main: { in: cmd/assie }
   agent: { in: internal/agent }
   claude: { in: internal/claude }
+  clip: { in: internal/clip }
   config: { in: internal/config }
   discordbot: { in: internal/discordbot }
   permission: { in: internal/permission }
@@ -26,10 +27,12 @@ deps:
     mayDependOn: [agent, claude, config, discordbot, permission, store]
     canUse: [cobra]
   discordbot:
-    mayDependOn: [agent, config, permission, socket, store]
+    mayDependOn: [agent, clip, config, permission, socket, store]
     canUse: [discordgo]
   agent:
-    mayDependOn: [claude, config, permission, schedule, socket, store]
+    mayDependOn: [claude, clip, config, permission, schedule, socket, store]
+  claude:
+    mayDependOn: [clip]
   config:
     canUse: [yaml]
   permission:

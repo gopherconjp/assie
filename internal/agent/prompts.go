@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gopherconjp/discord-agent/internal/clip"
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
@@ -178,12 +179,7 @@ func section(b *strings.Builder, title, body string) {
 }
 
 func oneLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	r := []rune(s)
-	if len(r) > 200 {
-		return string(r[:200]) + "…"
-	}
-	return s
+	return clip.CutAndMark(strings.Join(strings.Fields(s), " "), 200, "…")
 }
 
 func agentSystem(principles, notesPath, routinesPath, cli string) string {

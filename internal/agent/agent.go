@@ -637,8 +637,13 @@ func (a *Agent) syncItems(ctx context.Context) {
 }
 
 func (a *Agent) syncItem(ctx context.Context, it store.Item) (store.Item, error) {
-	msgID := it.MessageID
 	var err error
+	if it.OldMessageID != "" {
+		if it, err = a.saveMessage(it.ID, func(*store.Item) {}); err != nil {
+			return it, err
+		}
+	}
+	msgID := it.MessageID
 	if msgID == "" {
 		msgID, err = a.chat.PostItem(ctx, it)
 	} else if it.SyncedAt.Before(it.UpdatedAt) {

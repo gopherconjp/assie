@@ -371,6 +371,16 @@ func TestAgentResends(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "#1 を") || !strings.Contains(err.Error(), "#99: ") {
 		t.Errorf("err=%v", err)
 	}
+	dm.fail = func(call string, id int) error {
+		if call == "placeholder" && id == 2 {
+			return errors.New("down")
+		}
+		return nil
+	}
+	_, err = a.answer(t.Context(), Query{Name: QueryResend, All: true})
+	if err == nil || !strings.Contains(err.Error(), "残りは ") || !strings.Contains(err.Error(), "#2: down") {
+		t.Errorf("a failure must not hide what is left: %v", err)
+	}
 	if _, err := a.answer(t.Context(), Query{Name: QueryResend}); err == nil {
 		t.Error("no number must not mean every item")
 	}
@@ -430,8 +440,8 @@ func TestOldMessageStaysUntilTheNewIDIsSaved(t *testing.T) {
 	}
 	a.syncItems(t.Context())
 	a.syncItems(t.Context())
-	if n := len(chat.DeleteMessageCalls()); n != 0 {
-		t.Errorf("deleted %d times before saving", n)
+	if got := dm.buttons(1); len(chat.DeleteMessageCalls()) != 0 || !slices.Equal(got, []string{"1001"}) {
+		t.Errorf("only the saved message may have buttons: %v", got)
 	}
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)

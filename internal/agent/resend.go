@@ -135,12 +135,12 @@ func (a *Agent) resendFromAgent(ctx context.Context, ids []int, all bool) (strin
 	if len(done) > 0 {
 		fmt.Fprintf(&b, "%s を、ボタン付きで DM に出し直しました。返事に項目を書き直さないでください。ルーティンでほかに知らせることがなければ、%s とだけ返してください。\n", numbers(done), noReport)
 	}
-	if err != nil {
-		return "", fmt.Errorf("%s出し直せなかった項目があります。\n%w", b.String(), err)
-	}
 	left = slices.DeleteFunc(left, func(it store.Item) bool { return !it.Actionable() })
 	if len(left) > 0 {
 		fmt.Fprintf(&b, "残りは %s。要るなら、番号を渡して（一度に %d 件まで）出し直してください。\n", numbers(itemIDs(left)), maxResend)
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s出し直せなかった項目があります。\n%w", b.String(), err)
 	}
 	if b.Len() == 0 {
 		return "出し直せる項目はありません。", nil

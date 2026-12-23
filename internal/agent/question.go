@@ -58,8 +58,8 @@ func checkLength(name, s string, limit int) error {
 	return nil
 }
 
-func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
-	routine, ok := a.withOwner()
+func (a *Agent) askOwner(ctx context.Context, t *turn, query Query) (string, error) {
+	routine, ok := t.withOwner()
 	if !ok {
 		return "", errors.New("選択肢で尋ねられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
@@ -89,7 +89,7 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		}
 		gone = without(query.QuestionIDs, open)
 		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
-			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !p.Delivered && !p.Withdrawn() && a.shownBy(routine, p) && !slices.Contains(query.QuestionIDs, p.ID)
+			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !t.knowsDone(p.ID) && a.shownBy(routine, p) && !slices.Contains(query.QuestionIDs, p.ID)
 		})
 		if asked || len(gone) > 0 {
 			return false
@@ -103,7 +103,7 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		return "", fmt.Errorf("質問を出しませんでした: %s%s", numbers(gone), notWaiting)
 	}
 	if asked {
-		return "", errors.New("質問を出しませんでした: 同じ質問が、もうオーナーの答えを待っています")
+		return "", errors.New("質問を出しませんでした: 同じ質問が、もうオーナーの答えを待っているか、このルーティンが動いている間に済みました")
 	}
 	messageID, err := a.chat.PostQuestion(ctx, q)
 	if err != nil {
@@ -121,6 +121,7 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		replaced = append(replaced, p.ID)
 		return true
 	})
+	t.learnDone(replaced)
 	posted := fmt.Sprintf("質問を DM に出しました（番号 %d）。", q.ID)
 	if len(query.QuestionIDs) > 0 {
 		a.SyncQuestions(ctx)
@@ -136,11 +137,6 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 
 const notWaiting = " は、答えを待っている質問ではありません（先に答えが届いたか、もう終わっています。届いた答えは、オーナーからの次の依頼として DM の会話に渡ります）"
 
-func (a *Agent) withOwner() (routine string, ok bool) {
-	place, routine := a.talking.now()
-	return routine, place == inDM || routine != ""
-}
-
 func (a *Agent) withdrawIfAsked(q *store.Question, ids []int) bool {
 	if q.Closed() || !slices.Contains(ids, q.ID) {
 		return false
@@ -153,13 +149,13 @@ func without(ids, drop []int) []int {
 	return slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return slices.Contains(drop, id) })
 }
 
-func (a *Agent) withdraw(ctx context.Context, ids []int) (string, error) {
-	if _, ok := a.withOwner(); !ok {
+func (a *Agent) withdraw(ctx context.Context, t *turn, ids []int) (string, error) {
+	if _, ok := t.withOwner(); !ok {
 		return "", errors.New("質問を取り下げられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
 	var done []int
 	var next strings.Builder
-	if err := a.changeQuestions(func(q *store.Question) bool {
+	err := a.changeQuestions(func(q *store.Question) bool {
 		if !a.withdrawIfAsked(q, ids) {
 			return false
 		}
@@ -168,7 +164,9 @@ func (a *Agent) withdraw(ctx context.Context, ids []int) (string, error) {
 			fmt.Fprintf(&next, "\n#%d の%s: %s", q.ID, thenLabel, toJSON(q.Then))
 		}
 		return true
-	}); err != nil && len(done) > 0 {
+	})
+	t.learnDone(done)
+	if err != nil && len(done) > 0 {
 		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。1分ごとに保存をやり直し、保存できるまで、メッセージは DM に残ります: %w%s", numbers(done), err, next.String())
 	}
 	a.SyncQuestions(ctx)
@@ -190,8 +188,8 @@ type waitingView struct {
 	Routine  string   `json:"routine,omitempty"`
 }
 
-func (a *Agent) waitingQuestions() (string, error) {
-	if place, _ := a.talking.now(); place == inChannel {
+func (a *Agent) waitingQuestions(t *turn) (string, error) {
+	if t.readByOthers() {
 		return "", errors.New("チャンネルの会話では、答えを待っている質問を見られません（返事をほかの人も読むため）")
 	}
 	waiting := []waitingView{}
@@ -219,6 +217,18 @@ func hidden(r rune) bool {
 
 func (a *Agent) shownBy(routine string, q store.Question) bool {
 	return routine != "" && q.Routine == routine && q.MessageID != "" && !a.overdue(q)
+}
+
+func (a *Agent) doneQuestions() []int {
+	var ids []int
+	a.st.View(func(s store.State) {
+		for _, q := range s.Questions {
+			if q.Done() {
+				ids = append(ids, q.ID)
+			}
+		}
+	})
+	return ids
 }
 
 func (a *Agent) askedBy(routine string) []askedView {

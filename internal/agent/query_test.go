@@ -18,6 +18,20 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
+func in(r *turn, q Query) Query {
+	q.Turn = r.key
+	return q
+}
+
+func from(req claude.Request, q Query) Query {
+	for _, e := range req.Env {
+		if key, ok := strings.CutPrefix(e, TurnEnv+"="); ok {
+			q.Turn = key
+		}
+	}
+	return q
+}
+
 func ask(t *testing.T, a *Agent, q Query) string {
 	t.Helper()
 	out, err := a.answer(t.Context(), q)

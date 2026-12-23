@@ -62,6 +62,7 @@ const (
 	reflectCheckEvery = 2 * time.Second
 	sweepEvery        = time.Minute
 	routineCheckEvery = time.Minute
+	routineSettle     = time.Minute
 )
 
 type Agent struct {
@@ -79,7 +80,7 @@ type Agent struct {
 	conv           map[string][]Msg
 	self           string
 	startedAt      time.Time
-	talking        turn
+	turns          turns
 	syncMu         sync.Mutex
 	resendMu       sync.Mutex
 	limit          int
@@ -90,7 +91,7 @@ type Agent struct {
 	permissions    permissionFile
 }
 
-func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log *slog.Logger) *Agent {
+func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self string, log *slog.Logger) *Agent {
 	a := &Agent{
 		cfg:            cfg,
 		st:             st,
@@ -98,21 +99,25 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		chat:           chat,
 		log:            log,
 		now:            time.Now,
-		startedAt:      time.Now(),
 		notes:          noteFile{path: filepath.Join(cfg.StateDir, "notes.md")},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		conv:           map[string][]Msg{},
+		self:           self,
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 		permissions:    permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
 	}
-	if self, err := os.Executable(); err == nil {
-		a.self = self
-	}
-	a.recoverRunning()
-	a.recoverAnswers()
+	a.startedAt = a.now()
 	return a
+}
+
+func (a *Agent) Recover() error {
+	if err := a.recoverRunning(); err != nil {
+		return err
+	}
+	a.recoverAnswers()
+	return nil
 }
 
 func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
@@ -128,8 +133,6 @@ func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
 }
 
 func (a *Agent) work(ctx context.Context) {
-	tick := time.NewTicker(routineCheckEvery)
-	defer tick.Stop()
 	jctx := context.WithoutCancel(ctx)
 	for {
 		select {
@@ -137,8 +140,22 @@ func (a *Agent) work(ctx context.Context) {
 			return
 		case job := <-a.jobs:
 			job(jctx)
+		}
+	}
+}
+
+func (a *Agent) workRoutines(ctx context.Context) {
+	tick := time.NewTicker(routineCheckEvery)
+	defer tick.Stop()
+	jctx := context.WithoutCancel(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
 		case <-tick.C:
-			a.runRoutines(jctx)
+			if !a.routinesChanging() {
+				a.runRoutines(jctx)
+			}
 		}
 	}
 }
@@ -241,6 +258,7 @@ func (a *Agent) shouldReflect() bool {
 func (a *Agent) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { a.work(ctx) })
+	wg.Go(func() { a.workRoutines(ctx) })
 	defer wg.Wait()
 	tick := time.NewTicker(reflectCheckEvery)
 	defer tick.Stop()
@@ -300,8 +318,8 @@ func (a *Agent) expireOpen() {
 	}
 }
 
-func (a *Agent) recoverRunning() {
-	err := a.st.Update(func(s *store.State) bool {
+func (a *Agent) recoverRunning() error {
+	return a.st.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Items {
 			if it := &s.Items[i]; it.Status == store.StatusRunning {
@@ -313,9 +331,6 @@ func (a *Agent) recoverRunning() {
 		}
 		return changed
 	})
-	if err != nil {
-		a.log.Error("recover running items", "err", err)
-	}
 }
 
 func (a *Agent) principles() string {
@@ -791,6 +806,10 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 }
 
 func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
+	return a.runTurn(ctx, &turn{}, prompt, resume)
+}
+
+func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (claude.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
 	allowed, mode := a.permissions.reload()
@@ -806,9 +825,10 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 		Persist:         true,
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.denyRules(),
+		Env:             []string{TurnEnv + "=" + t.key},
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
-		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket())
+		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket(), t.name())
 		req.PermissionTool = permission.PromptTool
 	}
 	return a.llm.Run(ctx, req)
@@ -862,17 +882,39 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
 	rs, skipped := a.routines()
 	a.reportSkipped(ctx, skipped)
-	for _, r := range rs {
-		var last time.Time
-		a.st.View(func(s store.State) { last = s.RoutineLast[r.Key()] })
-		if !schedule.Due(r.spec, last, now) {
-			continue
+	for {
+		r, ok := a.firstDue(rs, now)
+		if !ok {
+			return
 		}
 		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
 		a.runRoutine(ctx, r.Routine)
+		if a.routinesChanging() {
+			return
+		}
+		rs, _ = a.routines()
 	}
+}
+
+func (a *Agent) firstDue(rs []registered, now time.Time) (registered, bool) {
+	var last map[string]time.Time
+	a.st.View(func(s store.State) { last = s.RoutineLast })
+	i := slices.IndexFunc(rs, func(r registered) bool { return schedule.Due(r.spec, last[r.Key()], now) })
+	if i < 0 {
+		return registered{}, false
+	}
+	return rs[i], true
+}
+
+func (a *Agent) routinesChanging() bool {
+	info, err := os.Stat(a.cfg.RoutinesPath())
+	if err != nil {
+		return false
+	}
+	age := a.now().Sub(info.ModTime())
+	return age >= 0 && age < routineSettle
 }
 
 func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
@@ -945,9 +987,10 @@ func (a *Agent) routines() ([]registered, []error) {
 }
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
-	a.talking.beginRoutine(r.Name)
-	res, err := a.runAgent(ctx, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
-	a.talking.end()
+	t := a.turns.begin(notTalking, r.Name)
+	t.learnDone(a.doneQuestions())
+	res, err := a.runTurn(ctx, t, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
+	a.turns.end(t)
 	text := strings.TrimSpace(res.Text)
 	if err != nil {
 		text = "実行に失敗しました: " + err.Error()

@@ -652,7 +652,7 @@ func TestBlameContinuesAfterRestart(t *testing.T) {
 		t.Fatalf("inbox=%+v", got)
 	}
 	chat := newChat()
-	a = New(a.cfg, reopened, a.llm, chat, a.log)
+	a = New(a.cfg, reopened, a.llm, chat, "/bin/assie", a.log)
 	a.makeAllDue()
 	fail()
 	if len(inbox(reopened)) != 0 || len(sent(chat)) != 1 {
@@ -814,7 +814,7 @@ func TestRoutinesContinuePastSkipped(t *testing.T) {
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 	a.runRoutines(t.Context())
 	yaml := "- {name: broken, every: 1m, prompt: x}\n- {name: mail, every: 1h, prompt: dup}\n- {name: a, every: 1h, prompt: first}\n- {name: z, every: 1h, prompt: last}\n"
-	writeFile(t, a.cfg.RoutinesPath(), yaml)
+	writeRoutines(t, a, yaml, time.Now().Add(-time.Hour))
 	if _, skipped := a.routines(); len(skipped) != 2 {
 		t.Errorf("skipped=%v", skipped)
 	}
@@ -929,7 +929,7 @@ func TestSkippedRoutinesAreToldOnce(t *testing.T) {
 	if got := sent(chat); len(got) != 2 {
 		t.Fatalf("a failed notice is sent again, a delivered one is not: %q", got)
 	}
-	b := New(a.cfg, st, llm, chat, a.log)
+	b := New(a.cfg, st, llm, chat, "/bin/assie", a.log)
 	b.runRoutines(t.Context())
 	if got := sent(chat); len(got) != 2 {
 		t.Errorf("told again after a restart: %q", got)

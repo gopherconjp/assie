@@ -95,6 +95,13 @@ func TestParseTarget(t *testing.T) {
 	}
 }
 
+func TestPermissionShowsWhichWorkAsks(t *testing.T) {
+	embed, _ := permissionMessage(permission.Request{ToolName: "Bash", Input: json.RawMessage(`{}`), From: "ルーティン「x」"})
+	if len(embed.Fields) != 1 || embed.Fields[0].Value != "ルーティン「x」" {
+		t.Errorf("fields=%+v", embed.Fields)
+	}
+}
+
 func TestPermissionLongInputIsAttached(t *testing.T) {
 	short := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
 	if embed, files := permissionMessage(short); files != nil || strings.Contains(embed.Description, "添付") {

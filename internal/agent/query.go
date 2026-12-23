@@ -15,6 +15,7 @@ import (
 
 type Query struct {
 	Name      string         `json:"name"`
+	Turn      string         `json:"turn,omitempty"`
 	ItemID    int            `json:"item_id,omitempty"`
 	ItemIDs   []int          `json:"item_ids,omitempty"`
 	All       bool           `json:"all,omitempty"`
@@ -48,23 +49,24 @@ func (a *Agent) ServeQueries(ctx context.Context, l *socket.Listener) error {
 
 func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 	ctx = context.WithoutCancel(ctx)
+	t := a.turns.of(q.Turn)
 	switch q.Name {
 	case QueryRoutines:
 		return indented(a.routineList())
 	case QueryStatus:
 		return indented(a.status())
 	case QueryBoard:
-		return a.openBoard()
+		return a.openBoard(t)
 	case QueryResend:
-		return a.resendFromAgent(ctx, q.ItemIDs, q.All)
+		return a.resendFromAgent(ctx, t, q.ItemIDs, q.All)
 	case QueryClose:
-		return a.closeFromDM(q.ItemID, q.Reason)
+		return a.closeFromDM(t, q.ItemID, q.Reason)
 	case QueryAsk:
-		return a.askOwner(ctx, q)
+		return a.askOwner(ctx, t, q)
 	case QueryQuestions:
-		return a.waitingQuestions()
+		return a.waitingQuestions(t)
 	case QueryWithdraw:
-		return a.withdraw(ctx, q.QuestionIDs)
+		return a.withdraw(ctx, t, q.QuestionIDs)
 	}
 	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 }

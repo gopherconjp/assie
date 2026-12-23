@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -131,10 +132,30 @@ func TestDecisionIsShownWhenStopped(t *testing.T) {
 
 func TestQuestionFromAgentIsPostedWhenStopped(t *testing.T) {
 	ctx, a, _, _ := stoppedByPosts(t, &RunnerMock{})
-	a.talking.begin(inDM)
-	if _, err := a.answer(ctx, releaseQuery()); err != nil {
+	if _, err := a.answer(ctx, in(a.turns.begin(inDM, ""), releaseQuery())); err != nil {
 		t.Error(err)
 	}
+}
+
+func TestRoutineAsksAndReportsWhenStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := &RunnerMock{}
+		ctx, a, st, chat := stoppedByPosts(t, llm)
+		a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
+		llm.RunFunc = func(runCtx context.Context, req claude.Request) (claude.Result, error) {
+			if _, err := a.answer(ctx, from(req, mergeQuery("x"))); err != nil {
+				t.Error(err)
+			}
+			return claude.Result{Text: "見ました"}, runCtx.Err()
+		}
+		a.Run(ctx)
+		if qs := questions(st); len(qs) != 1 || qs[0].MessageID != "question" {
+			t.Errorf("questions=%+v", qs)
+		}
+		if got := sent(chat); !slices.Equal(got, []string{"【monitor】\n見ました"}) {
+			t.Errorf("sent=%q", got)
+		}
+	})
 }
 
 func TestStopCutsModelCalls(t *testing.T) {

@@ -23,69 +23,6 @@ type Msg struct {
 	answered store.Question
 }
 
-type place int
-
-const (
-	notTalking place = iota
-	inDM
-	inChannel
-)
-
-type turn struct {
-	mu      sync.Mutex
-	place   place
-	routine string
-	closed  []store.Item
-}
-
-func (t *turn) begin(p place) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.place = p
-}
-
-func (t *turn) beginRoutine(name string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.routine = name
-}
-
-func (t *turn) now() (place, string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.place, t.routine
-}
-
-func (t *turn) end() []store.Item {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	closed := t.closed
-	t.place, t.routine, t.closed = notTalking, "", nil
-	return closed
-}
-
-func (t *turn) unlessInChannel(items func() []store.Item) ([]store.Item, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.place == inChannel {
-		return nil, false
-	}
-	return items(), true
-}
-
-func (t *turn) closeInDM(closeItem func() (store.Item, bool, error)) (isDM, closed bool, err error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.place != inDM {
-		return false, false, nil
-	}
-	it, closed, err := closeItem()
-	if closed {
-		t.closed = append(t.closed, it)
-	}
-	return true, closed, err
-}
-
 const (
 	CommandHelp    = "!help"
 	CommandMenu    = "!menu"
@@ -203,13 +140,13 @@ func (a *Agent) converse(ctx context.Context, where string) {
 		handoff = ""
 	}
 	stop := a.typing(ctx, where)
-	if where == "" {
-		a.talking.begin(inDM)
-	} else {
-		a.talking.begin(inChannel)
+	at := inDM
+	if where != "" {
+		at = inChannel
 	}
-	res, err := a.runAgent(ctx, conversePrompt(where != "", handoff, msgs), session)
-	closed := a.talking.end()
+	t := a.turns.begin(at, "")
+	res, err := a.runTurn(ctx, t, conversePrompt(where != "", handoff, msgs), session)
+	closed := a.turns.end(t)
 	stop()
 	a.SyncQuestions(ctx)
 	if len(closed) > 0 {
@@ -274,7 +211,12 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
 func (a *Agent) rotate(ctx context.Context, where, session string) {
-	res, err := a.runAgent(ctx, handoffPrompt, session)
+	t := &turn{}
+	if where != "" {
+		t = a.turns.begin(inChannel, "")
+		defer a.turns.end(t)
+	}
+	res, err := a.runTurn(ctx, t, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
 	if err != nil || text == "" {
 		a.log.Warn("handoff", "where", where, "err", err)

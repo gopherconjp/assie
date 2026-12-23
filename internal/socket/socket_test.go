@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -37,11 +38,19 @@ func answer(_ context.Context, q question) (string, error) {
 	return "re: " + q.Text, nil
 }
 
-func start(t *testing.T, path string, serve func(context.Context) error) (stop func() error) {
+func start(t *testing.T, path string, serve func(context.Context, *Listener) error) (stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
+	ln, err := Listen(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx) }()
+	go func() {
+		err := serve(ctx, ln)
+		ln.Close()
+		done <- err
+	}()
 	stop = func() error {
 		cancel()
 		select {
@@ -52,15 +61,7 @@ func start(t *testing.T, path string, serve func(context.Context) error) (stop f
 		}
 	}
 	t.Cleanup(cancel)
-	for range 200 {
-		if conn, err := net.Dial("unix", path); err == nil {
-			_ = conn.Close()
-			return stop
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("socket not ready")
-	return nil
+	return stop
 }
 
 func TestTextRoundTrip(t *testing.T) {
@@ -68,7 +69,7 @@ func TestTextRoundTrip(t *testing.T) {
 	if err := os.WriteFile(path, []byte("left by a crash"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stop := start(t, path, func(ctx context.Context) error { return ServeText(ctx, path, answer, quiet()) })
+	stop := start(t, path, func(ctx context.Context, ln *Listener) error { return ServeText(ctx, ln, answer, quiet()) })
 	for range 2 {
 		var out bytes.Buffer
 		if err := CallText(t.Context(), path, question{Text: "hi"}, &out); err != nil || out.String() != "re: hi\n" {
@@ -101,7 +102,7 @@ func TestBrokenRequestIsLoggedAndClosed(t *testing.T) {
 	path := tempSocket(t)
 	logged := make(lines, 10)
 	log := slog.New(slog.NewTextHandler(logged, nil))
-	stop := start(t, path, func(ctx context.Context) error { return ServeText(ctx, path, answer, log) })
+	stop := start(t, path, func(ctx context.Context, ln *Listener) error { return ServeText(ctx, ln, answer, log) })
 	conn, err := net.Dial("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -130,8 +131,8 @@ func TestBrokenRequestIsLoggedAndClosed(t *testing.T) {
 
 func TestCallReportsClosedConnection(t *testing.T) {
 	path := tempSocket(t)
-	stop := start(t, path, func(ctx context.Context) error {
-		return Serve(ctx, path, func(conn net.Conn) error {
+	stop := start(t, path, func(ctx context.Context, ln *Listener) error {
+		return Serve(ctx, ln, func(conn net.Conn) error {
 			_, err := conn.Read(make([]byte, 64))
 			return err
 		}, quiet())
@@ -144,8 +145,82 @@ func TestCallReportsClosedConnection(t *testing.T) {
 	}
 }
 
-func TestServeReportsBadPath(t *testing.T) {
-	err := Serve(t.Context(), filepath.Join(t.TempDir(), "none", "s"), func(net.Conn) error { return nil }, quiet())
+func TestStopWaitsForTheReplyBeingWritten(t *testing.T) {
+	path := tempSocket(t)
+	asked := make(chan struct{})
+	var answered atomic.Bool
+	stop := start(t, path, func(ctx context.Context, ln *Listener) error {
+		return ServeText(ctx, ln, func(ctx context.Context, _ question) (string, error) {
+			close(asked)
+			<-ctx.Done()
+			time.Sleep(100 * time.Millisecond)
+			answered.Store(true)
+			return "last words", nil
+		}, quiet())
+	})
+	var out bytes.Buffer
+	called := make(chan error, 1)
+	go func() { called <- CallText(t.Context(), path, question{Text: "x"}, &out) }()
+	<-asked
+	if err := stop(); err != nil {
+		t.Error(err)
+	}
+	if !answered.Load() {
+		t.Error("stopped before the answer was ready")
+	}
+	if err := <-called; err != nil || out.String() != "last words\n" {
+		t.Errorf("out=%q err=%v", out.String(), err)
+	}
+}
+
+func TestStopDoesNotWaitForPeers(t *testing.T) {
+	for name, handle := range map[string]func(net.Conn) error{
+		"silent": func(conn net.Conn) error {
+			_, err := conn.Read(make([]byte, 1))
+			return err
+		},
+		"not reading": func(conn net.Conn) error {
+			_, err := conn.Write(make([]byte, 16<<20))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := tempSocket(t)
+			handling := make(chan struct{})
+			stop := start(t, path, func(ctx context.Context, ln *Listener) error {
+				ln.grace = 50 * time.Millisecond
+				return Serve(ctx, ln, func(conn net.Conn) error {
+					close(handling)
+					return handle(conn)
+				}, quiet())
+			})
+			conn, err := net.Dial("unix", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			<-handling
+			if err := stop(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+func TestServeReportsAcceptFailure(t *testing.T) {
+	ln, err := Listen(t.Context(), tempSocket(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.Close()
+	if err := Serve(t.Context(), ln, func(net.Conn) error { return nil }, quiet()); err == nil || !strings.Contains(err.Error(), "accept") {
+		t.Errorf("err=%v", err)
+	}
+}
+
+func TestListenReportsBadPath(t *testing.T) {
+	_, err := Listen(t.Context(), filepath.Join(t.TempDir(), "none", "s"))
 	if err == nil || !strings.Contains(err.Error(), "listen") {
 		t.Errorf("err=%v", err)
 	}

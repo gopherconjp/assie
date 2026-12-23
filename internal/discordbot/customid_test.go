@@ -20,6 +20,9 @@ func TestCustomIDRoundTrip(t *testing.T) {
 		{permissionID{"k1", false}, "perm:k1:deny"},
 		{questionID{7, 0}, "ask:7:0"},
 		{questionID{7, 3}, "ask:7:3"},
+		{pickerID{"k1"}, "pick:k1:select"},
+		{menuID{agent.CommandBoard, false}, "menu:!board:press"},
+		{menuID{agent.CommandReset, true}, "menu:!reset:confirm"},
 	}
 	for _, c := range cases {
 		s := c.id.String()
@@ -38,6 +41,7 @@ func TestParseCustomIDRejectsUnknown(t *testing.T) {
 		"item:1", "item:x:approve", "item:1:delete", "item:1:ack:x", "item:k:allow",
 		"perm:k", "perm:k:maybe", "perm:k:allow:x",
 		"ask:1", "ask:x:1", "ask:1:x", "ask:1:1:1",
+		"pick:k", "pick:k:1", "menu:!reset", "menu:!reset:x", "menu:!board:confirm", "menu:!help:press", "menu:こんにちは:press",
 	} {
 		if got := parseCustomID(bad); got != nil {
 			t.Errorf("accepted %q as %#v", bad, got)

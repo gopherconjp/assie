@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gopherconjp/assie/internal/socket"
 )
 
 func TestMain(m *testing.M) {
@@ -45,29 +47,26 @@ func listen(t *testing.T, asker Asker) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "s")
+	path := filepath.Join(dir, "s")
 	ctx, cancel := context.WithCancel(context.Background())
+	ln, err := socket.Listen(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan error, 1)
-	go func() { done <- Listen(ctx, socket, asker, slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+	go func() { done <- Serve(ctx, ln, asker, slog.New(slog.NewTextHandler(io.Discard, nil))) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
 	})
-	for range 100 {
-		if _, err := os.Stat(socket); err == nil {
-			return socket
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("socket not ready")
-	return ""
+	return path
 }
 
 func TestServeMCPAsksOwner(t *testing.T) {
 	asker := &fakeAsker{d: Decision{Message: "だめ"}}
-	socket := listen(t, asker)
+	path := listen(t, asker)
 	in := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
@@ -75,7 +74,7 @@ func TestServeMCPAsksOwner(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"rm -rf x"}}}}`,
 	}, "\n") + "\n"
 	var out bytes.Buffer
-	if err := ServeMCP(context.Background(), strings.NewReader(in), &out, socket); err != nil {
+	if err := ServeMCP(context.Background(), strings.NewReader(in), &out, path); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -117,13 +116,13 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 		t.Skip("ASSIE_E2E=1 で動く")
 	}
 	asker := &fakeAsker{d: Decision{Allow: true}}
-	socket := listen(t, asker)
+	path := listen(t, asker)
 	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		ServerName: map[string]any{"command": bin, "args": []string{}, "env": map[string]string{"PERMISSION_TEST_MCP_SOCKET": socket}},
+		ServerName: map[string]any{"command": bin, "args": []string{}, "env": map[string]string{"PERMISSION_TEST_MCP_SOCKET": path}},
 	}})
 	if err != nil {
 		t.Fatal(err)

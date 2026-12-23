@@ -38,8 +38,8 @@ func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
 	return socket.CallText(ctx, path, q, w)
 }
 
-func (a *Agent) ServeQueries(ctx context.Context, path string) error {
-	return socket.ServeText(ctx, path, a.answer, a.log)
+func (a *Agent) ServeQueries(ctx context.Context, l *socket.Listener) error {
+	return socket.ServeText(ctx, l, a.answer, a.log)
 }
 
 func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
@@ -104,7 +104,10 @@ func (a *Agent) routineList() routineList {
 type statusView struct {
 	Version         string    `json:"version"`
 	StartedAt       time.Time `json:"started_at"`
+	AgentModel      string    `json:"agent_model"`
+	ModelSwitched   bool      `json:"agent_model_switched"`
 	PermissionMode  string    `json:"permission_mode"`
+	ModeSwitched    bool      `json:"permission_mode_switched"`
 	AllowedTools    []string  `json:"allowed_tools"`
 	ContextCommands []string  `json:"context_commands"`
 	Watch           watchView `json:"watch"`
@@ -122,10 +125,15 @@ func (a *Agent) status() statusView {
 	allowed, mode := a.permAllowed, a.permMode
 	a.permMu.Unlock()
 	d := a.cfg.Discord
+	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
+	mode, modeSwitched := a.effective(settingMode, mode)
 	return statusView{
 		Version:         version(),
 		StartedAt:       localSecond(a.startedAt),
+		AgentModel:      model,
+		ModelSwitched:   modelSwitched,
 		PermissionMode:  mode,
+		ModeSwitched:    modeSwitched,
 		AllowedTools:    a.agentTools(allowed),
 		ContextCommands: contextCommandNames(a.cfg.ContextCommands),
 		Watch:           watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},

@@ -14,6 +14,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -82,7 +83,7 @@ func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"allowed_tools", "context_commands", "permission_mode", "started_at", "version", "watch"}
+	want := []string{"agent_model", "agent_model_switched", "allowed_tools", "context_commands", "permission_mode", "permission_mode_switched", "started_at", "version", "watch"}
 	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
 		t.Errorf("keys=%q", keys)
 	}
@@ -106,15 +107,13 @@ func TestQueryGoesThroughSocket(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "q.sock")
-	go func() { _ = a.ServeQueries(t.Context(), path) }()
-	var out bytes.Buffer
-	for range 50 {
-		if err = Ask(t.Context(), path, Query{Name: QueryRoutines}, &out); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	ln, err := socket.Listen(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err != nil || !strings.Contains(out.String(), `"routines"`) {
+	go func() { _ = a.ServeQueries(t.Context(), ln) }()
+	var out bytes.Buffer
+	if err := Ask(t.Context(), path, Query{Name: QueryRoutines}, &out); err != nil || !strings.Contains(out.String(), `"routines"`) {
 		t.Fatalf("out=%q err=%v", out.String(), err)
 	}
 	if err := Ask(t.Context(), path, Query{Name: "x"}, &out); err == nil {

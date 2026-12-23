@@ -15,10 +15,38 @@ var _ claude.Runner = (*RunnerMock)(nil)
 
 // RunnerMock is a mock of claude.Runner.
 type RunnerMock struct {
-	RunFunc func(ctx context.Context, req claude.Request) (claude.Result, error)
+	ModelsFunc func(ctx context.Context, dir string) ([]claude.Model, error)
+	RunFunc    func(ctx context.Context, req claude.Request) (claude.Result, error)
 
-	mu       sync.Mutex
-	callsRun []RunnerMockRunCall
+	mu          sync.Mutex
+	callsModels []RunnerMockModelsCall
+	callsRun    []RunnerMockRunCall
+}
+
+// RunnerMockModelsCall is one call of Runner.Models.
+type RunnerMockModelsCall = struct {
+	Ctx context.Context
+	Dir string
+}
+
+func (mock *RunnerMock) Models(ctx context.Context, dir string) ([]claude.Model, error) {
+	if mock.ModelsFunc == nil {
+		panic("mimic: RunnerMock.Models called, but ModelsFunc is nil")
+	}
+	callInfo := RunnerMockModelsCall{Ctx: ctx, Dir: dir}
+	mock.mu.Lock()
+	mock.callsModels = append(mock.callsModels, callInfo)
+	mock.mu.Unlock()
+	return mock.ModelsFunc(ctx, dir)
+}
+
+// ModelsCalls returns the calls made to Models so far.
+func (mock *RunnerMock) ModelsCalls() []RunnerMockModelsCall {
+	mock.mu.Lock()
+	calls := append([]RunnerMockModelsCall(nil), mock.callsModels...)
+	mock.mu.Unlock()
+
+	return calls
 }
 
 // RunnerMockRunCall is one call of Runner.Run.

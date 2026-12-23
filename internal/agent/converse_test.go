@@ -37,6 +37,51 @@ func TestCommandsAnswerWithoutModel(t *testing.T) {
 	}
 }
 
+func TestChannelCommandsAnswerInDM(t *testing.T) {
+	cases := []struct {
+		text  string
+		stuck bool
+		want  string
+	}{
+		{"!board", false, "- #1 [あなたの番] x\n"},
+		{"!skip", true, "飛ばしました: " + event("1", "x").Link},
+		{"!skip", false, "止まっている発言はありません。"},
+	}
+	for _, c := range cases {
+		a, st, chat := newAgent(t, &RunnerMock{})
+		addOpenItem(t, st, store.Item{Title: "x"})
+		if c.stuck {
+			enqueue(t, a, event("1", "x"))
+			update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
+		}
+		talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: c.text})
+		if got := sent(chat); !slices.Equal(got, []string{c.want}) {
+			t.Errorf("%s: sent=%q", c.text, got)
+		}
+		if got := sentTo(chat); !slices.Equal(got, []string{"/"}) {
+			t.Errorf("%s: sentTo=%q", c.text, got)
+		}
+		if acks := chat.AckCalls(); len(acks) != 1 || acks[0].ChannelID != "c9" || acks[0].MessageID != "m" {
+			t.Errorf("%s: acks=%+v", c.text, acks)
+		}
+	}
+}
+
+func TestChannelCommandIsNotAckedWhenDMFails(t *testing.T) {
+	a, _, chat := newAgent(t, &RunnerMock{})
+	failed := errors.New("DM closed")
+	chat.SendFunc = func(context.Context, string, string, string) error { return failed }
+	if err := a.Converse(t.Context(), Msg{ChannelID: "c9", ID: "m", Text: "!board"}); !errors.Is(err, failed) {
+		t.Errorf("err=%v", err)
+	}
+	if got := sentTo(chat); !slices.Equal(got, []string{"/"}) {
+		t.Errorf("sentTo=%q", got)
+	}
+	if n := len(chat.AckCalls()); n != 0 {
+		t.Errorf("acks=%d", n)
+	}
+}
+
 func TestResetForgetsOnlyThatConversation(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) {

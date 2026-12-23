@@ -365,7 +365,7 @@ func TestDaemonSavesUnsavedStateBeforeItStops(t *testing.T) {
 	t.Parallel()
 	e := newDaemonEnv(t)
 	blocker := filepath.Join(e.state, store.FileName+".tmp")
-	script := "#!/bin/sh\nmkdir '" + blocker + "'\necho '{\"result\":\"job done\",\"session_id\":\"s1\"}'\n"
+	script := "#!/bin/sh\nmkdir '" + blocker + "'\necho '{\"type\":\"result\",\"result\":\"job done\",\"session_id\":\"s1\"}'\n"
 	if err := os.WriteFile(e.claude, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func TestSocketsServeTheRunningJobUntilItEnds(t *testing.T) {
 	t.Parallel()
 	e := newDaemonEnv(t)
 	started, finish := filepath.Join(e.home, "started"), filepath.Join(e.home, "finish")
-	script := "#!/bin/sh\n: > '" + started + "'\nwhile [ ! -e '" + finish + "' ]; do sleep 0.05; done\necho '{\"result\":\"job done\"}'\n"
+	script := "#!/bin/sh\n: > '" + started + "'\nwhile [ ! -e '" + finish + "' ]; do sleep 0.05; done\necho '{\"type\":\"result\",\"result\":\"job done\"}'\n"
 	if err := os.WriteFile(e.claude, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -126,7 +126,19 @@ func supervise(t *testing.T, limits Limits, scripts ...script) *fakeWorkers {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	f.stop = cancel
-	go func() { f.result <- s.Run(ctx) }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.result <- s.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("the supervisor is still running")
+		}
+	})
 	return f
 }
 

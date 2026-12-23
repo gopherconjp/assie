@@ -90,6 +90,9 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	if len(msgs) == 0 {
 		return
 	}
+	for i := range msgs {
+		a.addRepliedQuestion(&msgs[i])
+	}
 	a.markDelivered(msgs)
 	last := msgs[len(msgs)-1]
 	var session, handoff string

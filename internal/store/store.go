@@ -82,6 +82,7 @@ type Question struct {
 	Then        string    `json:"then,omitempty"`
 	AskedAt     time.Time `json:"asked_at"`
 	Chosen      *int      `json:"chosen,omitempty"`
+	AnsweredAt  time.Time `json:"answered_at,omitzero"`
 	Expired     bool      `json:"expired,omitempty"`
 	Delivered   bool      `json:"delivered,omitempty"`
 	Synced      bool      `json:"synced,omitempty"`
@@ -89,6 +90,13 @@ type Question struct {
 
 func (q Question) Closed() bool {
 	return q.Chosen != nil || q.Expired
+}
+
+func (q Question) UpdatedAt() time.Time {
+	if q.Chosen != nil {
+		return q.AnsweredAt
+	}
+	return q.AskedAt
 }
 
 func (q Question) finished() bool {
@@ -127,7 +135,7 @@ func (s *State) AddItem(it Item, now time.Time) *Item {
 
 func (s *State) DropFinishedQuestions(keepRoutineSince time.Time) {
 	s.Questions = slices.DeleteFunc(s.Questions, func(q Question) bool {
-		return q.finished() && (q.Routine == "" || !q.AskedAt.After(keepRoutineSince))
+		return q.finished() && (q.Routine == "" || !q.UpdatedAt().After(keepRoutineSince))
 	})
 }
 

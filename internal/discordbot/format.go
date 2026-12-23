@@ -174,16 +174,17 @@ func optionLabel(q store.Question, n int) string {
 }
 
 func questionEmbed(q store.Question) *discordgo.MessageEmbed {
-	color, footer := statusColor[store.StatusOpen], "ボタンで選ぶか、DM に書いて答えてください"
+	title, color, footer := "質問", statusColor[store.StatusOpen], "ボタンで選ぶか、DM に書いて答えてください"
+	if q.Routine != "" {
+		title, footer = "ルーティン「"+q.Routine+"」からの質問", "ボタンで選ぶか、このメッセージに返信して答えてください"
+	}
 	switch {
 	case q.Chosen != nil:
 		color, footer = statusColor[store.StatusDone], "答えました"
+	case q.Expired && q.Routine != "":
+		color, footer = statusColor[store.StatusRejected], "時間切れ（まだ要るなら、ルーティンがもう一度尋ねます）"
 	case q.Expired:
 		color, footer = statusColor[store.StatusRejected], "時間切れ（答えは DM に書いてください）"
-	}
-	title := "質問"
-	if q.Routine != "" {
-		title = "ルーティン「" + q.Routine + "」からの質問"
 	}
 	e := &discordgo.MessageEmbed{Title: title, Description: q.Text, Color: color, Footer: &discordgo.MessageEmbedFooter{Text: footer}}
 	for n, o := range q.Options {
@@ -194,7 +195,7 @@ func questionEmbed(q store.Question) *discordgo.MessageEmbed {
 		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: name, Value: o.Description})
 	}
 	if q.Then != "" {
-		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "答えのあとにすること", Value: q.Then})
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "答えのあとにすること", Value: "```\n" + q.Then + "\n```"})
 	}
 	return e
 }

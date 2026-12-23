@@ -71,12 +71,15 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		if err := checkLength("答えのあとにすること（--then）", q.Then, maxThen); err != nil {
 			return "", err
 		}
+		if strings.Contains(q.Then, "```") {
+			return "", errors.New("答えのあとにすること（--then）に ``` は書けません（オーナーにコードブロックで見せるため）")
+		}
 	}
 	q.AskedAt = a.now().Round(0)
 	q.ID = int(q.AskedAt.UnixNano())
 	if err := a.st.Update(func(s *store.State) error {
 		if slices.ContainsFunc(s.Questions, func(p store.Question) bool {
-			return p.Text == q.Text && !p.Closed() && a.shownBy(routine, p)
+			return p.Text == q.Text && p.Then == q.Then && !p.Closed() && a.shownBy(routine, p)
 		}) {
 			return errors.New("同じ質問が、もうオーナーの答えを待っています")
 		}
@@ -103,7 +106,7 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 }
 
 func (a *Agent) shownBy(routine string, q store.Question) bool {
-	return routine != "" && q.Routine == routine && q.MessageID != "" && !a.overdue(q)
+	return routine != "" && q.Routine == routine && q.MessageID != "" && a.now().Round(0).Sub(q.UpdatedAt()) < a.cfg.Board.ExpireAfter
 }
 
 func (a *Agent) askedBy(routine string) []askedView {
@@ -111,7 +114,9 @@ func (a *Agent) askedBy(routine string) []askedView {
 	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {
 			if a.shownBy(routine, q) {
-				out = append(out, viewAsked(q))
+				v := viewAsked(q)
+				v.Then = q.Then
+				out = append(out, v)
 			}
 		}
 	})
@@ -144,7 +149,7 @@ func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int
 		if a.overdue(*p) {
 			p.Expired = true
 		} else {
-			p.Chosen = &choice
+			p.Chosen, p.AnsweredAt = &choice, a.now().Round(0)
 		}
 		q = *p
 		return true
@@ -162,6 +167,7 @@ type askedView struct {
 	Answer      string `json:"answer"`
 	Description string `json:"description"`
 	Routine     string `json:"routine,omitempty"`
+	Then        string `json:"then,omitempty"`
 }
 
 func viewAsked(q store.Question) askedView {
@@ -174,16 +180,36 @@ func viewAsked(q store.Question) askedView {
 }
 
 func answerMsg(q store.Question) Msg {
+	return Msg{
+		ID:         q.MessageID,
+		Text:       "前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。\n" + askedContext(q),
+		questionID: q.ID,
+	}
+}
+
+func askedContext(q store.Question) string {
 	var b strings.Builder
-	b.WriteString("前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。\n")
 	if q.Routine != "" {
 		b.WriteString("尋ねたのはルーティン（routine）で、この会話とは別に動いた。前提が今も変わっていないかを、進める前に現物で確かめる。\n")
 	}
 	b.WriteString(wrapExternal(viewAsked(q)))
 	if q.Then != "" {
-		b.WriteString("\n答えのあとにすること（質問と一緒にオーナーに見せた。JSON の文字列）。このうち answer に当たることだけをする: " + toJSON(q.Then))
+		b.WriteString("\n答えのあとにすること（質問と一緒にオーナーに見せた。JSON の文字列）。このうちオーナーの答えに当たることだけをする: " + toJSON(q.Then))
 	}
-	return Msg{ID: q.MessageID, Text: b.String(), questionID: q.ID}
+	return b.String()
+}
+
+func (a *Agent) addRepliedQuestion(m *Msg) {
+	if m.ChannelID != "" || m.ReplyTo == nil {
+		return
+	}
+	a.st.View(func(s store.State) {
+		for _, q := range s.Questions {
+			if q.Routine != "" && q.MessageID == m.ReplyTo.ID {
+				m.Text += "\n\n（ここからはプログラムが添えた。上の発言は、選択肢で尋ねた次の質問への、オーナーの返信）\n" + askedContext(q)
+			}
+		}
+	})
 }
 
 func (a *Agent) recoverAnswers() {

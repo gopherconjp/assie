@@ -368,6 +368,7 @@ func TestThenLimits(t *testing.T) {
 		{"routine without then", " ", true, false},
 		{"routine with too long then", long + "あ", true, false},
 		{"routine with longest then", long, true, true},
+		{"fence in then", "x\n```\ny", true, false},
 		{"DM without then", "", false, true},
 		{"DM with then", "x", false, true},
 		{"DM with too long then", long + "あ", false, false},
@@ -392,7 +393,8 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	a.now = func() time.Time { return now }
 	runMonitor(t, a, llm, func() {
 		ask(t, a, mergeQuery("x"))
-		if _, err := a.answer(t.Context(), mergeQuery("y")); err == nil || !strings.Contains(err.Error(), "同じ質問") {
+		ask(t, a, mergeQuery("#13"))
+		if _, err := a.answer(t.Context(), mergeQuery("x")); err == nil || !strings.Contains(err.Error(), "同じ質問") {
 			t.Errorf("err=%v", err)
 		}
 	})
@@ -401,27 +403,30 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	ask(t, a, mergeQuery("x"))
 	a.talking.end()
 	idle := func() {}
-	if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 1 || !strings.Contains(p, "#12") || !strings.Contains(p, `"answer": ""`) {
-		t.Errorf("only its own waiting question: %s", p)
+	if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 2 || !strings.Contains(p, `"then": "#13"`) || !strings.Contains(p, `"answer": ""`) {
+		t.Errorf("only its own waiting questions: %s", p)
 	}
+	now = now.Add(a.cfg.Board.ExpireAfter - 2*time.Second)
 	if err := a.Answer(t.Context(), questions(st)[1].ID, "question", 1); err != nil {
 		t.Fatal(err)
 	}
 	runJobs(a)
+	now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
+	a.expireQuestions()
 	a.SyncQuestions(t.Context())
 	if p := runMonitor(t, a, llm, idle); !strings.Contains(p, `"answer": "いいえ"`) {
 		t.Errorf("the answer must stay visible: %s", p)
 	}
-	now = now.Add(a.cfg.Board.ExpireAfter)
+	now = now.Add(time.Second)
 	if p := runMonitor(t, a, llm, idle); strings.Contains(p, "#12") {
 		t.Errorf("an overdue question must go: %s", p)
 	}
-	a.expireQuestions()
+	update(t, st, func(s *store.State) { s.Questions[0].Synced = false })
 	a.SyncQuestions(t.Context())
 	if left := questions(st); len(left) != 0 {
 		t.Errorf("left=%+v", left)
 	}
-	if n := len(postedQuestions(chat)); n != 3 {
+	if n := len(postedQuestions(chat)); n != 4 {
 		t.Errorf("posts=%d", n)
 	}
 }
@@ -438,4 +443,31 @@ func TestRoutineCanAskAgainAfterFailedPost(t *testing.T) {
 		chat.PostQuestionFunc = post
 		ask(t, a, mergeQuery("x"))
 	})
+}
+
+func TestReplyToRoutineQuestionCarriesIt(t *testing.T) {
+	llm := replies(claude.Result{Text: "ok"}, nil)
+	a, st, _ := newAgent(t, llm)
+	update(t, st, func(s *store.State) {
+		s.Questions = []store.Question{{ID: 1, MessageID: "5", AskedAt: time.Now(), Routine: "monitor", Text: "マージしてよいですか", Then: "はいなら #12", Options: mergeQuery("").Options}}
+	})
+	reply := event("5", "切れた本文")
+	other := event("6", "別の発言")
+	for _, c := range []struct {
+		m    Msg
+		want bool
+	}{
+		{Msg{ID: "m", Text: "来週まで待って", ReplyTo: &reply}, true},
+		{Msg{ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
+		{Msg{ID: "m", Text: "来週まで待って"}, false},
+		{Msg{ChannelID: "c9", ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
+	} {
+		talk(t, a, c.m)
+		runJobs(a)
+		all := prompts(llm)
+		p := all[len(all)-1]
+		if !strings.Contains(p, "来週まで待って") || strings.Contains(p, "マージしてよいですか") != c.want || strings.Contains(p, "はいなら #12") != c.want {
+			t.Errorf("%+v: %s", c.m, p)
+		}
+	}
 }

@@ -86,7 +86,7 @@ func (a *Agent) routineList() routineList {
 	views := make([]routineView, len(rs))
 	a.st.View(func(s store.State) {
 		for i, r := range rs {
-			v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(s.RoutineLast[r.Name]), Source: r.source}
+			v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(s.RoutineLast[r.Key()]), Source: r.source}
 			if r.Every > 0 {
 				v.Every = r.Every.String()
 			}

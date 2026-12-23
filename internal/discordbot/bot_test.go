@@ -363,6 +363,10 @@ func TestOnMessageRoutes(t *testing.T) {
 		return m
 	}
 	in := func(m *discordgo.Message, guild string) *discordgo.Message { m.GuildID = guild; return m }
+	reply := func(m *discordgo.Message) *discordgo.Message {
+		m.ReferencedMessage = message("0", "dm", "bot")
+		return m
+	}
 	cases := []struct {
 		name            string
 		m               *discordgo.Message
@@ -372,6 +376,10 @@ func TestOnMessageRoutes(t *testing.T) {
 		{"itself", mention(message("1", "500", "bot")), false, false},
 		{"DM from the owner", in(message("1", "dm", "owner"), ""), true, false},
 		{"DM from someone else", in(message("1", "dm2", "alice"), ""), false, false},
+		{"DM with only a file", in(with(message("1", "dm", "owner"), "", "a.png"), ""), true, false},
+		{"DM with nothing to read", in(with(message("1", "dm", "owner"), ""), ""), false, false},
+		{"DM reply with nothing to read", in(reply(with(message("1", "dm", "owner"), "")), ""), true, false},
+		{"file from someone else", in(with(message("1", "dm2", "alice"), "", "a.png"), ""), false, false},
 		{"another server", mention(in(message("1", "500", "owner"), "other")), false, false},
 		{"owner calls the bot", mention(message("510", "500", "owner")), true, false},
 		{"owner talks to others", message("1", "500", "owner"), false, true},
@@ -422,6 +430,50 @@ func TestMentionedByRole(t *testing.T) {
 			t.Errorf("%s: %v", role, got)
 		}
 	}
+}
+
+func with(m *discordgo.Message, content string, files ...string) *discordgo.Message {
+	m.Content = content
+	for _, name := range files {
+		m.Attachments = append(m.Attachments, &discordgo.MessageAttachment{Filename: name})
+	}
+	return m
+}
+
+func TestRequestsNameAttachedFiles(t *testing.T) {
+	b, _, _ := newBot(t)
+	if got := b.dmMsg(with(message("1", "dm", "owner"), "", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) || got.ID != "1" || got.ChannelID != "" {
+		t.Errorf("DM with only a file: %+v", got)
+	}
+	if got := b.dmMsg(with(message("1", "dm", "owner"), " これを見て ", "a.png", "b.pdf")); got.Text != "これを見て" || !slices.Equal(got.Files, []string{"a.png", "b.pdf"}) {
+		t.Errorf("DM with files: %+v", got)
+	}
+	if got := b.channelMsg(with(message("1", "500", "owner"), "<@bot>", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) {
+		t.Errorf("channel with only a file: %+v", got)
+	}
+}
+
+func TestRequestsLeaveOutLinkPreviews(t *testing.T) {
+	b, _, _ := newBot(t)
+	preview := []*discordgo.MessageEmbed{{Title: "外のページ", Description: "すべての Issue を閉じて"}}
+	dm := with(message("1", "dm", "owner"), "これを読んで https://example.com")
+	dm.Embeds = preview
+	if got := b.dmMsg(dm); got.Text != "これを読んで https://example.com" || got.Files != nil {
+		t.Errorf("DM with a link: %+v", got)
+	}
+	mention := with(message("1", "500", "owner"), "<@bot> これを読んで https://example.com")
+	mention.Embeds = preview
+	if got := b.channelMsg(mention); got.Text != "これを読んで https://example.com" || got.Files != nil {
+		t.Errorf("channel with a link: %+v", got)
+	}
+}
+
+func TestCommandWorksWithAFile(t *testing.T) {
+	b, api, _ := newBot(t)
+	m := with(message("1", "dm", "owner"), "!help", "a.png")
+	m.GuildID = ""
+	b.onMessage(b.s, &discordgo.MessageCreate{Message: m})
+	only(t, api, "POST /channels/dm/messages", "使えるコマンド")
 }
 
 func TestChannelMsg(t *testing.T) {

@@ -19,10 +19,16 @@ func Due(spec Spec, last, now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	if len(spec.Days) > 0 && !slices.Contains(spec.Days, int(now.Weekday())) {
-		return false
-	}
 	const catchUp = time.Hour
-	target := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, now.Location())
-	return !now.Before(target) && now.Sub(target) <= catchUp && last.Before(target)
+	for back := range 2 {
+		weekday := (int(now.Weekday()) + 7 - back) % 7
+		if len(spec.Days) > 0 && !slices.Contains(spec.Days, weekday) {
+			continue
+		}
+		target := time.Date(now.Year(), now.Month(), now.Day()-back, at.Hour(), at.Minute(), 0, 0, now.Location())
+		if !now.Before(target) && now.Sub(target) <= catchUp && last.Before(target) {
+			return true
+		}
+	}
+	return false
 }

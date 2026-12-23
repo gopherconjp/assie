@@ -190,8 +190,11 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 		return
 	}
 	if m.GuildID == "" {
-		if m.Author.ID == b.cfg.OwnerID {
-			b.converse(agent.Msg{ID: m.ID, Text: m.Content, ReplyTo: b.replied(m.Message)})
+		if m.Author.ID != b.cfg.OwnerID {
+			return
+		}
+		if msg := b.dmMsg(m.Message); msg.Text != "" || len(msg.Files) > 0 || msg.ReplyTo != nil {
+			b.converse(msg)
 		}
 		return
 	}
@@ -220,6 +223,10 @@ func (b *Bot) mentioned(m *discordgo.Message) bool {
 		containsAny(b.roles, m.MentionRoles)
 }
 
+func (b *Bot) dmMsg(m *discordgo.Message) agent.Msg {
+	return agent.Msg{ID: m.ID, Text: strings.TrimSpace(m.Content), Files: fileNames(m), ReplyTo: b.replied(m)}
+}
+
 func (b *Bot) channelMsg(m *discordgo.Message) agent.Msg {
 	text := m.Content
 	for _, id := range append([]string{b.s.State.User.ID}, b.roles...) {
@@ -227,7 +234,7 @@ func (b *Bot) channelMsg(m *discordgo.Message) agent.Msg {
 			text = strings.ReplaceAll(text, form, "")
 		}
 	}
-	msg := agent.Msg{ChannelID: m.ChannelID, ID: m.ID, Text: strings.TrimSpace(text), ReplyTo: b.replied(m)}
+	msg := agent.Msg{ChannelID: m.ChannelID, ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
 		b.log.Warn("channel", "err", err)

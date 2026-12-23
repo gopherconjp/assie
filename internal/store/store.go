@@ -132,6 +132,7 @@ type State struct {
 	Sessions    map[string]string    `json:"sessions"`
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`
 	RoutineLast map[string]time.Time `json:"routine_last"`
+	RoutineSkip []string             `json:"routine_skip,omitempty"`
 }
 
 func (s *State) Item(id int) *Item {

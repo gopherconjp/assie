@@ -31,7 +31,7 @@ flowchart LR
 - 内省役が受け取るのは読み手の要旨だけで、こちらも道具を持たない。ボードへの反映はプログラムが行う。
 - 外へ手を動かすのは、オーナーが「する」を押した項目と、オーナーの依頼（DM・メンション）・ルーティンだけ。`allowed_tools` にない道具は、使う前に DM で許可を尋ねる。
 - 本体は `assie fetch` で Discord の発言を読める（読み取りだけ）。fetch は常駐プロセスに socket で頼んで読み、bot トークンは常駐プロセスだけが持つ。承認された項目は、実行の前に根拠のスレッドを読み直し、済んでいないかを確かめる。
-- 「しない」の理由・「不要」は `notes.md`（知見メモ）に残り、次から読み手と内省役の判断材料になる。本体も会話の中でこのメモを書き直せる。
+- 「しない」の理由・「不要」は `notes.md`（知見メモ）に残り、次から読み手と内省役の判断材料になる。本体も、DM の会話やルーティンの中で `assie notes` を使ってこのメモを書き直せる。
 - 発言は 15 秒静かになったら（続いていても 5 分たったら）まとめて消化する。止まっていた間の発言は、起動時にチャンネルごとのカーソルから取り込む。
 - 消化に失敗したら、発言のせいか障害のせいかを Bot が見分ける。障害なら発言を残して直るのを待ち、発言のせいで失敗が続き、ほかの発言は通るものだけを飛ばして、リンクを DM で知らせる。障害が 30 分以上続いたら、止まっていることを DM で一度だけ知らせ、直ったらそれも知らせる。
 
@@ -92,18 +92,24 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 | --- | --- |
 | `assie daemon` | 常駐して Discord を見張る。`--config` で設定ファイル、`--debug` で詳しいログ |
 | `assie fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
-| `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
+| `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない）。`--file` は `routines.yaml` の版と項目を `prompt` も含めて出し、`--version <版>` に `--add`・`--change <番号>`・`--remove <番号>` を付けると項目ごとに直す |
+| `assie notes` | 知見メモを版と一緒に出す。`--version <版> --old '<今の文>' --new '<新しい文>'` で一部を直す |
 | `assie status` | 版・起動時刻と、今効いている `agent_model`・`permission_mode`（DM で切り替えているかどうかも）・`allowed_tools`・`context_commands` の名前・見張る対象 |
 | `assie board` | ボードの開いている項目 |
 | `assie resend` | 開いている項目と失敗した項目を、ボタン付きのまま DM の一番下に出し直す。番号を渡すとその項目だけ、`--all` なら全部（一度に 10 件まで）。オーナーとの DM の会話中と、ルーティンの実行中だけ使える |
 | `assie close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
 | `assie ask` | 質問と 2〜5 個の選択肢を、ボタン付きでオーナーの DM に出す。オーナーとの DM の会話中と、ルーティンの実行中だけ使える。ルーティンでは、答えのあとにすること（`--then`）も付ける。`--list` は答えを待っている質問を番号と選択肢付きで出し、`--withdraw <番号>...` は質問を取り下げて DM から消す。`--replace <番号>` を付けて尋ねると、新しい質問を出せてから前の質問を取り下げる |
 
+`notes` と、`routines` の `--file`・書き換えは、チャンネルの会話では使えません。読んだあとにファイルが変わっていたら書かずに断るので、読み直してやり直します。
+
 本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
 
 ```yaml
     - Bash(/Users/you/go/bin/assie --help)
     - Bash(/Users/you/go/bin/assie routines)
+    - Bash(/Users/you/go/bin/assie routines --file)
+    - Bash(/Users/you/go/bin/assie notes)
+    - Bash(/Users/you/go/bin/assie notes *)
     - Bash(/Users/you/go/bin/assie status)
     - Bash(/Users/you/go/bin/assie board)
     - Bash(/Users/you/go/bin/assie resend *)
@@ -112,6 +118,8 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 ```
 
 ルーティンの質問をボタンで受け取るなら、`ask` を足します。足さないと、質問を出す許可にあなたが答えるまで本体が止まり、答えないまま `claude.timeout` が来るとそのルーティンは失敗します。ルーティンでボードを知らせるなら、同じ理由で `resend` も足します。
+
+`assie routines *` を足すと、ルーティンの登録・変更・削除も確認なしになります。書く前に尋ねさせるなら足しません。
 
 ## 使い方
 
@@ -145,7 +153,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 | `purpose` | 拾うものの基準。読み手と内省役に渡る |
 | `context_commands` | 内省役に渡す材料（読み取りだけのコマンド。Issue の一覧など）。すでに扱っている話を上げないために使う |
 | `routines` | `every`（5 分以上）か `at`（`HH:MM`、`days` で曜日）で本体に届ける指示。報告がなければ DM は来ない。同じ名前でも時刻の指定が違えば別のルーティンとして動く。書き方に誤りのある項目は飛ばし、理由を DM で一度知らせる（ほかのルーティンは動く） |
-| `state_dir/routines.yaml` | DM で「毎朝〜して」と頼むと、本体がここにルーティンを書く（書く前に DM で許可を聞く）。毎分読み直すので再起動は要らない |
+| `state_dir/routines.yaml` | DM で「毎朝〜して」と頼むと、本体が `assie routines` で常駐プロセスに頼み、ここにルーティンを書く（書く前に DM で許可を聞く）。手で直してもよい。毎分読み直すので再起動は要らない |
 | `claude.allowed_tools` | 本体に確認なしで許す道具。ほかの道具は `ask_permission` が真なら DM で尋ねる。`permission_mode` とともに本体を動かすたびに読み直すので、再起動は要らない |
 
 ## データの置き場所
@@ -157,7 +165,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 | `state.json` | ボード・答えを待っている質問・ルーティンが最近出した質問と答え・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ・DM で切り替えたモデルと権限モード |
 | `daemon.lock` | 同じ `state_dir` で `assie daemon` を2つ動かさないためのロック。残っていても次の起動は妨げない |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `assie routines`・`status`・`board`・`resend`・`close`・`ask` の問い合わせを受ける unix socket |
+| `query.sock` | `assie routines`・`notes`・`status`・`board`・`resend`・`close`・`ask` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

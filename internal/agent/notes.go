@@ -3,13 +3,11 @@ package agent
 import (
 	"fmt"
 	"os"
-	"sync"
 	"time"
 )
 
 type noteFile struct {
-	path string
-	mu   sync.Mutex
+	sharedFile
 }
 
 func (n *noteFile) read() string {

@@ -78,6 +78,13 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 		{"ask", "--replace", "1,2", "どれにしますか", "A=早い", "B=安い"},
 		{"ask", "--list"},
 		{"ask", "--withdraw", "1", "#2"},
+		{"notes"},
+		{"notes", "--version", "v", "--old", "- 今の文", "--new", "- 新しい文"},
+		{"notes", "--version", "v", "--old", "", "--new", "末尾に足す文"},
+		{"routines", "--file"},
+		{"routines", "--version", "v", "--add", "--name", "朝", "--at", "09:00", "--days", "1,5", "--prompt", "p"},
+		{"routines", "--version", "v", "--change", "1", "--every", "4h"},
+		{"routines", "--version", "v", "--remove", "#1"},
 	} {
 		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "常駐プロセスに頼めません") {
 			t.Errorf("%q: err=%v", args, err)
@@ -118,6 +125,21 @@ func TestInvalidArguments(t *testing.T) {
 		{"質問の番号を渡して", []string{"ask", "--withdraw", "x"}},
 		{"フラグを読めません", []string{"ask", "--replace", "x", "どれにしますか"}},
 		{"フラグを読めません", []string{"ask", "--recommend", "A", "どれにしますか"}},
+		{"--version", []string{"notes", "--old", "今の文", "--new", "新しい文"}},
+		{"--version", []string{"notes", "--version", "v"}},
+		{"--version", []string{"notes", "--version", "v", "--old", "今の文"}},
+		{"余分な引数", []string{"notes", "x"}},
+		{"余分な引数", []string{"routines", "x"}},
+		{"どれか 1 つ", []string{"routines", "--version", "v"}},
+		{"どれか 1 つ", []string{"routines", "--name", "x"}},
+		{"どれか 1 つ", []string{"routines", "--version", "v", "--add", "--remove", "1"}},
+		{"--file は単独", []string{"routines", "--file", "--version", "v"}},
+		{"--version", []string{"routines", "--add", "--name", "x"}},
+		{"空の値", []string{"routines", "--version", "v", "--change", "1", "--name", "x", "--prompt", ""}},
+		{"空の値", []string{"routines", "--version", "v", "--change", "1", "--name", "x", "--every", "0"}},
+		{"--remove には", []string{"routines", "--version", "v", "--remove", "1", "--name", "x"}},
+		{"番号を渡して", []string{"routines", "--version", "v", "--remove", "x"}},
+		{"フラグを読めません", []string{"routines", "--version", "v", "--change", "1", "--days", "mon"}},
 	} {
 		out, err := execute(t, c.args...)
 		if out != "" || err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {

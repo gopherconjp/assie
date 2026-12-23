@@ -74,6 +74,7 @@ type Agent struct {
 	now  func() time.Time
 
 	notes          noteFile
+	routineFile    sharedFile
 	principlesPath string
 	jobs           chan func(context.Context)
 	convMu         sync.Mutex
@@ -99,7 +100,8 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		chat:           chat,
 		log:            log,
 		now:            time.Now,
-		notes:          noteFile{path: filepath.Join(cfg.StateDir, "notes.md")},
+		notes:          noteFile{sharedFile{path: filepath.Join(cfg.StateDir, "notes.md")}},
+		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		conv:           map[string][]Msg{},
@@ -834,7 +836,10 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 }
 
 func (a *Agent) denyRules() []string {
-	rules := []string{"Edit(/" + filepath.ToSlash(filepath.Join(a.cfg.StateDir, store.FileName)) + "*)"}
+	var rules []string
+	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.notes.path, a.routineFile.path} {
+		rules = append(rules, "Edit(/"+filepath.ToSlash(path)+"*)")
+	}
 	if a.cfg.Path == "" {
 		return rules
 	}

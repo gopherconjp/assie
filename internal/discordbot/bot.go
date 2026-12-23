@@ -450,46 +450,49 @@ func modalValue(data discordgo.ModalSubmitInteractionData) string {
 
 var noMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
 
-func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
+func (b *Bot) postCard(embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
 	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{itemEmbed(it)},
-		Components:      itemComponents(it),
+		Embeds:          []*discordgo.MessageEmbed{embed},
+		Components:      comps,
 		AllowedMentions: noMentions,
 	})
 	if err != nil {
-		return "", fmt.Errorf("post item: %w", err)
+		return "", err
 	}
 	return msg.ID, nil
 }
 
-func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
-	embeds := []*discordgo.MessageEmbed{itemEmbed(it)}
-	comps := itemComponents(it)
-	_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
-		ID: it.MessageID, Channel: b.dm, Embeds: &embeds, Components: &comps,
-	})
+func (b *Bot) editCard(messageID string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) error {
+	embeds := []*discordgo.MessageEmbed{embed}
+	_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: messageID, Channel: b.dm, Embeds: &embeds, Components: &comps})
+	return err
+}
+
+func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
+	id, err := b.postCard(itemEmbed(it), itemComponents(it))
 	if err != nil {
+		return "", fmt.Errorf("post item: %w", err)
+	}
+	return id, nil
+}
+
+func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
+	if err := b.editCard(it.MessageID, itemEmbed(it), itemComponents(it)); err != nil {
 		return fmt.Errorf("edit item: %w", err)
 	}
 	return nil
 }
 
 func (b *Bot) PostQuestion(_ context.Context, q store.Question) (string, error) {
-	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{questionEmbed(q)},
-		Components:      questionComponents(q),
-		AllowedMentions: noMentions,
-	})
+	id, err := b.postCard(questionEmbed(q), questionComponents(q))
 	if err != nil {
 		return "", fmt.Errorf("post question: %w", err)
 	}
-	return msg.ID, nil
+	return id, nil
 }
 
 func (b *Bot) UpdateQuestion(_ context.Context, q store.Question) error {
-	embeds := []*discordgo.MessageEmbed{questionEmbed(q)}
-	comps := questionComponents(q)
-	if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: q.MessageID, Channel: b.dm, Embeds: &embeds, Components: &comps}); err != nil {
+	if err := b.editCard(q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
 		return fmt.Errorf("edit question: %w", err)
 	}
 	return nil

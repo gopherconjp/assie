@@ -73,17 +73,25 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("質問を DM に出せませんでした: %w", err)
 	}
-	a.updateQuestions(func(s *store.State) {
-		if p := s.Question(q.ID); p != nil {
-			p.MessageID = messageID
+	a.updateQuestions(func(p *store.Question) bool {
+		if p.ID != q.ID {
+			return false
 		}
+		p.MessageID = messageID
+		return true
 	})
 	return "質問を DM に出しました。答えを待たずに、この返事を終えてください。答えは、オーナーからの次の依頼として届きます。", nil
 }
 
-func (a *Agent) updateQuestions(fn func(*store.State)) {
+func (a *Agent) updateQuestions(fn func(*store.Question) bool) {
 	if err := a.st.Update(func(s *store.State) error {
-		fn(s)
+		changed := false
+		for i := range s.Questions {
+			changed = fn(&s.Questions[i]) || changed
+		}
+		if !changed {
+			return store.ErrNoChange
+		}
 		s.DropFinishedQuestions()
 		return nil
 	}); err != nil {
@@ -93,21 +101,20 @@ func (a *Agent) updateQuestions(fn func(*store.State)) {
 
 func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int) error {
 	var q store.Question
-	answered := false
-	a.updateQuestions(func(s *store.State) {
-		p := s.Question(id)
-		if p == nil || p.Closed() || choice < 0 || choice >= len(p.Options) {
-			return
+	a.updateQuestions(func(p *store.Question) bool {
+		if p.ID != id || p.Closed() || choice < 0 || choice >= len(p.Options) {
+			return false
 		}
 		p.MessageID = messageID
 		if a.overdue(*p) {
 			p.Expired = true
-			return
+		} else {
+			p.Chosen = &choice
 		}
-		p.Chosen = &choice
-		q, answered = *p, true
+		q = *p
+		return true
 	})
-	if !answered {
+	if q.Chosen == nil {
 		return ErrQuestionClosed
 	}
 	a.enqueueMsg(ctx, answerMsg(q))
@@ -146,15 +153,12 @@ func (a *Agent) recoverAnswers() {
 }
 
 func (a *Agent) markDelivered(msgs []Msg) {
-	if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.questionID != 0 }) {
-		return
-	}
-	a.updateQuestions(func(s *store.State) {
-		for _, m := range msgs {
-			if q := s.Question(m.questionID); q != nil {
-				q.Delivered = true
-			}
+	a.updateQuestions(func(q *store.Question) bool {
+		if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.questionID == q.ID }) {
+			return false
 		}
+		q.Delivered = true
+		return true
 	})
 }
 
@@ -163,21 +167,13 @@ func (a *Agent) overdue(q store.Question) bool {
 }
 
 func (a *Agent) expireQuestions() {
-	if err := a.st.Update(func(s *store.State) error {
-		changed := false
-		for i := range s.Questions {
-			if q := &s.Questions[i]; !q.Closed() && a.overdue(*q) {
-				q.Expired, changed = true, true
-			}
+	a.updateQuestions(func(q *store.Question) bool {
+		if q.Closed() || !a.overdue(*q) {
+			return false
 		}
-		if !changed {
-			return store.ErrNoChange
-		}
-		s.DropFinishedQuestions()
-		return nil
-	}); err != nil {
-		a.log.Error("expire questions", "err", err)
-	}
+		q.Expired = true
+		return true
+	})
 }
 
 func (a *Agent) SyncQuestions(ctx context.Context) {
@@ -196,10 +192,12 @@ func (a *Agent) SyncQuestions(ctx context.Context) {
 			a.log.Error("sync question message", "id", q.ID, "err", err)
 			continue
 		}
-		a.updateQuestions(func(s *store.State) {
-			if p := s.Question(q.ID); p != nil {
-				p.Synced = true
+		a.updateQuestions(func(p *store.Question) bool {
+			if p.ID != q.ID {
+				return false
 			}
+			p.Synced = true
+			return true
 		})
 	}
 }

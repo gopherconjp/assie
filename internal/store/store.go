@@ -123,15 +123,6 @@ func (s *State) AddItem(it Item, now time.Time) *Item {
 	return &s.Items[len(s.Items)-1]
 }
 
-func (s *State) Question(id int) *Question {
-	for i := range s.Questions {
-		if s.Questions[i].ID == id {
-			return &s.Questions[i]
-		}
-	}
-	return nil
-}
-
 func (s *State) DropFinishedQuestions() {
 	s.Questions = slices.DeleteFunc(s.Questions, Question.finished)
 }

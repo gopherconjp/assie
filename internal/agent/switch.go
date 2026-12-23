@@ -133,7 +133,7 @@ func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 		reset.Description = "起動時に config.yaml から読んだ " + configured + " を使う"
 		p.Choices, listErr = a.modelChoices(ctx)
 	} else {
-		_, configured = a.permissions()
+		_, configured = a.permissions.reload()
 		p.Choices = slices.Clone(modes)
 	}
 	current, switched := a.effective(k, configured)

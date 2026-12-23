@@ -650,7 +650,7 @@ func TestRunAgentDeniesConfigDir(t *testing.T) {
 	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)", "Read(//home/u/.config/assie/**)", "Edit(//home/u/.config/assie/**)"}
+	want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)", "Edit(/" + a.cfg.StateDir + "/notes.md*)", "Edit(/" + a.cfg.StateDir + "/routines.yaml*)", "Read(//home/u/.config/assie/**)", "Edit(//home/u/.config/assie/**)"}
 	if got := reqs(llm)[0].DisallowedTools; !slices.Equal(got, want) {
 		t.Errorf("disallowed tools: %v", got)
 	}

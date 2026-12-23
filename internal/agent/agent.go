@@ -73,6 +73,7 @@ type Agent struct {
 	now  func() time.Time
 
 	notes          noteFile
+	routineFile    sharedFile
 	principlesPath string
 	jobs           chan func(context.Context)
 	convMu         sync.Mutex
@@ -98,7 +99,8 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		chat:           chat,
 		log:            log,
 		now:            time.Now,
-		notes:          noteFile{path: filepath.Join(cfg.StateDir, "notes.md")},
+		notes:          noteFile{sharedFile{path: filepath.Join(cfg.StateDir, "notes.md")}},
+		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		conv:           map[string][]Msg{},
@@ -829,7 +831,10 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 }
 
 func (a *Agent) denyRules() []string {
-	rules := []string{"Edit(/" + filepath.ToSlash(filepath.Join(a.cfg.StateDir, store.FileName)) + "*)"}
+	var rules []string
+	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.notes.path, a.routineFile.path} {
+		rules = append(rules, "Edit(/"+filepath.ToSlash(path)+"*)")
+	}
 	if a.cfg.Path == "" {
 		return rules
 	}
@@ -937,21 +942,29 @@ func (r registered) Key() string {
 	return r.spec.Key() + " " + r.Name
 }
 
+func register(rs []registered, r config.Routine) (registered, error) {
+	spec, err := r.Schedule()
+	if err != nil {
+		return registered{}, err
+	}
+	added := registered{Routine: r, spec: spec}
+	if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == added.Key() }) {
+		return registered{}, fmt.Errorf("routine %q: duplicate name and schedule", r.Name)
+	}
+	return added, nil
+}
+
 func (a *Agent) routines() ([]registered, []error) {
 	rs := []registered{}
 	var skipped []error
 	add := func(list []config.Routine, source string) {
 		for _, r := range list {
-			spec, err := r.Schedule()
+			added, err := register(rs, r)
 			if err != nil {
 				skipped = append(skipped, fmt.Errorf("%s: %w", source, err))
 				continue
 			}
-			added := registered{Routine: r, spec: spec, source: source}
-			if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == added.Key() }) {
-				skipped = append(skipped, fmt.Errorf("%s: routine %q: duplicate name and schedule", source, r.Name))
-				continue
-			}
+			added.source = source
 			rs = append(rs, added)
 		}
 	}

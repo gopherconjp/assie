@@ -224,8 +224,8 @@ func LoadRoutines(path string) ([]Routine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read routines: %w", err)
 	}
-	var rs []Routine
-	if err := yaml.Unmarshal(b, &rs); err != nil {
+	rs, err := ParseRoutines(b)
+	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return rs, nil

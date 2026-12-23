@@ -11,11 +11,12 @@
 - `.go-arch-lint.yml` に依存の向きを書き、`mise run lint` で `go-arch-lint check` を動かす。
 - 許す依存は次のとおり。標準ライブラリはどこからでも使える。
   - `cmd/assie` → agent・claude・config・discordbot・permission・store、外部は cobra だけ
-  - `discordbot` → agent・config・permission・socket・store、外部は discordgo だけ
-  - `agent` → claude・config・permission・schedule・socket・store
+  - `discordbot` → agent・clip・config・permission・socket・store、外部は discordgo だけ
+  - `agent` → claude・clip・config・permission・schedule・socket・store
+  - `claude` → clip（文字数で切る処理を、agent・discordbot と共有する）
   - `config` → 外部は yaml.v3 だけ
   - `permission` → socket（常駐プロセスの unix socket の開き方と呼び方を、fetch・agent への問い合わせと共有する）
-  - `claude`・`schedule`・`socket`・`store` → 内部のパッケージに依存しない
+  - `clip`・`schedule`・`socket`・`store` → 内部のパッケージに依存しない
 - Discord（discordgo）を知るのは discordbot だけ。agent は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Listen` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。
 

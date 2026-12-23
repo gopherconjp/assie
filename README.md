@@ -62,7 +62,7 @@ printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/en
 discord-agent daemon   # 設定ファイルと同じディレクトリの env も読む
 ```
 
-常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/shims/discord-agent` にします。
+常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/installs/github-gopherconjp-discord-agent/latest/discord-agent` にします。shim を起動すると、本体が打つコマンドのパスに版が入り、`allowed_tools` の許可が更新のたびに外れます。
 
 ### 4. 更新する
 
@@ -73,7 +73,7 @@ go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest   # ま
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 ```
 
-v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動していました。今は引数なしだと使い方を出して終わるので、更新と一緒に plist の `ProgramArguments` に `<string>daemon</string>` を足し、`kickstart` の代わりに `launchctl bootout` と `launchctl bootstrap` で plist を読み込み直します。
+v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動していました。今は引数なしだと使い方をログに出して終わるので、更新と一緒に plist の `ProgramArguments` に `<string>daemon</string>` を足し、`kickstart` の代わりに `launchctl bootout` と `launchctl bootstrap` で plist を読み込み直します。
 
 ## コマンド
 

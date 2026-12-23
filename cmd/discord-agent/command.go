@@ -1,9 +1,9 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -32,7 +32,7 @@ func commands() []command {
 		},
 		{
 			name: agent.QueryRoutines, summary: "登録済みのルーティンを JSON で出す（読み取りだけ）", run: runQuery(agent.QueryRoutines),
-			detail: "設定ファイル（config.yaml）と routines.yaml の両方。名前、時刻（every か at と days）、前回の実行時刻（last。なければまだ動いていない）、登録先（source）。\n今動いているルーティンの last は、今回の時刻になる。壊れた定義と名前が重なる定義は動かないので出ない。",
+			detail: "設定ファイル（config.yaml）と routines.yaml の両方。名前、時刻（every か at と days）、前回の実行時刻（last。なければまだ動いていない）、登録先（source）。\n今動いているルーティンの last は、今回の時刻になる。routines.yaml が読めないとき、壊れた定義、名前が重なる定義は動かない。その理由が skipped に出る。",
 		},
 		{
 			name: agent.QueryStatus, summary: "常駐プロセスの版・起動時刻と、今効いている設定を JSON で出す（読み取りだけ）", run: runQuery(agent.QueryStatus),
@@ -63,8 +63,14 @@ func findCommand(name string) (command, bool) {
 }
 
 func resolve(args []string) (command, []string, error) {
-	if len(args) == 0 || slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
-		return command{run: func([]string) error { return writeHelp(os.Stdout) }}, nil, nil
+	if len(args) == 0 {
+		return command{}, nil, errors.New(helpText())
+	}
+	if slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
+		return command{name: "help", run: func([]string) error {
+			_, err := fmt.Fprintln(os.Stdout, helpText())
+			return err
+		}}, nil, nil
 	}
 	c, ok := findCommand(args[0])
 	if !ok {
@@ -73,7 +79,7 @@ func resolve(args []string) (command, []string, error) {
 	return c, args[1:], nil
 }
 
-func writeHelp(w io.Writer) error {
+func helpText() string {
 	var public, internal strings.Builder
 	for _, c := range commands() {
 		if c.internal {
@@ -85,8 +91,7 @@ func writeHelp(w io.Writer) error {
 			fmt.Fprintf(&public, "      %s\n", strings.TrimSpace(line))
 		}
 	}
-	_, err := fmt.Fprintf(w, "Discord を見張り、オーナーがやること・決めることを DM のボードに集める。\n\n使い方:\n  discord-agent <コマンド> [引数]\n  discord-agent <コマンド> --help\n\nコマンド:\n%s\n内部用:\n%s", public.String(), internal.String())
-	return err
+	return strings.TrimSpace(fmt.Sprintf("Discord を見張り、オーナーがやること・決めることを DM のボードに集める。\n\n使い方:\n  discord-agent <コマンド> [引数]\n  discord-agent <コマンド> --help\n\nコマンド:\n%s\n内部用:\n%s", public.String(), internal.String()))
 }
 
 func newFlags(name string) *flag.FlagSet {
@@ -97,4 +102,14 @@ func newFlags(name string) *flag.FlagSet {
 		fs.PrintDefaults()
 	}
 	return fs
+}
+
+func parseNoArgs(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("余分な引数です: %q", fs.Args())
+	}
+	return nil
 }

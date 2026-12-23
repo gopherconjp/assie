@@ -31,11 +31,11 @@ func TestQueryRoutines(t *testing.T) {
 	time.Local = time.FixedZone("JST", 9*60*60)
 	t.Cleanup(func() { time.Local = old })
 	a, st, _ := newAgent(t, &RunnerMock{})
-	if got := ask(t, a, Query{Name: QueryRoutines}); got != "[]" {
+	if got := ask(t, a, Query{Name: QueryRoutines}); got != "{\n \"routines\": []\n}" {
 		t.Errorf("empty list: %s", got)
 	}
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
-	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n"
+	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n- name: mail\n  every: 1h\n  prompt: x\n"
 	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,10 @@ func TestQueryRoutines(t *testing.T) {
 	if err := st.Update(func(s *store.State) error { s.RoutineLast["mail"] = last; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	var got []map[string]any
+	var got struct {
+		Routines []map[string]any
+		Skipped  []string
+	}
 	if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryRoutines})), &got); err != nil {
 		t.Fatal(err)
 	}
@@ -51,10 +54,19 @@ func TestQueryRoutines(t *testing.T) {
 		{"name": "mail", "every": "4h0m0s", "last": "2026-12-23T05:00:00+09:00", "source": "config.yaml"},
 		{"name": "朝の確認", "at": "09:00", "days": []any{1.0, 5.0}, "source": "routines.yaml"},
 	}
-	g, _ := json.Marshal(got)
+	g, _ := json.Marshal(got.Routines)
 	w, _ := json.Marshal(want)
 	if !bytes.Equal(g, w) {
 		t.Errorf("got %s\nwant %s", g, w)
+	}
+	if len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0], "duplicate") {
+		t.Errorf("skipped=%q", got.Skipped)
+	}
+	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte("- name: a: b\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := ask(t, a, Query{Name: QueryRoutines}); !strings.Contains(out, `"mail"`) || !strings.Contains(out, "skipped") {
+		t.Errorf("broken file must be reported: %s", out)
 	}
 }
 
@@ -102,7 +114,7 @@ func TestQueryGoesThroughSocket(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err != nil || out.String() != "[]\n" {
+	if err != nil || !strings.Contains(out.String(), `"routines"`) {
 		t.Fatalf("out=%q err=%v", out.String(), err)
 	}
 	if err := Ask(t.Context(), path, Query{Name: "x"}, &out); err == nil {

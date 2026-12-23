@@ -37,7 +37,7 @@ func (a *Agent) ServeQueries(ctx context.Context, path string) error {
 func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 	switch q.Name {
 	case QueryRoutines:
-		return indented(a.routineViews())
+		return indented(a.routineList())
 	case QueryStatus:
 		return indented(a.status())
 	case QueryBoard:
@@ -65,22 +65,28 @@ type routineView struct {
 	Source string    `json:"source"`
 }
 
-func (a *Agent) routineViews() []routineView {
-	rs := a.routines()
+type routineList struct {
+	Routines []routineView `json:"routines"`
+	Skipped  []string      `json:"skipped,omitempty"`
+}
+
+func (a *Agent) routineList() routineList {
+	rs, skipped := a.routines()
 	views := make([]routineView, len(rs))
 	a.st.View(func(s store.State) {
 		for i, r := range rs {
-			v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(s.RoutineLast[r.Name]), Source: "routines.yaml"}
+			v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(s.RoutineLast[r.Name]), Source: r.source}
 			if r.Every > 0 {
 				v.Every = r.Every.String()
-			}
-			if i < len(a.cfg.Routines) {
-				v.Source = "config.yaml"
 			}
 			views[i] = v
 		}
 	})
-	return views
+	list := routineList{Routines: views}
+	for _, err := range skipped {
+		list.Skipped = append(list.Skipped, err.Error())
+	}
+	return list
 }
 
 type statusView struct {

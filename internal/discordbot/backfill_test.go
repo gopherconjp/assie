@@ -54,7 +54,6 @@ func inbox(st *store.Store) map[string]store.Event {
 	evs := map[string]store.Event{}
 	st.View(func(s store.State) {
 		for _, ev := range s.Inbox {
-			ev.EnqueuedAt = time.Time{}
 			evs[ev.ChannelID] = ev
 		}
 	})

@@ -8,14 +8,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -30,8 +28,7 @@ type Bot struct {
 	ingest chan *discordgo.Message
 	roles  []string
 
-	permMu sync.Mutex
-	perms  map[string]chan permission.Decision
+	permissions *permissionAsker
 }
 
 func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
@@ -42,7 +39,7 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
 	s.SyncEvents = true
-	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000), perms: map[string]chan permission.Decision{}}, nil
+	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000), permissions: newPermissionAsker(s, log)}, nil
 }
 
 func (b *Bot) Start(ctx context.Context, a *agent.Agent) error {

@@ -22,7 +22,7 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
 		if key, allow, ok := parsePermissionID(i.MessageComponentData().CustomID); ok {
-			if !b.answerPermission(key, allow) {
+			if !b.permissions.answer(key, allow) {
 				b.respondEphemeral(i, "この確認はもう終わっています。")
 				return
 			}

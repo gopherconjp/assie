@@ -194,7 +194,7 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	if len(msgs) == 0 {
 		return
 	}
-	a.markDelivered(msgs)
+	answered := a.markDelivered(msgs)
 	last := msgs[len(msgs)-1]
 	var session, handoff string
 	a.st.View(func(s store.State) { session, handoff = s.Sessions[where], s.Handoffs[where] })
@@ -202,6 +202,9 @@ func (a *Agent) converse(ctx context.Context, where string) {
 		handoff = ""
 	}
 	stop := a.typing(ctx, where)
+	if answered {
+		a.SyncQuestions(ctx)
+	}
 	if where == "" {
 		a.talking.begin(inDM)
 	} else {

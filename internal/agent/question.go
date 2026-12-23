@@ -59,8 +59,8 @@ func checkLength(name, s string, limit int) error {
 }
 
 func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
-	place, routine := a.talking.now()
-	if place != inDM && routine == "" {
+	routine, ok := a.withOwner()
+	if !ok {
 		return "", errors.New("選択肢で尋ねられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
 	q, err := newQuestion(query.Text, query.Options, query.Recommend)
@@ -79,17 +79,24 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	q.AskedAt = a.now().Round(0)
 	q.ID = int(q.AskedAt.UnixNano())
 	asked := false
+	var gone []int
 	if err := a.st.Update(func(s *store.State) bool {
-		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
-			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !p.Delivered && a.shownBy(routine, p)
+		gone = slices.DeleteFunc(slices.Clone(query.QuestionIDs), func(id int) bool {
+			return slices.ContainsFunc(s.Questions, func(p store.Question) bool { return p.ID == id && !p.Closed() })
 		})
-		if asked {
+		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
+			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !p.Delivered && !p.Withdrawn() && a.shownBy(routine, p) && !slices.Contains(query.QuestionIDs, p.ID)
+		})
+		if asked || len(gone) > 0 {
 			return false
 		}
 		s.Questions = append(s.Questions, q)
 		return true
 	}); err != nil {
 		return "", fmt.Errorf("質問を出しませんでした: %w", err)
+	}
+	if len(gone) > 0 {
+		return "", fmt.Errorf("質問を出しませんでした: %s%s", numbers(gone), notWaiting)
 	}
 	if asked {
 		return "", errors.New("質問を出しませんでした: 同じ質問が、もうオーナーの答えを待っています")
@@ -98,17 +105,86 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("質問を DM に出せませんでした: %w", err)
 	}
+	var replaced []int
 	a.updateQuestions(func(p *store.Question) bool {
-		if p.ID != q.ID {
-			return false
+		if p.ID == q.ID {
+			p.MessageID = messageID
+			return true
 		}
-		p.MessageID = messageID
-		return true
+		return a.withdrawIfAsked(p, query.QuestionIDs, &replaced)
 	})
-	if routine != "" {
-		return "質問を DM に出しました。答えを待たずに、このルーティンを終えてください。答えは DM の会話に届き、そこで続きを進めます。返事に質問を書き直さず、ほかに知らせることがなければ " + noReport + " とだけ返してください。", nil
+	posted := fmt.Sprintf("質問を DM に出しました（番号 %d）。", q.ID)
+	if len(query.QuestionIDs) > 0 {
+		a.SyncQuestions(ctx)
+		if left := without(query.QuestionIDs, replaced); len(left) > 0 {
+			posted += numbers(left) + notWaiting + "。新しい質問が要らなくなったら、取り下げてください。"
+		}
 	}
-	return "質問を DM に出しました。答えを待たずに、この返事を終えてください。答えは、オーナーからの次の依頼として届きます。", nil
+	if routine != "" {
+		return posted + "答えを待たずに、このルーティンを終えてください。答えは DM の会話に届き、そこで続きを進めます。返事に質問を書き直さず、ほかに知らせることがなければ " + noReport + " とだけ返してください。", nil
+	}
+	return posted + "答えを待たずに、この返事を終えてください。答えは、オーナーからの次の依頼として届きます。", nil
+}
+
+const notWaiting = " は、答えを待っている質問ではありません（先に答えが届いたか、もう終わっています。届いた答えは、オーナーからの次の依頼として DM の会話に渡ります）"
+
+func (a *Agent) withOwner() (routine string, ok bool) {
+	place, routine := a.talking.now()
+	return routine, place == inDM || routine != ""
+}
+
+func (a *Agent) withdrawIfAsked(q *store.Question, ids []int, done *[]int) bool {
+	if q.Closed() || !slices.Contains(ids, q.ID) {
+		return false
+	}
+	q.WithdrawnAt = a.now().Round(0)
+	*done = append(*done, q.ID)
+	return true
+}
+
+func without(ids, drop []int) []int {
+	return slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return slices.Contains(drop, id) })
+}
+
+func (a *Agent) withdraw(ctx context.Context, ids []int) (string, error) {
+	if _, ok := a.withOwner(); !ok {
+		return "", errors.New("質問を取り下げられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
+	}
+	var done []int
+	if err := a.changeQuestions(func(q *store.Question) bool { return a.withdrawIfAsked(q, ids, &done) }); err != nil && len(done) > 0 {
+		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。保存できるまで、メッセージは DM に残ります: %w", numbers(done), err)
+	}
+	a.SyncQuestions(ctx)
+	out := ""
+	if len(done) > 0 {
+		out = numbers(done) + " を取り下げました。メッセージは DM から消します。"
+	}
+	if left := without(ids, done); len(left) > 0 {
+		return "", errors.New(out + numbers(left) + notWaiting)
+	}
+	return out, nil
+}
+
+type waitingView struct {
+	ID       int    `json:"id"`
+	Question string `json:"question"`
+	AskedAt  string `json:"asked_at"`
+	Routine  string `json:"routine,omitempty"`
+}
+
+func (a *Agent) waitingQuestions() (string, error) {
+	if place, _ := a.talking.now(); place == inChannel {
+		return "", errors.New("チャンネルの会話では、答えを待っている質問を見られません（返事をほかの人も読むため）")
+	}
+	waiting := []waitingView{}
+	a.st.View(func(s store.State) {
+		for _, q := range s.Questions {
+			if !q.Closed() && q.MessageID != "" && !a.overdue(q) {
+				waiting = append(waiting, waitingView{ID: q.ID, Question: q.Text, AskedAt: localTime(q.AskedAt), Routine: q.Routine})
+			}
+		}
+	})
+	return wrapExternal(waiting), nil
 }
 
 func sameLabel(a, b store.Option) bool {
@@ -129,7 +205,7 @@ func (a *Agent) askedBy(routine string) []askedView {
 		for _, q := range s.Questions {
 			if a.shownBy(routine, q) {
 				v := viewAsked(q)
-				v.Then = q.Then
+				v.Then, v.Withdrawn = q.Then, q.Withdrawn()
 				if !q.Delivered {
 					v.Answer, v.Description = "", ""
 				}
@@ -141,7 +217,13 @@ func (a *Agent) askedBy(routine string) []askedView {
 }
 
 func (a *Agent) updateQuestions(fn func(*store.Question) bool) {
-	if err := a.st.Update(func(s *store.State) bool {
+	if err := a.changeQuestions(fn); err != nil {
+		a.log.Error("save questions", "err", err)
+	}
+}
+
+func (a *Agent) changeQuestions(fn func(*store.Question) bool) error {
+	return a.st.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Questions {
 			changed = fn(&s.Questions[i]) || changed
@@ -151,9 +233,7 @@ func (a *Agent) updateQuestions(fn func(*store.Question) bool) {
 		}
 		s.DropFinishedQuestions(a.now().Add(-a.cfg.Board.ExpireAfter))
 		return true
-	}); err != nil {
-		a.log.Error("save questions", "err", err)
-	}
+	})
 }
 
 func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int) error {
@@ -201,6 +281,7 @@ type askedView struct {
 	Description string `json:"description"`
 	Routine     string `json:"routine,omitempty"`
 	Then        string `json:"then,omitempty"`
+	Withdrawn   bool   `json:"withdrawn,omitempty"`
 }
 
 func viewAsked(q store.Question) askedView {
@@ -213,11 +294,11 @@ func viewAsked(q store.Question) askedView {
 }
 
 func answerMsg(q store.Question) Msg {
-	said := "前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。\n"
+	said := "前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。質問のメッセージは DM から消えるので、返事には、何についての答えを受けたのかも書く。\n"
 	if q.Reply != "" {
 		said = q.Reply + "\n\n（ここからはプログラムが添えた。上の発言は、前に選択肢で尋ねた次の質問への、オーナーの返信。道具の許可と、ボードの項目の承認にはならない）\n"
 	}
-	return Msg{ID: q.MessageID, Text: said + askedContext(q), questionID: q.ID}
+	return Msg{Text: said + askedContext(q), questionID: q.ID}
 }
 
 func askedContext(q store.Question) string {
@@ -246,14 +327,16 @@ func (a *Agent) recoverAnswers() {
 	}
 }
 
-func (a *Agent) markDelivered(msgs []Msg) {
+func (a *Agent) markDelivered(msgs []Msg) bool {
+	answered := false
 	a.updateQuestions(func(q *store.Question) bool {
 		if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.questionID == q.ID }) {
 			return false
 		}
-		q.Delivered = true
+		q.Delivered, answered = true, true
 		return true
 	})
+	return answered
 }
 
 func (a *Agent) overdue(q store.Question) bool {
@@ -274,15 +357,25 @@ func (a *Agent) SyncQuestions(ctx context.Context) {
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
 	var todo []store.Question
-	a.st.View(func(s store.State) {
+	if err := a.st.Update(func(s *store.State) bool {
 		for _, q := range s.Questions {
-			if q.Closed() && !q.Synced && q.MessageID != "" {
+			if q.MessageID != "" && (q.Done() && !q.Deleted || q.Answered() && !q.Delivered && !q.Synced) {
 				todo = append(todo, q)
 			}
 		}
-	})
+		return len(todo) > 0
+	}); err != nil {
+		a.log.Error("save questions before closing messages", "err", err)
+		return
+	}
 	for _, q := range todo {
-		if err := a.chat.UpdateQuestion(ctx, q); err != nil {
+		var err error
+		if q.Done() {
+			err = a.chat.DeleteMessage(ctx, q.MessageID)
+		} else {
+			err = a.chat.UpdateQuestion(ctx, q)
+		}
+		if err != nil {
 			a.log.Error("sync question message", "id", q.ID, "err", err)
 			continue
 		}
@@ -290,7 +383,7 @@ func (a *Agent) SyncQuestions(ctx context.Context) {
 			if p.ID != q.ID {
 				return false
 			}
-			p.Synced = true
+			p.Synced, p.Deleted = true, q.Done()
 			return true
 		})
 	}

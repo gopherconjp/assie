@@ -180,7 +180,7 @@ func TestShouldReflectBoundaries(t *testing.T) {
 	if !a.shouldReflect() {
 		t.Error("must reflect exactly at quiet")
 	}
-	a.retryAt = now
+	a.trigger.waitUntil(now)
 	if !a.shouldReflect() {
 		t.Error("must retry exactly at retryAt")
 	}

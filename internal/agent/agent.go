@@ -85,10 +85,7 @@ type Agent struct {
 	resendMu       sync.Mutex
 	limit          int
 	freshFails     int
-	retryAt        time.Time
-
-	pendMu sync.Mutex
-	force  bool
+	trigger        reflectTrigger
 
 	permMu      sync.Mutex
 	permAllowed []string
@@ -196,13 +193,10 @@ func (a *Agent) Enqueue(evs ...store.Event) error {
 }
 
 func (a *Agent) RequestReflect() {
-	a.pendMu.Lock()
-	a.force = true
-	a.pendMu.Unlock()
+	a.trigger.request()
 }
 
 func (a *Agent) makeAllDue() {
-	a.retryAt = time.Time{}
 	err := a.st.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Inbox {
@@ -237,17 +231,13 @@ func (a *Agent) nextBatch(inbox []store.Event, now time.Time) (batch []store.Eve
 }
 
 func (a *Agent) shouldReflect() bool {
-	a.pendMu.Lock()
-	force := a.force
-	a.force = false
-	a.pendMu.Unlock()
-	if force {
+	if a.trigger.takeRequest() {
 		a.makeAllDue()
 	}
 	now := a.now()
 	var ready bool
 	a.st.View(func(s store.State) { _, ready = a.nextBatch(s.Inbox, now) })
-	return ready && !now.Before(a.retryAt)
+	return ready && a.trigger.due(now)
 }
 
 func (a *Agent) Run(ctx context.Context) {
@@ -272,7 +262,7 @@ func (a *Agent) Run(ctx context.Context) {
 			if err := a.Reflect(ctx); err != nil {
 				a.log.Error("reflect", "err", err)
 				if !errors.Is(err, errEvents) || a.freshFails >= maxFreshFails {
-					a.retryAt = a.now().Add(a.cfg.Reflect.MaxWait)
+					a.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
 				}
 			}
 		}

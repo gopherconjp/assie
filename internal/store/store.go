@@ -261,6 +261,10 @@ func (s *Store) Update(fn func(*State) bool) error {
 	return nil
 }
 
+func (s *Store) Flush() error {
+	return s.Update(func(*State) bool { return false })
+}
+
 func (s *Store) save() error {
 	b, err := json.MarshalIndent(s.st, "", "  ")
 	if err != nil {

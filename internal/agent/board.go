@@ -41,7 +41,7 @@ func (a *Agent) closeFromDM(id int, reason string) (string, error) {
 	}
 	if err != nil {
 		a.log.Error("close from conversation", "item", id, "err", err)
-		return "", fmt.Errorf("#%d は閉じましたが、まだ保存できていません。1分ごとに保存をやり直します。保存できる前に常駐プロセスが止まると、開いた状態に戻ります: %w", id, err)
+		return "", fmt.Errorf("#%d は閉じましたが、まだ保存できていません。1分ごとに保存をやり直します。保存できないまま常駐プロセスが止まると、開いた状態に戻ります: %w", id, err)
 	}
 	a.log.Info("close from conversation", "item", id, "reason", reason)
 	return fmt.Sprintf("#%d を閉じました。番号と題名は、オーナーへの返事にプログラムが書き添えます。", id), nil

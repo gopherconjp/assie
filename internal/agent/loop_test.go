@@ -887,6 +887,34 @@ func TestSkippedRoutinesAreToldOnce(t *testing.T) {
 	}
 }
 
+func TestSecondRoutineWithTheSameReasonIsTold(t *testing.T) {
+	llm := replies(claude.Result{Text: noReport}, nil)
+	a, _, chat := newAgent(t, llm)
+	broken := "- {name: 確認, at: \"12:30\", days: [7], prompt: 昼}\n"
+	writeFile(t, a.cfg.RoutinesPath(), broken)
+	a.runRoutines(t.Context())
+	writeFile(t, a.cfg.RoutinesPath(), broken+"- {name: 確認, at: \"21:00\", days: [7], prompt: 夜}\n")
+	a.runRoutines(t.Context())
+	a.runRoutines(t.Context())
+	got := sent(chat)
+	if len(got) != 2 || strings.Count(got[1], "\n- ") != 1 || !strings.Contains(got[1], "got 7") {
+		t.Errorf("the second routine is told once, without the first: %q", got)
+	}
+}
+
+func TestMistypedRoutineValueDoesNotStopTheOthers(t *testing.T) {
+	llm := replies(claude.Result{Text: noReport}, nil)
+	a, _, chat := newAgent(t, llm)
+	writeFile(t, a.cfg.RoutinesPath(), "- {name: often, every: 30min, prompt: p1}\n- {name: mail, every: 1h, prompt: p2}\n")
+	a.runRoutines(t.Context())
+	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "p2") {
+		t.Errorf("ran %q", got)
+	}
+	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "\n- routines.yaml: routine \"often\": line 1: cannot unmarshal !!str `30min`") {
+		t.Errorf("sent=%q", got)
+	}
+}
+
 func TestPassRestoresPace(t *testing.T) {
 	a, _, _ := newAgent(t, poisoned(t, "haiku"))
 	a.limit, a.freshFails = 12, 2

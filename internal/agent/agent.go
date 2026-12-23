@@ -909,10 +909,12 @@ func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
 	}
 	var b strings.Builder
 	for _, reason := range reasons {
-		if !slices.Contains(known, reason) {
-			a.log.Warn("skipped routine", "reason", reason)
-			fmt.Fprintf(&b, "\n- %s", reason)
+		if i := slices.Index(known, reason); i >= 0 {
+			known = slices.Delete(known, i, i+1)
+			continue
 		}
+		a.log.Warn("skipped routine", "reason", reason)
+		fmt.Fprintf(&b, "\n- %s", reason)
 	}
 	if b.Len() > 0 {
 		if err := a.chat.Send(ctx, "", "", skippedNotice+b.String()); err != nil {

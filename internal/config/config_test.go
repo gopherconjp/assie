@@ -66,6 +66,42 @@ routines:
 	}
 }
 
+func TestMistypedRoutineValueBreaksOnlyThatRoutine(t *testing.T) {
+	items := "- {name: a, every: 30min, prompt: x}\n- {name: b, at: \"09:00\", days: [mon], prompt: x}\n- {name: c, every: 5, prompt: x}\n- d\n- {name: e, every: 1h, prompt: x}\n"
+	c, err := Load(write(t, "discord: {guild_id: \"1\", owner_id: \"2\"}\nclaude: {workdir: /tmp/w}\nroutines:\n"+items))
+	if err != nil {
+		t.Fatalf("a mistyped routine value must not stop the daemon: %v", err)
+	}
+	fromFile, err := LoadRoutines(write(t, items))
+	if err != nil {
+		t.Fatalf("a mistyped routine value must not drop the whole file: %v", err)
+	}
+	wants := [][]string{
+		{`routine "a": line `, "cannot unmarshal !!str `30min`"},
+		{`routine "b": line `, "cannot unmarshal !!str `mon`"},
+		{`routine "c": line `, "cannot unmarshal !!int `5`"},
+		{`routine "": line `, "cannot unmarshal !!str `d`"},
+		nil,
+	}
+	for _, rs := range [][]Routine{c.Routines, fromFile} {
+		if len(rs) != len(wants) {
+			t.Fatalf("routines=%+v", rs)
+		}
+		for i, want := range wants {
+			err := rs[i].Validate()
+			if want == nil {
+				if err != nil {
+					t.Errorf("routine %d: %v", i, err)
+				}
+				continue
+			}
+			if err == nil || !strings.HasPrefix(err.Error(), want[0]) || !strings.Contains(err.Error(), want[1]) || strings.Contains(err.Error(), "\n") {
+				t.Errorf("routine %d: want only %q, got %v", i, want, err)
+			}
+		}
+	}
+}
+
 func TestRoutineKey(t *testing.T) {
 	morning := Routine{Name: "確認", At: "09:00", Days: []int{1, 5}, Prompt: "x"}
 	same := []Routine{

@@ -68,6 +68,20 @@ type Routine struct {
 	At     string        `yaml:"at"`
 	Days   []int         `yaml:"days"`
 	Prompt string        `yaml:"prompt"`
+	broken string
+}
+
+func (r *Routine) UnmarshalYAML(n *yaml.Node) error {
+	type routine Routine
+	var decoded routine
+	if err := n.Decode(&decoded); err != nil {
+		decoded.broken = err.Error()
+		if te, ok := errors.AsType[*yaml.TypeError](err); ok {
+			decoded.broken = strings.Join(te.Errors, "; ")
+		}
+	}
+	*r = Routine(decoded)
+	return nil
 }
 
 func Load(path string) (*Config, error) {
@@ -153,6 +167,9 @@ func (c *Config) validate() error {
 }
 
 func (r Routine) Validate() error {
+	if r.broken != "" {
+		return fmt.Errorf("routine %q: %s", r.Name, r.broken)
+	}
 	var errs []error
 	if r.Name == "" || r.Prompt == "" {
 		errs = append(errs, fmt.Errorf("routine %q: name and prompt are required", r.Name))

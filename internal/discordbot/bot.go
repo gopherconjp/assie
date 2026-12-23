@@ -100,7 +100,7 @@ func (b *Bot) backfill() {
 	}
 	lastSeen := b.agent.LastSeen()
 	for _, ch := range chans {
-		if err := b.backfillChannel(ch, names[ch.ParentID], lastSeen); err != nil {
+		if err := b.backfillChannel(ch, names[parentID(ch)], lastSeen); err != nil {
 			b.log.Debug("backfill", "channel", ch.Name, "err", err)
 		}
 	}

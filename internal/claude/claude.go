@@ -34,6 +34,7 @@ type Request struct {
 	PermissionTool  string
 	Env             []string
 	Wrap            []string
+	Live            *Live
 }
 
 type Result struct {
@@ -64,6 +65,9 @@ var noTools = []string{"--tools", "", "--strict-mcp-config", "--setting-sources"
 
 func Args(req Request) []string {
 	args := []string{"-p", "--output-format", "json"}
+	if req.Live != nil {
+		args = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages"}
+	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
@@ -137,7 +141,14 @@ func (o output) contextUsed() float64 {
 }
 
 func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
-	stdout, exit := c.exec(ctx, req.Dir, req.Env, req.Prompt, slices.Concat(req.Wrap, []string{c.Bin}, Args(req)))
+	argv := slices.Concat(req.Wrap, []string{c.Bin}, Args(req))
+	var stdout []byte
+	var exit error
+	if req.Live != nil {
+		stdout, exit = c.execLive(ctx, req, argv)
+	} else {
+		stdout, exit = c.exec(ctx, req.Dir, req.Env, req.Prompt, argv)
+	}
 	res, parseErr := Parse(stdout)
 	if exit != nil && parseErr != nil {
 		if errors.Is(parseErr, errUnparsed) {
@@ -157,18 +168,29 @@ func command(ctx context.Context, argv ...string) *exec.Cmd {
 	return cmd
 }
 
-func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, argv []string) ([]byte, error) {
-	cmd := command(ctx, argv...)
+func commandIn(ctx context.Context, dir string, env, argv []string) (cmd *exec.Cmd, stderr *bytes.Buffer) {
+	cmd = command(ctx, argv...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdin = strings.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return stdout.Bytes(), fmt.Errorf("claude: %w: %s", err, clip.CutAndMark(stderr.String(), 500, "…"))
+	stderr = &bytes.Buffer{}
+	cmd.Stderr = stderr
+	return cmd, stderr
+}
+
+func failure(err error, stderr *bytes.Buffer) error {
+	if err == nil {
+		return nil
 	}
-	return stdout.Bytes(), nil
+	return fmt.Errorf("claude: %w: %s", err, clip.CutAndMark(stderr.String(), 500, "…"))
+}
+
+func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, argv []string) ([]byte, error) {
+	cmd, stderr := commandIn(ctx, dir, env, argv)
+	cmd.Stdin = strings.NewReader(stdin)
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	err := cmd.Run()
+	return stdout.Bytes(), failure(err, stderr)
 }
 
 const initializeRequest = `{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}` + "\n"

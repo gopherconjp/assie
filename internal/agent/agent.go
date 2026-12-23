@@ -46,6 +46,7 @@ type Agent struct {
 	jobs           chan func(context.Context)
 	convMu         sync.Mutex
 	conv           map[Dest][]Msg
+	talking        *exchange
 	self           string
 	startedAt      time.Time
 	turns          turns
@@ -179,7 +180,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 }
 
 func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (claude.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
+	ctx, cancel := t.limit(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
 	allowed, mode := a.permissions.reload()
 	model, _ := a.effective(settingModel, a.cfg.Claude.AgentModel)
@@ -195,6 +196,7 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.denyRules(),
 		Env:             []string{TurnEnv + "=" + t.key},
+		Live:            t.live,
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket(), t.name())

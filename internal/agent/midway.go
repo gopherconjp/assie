@@ -1,0 +1,155 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/gopherconjp/assie/internal/claude"
+)
+
+type exchange struct {
+	a        *Agent
+	ctx      context.Context
+	where    Dest
+	live     *claude.Live
+	turn     *turn
+	left     []Msg
+	requeued bool
+
+	first   string
+	origin  string
+	notice  string
+	waiting []string
+	replies map[string]string
+	spoke   bool
+	held    *outcome
+}
+
+type outcome struct {
+	to      string
+	text    string
+	session string
+	ok      bool
+}
+
+func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchange {
+	last := msgs[len(msgs)-1].ID
+	x := &exchange{a: a, ctx: ctx, where: where, first: last, origin: last, notice: answerNotice(msgs), replies: map[string]string{}}
+	if where != OwnerDM {
+		return x
+	}
+	x.live = claude.NewLive()
+	x.live.OnTaken, x.live.OnText, x.live.OnResult = x.taken, x.said, x.finished
+	a.talking = x
+	return x
+}
+
+func (x *exchange) join(m Msg) bool {
+	if x == nil || m.Dest != OwnerDM || m.answered.Answered() || !x.live.Push(m.ID, midwayPrompt(m)) {
+		return false
+	}
+	x.left = append(x.left, m)
+	return true
+}
+
+func (x *exchange) takeLeft() []Msg {
+	left := x.left
+	x.left = nil
+	return left
+}
+
+func (x *exchange) close() {
+	if x.live != nil {
+		x.live.Close()
+	}
+}
+
+func (a *Agent) stopJoining() {
+	a.convMu.Lock()
+	defer a.convMu.Unlock()
+	if a.talking != nil {
+		a.talking.close()
+	}
+}
+
+func (x *exchange) taken(id string) {
+	x.a.convMu.Lock()
+	x.left = slices.DeleteFunc(x.left, func(m Msg) bool { return m.ID == id })
+	x.a.convMu.Unlock()
+	x.replies[id] = ""
+	if x.held == nil {
+		x.waiting = append(x.waiting, id)
+		return
+	}
+	x.sendHeld()
+	x.origin, x.notice = id, ""
+	x.turn.extend()
+}
+
+var markedReply = regexp.MustCompile(`(?s)<reply dm="([^"]*)">(.*?)</reply>`)
+
+func (x *exchange) said(text string) {
+	for _, m := range markedReply.FindAllStringSubmatch(text, -1) {
+		id, reply := m[1], strings.TrimSpace(m[2])
+		sent, known := x.replies[id]
+		if !known || reply == "" || reply == sent {
+			continue
+		}
+		x.replies[id], x.spoke = reply, true
+		x.waiting = slices.DeleteFunc(x.waiting, func(w string) bool { return w == id })
+		x.a.send(x.ctx, x.where, id, reply)
+	}
+}
+
+func (x *exchange) unmarked(text string) string {
+	return strings.TrimSpace(markedReply.ReplaceAllStringFunc(text, func(s string) string {
+		if _, known := x.replies[markedReply.FindStringSubmatch(s)[1]]; known {
+			return ""
+		}
+		return s
+	}))
+}
+
+func (x *exchange) finished(res claude.Result, err error) {
+	if x.held != nil && x.held.to != x.first {
+		x.sendHeld()
+	}
+	o := &outcome{to: x.origin, text: x.unmarked(res.Text), session: res.SessionID, ok: err == nil}
+	if n := len(x.waiting); n > 0 {
+		o.to = x.waiting[n-1]
+	}
+	switch {
+	case err != nil:
+		x.a.log.Error("converse", "err", err)
+		detail := ": " + err.Error()
+		if x.where != OwnerDM {
+			detail = "。詳しくは Bot のログにあります。"
+		}
+		o.text = "うまく動きませんでした（`!reset` で会話を新しく始められます）" + detail + x.notice
+	case o.text == "" && !x.spoke:
+		o.text = "（返事が空でした）"
+	}
+	x.waiting, x.spoke, x.held = nil, false, o
+}
+
+func (x *exchange) sendHeld() {
+	o := x.held
+	x.held = nil
+	if o.ok {
+		x.a.saveSession(x.where, o.session)
+	}
+	if text := strings.TrimSpace(o.text); text != "" {
+		x.a.send(x.ctx, x.where, o.to, text)
+	}
+}
+
+func midwayPrompt(m Msg) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "作業の途中で、オーナーから次の DM が届いた。返事は <reply dm=\"%s\"> と </reply> で囲んで書く。囲んだ文だけが、書いた時点でこの DM への返信として届く（作業の途中に書くほかの文は届かない）。答えられるようになったらすぐ、1 回だけ書く。最後の返事には繰り返さない。DM で止められていなければ、元の作業を続ける。\n\n", m.ID)
+	repliedSection(&b, m)
+	section(&b, "届いた DM", m.request())
+	return b.String()
+}

@@ -1,0 +1,126 @@
+package claude
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const scriptHead = `echo "$@" > "$(dirname "$0")/args"
+uuid() { printf %s "$1" | sed 's/.*"uuid":"\([^"]*\)".*/\1/'; }
+taken() { echo "{\"type\":\"user\",\"isReplay\":true,\"uuid\":\"$(uuid "$1")\"}"; }
+text() { echo "{\"type\":\"assistant\",\"parent_tool_use_id\":$2,\"message\":{\"content\":[{\"type\":\"thinking\"},{\"type\":\"text\",\"text\":\"$1\"}]}}"; }
+result() { echo "{\"type\":\"result\",\"result\":\"$1\",\"session_id\":\"s\"}"; }
+echo noise
+read -r first; taken "$first"
+`
+
+func record(l *Live) *[]string {
+	var got []string
+	l.OnTaken = func(id string) { got = append(got, "taken "+id) }
+	l.OnText = func(text string) { got = append(got, "text "+text) }
+	l.OnResult = func(res Result, err error) { got = append(got, fmt.Sprintf("result %s %v", res.Text, err)) }
+	return &got
+}
+
+func runLive(t *testing.T, script string, l *Live) (Result, CLI, error) {
+	t.Helper()
+	cli := stub(t, scriptHead+script)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	res, err := cli.Run(ctx, Request{Prompt: "お願い", Dir: t.TempDir(), Live: l})
+	return res, cli, err
+}
+
+func TestLiveHandsOverMessagesDuringTheRun(t *testing.T) {
+	l := NewLive()
+	got := record(l)
+	l.OnText = func(text string) {
+		*got = append(*got, "text "+text)
+		if text == "作業中" && !l.Push("7", "質問\n二行目") {
+			t.Error("must accept a message during the run")
+		}
+	}
+	res, cli, err := runLive(t, `text 作業中 null; text サブ '"tool"'
+read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second"; text 答え null; result 完了; cat >/dev/null`, l)
+	if err != nil || res.Text != "完了" || res.SessionID != "s" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if want := []string{"text 作業中", "taken 7", "text 答え", "result 完了 <nil>"}; !slices.Equal(*got, want) {
+		t.Errorf("got %q", *got)
+	}
+	if l.Push("8", "x") {
+		t.Error("must refuse messages after the run")
+	}
+	for name, want := range map[string]string{
+		"args":   "-p --input-format stream-json --output-format stream-json --verbose --replay-user-messages",
+		"second": `"content":"質問\n二行目"`,
+	} {
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(cli.Bin), name)); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s=%q err=%v", name, b, err)
+		}
+	}
+}
+
+func TestLiveKeepsReadingUntilEveryMessageIsAnswered(t *testing.T) {
+	l := NewLive()
+	got := record(l)
+	l.OnText = func(string) { l.Push("7", "間際") }
+	res, _, err := runLive(t, `text 完了 null; read -r second; result 完了; taken "$second"; result 次の答え; cat >/dev/null`, l)
+	if err != nil || res.Text != "次の答え" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if want := []string{"result 完了 <nil>", "taken 7", "result 次の答え <nil>"}; !slices.Equal(*got, want) {
+		t.Errorf("got %q", *got)
+	}
+}
+
+func TestLiveKeepsTheLastResultOfBackgroundWork(t *testing.T) {
+	res, _, err := runLive(t, `result 始めた; cat >/dev/null; result 終わった`, NewLive())
+	if err != nil || res.Text != "終わった" {
+		t.Errorf("res=%+v err=%v", res, err)
+	}
+}
+
+func TestLiveFailures(t *testing.T) {
+	push := func(l *Live) { l.OnText = func(string) { l.Push("7", "x") } }
+	cases := []struct {
+		name, script, want string
+		prepare            func(*Live)
+	}{
+		{"crash before a result", `echo broken >&2; exit 3`, "exit status 3: broken", nil},
+		{"crash while answering a later message", `text a null; read -r b; result 完了; taken "$b"; echo broken >&2; exit 3`, "exit status 3: broken", push},
+		{"reported error", `echo '{"type":"result","is_error":true,"subtype":"limit","result":"wait"}'; cat >/dev/null; exit 1`, "claude: limit: wait", nil},
+		{"no result", `:`, "parse output", nil},
+	}
+	for _, c := range cases {
+		l := NewLive()
+		if c.prepare != nil {
+			c.prepare(l)
+		}
+		if _, _, err := runLive(t, c.script, l); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err=%v", c.name, err)
+		}
+		if l.Push("9", "x") {
+			t.Errorf("%s: must refuse messages after the run", c.name)
+		}
+	}
+}
+
+func TestLiveTimesOut(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	l := NewLive()
+	start := time.Now()
+	if _, err := stub(t, scriptHead+`exec sleep 30`).Run(ctx, Request{Prompt: "x", Dir: t.TempDir(), Live: l}); err == nil {
+		t.Error("want error")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %s", d)
+	}
+}

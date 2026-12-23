@@ -1,10 +1,13 @@
 package agent
 
 import (
+	"context"
 	"crypto/rand"
 	"slices"
 	"sync"
+	"time"
 
+	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -25,12 +28,27 @@ type turn struct {
 	routine string
 	done    []int
 	closed  []store.Item
+	live    *claude.Live
+	extend  func()
 }
 
 func (t *turn) now() (place, string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.place, t.routine
+}
+
+func (t *turn) limit(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if t.live == nil {
+		return context.WithTimeout(ctx, d)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(d, cancel)
+	t.extend = func() { timer.Reset(d) }
+	return ctx, func() {
+		timer.Stop()
+		cancel()
+	}
 }
 
 func (t *turn) name() string {

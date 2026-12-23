@@ -82,6 +82,9 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		return a.chat.Ack(ctx, m.Dest, m.ID)
 	case CommandReset:
 		key := m.Dest.stateKey()
+		if m.Dest == OwnerDM {
+			a.stopJoining()
+		}
 		a.submitOrLog(untilStop, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) bool {
 				_, session := s.Sessions[key]
@@ -108,11 +111,26 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 
 func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
 	a.convMu.Lock()
+	if x := a.talking; ctx.Err() == nil && x.join(m) {
+		first := !x.requeued
+		x.requeued = true
+		a.convMu.Unlock()
+		if first {
+			a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, OwnerDM, x.takeLeft) })
+		}
+		return
+	}
 	queued := len(a.conv[m.Dest]) > 0
 	a.conv[m.Dest] = append(a.conv[m.Dest], m)
 	a.convMu.Unlock()
 	if !queued {
-		a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, m.Dest) })
+		a.submitOrLog(ctx, func(ctx context.Context) {
+			a.converse(ctx, m.Dest, func() []Msg {
+				msgs := a.conv[m.Dest]
+				delete(a.conv, m.Dest)
+				return msgs
+			})
+		})
 	}
 }
 
@@ -128,16 +146,16 @@ func (a *Agent) answerInDM(ctx context.Context, m Msg, text string) error {
 	return a.chat.Ack(ctx, m.Dest, m.ID)
 }
 
-func (a *Agent) converse(ctx context.Context, where Dest) {
+func (a *Agent) converse(ctx context.Context, where Dest, take func() []Msg) {
 	a.convMu.Lock()
-	msgs := a.conv[where]
-	delete(a.conv, where)
-	a.convMu.Unlock()
+	msgs := take()
 	if len(msgs) == 0 {
+		a.convMu.Unlock()
 		return
 	}
+	x := a.newExchange(ctx, where, msgs)
+	a.convMu.Unlock()
 	a.markDelivered(msgs)
-	last := msgs[len(msgs)-1]
 	key := where.stateKey()
 	var session, handoff string
 	a.st.View(func(s store.State) { session, handoff = s.Sessions[key], s.Handoffs[key] })
@@ -145,39 +163,36 @@ func (a *Agent) converse(ctx context.Context, where Dest) {
 		handoff = ""
 	}
 	stop := a.typing(ctx, where)
-	t := a.turns.begin(where.place, "")
-	res, err := a.runTurn(ctx, t, conversePrompt(where != OwnerDM, handoff, msgs), session)
-	closed := a.turns.end(t)
+	x.turn = a.turns.begin(where.place, "")
+	x.turn.live = x.live
+	res, err := a.runTurn(ctx, x.turn, conversePrompt(where != OwnerDM, handoff, msgs), session)
+	x.close()
+	closed := a.turns.end(x.turn)
 	stop()
 	a.SyncQuestions(ctx)
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
-	if err != nil {
-		a.log.Error("converse", "err", err)
-		detail := ": " + err.Error()
-		if where != OwnerDM {
-			detail = "。詳しくは Bot のログにあります。"
-		}
-		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）"+detail+answerNotice(msgs)+closedNotice(closed))
-		return
+	if x.held == nil {
+		x.finished(res, err)
 	}
+	x.held.text += closedNotice(closed)
+	x.sendHeld()
+	if err == nil && res.ContextUsed >= a.cfg.Claude.RotateAt {
+		a.rotate(ctx, where, res.SessionID)
+	}
+}
+
+func (a *Agent) saveSession(where Dest, id string) {
+	key := where.stateKey()
 	a.updateSession(func(s *store.State) bool {
-		if s.Sessions[key] == res.SessionID && s.Handoffs[key] == "" {
+		if s.Sessions[key] == id && s.Handoffs[key] == "" {
 			return false
 		}
-		s.Sessions[key] = res.SessionID
+		s.Sessions[key] = id
 		delete(s.Handoffs, key)
 		return true
 	})
-	reply := strings.TrimSpace(res.Text)
-	if reply == "" {
-		reply = "（返事が空でした）"
-	}
-	a.send(ctx, where, last.ID, reply+closedNotice(closed))
-	if res.ContextUsed >= a.cfg.Claude.RotateAt {
-		a.rotate(ctx, where, res.SessionID)
-	}
 }
 
 const typingEvery = 8 * time.Second
@@ -241,6 +256,18 @@ func (m Msg) request() string {
 	return strings.TrimSpace(b.String())
 }
 
+func repliedSection(b *strings.Builder, msgs ...Msg) {
+	var replied []store.Event
+	for _, m := range msgs {
+		if m.ReplyTo != nil {
+			replied = append(replied, *m.ReplyTo)
+		}
+	}
+	if len(replied) > 0 {
+		section(b, "オーナーが返信した先の発言", FormatEvents(replied))
+	}
+}
+
 func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	var b strings.Builder
 	if handoff != "" {
@@ -253,15 +280,7 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 			section(&b, "このチャンネルの直近の発言（古い順）", FormatEvents(last.Recent))
 		}
 	}
-	var replied []store.Event
-	for _, m := range msgs {
-		if m.ReplyTo != nil {
-			replied = append(replied, *m.ReplyTo)
-		}
-	}
-	if len(replied) > 0 {
-		section(&b, "オーナーが返信した先の発言", FormatEvents(replied))
-	}
+	repliedSection(&b, msgs...)
 	if b.Len() == 0 && len(msgs) == 1 {
 		return last.request()
 	}

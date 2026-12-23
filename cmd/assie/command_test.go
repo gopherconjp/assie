@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
 )
 
@@ -92,6 +93,12 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 	}
 }
 
+func TestVersionNeedsNeitherDaemonNorConfig(t *testing.T) {
+	if out, err := execute(t, "version"); err != nil || out != agent.Version()+"\n" {
+		t.Errorf("out=%q err=%v, want %q", out, err, agent.Version())
+	}
+}
+
 func TestInvalidArguments(t *testing.T) {
 	for _, c := range []struct {
 		want string
@@ -103,8 +110,10 @@ func TestInvalidArguments(t *testing.T) {
 		{"フラグを読めません", []string{"--config", "x.yaml"}},
 		{"フラグを読めません", []string{"fetch", "--limit", "x", "1"}},
 		{"フラグを読めません", []string{"close", "3", "--force"}},
+		{"フラグを読めません", []string{"--version"}},
 		{"余分な引数", []string{"daemon", "x"}},
 		{"余分な引数", []string{"board", "x"}},
+		{"余分な引数", []string{"version", "x"}},
 		{"余分な引数", []string{"permission-mcp", "x"}},
 		{"番号を渡して", []string{"resend", "3", "x"}},
 		{"どちらかを渡して", []string{"resend"}},

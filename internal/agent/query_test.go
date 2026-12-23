@@ -35,12 +35,12 @@ func TestQueryRoutines(t *testing.T) {
 		t.Errorf("empty list: %s", got)
 	}
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
-	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n- name: mail\n  every: 1h\n  prompt: x\n"
+	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n- name: mail\n  every: 4h\n  prompt: x\n"
 	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	last := time.Date(2026, 12, 22, 20, 0, 0, 5, time.UTC)
-	if err := st.Update(func(s *store.State) error { s.RoutineLast["mail"] = last; return nil }); err != nil {
+	if err := st.Update(func(s *store.State) error { s.RoutineLast["every=4h0m0s mail"] = last; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
@@ -130,7 +130,7 @@ func TestSystemPromptDoesNotChangeWithRoutines(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "x"}}
-		if err := st.Update(func(s *store.State) error { s.RoutineLast["mail"] = time.Unix(int64(i), 0); return nil }); err != nil {
+		if err := st.Update(func(s *store.State) error { s.RoutineLast["every=4h0m0s mail"] = time.Unix(int64(i), 0); return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

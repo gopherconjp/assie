@@ -128,7 +128,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | --- | --- |
 | `purpose` | 拾うものの基準。読み手と内省役に渡る |
 | `context_commands` | 内省役に渡す材料（読み取りだけのコマンド。Issue の一覧など）。すでに扱っている話を上げないために使う |
-| `routines` | `every`（5 分以上）か `at`（`HH:MM`、`days` で曜日）で本体に届ける指示。報告がなければ DM は来ない |
+| `routines` | `every`（5 分以上）か `at`（`HH:MM`、`days` で曜日）で本体に届ける指示。報告がなければ DM は来ない。同じ名前でも時刻の指定が違えば別のルーティンとして動く。書き方に誤りのある項目は飛ばし、理由を DM で一度知らせる（ほかのルーティンは動く） |
 | `state_dir/routines.yaml` | DM で「毎朝〜して」と頼むと、本体がここにルーティンを書く（書く前に DM で許可を聞く）。毎分読み直すので再起動は要らない |
 | `claude.allowed_tools` | 本体に確認なしで許す道具。ほかの道具は `ask_permission` が真なら DM で尋ねる。`permission_mode` とともに本体を動かすたびに読み直すので、再起動は要らない |
 

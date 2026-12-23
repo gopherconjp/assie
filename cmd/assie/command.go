@@ -47,7 +47,7 @@ func newRoot() *cobra.Command {
 		daemonCommand(),
 		fetchCommand(),
 		queryCommand(agent.QueryRoutines, "登録済みのルーティンを JSON で出す（読み取りだけ）",
-			"設定ファイル（config.yaml）と routines.yaml の両方。名前、時刻（every か at と days）、前回の実行時刻（last。なければまだ動いていない）、登録先（source）。\n今動いているルーティンの last は、今回の時刻になる。routines.yaml が読めないとき、壊れた定義、名前が重なる定義は動かない。その理由が skipped に出る。"),
+			"設定ファイル（config.yaml）と routines.yaml の両方。名前、時刻（every か at と days）、前回の実行時刻（last。なければまだ動いていない）、登録先（source）。\n今動いているルーティンの last は、今回の時刻になる。同じ名前でも、時刻の指定が違えば別のルーティン。読めない routines.yaml、書き方に誤りのある定義、名前も時刻の指定も重なる定義（後に書いた方）は動かない。その理由が skipped に出る。"),
 		queryCommand(agent.QueryStatus, "常駐プロセスの版・起動時刻と、今効いている設定を JSON で出す（読み取りだけ）",
 			"確認なしで使える道具（allowed_tools）、permission_mode、内省役に渡す材料の名前（context_commands）、見張る対象（watch。channels が空なら読めるもの全部）。"),
 		queryCommand(agent.QueryBoard, "ボードの開いている項目を出す（読み取りだけ）",

@@ -82,6 +82,10 @@ func TestRoutineValidate(t *testing.T) {
 		{"too often", Routine{Name: "a", Prompt: "p", Every: 5*time.Minute - 1}, "at least 5m"},
 		{"negative", Routine{Name: "a", Prompt: "p", Every: -time.Hour}, "at least 5m"},
 		{"bad time", Routine{Name: "a", Prompt: "p", At: "9 o'clock"}, "HH:MM"},
+		{"every weekday", Routine{Name: "a", Prompt: "p", At: "09:00", Days: []int{0, 1, 2, 3, 4, 5, 6}}, ""},
+		{"Sunday as 7", Routine{Name: "a", Prompt: "p", At: "09:00", Days: []int{1, 7}}, `"a": days must be 0 (Sunday) to 6 (Saturday), got 7`},
+		{"negative day", Routine{Name: "a", Prompt: "p", At: "09:00", Days: []int{-1}}, "got -1"},
+		{"days on every", Routine{Name: "a", Prompt: "p", Every: time.Hour, Days: []int{1}}, `"a": days needs at`},
 	}
 	for _, c := range cases {
 		err := c.r.Validate()

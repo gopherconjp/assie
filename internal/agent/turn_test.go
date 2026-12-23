@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -268,4 +269,41 @@ func TestRoutineMayAskAgainAfterReplacingItsOwnQuestion(t *testing.T) {
 			t.Error("a question still waiting from an earlier run must block the same one")
 		}
 	})
+}
+
+func TestOnlyRoutinesKeepCheckouts(t *testing.T) {
+	llm := replies(claude.Result{Text: noReport}, nil)
+	a, _, _ := newAgent(t, llm)
+	var dirs []string
+	var failure error
+	a.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
+		dirs = append(dirs, dir)
+		if failure != nil {
+			return nil, failure
+		}
+		return []string{"wrap"}, nil
+	}
+	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
+	if _, err := a.runAgent(t.Context(), "承認した項目", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []place{inDM, inChannel} {
+		talk := a.turns.begin(p, "")
+		if _, err := a.runTurn(t.Context(), talk, "依頼", ""); err != nil {
+			t.Fatal(err)
+		}
+		a.turns.end(talk)
+	}
+	failure = errors.New("使えない")
+	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
+	got := reqs(llm)
+	if len(got) != 5 || !slices.Equal(got[0].Wrap, []string{"wrap"}) || got[1].Wrap != nil || got[2].Wrap != nil || got[3].Wrap != nil || got[4].Wrap != nil {
+		t.Errorf("wraps=%q", pluck(got, func(r claude.Request) []string { return r.Wrap }))
+	}
+	if !slices.Equal(dirs, []string{a.cfg.Claude.Workdir, a.cfg.Claude.Workdir}) {
+		t.Errorf("dirs=%q", dirs)
+	}
+	if !strings.Contains(got[0].Prompt, "Operation not permitted") || strings.Contains(got[2].Prompt, "Operation not permitted") {
+		t.Errorf("routine=%q talk=%q", got[0].Prompt, got[2].Prompt)
+	}
 }

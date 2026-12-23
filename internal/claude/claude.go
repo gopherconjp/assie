@@ -33,6 +33,7 @@ type Request struct {
 	MCPConfig       string
 	PermissionTool  string
 	Env             []string
+	Wrap            []string
 }
 
 type Result struct {
@@ -136,7 +137,11 @@ func (o output) contextUsed() float64 {
 }
 
 func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
-	stdout, exit := c.exec(ctx, req.Dir, req.Env, req.Prompt, Args(req))
+	argv, err := c.argv(req)
+	if err != nil {
+		return Result{}, err
+	}
+	stdout, exit := c.exec(ctx, req.Dir, req.Env, req.Prompt, argv)
 	res, parseErr := Parse(stdout)
 	if exit != nil && parseErr != nil {
 		if errors.Is(parseErr, errUnparsed) {
@@ -150,8 +155,19 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
-func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, args []string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, c.Bin, args...)
+func (c CLI) argv(req Request) ([]string, error) {
+	if len(req.Wrap) == 0 {
+		return append([]string{c.Bin}, Args(req)...), nil
+	}
+	bin, err := exec.LookPath(c.Bin)
+	if err != nil {
+		return nil, fmt.Errorf("claude: %w", err)
+	}
+	return slices.Concat(req.Wrap, []string{bin}, Args(req)), nil
+}
+
+func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, argv []string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = 10 * time.Second
@@ -168,8 +184,8 @@ func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, a
 const initializeRequest = `{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}` + "\n"
 
 func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
-	args := append([]string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"}, noTools...)
-	stdout, err := c.exec(ctx, dir, nil, initializeRequest, args)
+	argv := append([]string{c.Bin, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"}, noTools...)
+	stdout, err := c.exec(ctx, dir, nil, initializeRequest, argv)
 	if err != nil {
 		return nil, err
 	}

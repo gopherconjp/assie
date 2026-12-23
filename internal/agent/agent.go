@@ -89,6 +89,7 @@ type Agent struct {
 	materials      materialCommands
 	pickers        pickers
 	permissions    permissionFile
+	keepCheckouts  func(ctx context.Context, dir string) ([]string, error)
 }
 
 func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self string, log *slog.Logger) *Agent {
@@ -108,6 +109,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 		permissions:    permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
+		keepCheckouts:  claude.KeepCheckouts,
 	}
 	a.startedAt = a.now()
 	return a
@@ -826,6 +828,13 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket(), t.name())
 		req.PermissionTool = permission.PromptTool
+	}
+	if _, routine := t.now(); routine != "" {
+		wrap, err := a.keepCheckouts(ctx, req.Dir)
+		if err != nil {
+			a.log.Warn("shared checkouts are not protected from routine", "name", routine, "err", err)
+		}
+		req.Wrap = wrap
 	}
 	return a.llm.Run(ctx, req)
 }

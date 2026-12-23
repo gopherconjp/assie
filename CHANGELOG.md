@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.4.0](https://github.com/gopherconjp/assie/compare/v0.3.0...v0.4.0) - 2026-12-23
+
+- ボタンの CustomID の組み立てと読み取りを、1つのファイルにまとめる by @rin2yh in https://github.com/gopherconjp/assie/pull/72
+- 消化のきっかけを、Agent から小さい型に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/73
+- Bot が Agent を、使う分だけのインターフェース越しに持つようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/75
+- 本体のモデルと権限モードを DM のセレクトで切り替え、コマンドをメニューのボタンで出せるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/76
+- socket を開けなければ daemon をエラーで終え、動いている作業が終わるまで socket を閉じない by @rin2yh in https://github.com/gopherconjp/assie/pull/78
+- 材料コマンドの実行を、Agent から小さい型に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/77
+
 ## [v0.3.0](https://github.com/gopherconjp/assie/compare/v0.2.1...v0.3.0) - 2026-12-23
 
 - チャンネルの `!board` と `!skip` の結果を DM にだけ送る by @rin2yh in https://github.com/gopherconjp/assie/pull/35

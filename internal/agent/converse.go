@@ -63,26 +63,26 @@ func (t *turn) end() []store.Item {
 	return closed
 }
 
-func (t *turn) unlessInChannel(fn func()) bool {
+func (t *turn) unlessInChannel(items func() []store.Item) ([]store.Item, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.place == inChannel {
-		return false
+		return nil, false
 	}
-	fn()
-	return true
+	return items(), true
 }
 
-func (t *turn) closeInDM(closeItem func() (store.Item, bool)) bool {
+func (t *turn) closeInDM(closeItem func() (store.Item, bool, error)) (isDM, closed bool, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.place != inDM {
-		return false
+		return false, false, nil
 	}
-	if it, ok := closeItem(); ok {
+	it, closed, err := closeItem()
+	if closed {
 		t.closed = append(t.closed, it)
 	}
-	return true
+	return true, closed, err
 }
 
 const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"

@@ -113,7 +113,7 @@ func TestCloseOutsideDMIsRefused(t *testing.T) {
 			errs := closeDuringRun(a, llm, nil, 1)
 			addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "無関係"})
 			run(t, a, st)
-			if len(*errs) != 1 || (*errs)[0] == nil {
+			if len(*errs) != 1 || (*errs)[0] == nil || !strings.Contains((*errs)[0].Error(), "DM の会話中だけ") {
 				t.Errorf("errs=%v", *errs)
 			}
 			if it := itemOf(st, 1); it.Status != store.StatusOpen {

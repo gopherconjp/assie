@@ -9,8 +9,8 @@ import (
 )
 
 func (a *Agent) openBoard() (string, error) {
-	var open []store.Item
-	if !a.talking.unlessInChannel(func() { open = a.openItems() }) {
+	open, ok := a.talking.unlessInChannel(a.openItems)
+	if !ok {
 		return "", errors.New("チャンネルの会話ではボードを見られません（返事をほかの人も読むため）")
 	}
 	return wrapExternal(boardViews(open)), nil
@@ -23,11 +23,8 @@ func (a *Agent) openItems() []store.Item {
 }
 
 func (a *Agent) closeFromDM(id int, reason string) (string, error) {
-	var closed bool
-	var err error
-	talkingInDM := a.talking.closeInDM(func() (store.Item, bool) {
-		var it store.Item
-		it, closed, err = a.updateItem(id, func(it *store.Item) bool {
+	isDM, closed, err := a.talking.closeInDM(func() (store.Item, bool, error) {
+		return a.updateItem(id, func(it *store.Item) bool {
 			if !it.Actionable() {
 				return false
 			}
@@ -35,9 +32,8 @@ func (a *Agent) closeFromDM(id int, reason string) (string, error) {
 			it.Result = "会話で済ませた: " + oneLine(reason)
 			return true
 		})
-		return it, closed
 	})
-	if !talkingInDM {
+	if !isDM {
 		return "", errors.New("項目を閉じられるのは、オーナーとの DM の会話中だけです")
 	}
 	if !closed {

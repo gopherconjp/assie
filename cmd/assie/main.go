@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -50,7 +49,7 @@ func runFetch(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("発言のリンクかチャンネル ID を 1 つ渡してください（使い方: discord-agent fetch --help）")
+		return fmt.Errorf("発言のリンクかチャンネル ID を 1 つ渡してください（使い方: %s fetch --help）", cliName)
 	}
 	return discordbot.Fetch(context.Background(), *path, fs.Arg(0), *limit, os.Stdout)
 }
@@ -76,7 +75,7 @@ func runClose(args []string) error {
 	id, err := strconv.Atoi(strings.TrimPrefix(fs.Arg(0), "#"))
 	reason := strings.TrimSpace(strings.Join(fs.Args()[min(1, fs.NArg()):], " "))
 	if err != nil || reason == "" {
-		return errors.New("項目の番号と、何をして済んだかを渡してください（使い方: discord-agent close --help）")
+		return fmt.Errorf("項目の番号と、何をして済んだかを渡してください（使い方: %s close --help）", cliName)
 	}
 	return agent.Ask(context.Background(), config.ClientQuerySocket(), agent.Query{Name: agent.QueryClose, ItemID: id, Reason: reason}, os.Stdout)
 }
@@ -111,7 +110,7 @@ func daemon(args []string, legacy bool) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	if legacy {
-		log.Warn("コマンドなしの起動は今後やめる予定です。launchd の plist などの起動を `discord-agent daemon` に変えてください")
+		log.Warn("コマンドなしの起動は今後やめる予定です。launchd の plist などの起動を `" + cliName + " daemon` に変えてください")
 	}
 
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(*path), "env")); err != nil {

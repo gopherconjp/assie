@@ -10,7 +10,7 @@
 
 - `.go-arch-lint.yml` に依存の向きを書き、`mise run lint` で `go-arch-lint check` を動かす。
 - 許す依存は次のとおり。標準ライブラリはどこからでも使える。
-  - `cmd/discord-agent` → agent・claude・config・discordbot・permission・store
+  - `cmd/assie` → agent・claude・config・discordbot・permission・store
   - `discordbot` → agent・config・permission・socket・store、外部は discordgo だけ
   - `agent` → claude・config・permission・schedule・socket・store
   - `config` → 外部は yaml.v3 だけ

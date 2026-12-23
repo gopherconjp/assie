@@ -3,15 +3,15 @@
 <!-- ~/Library/LaunchAgents/jp.gophercon.discord-agent.plist に置き、
      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.discord-agent.plist で常駐させる。
      USER と PATH は自分の環境に合わせる（claude・gh が見つかる PATH にする）。
-     トークンは discord-agent が設定ファイルと同じディレクトリの env から読む。
-     sh を挟まず直接起動するので、システム設定の「ログイン項目」にも discord-agent と出る。 -->
+     トークンは assie が設定ファイルと同じディレクトリの env から読む。
+     sh を挟まず直接起動するので、システム設定の「ログイン項目」にも assie と出る。 -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
   <string>jp.gophercon.discord-agent</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/USER/go/bin/discord-agent</string>
+    <string>/Users/USER/go/bin/assie</string>
     <string>daemon</string>
   </array>
   <key>EnvironmentVariables</key>

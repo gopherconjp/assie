@@ -5,8 +5,8 @@ go = "1.27.5"
 "go:github.com/sivchari/mimic/cmd/mimic" = "0.1.1"
 
 [tasks.build]
-description = "Build the discord-agent binary"
-run = "go build -o bin/discord-agent ./cmd/discord-agent"
+description = "Build the assie binary"
+run = "go build -o bin/assie ./cmd/assie"
 
 [tasks.test]
 description = "Run the Go test suites"

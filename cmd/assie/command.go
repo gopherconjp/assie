@@ -11,6 +11,8 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/agent"
 )
 
+const cliName = "assie"
+
 type command struct {
 	name     string
 	args     string
@@ -75,7 +77,7 @@ func resolve(args []string) (command, []string, error) {
 	}
 	c, ok := findCommand(args[0])
 	if !ok {
-		return command{}, nil, fmt.Errorf("知らないコマンドです: %q（一覧: discord-agent --help）", args[0])
+		return command{}, nil, fmt.Errorf("知らないコマンドです: %q（一覧: %s --help）", args[0], cliName)
 	}
 	return c, args[1:], nil
 }
@@ -92,7 +94,7 @@ func writeHelp(w io.Writer) error {
 			fmt.Fprintf(&public, "      %s\n", strings.TrimSpace(line))
 		}
 	}
-	_, err := fmt.Fprintf(w, "Discord を見張り、オーナーがやること・決めることを DM のボードに集める。\n\n使い方:\n  discord-agent <コマンド> [引数]\n  discord-agent <コマンド> --help\n\nコマンド:\n%s\n内部用:\n%s", public.String(), internal.String())
+	_, err := fmt.Fprintf(w, "Discord を見張り、オーナーがやること・決めることを DM のボードに集める。\n\n使い方:\n  %[1]s <コマンド> [引数]\n  %[1]s <コマンド> --help\n\nコマンド:\n%[2]s\n内部用:\n%[3]s", cliName, public.String(), internal.String())
 	return err
 }
 
@@ -100,7 +102,7 @@ func newFlags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	fs.Usage = func() {
 		c, _ := findCommand(name)
-		_, _ = fmt.Fprintf(fs.Output(), "%s\n%s\n\n使い方:\n  discord-agent %s %s\n\nフラグ:\n", c.summary, c.detail, c.name, c.args)
+		_, _ = fmt.Fprintf(fs.Output(), "%s\n%s\n\n使い方:\n  %s %s %s\n\nフラグ:\n", c.summary, c.detail, cliName, c.name, c.args)
 		fs.PrintDefaults()
 	}
 	return fs

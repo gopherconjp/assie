@@ -82,6 +82,7 @@ type Question struct {
 	Then        string    `json:"then,omitempty"`
 	AskedAt     time.Time `json:"asked_at"`
 	Chosen      *int      `json:"chosen,omitempty"`
+	Reply       string    `json:"reply,omitempty"`
 	AnsweredAt  time.Time `json:"answered_at,omitzero"`
 	Expired     bool      `json:"expired,omitempty"`
 	Delivered   bool      `json:"delivered,omitempty"`
@@ -89,11 +90,15 @@ type Question struct {
 }
 
 func (q Question) Closed() bool {
-	return q.Chosen != nil || q.Expired
+	return q.Answered() || q.Expired
+}
+
+func (q Question) Answered() bool {
+	return !q.AnsweredAt.IsZero()
 }
 
 func (q Question) UpdatedAt() time.Time {
-	if q.Chosen != nil {
+	if q.Answered() {
 		return q.AnsweredAt
 	}
 	return q.AskedAt

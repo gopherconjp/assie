@@ -179,7 +179,7 @@ func questionEmbed(q store.Question) *discordgo.MessageEmbed {
 		title, footer = "ルーティン「"+q.Routine+"」からの質問", "ボタンで選ぶか、このメッセージに返信して答えてください"
 	}
 	switch {
-	case q.Chosen != nil:
+	case q.Answered():
 		color, footer = statusColor[store.StatusDone], "答えました"
 	case q.Expired && q.Routine != "":
 		color, footer = statusColor[store.StatusRejected], "時間切れ（まだ要るなら、ルーティンがもう一度尋ねます）"

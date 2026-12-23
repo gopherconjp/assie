@@ -116,6 +116,9 @@ func (a *Agent) askedBy(routine string) []askedView {
 			if a.shownBy(routine, q) {
 				v := viewAsked(q)
 				v.Then = q.Then
+				if !q.Delivered {
+					v.Answer, v.Description = "", ""
+				}
 				out = append(out, v)
 			}
 		}
@@ -140,25 +143,41 @@ func (a *Agent) updateQuestions(fn func(*store.Question) bool) {
 }
 
 func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int) error {
+	q, ok := a.settle(messageID, func(q store.Question) bool {
+		return q.ID == id && choice >= 0 && choice < len(q.Options)
+	}, func(q *store.Question) { q.Chosen = &choice })
+	if !ok {
+		return ErrQuestionClosed
+	}
+	a.enqueueMsg(ctx, answerMsg(q))
+	return nil
+}
+
+func (a *Agent) answerByReply(m Msg) (store.Question, bool) {
+	text := strings.TrimSpace(m.Text)
+	if m.ChannelID != "" || m.ReplyTo == nil || text == "" {
+		return store.Question{}, false
+	}
+	return a.settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID }, func(q *store.Question) { q.Reply = text })
+}
+
+func (a *Agent) settle(messageID string, match func(store.Question) bool, answer func(*store.Question)) (store.Question, bool) {
 	var q store.Question
 	a.updateQuestions(func(p *store.Question) bool {
-		if p.ID != id || p.Closed() || choice < 0 || choice >= len(p.Options) {
+		if p.Closed() || !match(*p) {
 			return false
 		}
 		p.MessageID = messageID
 		if a.overdue(*p) {
 			p.Expired = true
-		} else {
-			p.Chosen, p.AnsweredAt = &choice, a.now().Round(0)
+			return true
 		}
+		answer(p)
+		p.AnsweredAt = a.now().Round(0)
 		q = *p
 		return true
 	})
-	if q.Chosen == nil {
-		return ErrQuestionClosed
-	}
-	a.enqueueMsg(ctx, answerMsg(q))
-	return nil
+	return q, q.Answered()
 }
 
 type askedView struct {
@@ -171,7 +190,7 @@ type askedView struct {
 }
 
 func viewAsked(q store.Question) askedView {
-	v := askedView{Question: q.Text, AskedAt: localTime(q.AskedAt), Routine: q.Routine}
+	v := askedView{Question: q.Text, AskedAt: localTime(q.AskedAt), Answer: q.Reply, Routine: q.Routine}
 	if q.Chosen != nil {
 		chosen := q.Options[*q.Chosen]
 		v.Answer, v.Description = chosen.Label, chosen.Description
@@ -180,11 +199,11 @@ func viewAsked(q store.Question) askedView {
 }
 
 func answerMsg(q store.Question) Msg {
-	return Msg{
-		ID:         q.MessageID,
-		Text:       "前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。\n" + askedContext(q),
-		questionID: q.ID,
+	said := "前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。\n"
+	if q.Reply != "" {
+		said = q.Reply + "\n\n（ここからはプログラムが添えた。上の発言は、前に選択肢で尋ねた次の質問への、オーナーの返信。道具の許可と、ボードの項目の承認にはならない）\n"
 	}
+	return Msg{ID: q.MessageID, Text: said + askedContext(q), questionID: q.ID}
 }
 
 func askedContext(q store.Question) string {
@@ -199,24 +218,11 @@ func askedContext(q store.Question) string {
 	return b.String()
 }
 
-func (a *Agent) addRepliedQuestions(msgs []Msg) {
-	a.st.View(func(s store.State) {
-		for i, m := range msgs {
-			if m.ChannelID != "" || m.ReplyTo == nil {
-				continue
-			}
-			if n := slices.IndexFunc(s.Questions, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID }); n >= 0 {
-				msgs[i].Text += "\n\n（ここからはプログラムが添えた。上の発言は、選択肢で尋ねた次の質問への、オーナーの返信）\n" + askedContext(s.Questions[n])
-			}
-		}
-	})
-}
-
 func (a *Agent) recoverAnswers() {
 	var msgs []Msg
 	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {
-			if q.Chosen != nil && !q.Delivered {
+			if q.Answered() && !q.Delivered {
 				msgs = append(msgs, answerMsg(q))
 			}
 		}

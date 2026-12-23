@@ -445,29 +445,64 @@ func TestRoutineCanAskAgainAfterFailedPost(t *testing.T) {
 	})
 }
 
-func TestReplyToRoutineQuestionCarriesIt(t *testing.T) {
-	llm := replies(claude.Result{Text: "ok"}, nil)
-	a, st, _ := newAgent(t, llm)
-	update(t, st, func(s *store.State) {
-		s.Questions = []store.Question{{ID: 1, MessageID: "5", AskedAt: time.Now(), Routine: "monitor", Text: "マージしてよいですか", Then: "はいなら #12", Options: mergeQuery("").Options}}
-	})
-	reply := event("5", "切れた本文")
-	other := event("6", "別の発言")
+func TestReplyAnswersTheQuestion(t *testing.T) {
+	reply, other := event("5", "切れた本文"), event("6", "別の発言")
 	for _, c := range []struct {
 		m    Msg
 		want bool
 	}{
-		{Msg{ID: "m", Text: "来週まで待って", ReplyTo: &reply}, true},
+		{Msg{ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
 		{Msg{ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
 		{Msg{ID: "m", Text: "来週まで待って"}, false},
+		{Msg{ID: "m", Text: " ", ReplyTo: &reply}, false},
 		{Msg{ChannelID: "c9", ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
 	} {
-		talk(t, a, c.m)
+		llm := replies(claude.Result{Text: "ok"}, nil)
+		a, st, chat := newAgent(t, llm)
+		update(t, st, func(s *store.State) {
+			s.Questions = []store.Question{{ID: 1, MessageID: "5", AskedAt: time.Now(), Routine: "monitor", Text: "マージしてよいですか", Then: "はいなら #12", Options: mergeQuery("").Options}}
+		})
+		if err := a.Converse(t.Context(), c.m); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.askedBy("monitor"); len(got) != 1 || got[0].Answer != "" {
+			t.Errorf("an answer not yet handed over must look unanswered: %+v", got)
+		}
 		runJobs(a)
-		all := prompts(llm)
-		p := all[len(all)-1]
-		if !strings.Contains(p, "来週まで待って") || strings.Contains(p, "マージしてよいですか") != c.want || strings.Contains(p, "はいなら #12") != c.want {
+		p := prompts(llm)[0]
+		if strings.Contains(p, "マージしてよいですか") != c.want || strings.Contains(p, "はいなら #12") != c.want || (c.want && !strings.HasPrefix(p, "来週まで待って\n")) {
 			t.Errorf("%+v: %s", c.m, p)
 		}
+		if closed := chat.UpdateQuestionCalls(); (len(closed) == 1) != c.want {
+			t.Errorf("%+v: updates=%d", c.m, len(closed))
+		}
+		if err := a.Answer(t.Context(), 1, "5", 0); errors.Is(err, ErrQuestionClosed) != c.want {
+			t.Errorf("%+v: err=%v", c.m, err)
+		}
+		if !c.want {
+			continue
+		}
+		if got := a.askedBy("monitor"); len(got) != 1 || got[0].Answer != "来週まで待って" {
+			t.Errorf("asked=%+v", got)
+		}
+		talk(t, a, Msg{ID: "n", Text: "ありがとう", ReplyTo: &reply})
+		if p := prompts(llm)[1]; strings.Contains(p, "はいなら #12") {
+			t.Errorf("a closed question must not be followed again: %s", p)
+		}
+	}
+}
+
+func TestUndeliveredReplySurvivesRestart(t *testing.T) {
+	llm := replies(claude.Result{Text: "ok"}, nil)
+	a, st, chat := newAgent(t, llm)
+	askInDM(t, a)
+	reply := event("question", "")
+	if err := a.Converse(t.Context(), Msg{ID: "m", Text: "まだ決めない", ReplyTo: &reply}); err != nil {
+		t.Fatal(err)
+	}
+	b := New(a.cfg, st, llm, chat, a.log)
+	runJobs(b)
+	if got := prompts(llm); len(got) != 1 || !strings.HasPrefix(got[0], "まだ決めない\n") || !strings.Contains(got[0], "どのバージョン") {
+		t.Errorf("prompts=%q", got)
 	}
 }

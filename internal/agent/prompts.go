@@ -229,7 +229,7 @@ func routinePrompt(name, prompt string, asked []askedView) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "定期のルーティン「%s」です。\n\n%s\n\n", name, prompt)
 	if len(asked) > 0 {
-		section(&b, "このルーティンが前に出した質問", "answer が空なら、まだ答えを待っている。answer があれば、続きは DM の会話が受け持つ。どちらも、事情が変わらない限り同じことを尋ねず、報告にも書かない。ただし、answer のとおりに進んでいなければ、そのことを報告する。\n"+wrapExternal(asked))
+		section(&b, "このルーティンが前に出した質問", "answer が空なら、答えか、その続きを待っている。answer があれば、DM の会話が続きを受け持った。どちらも、事情が変わらない限り同じことを尋ねず、報告にも書かない。\n"+wrapExternal(asked))
 	}
 	fmt.Fprintf(&b, "オーナーに知らせることがなければ %s とだけ返してください。", noReport)
 	return b.String()

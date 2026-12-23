@@ -207,29 +207,59 @@ func TestStartOpensDMFirst(t *testing.T) {
 	}
 }
 
-func TestCloseWaitsForIngest(t *testing.T) {
+func TestIngestContinuesWhileStoppingAndCloseWaitsForIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, api, in := newInboxBot(t, "", nil)
-		ctx, cancel := context.WithCancel(t.Context())
+		ctx, stopping := context.WithCancel(t.Context())
 		b.ctx = ctx
 		api.replies["GET /channels/500"] = coreChannel
-		saved := false
+		saved := 0
 		in.EnqueueFunc = func(...store.Event) error {
 			time.Sleep(time.Second)
-			saved = true
+			saved++
 			return nil
 		}
 		b.ingesting.Go(b.ingestLoop)
+		stopping()
+		synctest.Wait()
 		b.ingest <- message("1", "500", "alice")
 		synctest.Wait()
-		cancel()
 		if err := b.Close(); err != nil {
 			t.Error(err)
 		}
-		if !saved {
-			t.Error("closed while a message was being saved")
+		if saved != 1 {
+			t.Errorf("saved %d messages before Close returned", saved)
 		}
 	})
+}
+
+func TestCloseDuringBackfillLeavesLaterMessagesForNextTime(t *testing.T) {
+	for range 20 {
+		synctest.Test(t, func(t *testing.T) {
+			b, _, in := newInboxBot(t, "", nil)
+			b.s.Client = &http.Client{Transport: hangingREST{}}
+			if err := b.s.State.GuildAdd(&discordgo.Guild{ID: "g", Channels: []*discordgo.Channel{{ID: "500", GuildID: "g"}}}); err != nil {
+				t.Fatal(err)
+			}
+			b.ingesting.Go(b.ingestLoop)
+			b.ingest <- nil
+			b.ingest <- message("201", "500", "alice")
+			synctest.Wait()
+			if err := b.Close(); err != nil {
+				t.Error(err)
+			}
+			if got := eventIDs(enqueued(in)); got != "" {
+				t.Errorf("enqueued %s past the interrupted backfill", got)
+			}
+		})
+	}
+}
+
+type hangingREST struct{}
+
+func (hangingREST) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
 }
 
 func TestReadyLearnsRolesAndBackfills(t *testing.T) {
@@ -250,8 +280,6 @@ func TestReadyLearnsRolesAndBackfills(t *testing.T) {
 func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, api, in := newInboxBot(t, "", nil)
-		ctx, cancel := context.WithCancel(t.Context())
-		b.ctx = ctx
 		api.replies["GET /channels/500"] = coreChannel
 		done := make(chan struct{})
 		go func() { b.ingestLoop(); close(done) }()
@@ -265,7 +293,7 @@ func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 		if got := routes(api.take()); !slices.Equal(got, []string{"GET /channels/unknown", "GET /channels/500", "GET /guilds/g/channels"}) {
 			t.Errorf("calls=%q", got)
 		}
-		cancel()
+		b.stopIngest()
 		<-done
 	})
 }

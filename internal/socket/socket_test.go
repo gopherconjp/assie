@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -147,11 +148,13 @@ func TestCallReportsClosedConnection(t *testing.T) {
 func TestStopWaitsForTheReplyBeingWritten(t *testing.T) {
 	path := tempSocket(t)
 	asked := make(chan struct{})
+	var answered atomic.Bool
 	stop := start(t, path, func(ctx context.Context, ln *Listener) error {
 		return ServeText(ctx, ln, func(ctx context.Context, _ question) (string, error) {
 			close(asked)
 			<-ctx.Done()
 			time.Sleep(100 * time.Millisecond)
+			answered.Store(true)
 			return "last words", nil
 		}, quiet())
 	})
@@ -161,6 +164,9 @@ func TestStopWaitsForTheReplyBeingWritten(t *testing.T) {
 	<-asked
 	if err := stop(); err != nil {
 		t.Error(err)
+	}
+	if !answered.Load() {
+		t.Error("stopped before the answer was ready")
 	}
 	if err := <-called; err != nil || out.String() != "last words\n" {
 		t.Errorf("out=%q err=%v", out.String(), err)

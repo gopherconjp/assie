@@ -45,7 +45,9 @@ type Bot struct {
 	ingest chan *discordgo.Message
 	roles  []string
 
-	ingesting sync.WaitGroup
+	ingestCtx  context.Context
+	stopIngest context.CancelFunc
+	ingesting  sync.WaitGroup
 
 	permissions *permissionAsker
 }
@@ -58,7 +60,11 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
 	s.SyncEvents = true
-	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000), permissions: newPermissionAsker(s, log)}, nil
+	ingestCtx, stopIngest := context.WithCancel(context.Background())
+	return &Bot{
+		cfg: cfg, s: s, log: log, permissions: newPermissionAsker(s, log),
+		ingest: make(chan *discordgo.Message, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
+	}, nil
 }
 
 func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error {
@@ -81,9 +87,9 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 }
 
 func (b *Bot) ingestLoop() {
-	for {
+	for b.ingestCtx.Err() == nil {
 		select {
-		case <-b.ctx.Done():
+		case <-b.ingestCtx.Done():
 			return
 		case m := <-b.ingest:
 			if m == nil {
@@ -98,6 +104,7 @@ func (b *Bot) ingestLoop() {
 }
 
 func (b *Bot) Close() error {
+	b.stopIngest()
 	b.ingesting.Wait()
 	return b.s.Close()
 }
@@ -144,7 +151,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	if !agent.SnowflakeLess(after, latest) {
 		return nil
 	}
-	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "", discordgo.WithContext(b.ctx))
+	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "", discordgo.WithContext(b.ingestCtx))
 	if err != nil {
 		return err
 	}
@@ -161,7 +168,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 }
 
 func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error) {
-	chans, err := b.s.GuildChannels(b.cfg.GuildID, discordgo.WithContext(b.ctx))
+	chans, err := b.s.GuildChannels(b.cfg.GuildID, discordgo.WithContext(b.ingestCtx))
 	if err != nil {
 		return nil, nil, fmt.Errorf("guild %s channels: %w", b.cfg.GuildID, err)
 	}
@@ -173,7 +180,7 @@ func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error)
 			out = append(out, ch)
 		}
 	}
-	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID, discordgo.WithContext(b.ctx))
+	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID, discordgo.WithContext(b.ingestCtx))
 	if err != nil {
 		b.log.Warn("list active threads", "err", err)
 		return out, names, nil

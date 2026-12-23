@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +111,126 @@ func TestUpdateSavesOnlyChanges(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("state file: %v %v", info, err)
+	}
+}
+
+func TestUpdateKeepsAndRetriesUnsavedChanges(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "state.json")
+	blocker := path + ".tmp"
+	if err := os.Mkdir(blocker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	unchanged := func(*State) bool { return false }
+	if err := s.Update(func(st *State) bool { st.Cursors["c"] = "1"; return true }); err == nil {
+		t.Error("want the save error")
+	}
+	if err := s.Update(unchanged); err == nil {
+		t.Error("the change is still not saved")
+	}
+	check := func(s *Store) {
+		t.Helper()
+		s.View(func(st State) {
+			if st.Cursors["c"] != "1" {
+				t.Errorf("the change must stay: %+v", st)
+			}
+		})
+	}
+	check(s)
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(unchanged); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(saved)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(unchanged); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("nothing is left to save: %v", err)
+	}
+}
+
+func checkNotShared(t *testing.T, path string, a, b reflect.Value) {
+	t.Helper()
+	switch a.Kind() {
+	case reflect.Struct:
+		if a.Type() == reflect.TypeFor[time.Time]() {
+			return
+		}
+		for i := range a.NumField() {
+			checkNotShared(t, path+"."+a.Type().Field(i).Name, a.Field(i), b.Field(i))
+		}
+	case reflect.Slice, reflect.Map, reflect.Pointer:
+		if a.IsNil() || b.IsNil() {
+			t.Errorf("%s: fill it in this test", path)
+			return
+		}
+		if a.Pointer() == b.Pointer() {
+			t.Errorf("%s is shared", path)
+		}
+		if a.Kind() == reflect.Slice && a.Len() > 0 {
+			checkNotShared(t, path+"[0]", a.Index(0), b.Index(0))
+		}
+	}
+}
+
+func TestViewSharesNothing(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.st = State{
+		Inbox:       []Event{{ID: "1"}},
+		Skipped:     []string{"1"},
+		Outage:      &Outage{Failures: 1},
+		Items:       []Item{{ID: 1, Links: []string{"l"}}},
+		Questions:   []Question{{ID: 1, Options: []Option{{Label: "o"}}, Chosen: new(0)}},
+		Cursors:     map[string]string{"c": "1"},
+		Sessions:    map[string]string{"c": "s"},
+		Handoffs:    map[string]string{"c": "h"},
+		RoutineLast: map[string]time.Time{"r": time.Now()},
+		RoutineSkip: []string{"r"},
+	}
+	s.View(func(st State) {
+		if !reflect.DeepEqual(st, s.st) {
+			t.Errorf("state=%+v", st)
+		}
+		checkNotShared(t, "State", reflect.ValueOf(s.st), reflect.ValueOf(st))
+	})
+}
+
+func TestViewedStateOutlivesTheLock(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(func(st *State) bool { st.AddItem(Item{Title: "a"}, time.Now()); return true }); err != nil {
+		t.Fatal(err)
+	}
+	var viewed State
+	s.View(func(st State) { viewed = st })
+	done := make(chan error)
+	go func() {
+		done <- s.Update(func(st *State) bool { st.Items[0].Title = "b"; return true })
+	}()
+	if viewed.Items[0].Title != "a" {
+		t.Errorf("viewed=%+v", viewed)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 

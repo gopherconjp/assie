@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -175,10 +176,37 @@ func (s *State) Prune(now time.Time, keep time.Duration) {
 
 const FileName = "state.json"
 
+func (s State) clone() State {
+	s.Inbox = slices.Clone(s.Inbox)
+	s.Skipped = slices.Clone(s.Skipped)
+	if s.Outage != nil {
+		s.Outage = new(*s.Outage)
+	}
+	s.Items = slices.Clone(s.Items)
+	for i := range s.Items {
+		s.Items[i].Links = slices.Clone(s.Items[i].Links)
+	}
+	s.Questions = slices.Clone(s.Questions)
+	for i := range s.Questions {
+		q := &s.Questions[i]
+		q.Options = slices.Clone(q.Options)
+		if q.Chosen != nil {
+			q.Chosen = new(*q.Chosen)
+		}
+	}
+	s.Cursors = maps.Clone(s.Cursors)
+	s.Sessions = maps.Clone(s.Sessions)
+	s.Handoffs = maps.Clone(s.Handoffs)
+	s.RoutineLast = maps.Clone(s.RoutineLast)
+	s.RoutineSkip = slices.Clone(s.RoutineSkip)
+	return s
+}
+
 type Store struct {
-	mu   sync.Mutex
-	path string
-	st   State
+	mu      sync.Mutex
+	path    string
+	st      State
+	unsaved bool
 }
 
 func Open(dir string) (*Store, error) {
@@ -214,16 +242,27 @@ func Open(dir string) (*Store, error) {
 func (s *Store) View(fn func(State)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fn(s.st)
+	fn(s.st.clone())
 }
 
 func (s *Store) Update(fn func(*State) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !fn(&s.st) {
+	if fn(&s.st) {
+		s.unsaved = true
+	}
+	if !s.unsaved {
 		return nil
 	}
-	return s.save()
+	if err := s.save(); err != nil {
+		return err
+	}
+	s.unsaved = false
+	return nil
+}
+
+func (s *Store) Flush() error {
+	return s.Update(func(*State) bool { return false })
 }
 
 func (s *Store) save() error {

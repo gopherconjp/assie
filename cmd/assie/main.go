@@ -108,7 +108,7 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	if err := bot.Close(); err != nil {
 		log.Warn("discord close", "err", err)
 	}
-	return err
+	return errors.Join(err, st.Flush())
 }
 
 func defaultConfigPath() string {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -246,16 +245,11 @@ func TestRecoveryIsNotNoticedUntilStateIsSaved(t *testing.T) {
 		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Notified: true}
 	})
 	enqueue(t, a, event("1", "x"))
-	blocker := filepath.Join(a.cfg.StateDir, "state.json.tmp")
-	if err := os.Mkdir(blocker, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	unblock := blockSaves(t, a)
 	if err := a.Reflect(t.Context()); err == nil || len(sent(chat)) != 0 {
 		t.Fatalf("err=%v sent=%q", err, sent(chat))
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
+	unblock()
 	enqueue(t, a, event("2", "y"))
 	if err := a.Reflect(t.Context()); err != nil || len(sent(chat)) != 1 {
 		t.Errorf("err=%v sent=%q", err, sent(chat))
@@ -278,9 +272,7 @@ func TestOutageIsNoticedOnceWhenStateCannotBeSaved(t *testing.T) {
 		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Failures: 9}
 	})
 	enqueue(t, a, event("1", "x"))
-	if err := os.Mkdir(filepath.Join(a.cfg.StateDir, "state.json.tmp"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	blockSaves(t, a)
 	for range 3 {
 		if err := a.Reflect(t.Context()); err == nil {
 			t.Fatal("reflect passed")

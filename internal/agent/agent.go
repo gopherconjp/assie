@@ -259,12 +259,11 @@ func (a *Agent) Run(ctx context.Context) {
 			if !a.shouldReflect() {
 				continue
 			}
-			err := a.Reflect(ctx)
-			if err != nil {
+			if err := a.Reflect(ctx); err != nil {
 				a.log.Error("reflect", "err", err)
-			}
-			if err != nil && (!errors.Is(err, errEvents) || a.freshFails >= maxFreshFails) {
-				a.retryAt = a.now().Add(a.cfg.Reflect.MaxWait)
+				if !errors.Is(err, errEvents) || a.freshFails >= maxFreshFails {
+					a.retryAt = a.now().Add(a.cfg.Reflect.MaxWait)
+				}
 			}
 		}
 	}
@@ -404,16 +403,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		return nil
 	}
 	notes := a.notes()
-	before := a.contextFor(ctx, batch)
-	read, err := a.read(ctx, notes, open, before, batch)
-	if err != nil {
-		safe := slices.DeleteFunc(slices.Clone(before), func(e store.Event) bool {
-			return batch[0].Attempts > 1 || slices.Contains(bad, e.ID)
-		})
-		if len(safe) < len(before) {
-			read, err = a.read(ctx, notes, open, safe, batch)
-		}
-	}
+	read, err := a.readInContext(ctx, notes, open, bad, batch)
 	if err != nil {
 		return a.failed(ctx, err, batch, func(ctx context.Context) error {
 			_, err := a.read(ctx, notes, open, nil, []store.Event{probe})
@@ -445,6 +435,21 @@ func (a *Agent) Reflect(ctx context.Context) error {
 			}
 		}
 	})
+}
+
+func (a *Agent) readInContext(ctx context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]readEvent, error) {
+	before := a.contextFor(ctx, batch)
+	read, err := a.read(ctx, notes, open, before, batch)
+	if err == nil {
+		return read, nil
+	}
+	safe := slices.DeleteFunc(slices.Clone(before), func(e store.Event) bool {
+		return batch[0].Attempts > 1 || slices.Contains(bad, e.ID)
+	})
+	if len(safe) == len(before) {
+		return nil, err
+	}
+	return a.read(ctx, notes, open, safe, batch)
 }
 
 func (a *Agent) read(ctx context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]readEvent, error) {
@@ -665,10 +670,6 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 	return it, changed, err
 }
 
-func skippable(ev store.Event) bool {
-	return ev.OthersPassed && ev.Blamed+1 >= maxBlamed
-}
-
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try func(context.Context) error) error {
 	if perr := try(ctx); perr != nil {
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
@@ -682,7 +683,7 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try 
 	if ev.Attempts == 0 {
 		a.freshFails++
 	}
-	if skippable(ev) {
+	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
 		serr := a.chat.Send(ctx, "", "", msg)
 		if serr == nil {

@@ -18,9 +18,10 @@ const (
 )
 
 type turn struct {
-	mu     sync.Mutex
-	place  place
-	closed []store.Item
+	mu      sync.Mutex
+	place   place
+	routine string
+	closed  []store.Item
 }
 
 func (t *turn) begin(p place) {
@@ -29,17 +30,23 @@ func (t *turn) begin(p place) {
 	t.place = p
 }
 
-func (t *turn) now() place {
+func (t *turn) beginRoutine(name string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.place
+	t.routine = name
+}
+
+func (t *turn) now() (place, string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.place, t.routine
 }
 
 func (t *turn) end() []store.Item {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	closed := t.closed
-	t.place, t.closed = notTalking, nil
+	t.place, t.routine, t.closed = notTalking, "", nil
 	return closed
 }
 

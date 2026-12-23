@@ -20,13 +20,9 @@ func (a *Agent) resendItem(ctx context.Context, id int) error {
 	if !it.Actionable() {
 		return errors.New("開いている項目か失敗した項目の番号ではありません")
 	}
-	if it.MessageID == "" {
-		_, err := a.syncItem(ctx, it)
-		return err
-	}
-	if it.OldMessageID != "" {
+	if unposted := it.MessageID == ""; unposted || it.OldMessageID != "" {
 		var err error
-		if it, err = a.syncItem(ctx, it); err != nil {
+		if it, err = a.syncItem(ctx, it); err != nil || unposted {
 			return err
 		}
 		if it.OldMessageID != "" {
@@ -76,15 +72,7 @@ func (a *Agent) resendBoard(ctx context.Context) (done []int, left []store.Item,
 
 func oldestCards(open []store.Item) []int {
 	open = slices.DeleteFunc(open, func(it store.Item) bool { return !it.Actionable() })
-	slices.SortStableFunc(open, func(a, b store.Item) int {
-		switch {
-		case SnowflakeLess(a.MessageID, b.MessageID):
-			return -1
-		case SnowflakeLess(b.MessageID, a.MessageID):
-			return 1
-		}
-		return 0
-	})
+	slices.SortStableFunc(open, func(a, b store.Item) int { return compareSnowflakes(a.MessageID, b.MessageID) })
 	ids := itemIDs(open[:min(len(open), maxResend)])
 	slices.Sort(ids)
 	return ids

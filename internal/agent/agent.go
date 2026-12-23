@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -664,16 +665,7 @@ func (a *Agent) syncItem(ctx context.Context, it store.Item) (store.Item, error)
 }
 
 func (a *Agent) saveMessage(id int, fn func(*store.Item)) (store.Item, error) {
-	var it store.Item
-	err := a.st.Update(func(s *store.State) error {
-		p := s.Item(id)
-		if p == nil {
-			return store.ErrNoChange
-		}
-		fn(p)
-		it = *p
-		return nil
-	})
+	it, _, err := a.editItem(id, func(p *store.Item) bool { fn(p); return true })
 	if err != nil {
 		return it, fmt.Errorf("save message id: %w", err)
 	}
@@ -703,6 +695,16 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 }
 
 func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
+	return a.editItem(id, func(p *store.Item) bool {
+		if !fn(p) {
+			return false
+		}
+		p.UpdatedAt = a.now()
+		return true
+	})
+}
+
+func (a *Agent) editItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
 	var it store.Item
 	changed := false
 	err := a.st.Update(func(s *store.State) error {
@@ -710,7 +712,6 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 		if p == nil || !fn(p) {
 			return store.ErrNoChange
 		}
-		p.UpdatedAt = a.now()
 		it, changed = *p, true
 		return nil
 	})
@@ -1031,8 +1032,9 @@ func mergeLinks(a, b []string) []string {
 }
 
 func SnowflakeLess(a, b string) bool {
-	if len(a) != len(b) {
-		return len(a) < len(b)
-	}
-	return a < b
+	return compareSnowflakes(a, b) < 0
+}
+
+func compareSnowflakes(a, b string) int {
+	return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
 }

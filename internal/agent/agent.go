@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,8 @@ import (
 type Chat interface {
 	PostItem(ctx context.Context, it store.Item) (string, error)
 	UpdateItem(ctx context.Context, it store.Item) error
+	PostPlaceholder(ctx context.Context, it store.Item) (string, error)
+	DeleteMessage(ctx context.Context, messageID string) error
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
 	Send(ctx context.Context, channelID, replyTo, text string) error
@@ -80,6 +83,7 @@ type Agent struct {
 	startedAt      time.Time
 	talking        turn
 	syncMu         sync.Mutex
+	resendMu       sync.Mutex
 	limit          int
 	freshFails     int
 	retryAt        time.Time
@@ -626,34 +630,61 @@ func (a *Agent) syncItems(ctx context.Context) {
 	var todo []store.Item
 	a.st.View(func(s store.State) {
 		for _, it := range s.Items {
-			if (it.MessageID == "" && !it.Closed()) || (it.MessageID != "" && it.SyncedAt.Before(it.UpdatedAt)) {
+			if (it.MessageID == "" && !it.Closed()) || (it.MessageID != "" && it.SyncedAt.Before(it.UpdatedAt)) || it.OldMessageID != "" {
 				todo = append(todo, it)
 			}
 		}
 	})
 	for _, it := range todo {
-		msgID := it.MessageID
-		var err error
-		if msgID == "" {
-			msgID, err = a.chat.PostItem(ctx, it)
-		} else {
-			err = a.chat.UpdateItem(ctx, it)
-		}
-		if err != nil {
+		if _, err := a.syncItem(ctx, it); err != nil {
 			a.log.Error("sync item message", "id", it.ID, "err", err)
-			continue
-		}
-		if err := a.st.Update(func(s *store.State) bool {
-			p := s.Item(it.ID)
-			if p == nil {
-				return false
-			}
-			p.MessageID, p.SyncedAt = msgID, it.UpdatedAt
-			return true
-		}); err != nil {
-			a.log.Error("save message id", "id", it.ID, "err", err)
 		}
 	}
+}
+
+func (a *Agent) syncItem(ctx context.Context, it store.Item) (store.Item, error) {
+	var err error
+	if it.OldMessageID != "" {
+		if it, err = a.saveMessage(it.ID, func(*store.Item) {}); err != nil {
+			return it, err
+		}
+	}
+	msgID := it.MessageID
+	if msgID == "" {
+		msgID, err = a.chat.PostItem(ctx, it)
+	} else if it.SyncedAt.Before(it.UpdatedAt) {
+		err = a.chat.UpdateItem(ctx, it)
+	}
+	if err != nil {
+		return it, err
+	}
+	it, err = a.saveMessage(it.ID, func(p *store.Item) { p.MessageID, p.SyncedAt = msgID, it.UpdatedAt })
+	if err != nil || it.OldMessageID == "" {
+		return it, err
+	}
+	if err := a.chat.DeleteMessage(ctx, it.OldMessageID); err != nil {
+		a.log.Error("delete old item message", "id", it.ID, "err", err)
+		return it, nil
+	}
+	return a.saveMessage(it.ID, func(p *store.Item) { p.OldMessageID = "" })
+}
+
+func (a *Agent) saveMessage(id int, fn func(*store.Item)) (store.Item, error) {
+	it, _, err := a.editItem(id, func(p *store.Item) bool { fn(p); return true })
+	if err != nil {
+		return it, fmt.Errorf("save message id: %w", err)
+	}
+	return it, nil
+}
+
+func (a *Agent) item(id int) store.Item {
+	var it store.Item
+	a.st.View(func(s store.State) {
+		if p := s.Item(id); p != nil {
+			it = *p
+		}
+	})
+	return it
 }
 
 func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool) {
@@ -669,6 +700,16 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 }
 
 func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
+	return a.editItem(id, func(p *store.Item) bool {
+		if !fn(p) {
+			return false
+		}
+		p.UpdatedAt = a.now()
+		return true
+	})
+}
+
+func (a *Agent) editItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
 	var it store.Item
 	changed := false
 	err := a.st.Update(func(s *store.State) bool {
@@ -676,7 +717,6 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 		if p == nil || !fn(p) {
 			return false
 		}
-		p.UpdatedAt = a.now()
 		it, changed = *p, true
 		return true
 	})
@@ -864,19 +904,14 @@ func (a *Agent) agentTools(allowed []string) []string {
 	return append(slices.Clone(allowed), "Bash("+a.self+" fetch *)")
 }
 
-func (a *Agent) boardSummary() string {
+func boardSummary(items []store.Item) string {
 	var b strings.Builder
-	a.st.View(func(s store.State) {
-		for _, it := range boardFor(s, a.now(), false) {
-			fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, StatusLabel(it.Status), it.Title)
-			if it.Status == store.StatusFailed && it.Result != "" {
-				fmt.Fprintf(&b, "（%s）", oneLine(it.Result))
-			}
-			b.WriteString("\n")
+	for _, it := range items {
+		fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, StatusLabel(it.Status), it.Title)
+		if it.Status == store.StatusFailed && it.Result != "" {
+			fmt.Fprintf(&b, "（%s）", oneLine(it.Result))
 		}
-	})
-	if b.Len() == 0 {
-		return "開いている項目はありません。"
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -1004,8 +1039,9 @@ func mergeLinks(a, b []string) []string {
 }
 
 func SnowflakeLess(a, b string) bool {
-	if len(a) != len(b) {
-		return len(a) < len(b)
-	}
-	return a < b
+	return compareSnowflakes(a, b) < 0
+}
+
+func compareSnowflakes(a, b string) int {
+	return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
 }

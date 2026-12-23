@@ -22,14 +22,19 @@ type Msg struct {
 	questionID int
 }
 
-const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
+const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
 
 func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	switch strings.TrimSpace(m.Text) {
 	case "!help":
 		return a.chat.Send(ctx, m.ChannelID, m.ID, help)
 	case "!board":
-		return a.answerInDM(ctx, m, a.boardSummary())
+		go func() {
+			if err := a.showBoard(ctx, m); err != nil {
+				a.log.Error("board", "err", err)
+			}
+		}()
+		return nil
 	case "!reflect":
 		a.RequestReflect()
 		return a.chat.Ack(ctx, m.ChannelID, m.ID)
@@ -52,7 +57,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	if q, ok := a.answerByReply(m); ok {
 		answer := answerMsg(q)
 		m.Text, m.ReplyTo, m.questionID = answer.Text, nil, answer.questionID
-		a.SyncQuestions(ctx)
+		go a.SyncQuestions(ctx)
 	}
 	a.enqueueMsg(ctx, m)
 	return nil

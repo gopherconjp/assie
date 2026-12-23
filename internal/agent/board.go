@@ -56,9 +56,13 @@ func (a *Agent) openBoard() (string, error) {
 	if a.talking.place == inChannel {
 		return "", errors.New("チャンネルの会話ではボードを見られません（返事をほかの人も読むため）")
 	}
+	return wrapExternal(boardViews(a.openItems())), nil
+}
+
+func (a *Agent) openItems() []store.Item {
 	var open []store.Item
 	a.st.View(func(s store.State) { open = boardFor(s, a.now(), false) })
-	return wrapExternal(boardViews(open)), nil
+	return open
 }
 
 func (a *Agent) closeFromDM(id int, reason string) (string, error) {

@@ -31,7 +31,7 @@ var statusColor = map[store.Status]int{
 
 func itemEmbed(it store.Item) *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{
-		Title:       clip.Fit(fmt.Sprintf("#%d %s", it.ID, it.Title), 256),
+		Title:       itemTitle(it),
 		Description: clip.Fit(it.Detail, store.MaxDetail),
 		Color:       statusColor[it.Status],
 		Footer:      &discordgo.MessageEmbedFooter{Text: kindLabel[it.Kind] + " ・ " + agent.StatusLabel(it.Status)},
@@ -46,6 +46,18 @@ func itemEmbed(it store.Item) *discordgo.MessageEmbed {
 		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "結果", Value: clip.Fit(it.Result, 1000)})
 	}
 	return e
+}
+
+func placeholderEmbed(it store.Item) *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{
+		Title:       itemTitle(it),
+		Description: "出し直しています。このまま変わらなければ、この項目のボタンは別のメッセージにあります。",
+		Color:       statusColor[store.StatusRejected],
+	}
+}
+
+func itemTitle(it store.Item) string {
+	return clip.Fit(fmt.Sprintf("#%d %s", it.ID, it.Title), 256)
 }
 
 func button(id int, act agent.Action, label string, style discordgo.ButtonStyle) discordgo.Button {

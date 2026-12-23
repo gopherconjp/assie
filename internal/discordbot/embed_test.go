@@ -39,8 +39,10 @@ func TestItemEmbed(t *testing.T) {
 func TestItemEmbedFitsDiscordLimits(t *testing.T) {
 	long := strings.Repeat("あ", 5000)
 	e := itemEmbed(store.Item{Title: long, Detail: long, Action: long, Links: []string{long}, Result: long})
-	if n := len([]rune(e.Title)); n == 0 || n > 256 {
-		t.Errorf("title=%d", n)
+	for _, title := range []string{e.Title, placeholderEmbed(store.Item{ID: 1234567, Title: long}).Title} {
+		if n := len([]rune(title)); n != 256 || !strings.HasSuffix(title, "…") {
+			t.Errorf("title=%d", n)
+		}
 	}
 	if n := len([]rune(e.Description)); n == 0 || n > 4096 {
 		t.Errorf("description=%d", n)

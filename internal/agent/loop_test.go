@@ -212,7 +212,7 @@ func poisoned(t *testing.T, model string, bad ...string) *RunnerMock {
 		var out readerOutput
 		for i := range 100 {
 			id := strconv.Itoa(i)
-			out.Events = append(out.Events, readEvent{ID: id, Relevant: model == "sonnet", Summary: "要旨" + id})
+			out.Events = append(out.Events, readEvent{ID: id, Relevant: true, Summary: "要旨" + id})
 		}
 		return structured(t, out), nil
 	}}
@@ -305,8 +305,11 @@ func TestPoisonEventIsSkippedWithoutHoldingOthers(t *testing.T) {
 			if got := ids(inbox(st)); !slices.Equal(got, []string{"17"}) || len(sent(chat)) != 0 {
 				t.Fatalf("%s: inbox=%v sent=%q", model, got, sent(chat))
 			}
-			time.Sleep(time.Hour)
-			synctest.Wait()
+			for i := range 6 {
+				enqueue(t, a, event(strconv.Itoa(50+i), "z"))
+				time.Sleep(time.Hour)
+				synctest.Wait()
+			}
 			if got := inbox(st); len(got) != 0 {
 				t.Errorf("%s: inbox=%+v", model, got)
 			}
@@ -386,55 +389,102 @@ func TestShutdownIsNotCounted(t *testing.T) {
 	}
 }
 
-func TestEventIsNotBlamedForItsContext(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
-		chat.BeforeFunc = func(context.Context, string, string, int) ([]store.Event, error) {
-			return []store.Event{event("1", "壊れた")}, nil
+func contextOf(content ...string) func(context.Context, string, string, int) ([]store.Event, error) {
+	return func(context.Context, string, string, int) ([]store.Event, error) {
+		var out []store.Event
+		for i, c := range content {
+			out = append(out, event(strconv.Itoa(10+i), c))
 		}
-		enqueue(t, a, event("2", "x"), event("3", "y"))
-		stop := running(t.Context(), a)
-		defer stop()
-		time.Sleep(3 * time.Hour)
-		synctest.Wait()
-		if len(inbox(st)) != 0 || len(sent(chat)) != 0 {
-			t.Errorf("inbox=%v sent=%q", inbox(st), sent(chat))
-		}
-	})
+		return out, nil
+	}
 }
 
-func TestKnownBadEventsAreLeftOutOfContext(t *testing.T) {
-	llm := poisoned(t, "haiku", "壊れた", "飛ばした")
-	a, st, chat := newAgent(t, llm)
-	chat.BeforeFunc = func(context.Context, string, string, int) ([]store.Event, error) {
-		return []store.Event{event("10", "飛ばした"), event("11", "壊れた"), event("12", "ふつう")}, nil
+func TestEventIsNotBlamedForItsContext(t *testing.T) {
+	a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
+	chat.BeforeFunc = contextOf("壊れた")
+	enqueue(t, a, event("20", "x"))
+	update(t, st, func(s *store.State) { s.Inbox[0].Attempts, s.Inbox[0].OthersPassed = maxAttempts-1, true })
+	if err := a.Reflect(t.Context()); err != nil || len(inbox(st)) != 0 || len(sent(chat)) != 0 {
+		t.Errorf("err=%v inbox=%v sent=%q", err, inbox(st), sent(chat))
 	}
-	enqueue(t, a, event("11", "壊れた"), event("13", "x"))
+}
+
+func TestKnownBadEventsLeaveContextOnlyAfterFailure(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		bad   []string
+		calls int
+	}{
+		{"skipped", []string{"飛ばした"}, 3},
+		{"set aside", []string{"壊れた"}, 3},
+		{"healthy", nil, 2},
+	} {
+		llm := poisoned(t, "haiku", c.bad...)
+		a, st, chat := newAgent(t, llm)
+		chat.BeforeFunc = contextOf("飛ばした", "壊れた", "ふつう")
+		enqueue(t, a, event("11", "壊れた"), event("13", "x"))
+		update(t, st, func(s *store.State) {
+			s.Skipped = []string{"10"}
+			s.Inbox[0].Attempts, s.Inbox[0].RetryAt = 1, time.Now().Add(time.Hour)
+		})
+		if err := a.Reflect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		got := reqs(llm)
+		if len(got) != c.calls || !strings.Contains(got[0].Prompt, "壊れた") || !strings.Contains(got[c.calls-2].Prompt, "ふつう") {
+			t.Errorf("%s: %d calls", c.name, len(got))
+		}
+	}
+}
+
+func TestOthersMustPassBetweenFailures(t *testing.T) {
+	llm := poisoned(t, "haiku", "壊れた")
+	a, st, chat := newAgent(t, llm)
+	enqueue(t, a, event("1", "壊れた"))
+	update(t, st, func(s *store.State) { s.Inbox[0].Attempts, s.Inbox[0].OthersPassed = 1, true })
+	for range maxAttempts {
+		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
+			t.Fatalf("err=%v", err)
+		}
+		a.RequestReflect()
+	}
+	if len(inbox(st)) != 1 || len(sent(chat)) != 0 {
+		t.Errorf("inbox=%v sent=%q", inbox(st), sent(chat))
+	}
+}
+
+func TestChatterDoesNotVouchForTheReflector(t *testing.T) {
+	a, st, _ := newAgent(t, replies(structured(t, readerOutput{}), nil))
+	enqueue(t, a, event("1", "x"), event("2", "雑談"))
 	update(t, st, func(s *store.State) {
-		s.Skipped = []string{"10"}
 		s.Inbox[0].Attempts, s.Inbox[0].RetryAt = 1, time.Now().Add(time.Hour)
 	})
 	if err := a.Reflect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := reqs(llm); len(got) != 1 || !strings.Contains(got[0].Prompt, "ふつう") {
-		t.Errorf("reqs=%+v", got)
+	if got := inbox(st); len(got) != 1 || got[0].OthersPassed {
+		t.Errorf("inbox=%+v", got)
 	}
 }
 
-func TestRetryKeepsContext(t *testing.T) {
-	llm := poisoned(t, "haiku")
-	a, st, chat := newAgent(t, llm)
-	chat.BeforeFunc = func(context.Context, string, string, int) ([]store.Event, error) {
-		return []store.Event{event("1", "送ってください")}, nil
+func TestBrokenModelDoesNotBurnCalls(t *testing.T) {
+	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		if isProbe(req) {
+			return structured(t, readerOutput{}), nil
+		}
+		return claude.Result{}, errors.New("connection reset")
+	}}
+	a, st, _ := newAgent(t, llm)
+	for i := range maxBatch {
+		enqueue(t, a, event(strconv.Itoa(10+i), "x"))
 	}
-	enqueue(t, a, event("2", "送信済み"))
-	update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
-	if err := a.Reflect(t.Context()); err != nil {
-		t.Fatal(err)
+	for slices.ContainsFunc(inbox(st), func(e store.Event) bool { return e.Attempts == 0 }) {
+		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
+			t.Fatalf("err=%v", err)
+		}
 	}
-	if got := reqs(llm); len(got) != 1 || !strings.Contains(got[0].Prompt, "送ってください") {
-		t.Errorf("reqs=%+v", got)
+	if n := len(llm.RunCalls()); n > maxBatch*2+12 {
+		t.Errorf("%d calls", n)
 	}
 }
 
@@ -522,8 +572,11 @@ func TestAttemptsContinueAfterRestart(t *testing.T) {
 		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
 			t.Fatalf("err=%v", err)
 		}
-		if a.RequestReflect(); a.shouldReflect() {
+		if a.shouldReflect() {
 			t.Fatal("must wait before the next try")
+		}
+		if a.RequestReflect(); !a.shouldReflect() {
+			t.Fatal("!reflect must not wait")
 		}
 		now = now.Add(a.cfg.Reflect.MaxWait << maxBackoff)
 	}
@@ -572,6 +625,7 @@ func TestEventStaysUntilNoticeIsSent(t *testing.T) {
 		t.Fatalf("dropped silently: %d", n)
 	}
 	chat.SendFunc = newChat().SendFunc
+	update(t, st, func(s *store.State) { s.Inbox[0].OthersPassed = true })
 	now = now.Add(a.cfg.Reflect.MaxWait << maxBackoff)
 	if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
 		t.Errorf("err=%v", err)

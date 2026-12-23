@@ -38,12 +38,63 @@ const reflectorSystem = `あなたは「内省役」です。読み手が Discor
 - title は40字まで、detail は400字までで、その項目だけで分かる要点と根拠の発言を書く。links には根拠の発言のリンクを入れる。
 - 何もしなくてよければ ops を空にする。`
 
+type opType string
+
+const (
+	opAdd    opType = "add"
+	opUpdate opType = "update"
+	opClose  opType = "close"
+)
+
+var (
+	opTypes   = []opType{opAdd, opUpdate, opClose}
+	itemKinds = []store.Kind{store.KindTask, store.KindDecide, store.KindInfo}
+)
+
+type schema map[string]any
+
+func objectSchema(properties map[string]schema, required ...string) schema {
+	return schema{"type": "object", "properties": properties, "required": required}
+}
+
+func arraySchema(items schema) schema {
+	return schema{"type": "array", "items": items}
+}
+
+func enumSchema[T ~string](values []T) schema {
+	return schema{"type": "string", "enum": values}
+}
+
+func (s schema) encode() json.RawMessage {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
 func readerSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"events":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"relevant":{"type":"boolean"},"summary":{"type":"string"},"suggestion":{"type":"string"}},"required":["id","relevant","summary","suggestion"]}}},"required":["events"]}`)
+	event := objectSchema(map[string]schema{
+		"id":         {"type": "string"},
+		"relevant":   {"type": "boolean"},
+		"summary":    {"type": "string"},
+		"suggestion": {"type": "string"},
+	}, "id", "relevant", "summary", "suggestion")
+	return objectSchema(map[string]schema{"events": arraySchema(event)}, "events").encode()
 }
 
 func reflectorSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["add","update","close"]},"item_id":{"type":"integer"},"kind":{"type":"string","enum":["task","decide","info"]},"title":{"type":"string"},"detail":{"type":"string"},"action":{"type":"string"},"links":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"}},"required":["op"]}}},"required":["ops"]}`)
+	change := objectSchema(map[string]schema{
+		"op":      enumSchema(opTypes),
+		"item_id": {"type": "integer"},
+		"kind":    enumSchema(itemKinds),
+		"title":   {"type": "string"},
+		"detail":  {"type": "string"},
+		"action":  {"type": "string"},
+		"links":   arraySchema(schema{"type": "string"}),
+		"reason":  {"type": "string"},
+	}, "op")
+	return objectSchema(map[string]schema{"ops": arraySchema(change)}, "ops").encode()
 }
 
 type readEvent struct {
@@ -58,7 +109,7 @@ type readerOutput struct {
 }
 
 type op struct {
-	Op     string   `json:"op"`
+	Op     opType   `json:"op"`
 	ItemID int      `json:"item_id"`
 	Kind   string   `json:"kind"`
 	Title  string   `json:"title"`

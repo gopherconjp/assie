@@ -530,9 +530,9 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 		o.Detail = clip.Fit(o.Detail, store.MaxDetail)
 		o.Action = clip.Fit(o.Action, store.MaxAction)
 		switch o.Op {
-		case "add":
+		case opAdd:
 			a.addItem(o)
-		case "update":
+		case opUpdate:
 			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Closed() || it.Status == store.StatusRunning {
 					return false
@@ -546,7 +546,7 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 				it.Links = mergeLinks(it.Links, o.Links)
 				return true
 			})
-		case "close":
+		case opClose:
 			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Status != store.StatusOpen {
 					return false
@@ -555,6 +555,8 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 				it.Result = "自動で閉じた: " + o.Reason
 				return true
 			})
+		default:
+			a.log.Warn("unknown op", "op", o.Op, "item", o.ItemID)
 		}
 	}
 }
@@ -569,7 +571,7 @@ func actionOf(kind store.Kind, action, title string) string {
 
 func (a *Agent) addItem(o op) {
 	kind := store.Kind(o.Kind)
-	if kind != store.KindTask && kind != store.KindDecide && kind != store.KindInfo {
+	if !slices.Contains(itemKinds, kind) {
 		kind = store.KindInfo
 	}
 	o.Action = actionOf(kind, o.Action, o.Title)

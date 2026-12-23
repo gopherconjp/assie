@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,11 +30,11 @@ func readNotes(t *testing.T, a *Agent) string {
 func TestApplyUpdatesOpenItem(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	id := addOpenItem(t, st, store.Item{Title: "旧", Detail: "旧詳細", Links: []string{"l1"}})
-	a.apply(t.Context(), []op{{Op: "update", ItemID: id, Links: []string{"l1", " l2 ", " "}}})
+	a.apply(t.Context(), []op{{Op: opUpdate, ItemID: id, Links: []string{"l1", " l2 ", " "}}})
 	if it := itemOf(st, id); it.Title != "旧" || it.Detail != "旧詳細" || !slices.Equal(it.Links, []string{"l1", "l2"}) {
 		t.Errorf("empty fields must keep the old values: %+v", it)
 	}
-	a.apply(t.Context(), []op{{Op: "update", ItemID: id, Title: "新", Detail: "新詳細"}})
+	a.apply(t.Context(), []op{{Op: opUpdate, ItemID: id, Title: "新", Detail: "新詳細"}})
 	if it := itemOf(st, id); it.Title != "新" || it.Detail != "新詳細" || it.Status != store.StatusOpen {
 		t.Errorf("item=%+v", it)
 	}
@@ -55,11 +58,11 @@ func TestApplyRespectsStatus(t *testing.T) {
 		a, st, _ := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Title: "旧"})
 		setStatus(t, st, id, c.status)
-		a.apply(t.Context(), []op{{Op: "update", ItemID: id, Title: "新"}, {Op: "unknown", ItemID: id}})
+		a.apply(t.Context(), []op{{Op: opUpdate, ItemID: id, Title: "新"}, {Op: "unknown", ItemID: id}})
 		if got := itemOf(st, id).Title == "新"; got != c.update {
 			t.Errorf("%s: updated=%v", c.status, got)
 		}
-		a.apply(t.Context(), []op{{Op: "close", ItemID: id, Reason: "済んだ"}})
+		a.apply(t.Context(), []op{{Op: opClose, ItemID: id, Reason: "済んだ"}})
 		it := itemOf(st, id)
 		if got := it.Result == "自動で閉じた: 済んだ" && it.Status == store.StatusDone; got != c.close {
 			t.Errorf("%s: %+v", c.status, it)
@@ -67,10 +70,24 @@ func TestApplyRespectsStatus(t *testing.T) {
 	}
 }
 
+func TestApplyLogsUnknownOp(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	var out bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&out, nil))
+	id := addOpenItem(t, st, store.Item{Title: "旧"})
+	a.apply(t.Context(), []op{{Op: "merge", ItemID: id, Title: "新"}})
+	if log := out.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "op=merge") || !strings.Contains(log, fmt.Sprintf("item=%d", id)) {
+		t.Errorf("log=%q", log)
+	}
+	if it := itemOf(st, id); it.Title != "旧" || it.Status != store.StatusOpen || len(updated(chat)) != 0 {
+		t.Errorf("unknown op must not change the item: %+v", it)
+	}
+}
+
 func TestApplyAddsWithKnownKind(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	for _, kind := range []string{"task", "decide", "info", "other"} {
-		a.apply(t.Context(), []op{{Op: "add", Kind: kind, Title: "t", Detail: "d", Action: "a", Links: []string{"l", "l"}}})
+		a.apply(t.Context(), []op{{Op: opAdd, Kind: kind, Title: "t", Detail: "d", Action: "a", Links: []string{"l", "l"}}})
 	}
 	want := []store.Kind{store.KindTask, store.KindDecide, store.KindInfo, store.KindInfo}
 	for i, k := range want {
@@ -86,7 +103,7 @@ func TestApplyFixesWhatTaskRuns(t *testing.T) {
 	for i, c := range []struct{ kind, action, want string }{
 		{"task", " 作る\n", "作る"}, {"task", " \n", "旧"}, {"decide", " \n", ""},
 	} {
-		a.apply(t.Context(), []op{{Op: "add", Kind: c.kind, Title: "旧", Action: c.action}, {Op: "update", ItemID: i + 1, Title: "新"}})
+		a.apply(t.Context(), []op{{Op: opAdd, Kind: c.kind, Title: "旧", Action: c.action}, {Op: opUpdate, ItemID: i + 1, Title: "新"}})
 		if it := itemOf(st, i+1); it.Action != c.want || it.Title != "新" {
 			t.Errorf("%s %q: %+v", c.kind, c.action, it)
 		}

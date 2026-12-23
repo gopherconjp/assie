@@ -1,9 +1,9 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -45,8 +45,14 @@ func findCommand(name string) (command, bool) {
 }
 
 func resolve(args []string) (command, []string, error) {
-	if len(args) == 0 || slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
-		return command{run: func([]string) error { return writeHelp(os.Stdout) }}, nil, nil
+	if len(args) == 0 {
+		return command{}, nil, errors.New(helpText())
+	}
+	if slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
+		return command{run: func([]string) error {
+			_, err := fmt.Fprintln(os.Stdout, helpText())
+			return err
+		}}, nil, nil
 	}
 	c, ok := findCommand(args[0])
 	if !ok {
@@ -55,7 +61,7 @@ func resolve(args []string) (command, []string, error) {
 	return c, args[1:], nil
 }
 
-func writeHelp(w io.Writer) error {
+func helpText() string {
 	var public, internal strings.Builder
 	for _, c := range commands() {
 		if c.internal {
@@ -67,8 +73,7 @@ func writeHelp(w io.Writer) error {
 			fmt.Fprintf(&public, "      %s\n", strings.TrimSpace(line))
 		}
 	}
-	_, err := fmt.Fprintf(w, "Discord を見張り、オーナーがやること・決めることを DM のボードに集める。\n\n使い方:\n  discord-agent <コマンド> [引数]\n  discord-agent <コマンド> --help\n\nコマンド:\n%s\n内部用:\n%s", public.String(), internal.String())
-	return err
+	return strings.TrimSpace(fmt.Sprintf("Discord を見張り、オーナーがやること・決めることを DM のボードに集める。\n\n使い方:\n  discord-agent <コマンド> [引数]\n  discord-agent <コマンド> --help\n\nコマンド:\n%s\n内部用:\n%s", public.String(), internal.String()))
 }
 
 func newFlags(name string) *flag.FlagSet {

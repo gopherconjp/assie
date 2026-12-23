@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"reflect"
 	"slices"
 	"strings"
@@ -34,13 +33,13 @@ func TestResolve(t *testing.T) {
 }
 
 func TestHelpListsCommands(t *testing.T) {
-	var b bytes.Buffer
-	if err := writeHelp(&b); err != nil {
-		t.Fatal(err)
+	help := helpText()
+	if _, _, err := resolve(nil); err == nil || err.Error() != help {
+		t.Errorf("no arguments must fail with the help: %v", err)
 	}
-	public, internal, ok := strings.Cut(b.String(), "内部用:")
+	public, internal, ok := strings.Cut(help, "内部用:")
 	if !ok {
-		t.Fatalf("no internal section: %s", b.String())
+		t.Fatalf("no internal section: %s", help)
 	}
 	for _, c := range commands() {
 		section := public
@@ -48,7 +47,7 @@ func TestHelpListsCommands(t *testing.T) {
 			section = internal
 		}
 		if !strings.Contains(section, "\n  "+c.name) {
-			t.Errorf("%s is missing: %s", c.name, b.String())
+			t.Errorf("%s is missing: %s", c.name, help)
 		}
 	}
 }

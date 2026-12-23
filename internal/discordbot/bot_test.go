@@ -247,7 +247,7 @@ func TestBackfillChannelStartsFromTheRightPlace(t *testing.T) {
 		fetched                bool
 	}{
 		{name: "first run skips history", last: "800", wantCursor: "800"},
-		{name: "first run in an empty channel"},
+		{name: "first run in an empty channel", wantCursor: "500"},
 		{name: "first run reads the configured hours", last: recent, hours: 2, messages: []string{recent, old}, inbox: recent, wantCursor: recent, fetched: true},
 		{name: "nothing new", cursor: "800", last: "800", wantCursor: "800"},
 		{name: "continues after the cursor", cursor: "700", lastSeen: "750", last: "800", messages: []string{"800", "710", "700", "600"}, inbox: "710,800", wantCursor: "800", fetched: true},
@@ -378,9 +378,46 @@ func TestOnMessageRoutes(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
 		}
-		if got := len(b.ingest) == 1 && <-b.ingest == c.m; got != c.ingested {
+		if got := len(b.ingest) > 0 && <-b.ingest == c.m; got != c.ingested {
 			t.Errorf("%s: ingested=%v", c.name, got)
 		}
+	}
+}
+
+func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
+	b, api, st := newBot(t)
+	if err := b.agent.SetCursor("seen", "400"); err != nil {
+		t.Fatal(err)
+	}
+	api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
+	api.replies["GET /guilds/g/channels"] = `[]`
+	api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":"600"}]}`
+	api.replies["GET /channels/600/messages"] = `[{"id":"600","channel_id":"600","content":"依頼","author":{"id":"owner"}}]`
+	m := message("600", "600", "owner")
+	m.Mentions = []*discordgo.User{{ID: "bot"}}
+	m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}
+	b.onMessage(b.s, &discordgo.MessageCreate{Message: m})
+	for len(b.ingest) > 0 {
+		if err := b.enqueue(<-b.ingest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.backfill()
+	if got := inboxIDs(st); got != "" || b.agent.Cursor("600") != "600" {
+		t.Errorf("inbox=%s cursor=%s", got, b.agent.Cursor("600"))
+	}
+}
+
+func TestFirstRunSkipsForumPostWithoutLastMessageID(t *testing.T) {
+	b, api, st := newBot(t)
+	api.replies["GET /guilds/g/channels"] = `[{"id":"500","name":"core","last_message_id":"550"}]`
+	api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":null}]}`
+	api.replies["GET /channels/600/messages"] = `[{"id":"600","channel_id":"600","content":"前からある投稿","author":{"id":"alice"}}]`
+	for range 2 {
+		b.backfill()
+	}
+	if got := inboxIDs(st); got != "" {
+		t.Errorf("inbox=%s", got)
 	}
 }
 

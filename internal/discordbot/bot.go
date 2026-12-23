@@ -1,6 +1,7 @@
 package discordbot
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -116,10 +117,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	}
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
-			if ch.LastMessageID != "" {
-				return b.agent.SetCursor(ch.ID, ch.LastMessageID)
-			}
-			return nil
+			return b.agent.SetCursor(ch.ID, cmp.Or(ch.LastMessageID, ch.ID))
 		}
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
@@ -201,6 +199,7 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	}
 	if m.Author.ID == b.cfg.OwnerID && b.mentioned(m.Message) {
 		b.converse(b.channelMsg(m.Message))
+		b.ingest <- &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}
 		return
 	}
 	b.ingest <- m.Message

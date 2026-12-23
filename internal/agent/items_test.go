@@ -93,6 +93,22 @@ func TestApplyFixesWhatTaskRuns(t *testing.T) {
 	}
 }
 
+func TestApproveFillsActionOfOlderTask(t *testing.T) {
+	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{Text: "済"}, nil }}
+	a, st, _ := newAgent(t, llm)
+	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "名札を発注する"})
+	if err := a.Decide(t.Context(), id, ActionApprove, ""); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(a)
+	if it := itemOf(st, id); it.Action != "名札を発注する" {
+		t.Errorf("item=%+v", it)
+	}
+	if p := reqs(llm)[0].Prompt; !strings.Contains(p, "\n\n\"名札を発注する\"\n\n") {
+		t.Errorf("prompt=%s", p)
+	}
+}
+
 func TestDecide(t *testing.T) {
 	cases := []struct {
 		name   string

@@ -272,6 +272,9 @@ func (a *Agent) Run(ctx context.Context) {
 }
 
 func (a *Agent) sweep(ctx context.Context) {
+	if err := a.st.Flush(); err != nil {
+		a.log.Error("save state", "err", err)
+	}
 	a.expireOpen()
 	a.expireQuestions()
 	a.SyncQuestions(ctx)
@@ -293,7 +296,6 @@ func (a *Agent) expireOpen() {
 	})
 	if err != nil {
 		a.log.Error("expire items", "err", err)
-		return
 	}
 	for _, it := range expired {
 		if err := a.AppendNote(fmt.Sprintf("%s「%s」→ 反応なし", it.Kind, it.Title)); err != nil {
@@ -359,7 +361,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	now := a.now()
 	a.st.View(func(s store.State) {
 		batch, _ = a.nextBatch(s.Inbox, now)
-		bad = slices.Clone(s.Skipped)
+		bad = s.Skipped
 		for _, ev := range s.Inbox {
 			if ev.Attempts > 0 {
 				bad = append(bad, ev.ID)
@@ -631,7 +633,6 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 	it, changed, err := a.updateItem(id, fn)
 	if err != nil {
 		a.log.Error("update item", "id", id, "err", err)
-		return store.Item{}, false
 	}
 	if changed {
 		a.syncItems(ctx)
@@ -887,7 +888,6 @@ func (a *Agent) runRoutines(ctx context.Context) {
 		}
 		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
-			continue
 		}
 		a.runRoutine(ctx, r.Routine)
 	}
@@ -899,7 +899,7 @@ func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
 		reasons[i] = err.Error()
 	}
 	var known []string
-	a.st.View(func(s store.State) { known = slices.Clone(s.RoutineSkip) })
+	a.st.View(func(s store.State) { known = s.RoutineSkip })
 	if slices.Equal(reasons, known) {
 		return
 	}

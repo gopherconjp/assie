@@ -3,8 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -154,15 +152,18 @@ func TestCloseReportsSaveFailure(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 	a.talking.begin(inDM)
-	if err := os.Mkdir(filepath.Join(a.cfg.StateDir, "state.json.tmp"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	unblock := blockSaves(t, a)
 	_, err := a.answer(t.Context(), Query{Name: QueryClose, ItemID: 1, Reason: "送った"})
-	if err == nil || !strings.Contains(err.Error(), "保存できませんでした") {
+	if err == nil || !strings.Contains(err.Error(), "まだ保存できていません") {
 		t.Errorf("err=%v", err)
 	}
 	if closed := a.talking.end(); len(closed) != 1 {
 		t.Errorf("the owner must hear about the closed item: %+v", closed)
+	}
+	unblock()
+	a.sweep(t.Context())
+	if s := savedState(t, a); s.Item(1).Status != store.StatusDone {
+		t.Errorf("item=%+v", s.Item(1))
 	}
 }
 

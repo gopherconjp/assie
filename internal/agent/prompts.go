@@ -51,22 +51,54 @@ var (
 	itemKinds = []store.Kind{store.KindTask, store.KindDecide, store.KindInfo}
 )
 
-type schema map[string]any
+type schema struct {
+	Type       string     `json:"type"`
+	Properties properties `json:"properties,omitempty"`
+	Items      *schema    `json:"items,omitempty"`
+	Enum       []string   `json:"enum,omitempty"`
+	Required   []string   `json:"required,omitempty"`
+}
 
-func objectSchema(properties map[string]schema, required ...string) schema {
-	return schema{"type": "object", "properties": properties, "required": required}
+type property struct {
+	name   string
+	schema schema
+}
+
+type properties []property
+
+func (ps properties) MarshalJSON() ([]byte, error) {
+	b := []byte{'{'}
+	for i, p := range ps {
+		name, err := json.Marshal(p.name)
+		if err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(p.schema)
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(append(append(b, name...), ':'), value...)
+	}
+	return append(b, '}'), nil
 }
 
 func arraySchema(items schema) schema {
-	return schema{"type": "array", "items": items}
+	return schema{Type: "array", Items: &items}
 }
 
 func enumSchema[T ~string](values []T) schema {
-	return schema{"type": "string", "enum": values}
+	s := schema{Type: "string"}
+	for _, v := range values {
+		s.Enum = append(s.Enum, string(v))
+	}
+	return s
 }
 
-func (s schema) encode() json.RawMessage {
-	b, err := json.Marshal(s)
+func listSchema(name string, item schema) json.RawMessage {
+	b, err := json.Marshal(schema{Type: "object", Properties: properties{{name, arraySchema(item)}}, Required: []string{name}})
 	if err != nil {
 		panic(err)
 	}
@@ -74,27 +106,33 @@ func (s schema) encode() json.RawMessage {
 }
 
 func readerSchema() json.RawMessage {
-	event := objectSchema(map[string]schema{
-		"id":         {"type": "string"},
-		"relevant":   {"type": "boolean"},
-		"summary":    {"type": "string"},
-		"suggestion": {"type": "string"},
-	}, "id", "relevant", "summary", "suggestion")
-	return objectSchema(map[string]schema{"events": arraySchema(event)}, "events").encode()
+	return listSchema("events", schema{
+		Type: "object",
+		Properties: properties{
+			{"id", schema{Type: "string"}},
+			{"relevant", schema{Type: "boolean"}},
+			{"summary", schema{Type: "string"}},
+			{"suggestion", schema{Type: "string"}},
+		},
+		Required: []string{"id", "relevant", "summary", "suggestion"},
+	})
 }
 
 func reflectorSchema() json.RawMessage {
-	change := objectSchema(map[string]schema{
-		"op":      enumSchema(opTypes),
-		"item_id": {"type": "integer"},
-		"kind":    enumSchema(itemKinds),
-		"title":   {"type": "string"},
-		"detail":  {"type": "string"},
-		"action":  {"type": "string"},
-		"links":   arraySchema(schema{"type": "string"}),
-		"reason":  {"type": "string"},
-	}, "op")
-	return objectSchema(map[string]schema{"ops": arraySchema(change)}, "ops").encode()
+	return listSchema("ops", schema{
+		Type: "object",
+		Properties: properties{
+			{"op", enumSchema(opTypes)},
+			{"item_id", schema{Type: "integer"}},
+			{"kind", enumSchema(itemKinds)},
+			{"title", schema{Type: "string"}},
+			{"detail", schema{Type: "string"}},
+			{"action", schema{Type: "string"}},
+			{"links", arraySchema(schema{Type: "string"})},
+			{"reason", schema{Type: "string"}},
+		},
+		Required: []string{"op"},
+	})
 }
 
 type readEvent struct {

@@ -14,7 +14,7 @@ type schemaNode struct {
 	Required   []string              `json:"required"`
 }
 
-func TestSchemasKeepMeaning(t *testing.T) {
+func TestSchemasKeepContentAndOrder(t *testing.T) {
 	for name, c := range map[string]struct {
 		got  json.RawMessage
 		want string
@@ -22,14 +22,7 @@ func TestSchemasKeepMeaning(t *testing.T) {
 		"reader":    {readerSchema(), `{"type":"object","properties":{"events":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"relevant":{"type":"boolean"},"summary":{"type":"string"},"suggestion":{"type":"string"}},"required":["id","relevant","summary","suggestion"]}}},"required":["events"]}`},
 		"reflector": {reflectorSchema(), `{"type":"object","properties":{"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["add","update","close"]},"item_id":{"type":"integer"},"kind":{"type":"string","enum":["task","decide","info"]},"title":{"type":"string"},"detail":{"type":"string"},"action":{"type":"string"},"links":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"}},"required":["op"]}}},"required":["ops"]}`},
 	} {
-		var got, want any
-		if err := json.Unmarshal(c.got, &got); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if err := json.Unmarshal([]byte(c.want), &want); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if !reflect.DeepEqual(got, want) {
+		if string(c.got) != c.want {
 			t.Errorf("%s: got %s, want %s", name, c.got, c.want)
 		}
 	}

@@ -120,7 +120,7 @@ func (a *Agent) offer(ctx context.Context, k setting) error {
 	defer a.pickers.offering.Unlock()
 	p := a.newPicker(ctx, k)
 	a.pickers.open(p)
-	return a.chat.PostPicker(ctx, p)
+	return a.chat.PostPicker(context.WithoutCancel(ctx), p)
 }
 
 func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
@@ -174,6 +174,7 @@ func (a *Agent) modelChoices(ctx context.Context) ([]Choice, error) {
 }
 
 func (a *Agent) Pick(ctx context.Context, messageID, key string, n int) error {
+	untilStop, ctx := ctx, context.WithoutCancel(ctx)
 	p, ok := a.pickers.take(key, n)
 	if !ok {
 		return ErrPickerClosed
@@ -186,7 +187,7 @@ func (a *Agent) Pick(ctx context.Context, messageID, key string, n int) error {
 				a.log.Error("update picker", "err", err)
 			}
 		}
-		p.Result = a.pick(ctx, p, c)
+		p.Result = a.pick(untilStop, p, c)
 		if err := a.chat.UpdatePicker(ctx, messageID, p); err != nil {
 			a.log.Error("update picker", "err", err)
 			a.send(ctx, "", "", p.Result)

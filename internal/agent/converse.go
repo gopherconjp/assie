@@ -46,6 +46,7 @@ func (m Msg) command() string {
 }
 
 func (a *Agent) Converse(ctx context.Context, m Msg) error {
+	untilStop, ctx := ctx, context.WithoutCancel(ctx)
 	switch command := m.command(); command {
 	case CommandHelp, CommandMenu:
 		if m.ChannelID == "" {
@@ -61,7 +62,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 			k = settingMode
 		}
 		go func() {
-			if err := a.offer(ctx, k); err != nil {
+			if err := a.offer(untilStop, k); err != nil {
 				a.log.Error("offer", "setting", k, "err", err)
 			}
 		}()
@@ -77,7 +78,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		a.RequestReflect()
 		return a.chat.Ack(ctx, m.ChannelID, m.ID)
 	case CommandReset:
-		a.submitOrLog(ctx, func(ctx context.Context) {
+		a.submitOrLog(untilStop, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) bool {
 				_, session := s.Sessions[m.ChannelID]
 				_, handoff := s.Handoffs[m.ChannelID]
@@ -97,7 +98,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		m.Text, m.ReplyTo, m.answered = answer.Text, nil, q
 		go a.SyncQuestions(ctx)
 	}
-	a.enqueueMsg(ctx, m)
+	a.enqueueMsg(untilStop, m)
 	return nil
 }
 

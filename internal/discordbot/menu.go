@@ -27,13 +27,13 @@ var menuButtons = []menuButton{
 	{agent.CommandMode, "権限モード", discordgo.SecondaryButton},
 }
 
-func (b *Bot) PostMenu(_ context.Context, text string) error {
+func (b *Bot) PostMenu(ctx context.Context, text string) error {
 	btns := make([]discordgo.MessageComponent, len(menuButtons))
 	for n, m := range menuButtons {
 		btns[n] = discordgo.Button{Label: m.label, Style: m.style, CustomID: menuID{command: m.command}.String()}
 	}
 	embed := &discordgo.MessageEmbed{Title: "メニュー", Description: text, Color: statusColor[store.StatusRunning]}
-	if _, err := b.postCard(embed, row(btns...)); err != nil {
+	if _, err := b.postCard(ctx, embed, row(btns...)); err != nil {
 		return fmt.Errorf("post menu: %w", err)
 	}
 	return nil
@@ -71,7 +71,7 @@ func (b *Bot) closeConfirm(i *discordgo.InteractionCreate, text string) {
 	b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{Content: text, Components: []discordgo.MessageComponent{}})
 }
 
-func (b *Bot) pressMenu(i *discordgo.InteractionCreate, c menuID) {
+func (b *Bot) pressMenu(ctx context.Context, i *discordgo.InteractionCreate, c menuID) {
 	if c.confirmed && !recent(i.Message.ID) {
 		b.closeConfirm(i, "時間がたったので、会話はそのままにしました。やり直すなら、メニューから押し直してください。")
 		return
@@ -94,7 +94,7 @@ func (b *Bot) pressMenu(i *discordgo.InteractionCreate, c menuID) {
 	default:
 		b.deferUpdate(i)
 	}
-	b.converse(agent.Msg{ID: i.Message.ID, Text: c.command})
+	b.converse(ctx, agent.Msg{ID: i.Message.ID, Text: c.command})
 }
 
 const maxSelectText = 100
@@ -106,26 +106,26 @@ func pickerEmbed(p agent.Picker) *discordgo.MessageEmbed {
 	return &discordgo.MessageEmbed{Title: p.Title, Description: p.Text, Color: statusColor[store.StatusOpen]}
 }
 
-func (b *Bot) PostPicker(_ context.Context, p agent.Picker) error {
+func (b *Bot) PostPicker(ctx context.Context, p agent.Picker) error {
 	options := make([]discordgo.SelectMenuOption, len(p.Choices))
 	for n, c := range p.Choices {
 		options[n] = discordgo.SelectMenuOption{Label: clip.Fit(c.Label, maxSelectText), Value: strconv.Itoa(n), Description: clip.Fit(c.Description, maxSelectText), Default: c.Current}
 	}
 	menu := discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: pickerID{p.Key}.String(), Options: options}
-	if _, err := b.postCard(pickerEmbed(p), row(menu)); err != nil {
+	if _, err := b.postCard(ctx, pickerEmbed(p), row(menu)); err != nil {
 		return fmt.Errorf("post picker: %w", err)
 	}
 	return nil
 }
 
-func (b *Bot) UpdatePicker(_ context.Context, messageID string, p agent.Picker) error {
-	if err := b.editCard(messageID, pickerEmbed(p), []discordgo.MessageComponent{}); err != nil {
+func (b *Bot) UpdatePicker(ctx context.Context, messageID string, p agent.Picker) error {
+	if err := b.editCard(ctx, messageID, pickerEmbed(p), []discordgo.MessageComponent{}); err != nil {
 		return fmt.Errorf("edit picker: %w", err)
 	}
 	return nil
 }
 
-func (b *Bot) pick(i *discordgo.InteractionCreate, key string) {
+func (b *Bot) pick(ctx context.Context, i *discordgo.InteractionCreate, key string) {
 	values := i.MessageComponentData().Values
 	if i.Message.ChannelID != b.dm || len(values) != 1 {
 		b.deferUpdate(i)
@@ -133,7 +133,7 @@ func (b *Bot) pick(i *discordgo.InteractionCreate, key string) {
 	}
 	n, err := strconv.Atoi(values[0])
 	if err == nil {
-		err = b.owner.Pick(b.ctx, i.Message.ID, key, n)
+		err = b.owner.Pick(ctx, i.Message.ID, key, n)
 	}
 	if err != nil {
 		b.respondEphemeral(i, err.Error())

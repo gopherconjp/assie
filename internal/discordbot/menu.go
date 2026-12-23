@@ -64,17 +64,31 @@ func (p *presses) repeated(c menuID) bool {
 	return false
 }
 
+const confirmWithin = 10 * time.Minute
+
+func recent(messageID string) bool {
+	at, err := discordgo.SnowflakeTimestamp(messageID)
+	return err == nil && time.Since(at) < confirmWithin
+}
+
+func (b *Bot) closeConfirm(i *discordgo.InteractionCreate, text string) {
+	b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{Content: text, Components: []discordgo.MessageComponent{}})
+}
+
 func (b *Bot) pressMenu(i *discordgo.InteractionCreate, c menuID) {
 	if i.Message.ChannelID != b.dm || b.presses.repeated(c) {
 		b.deferUpdate(i)
 		return
 	}
 	switch {
+	case c.confirmed && !recent(i.Message.ID):
+		b.closeConfirm(i, "時間がたったので、会話はそのままにしました。やり直すなら、メニューから押し直してください。")
+		return
 	case c.confirmed:
-		b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{Content: "会話をやり直します。", Components: []discordgo.MessageComponent{}})
+		b.closeConfirm(i, "会話をやり直します。")
 	case c.command == agent.CommandReset:
 		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, &discordgo.InteractionResponseData{
-			Content:    "DM の会話を消して、新しく始めます。元には戻せません。やめるなら、何も押さなくてかまいません。",
+			Content:    "DM の会話を消して、新しく始めます。元には戻せません。やめるなら、何も押さなくてかまいません（ボタンは 10 分で効かなくなります）。",
 			Components: row(discordgo.Button{Label: "会話を消してやり直す", Style: discordgo.DangerButton, CustomID: menuID{c.command, true}.String()}),
 		})
 		return

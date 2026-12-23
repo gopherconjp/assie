@@ -79,7 +79,7 @@ func TestOnlyOwnersSelectionInDMSwitches(t *testing.T) {
 		if calls := api.take(); !called(calls, respond, `"type":6`) || !called(calls, editBoard, "acceptEdits に切り替えました", `"components":[]`) {
 			t.Errorf("calls=%q", calls)
 		}
-		interact(b, selectOn("owner", id, "3"))
+		interact(b, selectOn("owner", id, "2"))
 		only(t, api, respond, `"flags":64`, "もう使えません")
 		if got := modeOf(st); got != "acceptEdits" {
 			t.Errorf("mode=%q", got)
@@ -92,7 +92,7 @@ func TestOldSelectDoesNotSwitch(t *testing.T) {
 		b, api, st := newBot(t)
 		old := openModePicker(t, b, api)
 		openModePicker(t, b, api)
-		interact(b, selectOn("owner", old, "3"))
+		interact(b, selectOn("owner", old, "2"))
 		only(t, api, respond, `"flags":64`, "もう使えません")
 		if got := modeOf(st); got != "" {
 			t.Errorf("mode=%q", got)
@@ -175,14 +175,22 @@ func TestMenuResetAsksFirst(t *testing.T) {
 		if session() != "s1" {
 			t.Fatal("the first press must only ask")
 		}
-		interact(b, press("owner", "menu:!reset:confirm"))
+		stale := snowflakeAt(time.Now().Add(-confirmWithin - time.Second))
+		interact(b, pressOn(stale, "owner", "menu:!reset:confirm"))
+		only(t, api, respond, `"type":7`, `"components":[]`, "会話はそのまま")
+		if session() != "s1" {
+			t.Fatal("an old confirmation must not reset")
+		}
+		time.Sleep(pressAgainAfter)
+		fresh := snowflakeAt(time.Now())
+		interact(b, pressOn(fresh, "owner", "menu:!reset:confirm"))
 		if calls := api.take(); len(calls) != 2 || !called(calls, respond, `"type":7`, `"components":[]`) || !called(calls, postDM, "会話を新しく始めます") {
 			t.Errorf("calls=%q", calls)
 		}
 		if session() != "" {
 			t.Error("the conversation must be reset")
 		}
-		interact(b, press("owner", "menu:!reset:confirm"))
+		interact(b, pressOn(fresh, "owner", "menu:!reset:confirm"))
 		only(t, api, respond, `"type":6`)
 	})
 }

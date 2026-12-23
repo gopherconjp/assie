@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -57,8 +58,7 @@ const (
 var modes = []Choice{
 	{value: "default", Label: "default", Description: "allowed_tools にない編集・コマンドは、すべて使う前に尋ねる"},
 	{value: "acceptEdits", Label: "acceptEdits", Description: "作業ディレクトリの中の編集と、mkdir・mv・cp などのファイル操作を尋ねない"},
-	{value: "plan", Label: "plan", Description: "調べて計画を立てるだけ。分類器が安全とみなしたコマンドを尋ねない"},
-	{value: "auto", Label: "auto", Description: "ほとんど尋ねない。オーナーの代わりに分類器が確かめ、危ないとみなした操作を止める"},
+	{value: "auto", Label: "auto", Description: "ほとんど尋ねない。代わりに分類器が確かめ、危ないとみなした操作を止める。対応しないモデルでは default で動く"},
 }
 
 var ErrPickerClosed = errors.New("この選択肢はもう使えません。変えるなら、`!menu` から出し直してください。")
@@ -127,9 +127,7 @@ func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 		p.Title, configured = "本体のモデル", a.cfg.Claude.AgentModel
 		p.Choices, listErr = a.modelChoices(ctx)
 	} else {
-		a.permMu.Lock()
-		configured = a.permMode
-		a.permMu.Unlock()
+		configured = a.configuredMode()
 		p.Choices = slices.Clone(modes)
 	}
 	saved := a.switched(k)
@@ -150,6 +148,17 @@ func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 		p.Text += "\nモデルの一覧を claude から取れませんでした: " + listErr.Error()
 	}
 	return p
+}
+
+func (a *Agent) configuredMode() string {
+	if a.cfg.Path != "" {
+		if c, err := config.Load(a.cfg.Path); err == nil {
+			return c.Claude.PermissionMode
+		}
+	}
+	a.permMu.Lock()
+	defer a.permMu.Unlock()
+	return a.permMode
 }
 
 func (a *Agent) modelChoices(ctx context.Context) ([]Choice, error) {

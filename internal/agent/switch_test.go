@@ -178,7 +178,7 @@ func TestOwnerSwitchesModeAcrossRestart(t *testing.T) {
 		a.permMode = "bypassPermissions"
 		p := shown(t, a, chat, "!mode")
 		values := pluck(p.Choices, func(c Choice) string { return c.value })
-		if !slices.Equal(values, []string{"default", "acceptEdits", "plan", "auto", ""}) || !slices.Equal(current(p), []string{""}) || !strings.Contains(p.Text, "bypassPermissions（設定ファイルの値）") {
+		if !slices.Equal(values, []string{"default", "acceptEdits", "auto", ""}) || !slices.Equal(current(p), []string{""}) || !strings.Contains(p.Text, "bypassPermissions（設定ファイルの値）") {
 			t.Errorf("picker=%+v", p)
 		}
 		for _, c := range p.Choices {
@@ -205,7 +205,7 @@ func TestOwnerSwitchesModeAcrossRestart(t *testing.T) {
 }
 
 func TestSavedModeOutsideTheChoicesIsIgnored(t *testing.T) {
-	for _, bad := range []string{"bypassPermissions", "dontAsk", "x"} {
+	for _, bad := range []string{"bypassPermissions", "dontAsk", "plan", "x"} {
 		llm := withModels()
 		a, st, _ := newAgent(t, llm)
 		a.cfg.Claude.PermissionMode = "plan"
@@ -235,12 +235,12 @@ func TestOnlyTheNewestPickerWorksOnce(t *testing.T) {
 				t.Errorf("%+v: %v", c, err)
 			}
 		}
-		choose(t, a, chat, p, "plan")
+		choose(t, a, chat, p, "acceptEdits")
 		if err := a.Pick(t.Context(), "card", p.Key, 1); !errors.Is(err, ErrPickerClosed) {
 			t.Errorf("second pick: %v", err)
 		}
 		synctest.Wait()
-		if got := a.switched(settingMode); got != "plan" {
+		if got := a.switched(settingMode); got != "acceptEdits" {
 			t.Errorf("mode=%q", got)
 		}
 		choose(t, a, chat, model, "haiku")
@@ -274,13 +274,13 @@ func TestSlowTrialDoesNotOverrideANewerPicker(t *testing.T) {
 func TestFailedSaveKeepsTheOldValue(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, st, chat := newAgent(t, withModels())
-		update(t, st, func(s *store.State) { s.PermissionMode = "plan" })
+		update(t, st, func(s *store.State) { s.PermissionMode = "acceptEdits" })
 		p := shown(t, a, chat, "!mode")
 		if err := os.RemoveAll(a.cfg.StateDir); err != nil {
 			t.Fatal(err)
 		}
 		chat.UpdatePickerFunc = func(context.Context, string, Picker) error { return errors.New("gone") }
-		if got := choose(t, a, chat, p, "auto"); !strings.Contains(got, "保存できませんでした") || a.switched(settingMode) != "plan" {
+		if got := choose(t, a, chat, p, "auto"); !strings.Contains(got, "保存できませんでした") || a.switched(settingMode) != "acceptEdits" {
 			t.Errorf("result=%q mode=%q", got, a.switched(settingMode))
 		}
 		if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "切り替えませんでした") {
@@ -394,4 +394,20 @@ func TestStateFileIsDeniedToTheAgent(t *testing.T) {
 	if got := lastRun(t, a, llm).DisallowedTools; !slices.Equal(got, []string{want}) {
 		t.Errorf("disallowed=%q", got)
 	}
+}
+
+func TestPickerShowsTheModeNowInTheConfigFile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, _, chat := newAgent(t, withModels())
+		a.permMode = "default"
+		a.cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
+		writeFile(t, a.cfg.Path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  permission_mode: auto\n")
+		if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) || a.permMode != "default" {
+			t.Errorf("picker=%+v permMode=%q", p, a.permMode)
+		}
+		writeFile(t, a.cfg.Path, "discord: [broken")
+		if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"default"}) {
+			t.Errorf("picker=%+v", p)
+		}
+	})
 }

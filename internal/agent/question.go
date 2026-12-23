@@ -398,8 +398,8 @@ func (a *Agent) expireQuestions() {
 
 func (a *Agent) SyncQuestions(ctx context.Context) {
 	ctx = context.WithoutCancel(ctx)
-	a.syncMu.Lock()
-	defer a.syncMu.Unlock()
+	a.cards.syncing.Lock()
+	defer a.cards.syncing.Unlock()
 	var todo []store.Question
 	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {

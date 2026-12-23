@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gopherconjp/assie/internal/schedule"
 )
 
 func TestApplyDefaultsFillsEmpty(t *testing.T) {
@@ -77,7 +79,7 @@ func TestStatePaths(t *testing.T) {
 	}
 }
 
-func TestRoutineValidate(t *testing.T) {
+func TestRoutineScheduleReportsMistakes(t *testing.T) {
 	cases := []struct {
 		name string
 		r    Routine
@@ -99,7 +101,7 @@ func TestRoutineValidate(t *testing.T) {
 		{"days on every", Routine{Name: "a", Prompt: "p", Every: time.Hour, Days: []int{1}}, `"a": days needs at`},
 	}
 	for _, c := range cases {
-		err := c.r.Validate()
+		_, err := c.r.Schedule()
 		if c.want == "" {
 			if err != nil {
 				t.Errorf("%s: %v", c.name, err)
@@ -108,6 +110,23 @@ func TestRoutineValidate(t *testing.T) {
 		}
 		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
 			t.Errorf("%s: want only %q, got %v", c.name, c.want, err)
+		}
+	}
+}
+
+func TestRoutineSchedule(t *testing.T) {
+	cases := []struct {
+		r    Routine
+		want schedule.Spec
+	}{
+		{Routine{Every: time.Hour}, schedule.Spec{Every: time.Hour}},
+		{Routine{At: "9:05"}, schedule.Spec{Hour: 9, Minute: 5}},
+		{Routine{At: "23:30", Days: []int{0, 6}}, schedule.Spec{Hour: 23, Minute: 30, Days: []time.Weekday{time.Sunday, time.Saturday}}},
+	}
+	for _, c := range cases {
+		c.r.Name, c.r.Prompt = "a", "p"
+		if got, err := c.r.Schedule(); err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%+v: got %+v %v, want %+v", c.r, got, err, c.want)
 		}
 	}
 }

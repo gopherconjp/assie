@@ -194,7 +194,7 @@ func TestReflectAddsItemAndResolves(t *testing.T) {
 			if strings.Contains(req.Prompt, "おはよう") {
 				return claude.Result{}, errors.New("reflector must not see bodies")
 			}
-			return structured(t, reflectorOutput{Ops: []op{{Op: "add", Kind: "task", Title: "フォームを共有", Action: "#50 の子 Issue を作る"}}}), nil
+			return structured(t, reflectorOutput{Ops: []op{{Op: opAdd, Kind: "task", Title: "フォームを共有", Action: "#50 の子 Issue を作る"}}}), nil
 		}
 		return claude.Result{}, errors.New("unexpected model " + req.Model)
 	}
@@ -629,7 +629,7 @@ func TestRunAgentDeniesConfigDir(t *testing.T) {
 func TestItemFieldsClippedToShownLength(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	long := strings.Repeat("あ", store.MaxAction+500)
-	a.apply(context.Background(), []op{{Op: "add", Kind: "task", Title: long, Detail: long + long, Action: long}})
+	a.apply(context.Background(), []op{{Op: opAdd, Kind: "task", Title: long, Detail: long + long, Action: long}})
 	var it store.Item
 	st.View(func(s store.State) { it = s.Items[0] })
 	if n := len([]rune(it.Action)); n != store.MaxAction {

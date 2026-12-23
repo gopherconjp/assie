@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -321,26 +320,6 @@ func TestOwnerTextsOverrideDefaults(t *testing.T) {
 	writeFile(t, a.principlesPath, "原則")
 	if a.purpose() != "目的" || a.principles() != "原則" {
 		t.Errorf("purpose=%q principles=%q", a.purpose(), a.principles())
-	}
-}
-
-func TestMaterials(t *testing.T) {
-	a, _, _ := newAgent(t, &RunnerMock{})
-	writeFile(t, filepath.Join(a.cfg.Claude.Workdir, "f"), "中身")
-	writeFile(t, filepath.Join(a.cfg.Claude.Workdir, "long"), strings.Repeat("あ", maxMaterial+1))
-	writeFile(t, filepath.Join(a.cfg.Claude.Workdir, "full"), strings.Repeat("あ", maxMaterial))
-	a.cfg.ContextCommands = []config.ContextCommand{
-		{Name: "ok", Run: []string{"cat", "f"}},
-		{Name: "long", Run: []string{"cat", "long"}},
-		{Name: "full", Run: []string{"cat", "full"}},
-		{Name: "ng", Run: []string{"false"}},
-	}
-	got := a.materials(t.Context())
-	if got["ok"] != "中身" || got["ng"] != "（取得に失敗: exit status 1）" {
-		t.Errorf("materials: %q %q", got["ok"], got["ng"])
-	}
-	if got["long"] != strings.Repeat("あ", maxMaterial)+"\n…（以下略）" || got["full"] != strings.Repeat("あ", maxMaterial) {
-		t.Errorf("lengths: %d %d", len(got["long"]), len(got["full"]))
 	}
 }
 

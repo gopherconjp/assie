@@ -240,6 +240,18 @@ func TestDaemonRestarts(t *testing.T) {
 	}
 }
 
+func (d *daemon) waitFailed(t *testing.T) {
+	t.Helper()
+	select {
+	case err := <-d.done:
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+			t.Errorf("daemon exited with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("daemon kept running")
+	}
+}
+
 func (e *daemonEnv) sockets() map[string]string {
 	paths := config.Paths{StateDir: e.state}
 	return map[string]string{"fetch": paths.FetchSocket(), "query": paths.QuerySocket(), "permission": paths.PermissionSocket()}
@@ -247,7 +259,7 @@ func (e *daemonEnv) sockets() map[string]string {
 
 func TestDaemonFailsWhenASocketCannotOpen(t *testing.T) {
 	t.Parallel()
-	for name := range newDaemonEnv(t).sockets() {
+	for _, name := range []string{"fetch", "query", "permission"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newDaemonEnv(t)
@@ -257,17 +269,9 @@ func TestDaemonFailsWhenASocketCannotOpen(t *testing.T) {
 			}
 			discord := newFakeDiscord(t)
 			d := e.launch(t, discord)
-			select {
-			case err := <-d.done:
-				if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
-					t.Errorf("daemon exited with %v", err)
-				}
-				if out := d.stderr.String(); !strings.Contains(out, name+" socket: ") || !strings.Contains(out, path) {
-					t.Errorf("daemon said %q", out)
-				}
-			case <-time.After(10 * time.Second):
-				t.Error("daemon kept running without the socket")
-				d.stop(t, syscall.SIGKILL)
+			d.waitFailed(t)
+			if out := d.stderr.String(); !strings.Contains(out, name+" socket: ") || !strings.Contains(out, path) {
+				t.Errorf("daemon said %q", out)
 			}
 			if got := discord.requests.Load(); got != 0 {
 				t.Errorf("daemon sent %d requests to Discord", got)
@@ -280,15 +284,7 @@ func TestDaemonFailsWhenDiscordIsUnreachable(t *testing.T) {
 	t.Parallel()
 	e := newDaemonEnv(t)
 	d := e.launch(t, &fakeDiscord{url: "http://127.0.0.1:1"})
-	select {
-	case err := <-d.done:
-		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
-			t.Errorf("daemon exited with %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Error("daemon kept running without Discord")
-		d.stop(t, syscall.SIGKILL)
-	}
+	d.waitFailed(t)
 	for name, path := range e.sockets() {
 		if _, err := os.Stat(path); err == nil {
 			t.Errorf("%s socket is left behind", name)

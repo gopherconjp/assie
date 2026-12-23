@@ -44,7 +44,11 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		c.body = string(b)
 	}
 	if wait := f.stalled[c.route]; wait != nil {
-		<-wait
+		select {
+		case <-wait:
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -236,11 +240,9 @@ func TestIngestContinuesWhileStoppingAndCloseWaitsForIt(t *testing.T) {
 func TestCloseDuringBackfillLeavesLaterMessagesForNextTime(t *testing.T) {
 	for range 20 {
 		synctest.Test(t, func(t *testing.T) {
-			b, _, in := newInboxBot(t, "", nil)
-			b.s.Client = &http.Client{Transport: hangingREST{}}
-			if err := b.s.State.GuildAdd(&discordgo.Guild{ID: "g", Channels: []*discordgo.Channel{{ID: "500", GuildID: "g"}}}); err != nil {
-				t.Fatal(err)
-			}
+			b, api, in := newInboxBot(t, "", nil)
+			api.stalled = map[string]chan struct{}{"GET /guilds/g/channels": make(chan struct{})}
+			api.replies["GET /channels/500"] = coreChannel
 			b.ingesting.Go(b.ingestLoop)
 			b.ingest <- nil
 			b.ingest <- message("201", "500", "alice")
@@ -253,13 +255,6 @@ func TestCloseDuringBackfillLeavesLaterMessagesForNextTime(t *testing.T) {
 			}
 		})
 	}
-}
-
-type hangingREST struct{}
-
-func (hangingREST) RoundTrip(r *http.Request) (*http.Response, error) {
-	<-r.Context().Done()
-	return nil, r.Context().Err()
 }
 
 func TestReadyLearnsRolesAndBackfills(t *testing.T) {

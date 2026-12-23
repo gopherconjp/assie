@@ -94,7 +94,7 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	if err := bot.Start(ctx, a, a); err != nil {
 		return errors.Join(err, socks.close())
 	}
-	socks.serve(ctx, cancel)
+	socks.serve(cancel)
 	log.Info("assie started", "state", cfg.StateDir)
 	a.Run(ctx)
 	err = socks.close()

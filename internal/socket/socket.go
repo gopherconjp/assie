@@ -17,6 +17,7 @@ const replyGrace = 5 * time.Second
 
 type Listener struct {
 	ln       net.Listener
+	grace    time.Duration
 	handling sync.WaitGroup
 }
 
@@ -31,7 +32,7 @@ func Listen(ctx context.Context, path string) (*Listener, error) {
 		_ = ln.Close()
 		return nil, fmt.Errorf("chmod %s: %w", path, err)
 	}
-	return &Listener{ln: ln}, nil
+	return &Listener{ln: ln, grace: replyGrace}, nil
 }
 
 func (l *Listener) Close() {
@@ -52,7 +53,7 @@ func Serve(ctx context.Context, l *Listener, handle func(net.Conn) error, log *s
 		}
 		l.handling.Go(func() {
 			defer func() { _ = conn.Close() }()
-			defer context.AfterFunc(ctx, func() { hangUp(conn) })()
+			defer context.AfterFunc(ctx, func() { hangUp(conn, l.grace) })()
 			if err := handle(conn); err != nil {
 				log.Warn("socket request", "path", l.ln.Addr().String(), "err", err)
 			}
@@ -60,10 +61,10 @@ func Serve(ctx context.Context, l *Listener, handle func(net.Conn) error, log *s
 	}
 }
 
-func hangUp(conn net.Conn) {
+func hangUp(conn net.Conn, grace time.Duration) {
 	now := time.Now()
 	_ = conn.SetReadDeadline(now)
-	_ = conn.SetWriteDeadline(now.Add(replyGrace))
+	_ = conn.SetWriteDeadline(now.Add(grace))
 }
 
 func Call[Req, Res any](ctx context.Context, path string, req Req) (Res, error) {

@@ -20,11 +20,13 @@ type sockets struct {
 	listeners []*socket.Listener
 	errs      []error
 	serving   sync.WaitGroup
+	ctx       context.Context
 	hangUp    context.CancelFunc
 }
 
 func openSockets(ctx context.Context, endpoints []endpoint) (*sockets, error) {
-	s := &sockets{endpoints: endpoints, errs: make([]error, len(endpoints)), hangUp: func() {}}
+	s := &sockets{endpoints: endpoints, errs: make([]error, len(endpoints))}
+	s.ctx, s.hangUp = context.WithCancel(context.WithoutCancel(ctx))
 	for _, e := range endpoints {
 		ln, err := socket.Listen(ctx, e.path)
 		if err != nil {
@@ -35,11 +37,10 @@ func openSockets(ctx context.Context, endpoints []endpoint) (*sockets, error) {
 	return s, nil
 }
 
-func (s *sockets) serve(ctx context.Context, stop func()) {
-	ctx, s.hangUp = context.WithCancel(context.WithoutCancel(ctx))
+func (s *sockets) serve(stop func()) {
 	for i, e := range s.endpoints {
 		s.serving.Go(func() {
-			if err := e.serve(ctx, s.listeners[i]); err != nil {
+			if err := e.serve(s.ctx, s.listeners[i]); err != nil {
 				s.errs[i] = fmt.Errorf("%s socket: %w", e.name, err)
 				stop()
 			}

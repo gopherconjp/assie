@@ -31,7 +31,7 @@ func TestBrokenSocketStopsTheDaemonAndIsReported(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	socks.serve(ctx, cancel)
+	socks.serve(cancel)
 	<-ctx.Done()
 	select {
 	case <-hungUp:

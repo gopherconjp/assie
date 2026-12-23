@@ -188,34 +188,21 @@ func TestStopDoesNotWaitForPeers(t *testing.T) {
 			t.Parallel()
 			path := tempSocket(t)
 			handling := make(chan struct{})
-			ctx, cancel := context.WithCancel(t.Context())
-			ln, err := Listen(ctx, path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			stopped := make(chan error, 1)
-			go func() {
-				err := Serve(ctx, ln, func(conn net.Conn) error {
+			stop := start(t, path, func(ctx context.Context, ln *Listener) error {
+				ln.grace = 50 * time.Millisecond
+				return Serve(ctx, ln, func(conn net.Conn) error {
 					close(handling)
 					return handle(conn)
 				}, quiet())
-				ln.Close()
-				stopped <- err
-			}()
+			})
 			conn, err := net.Dial("unix", path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = conn.Close() }()
 			<-handling
-			cancel()
-			select {
-			case err := <-stopped:
-				if err != nil {
-					t.Error(err)
-				}
-			case <-time.After(2 * replyGrace):
-				t.Error("kept waiting for the peer")
+			if err := stop(); err != nil {
+				t.Error(err)
 			}
 		})
 	}

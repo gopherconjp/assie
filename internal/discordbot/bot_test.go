@@ -276,23 +276,26 @@ func TestBackfillChannelStartsFromTheRightPlace(t *testing.T) {
 	}
 }
 
-func TestBackfillReadsThreadsMadeWhileStopped(t *testing.T) {
+func TestBackfillReadsNewThreadsFromTheirFirstMessage(t *testing.T) {
 	const post = `{"id":"600","channel_id":"600","content":"投稿の本文","author":{"id":"alice"}}`
 	const reply = `{"id":"610","channel_id":"600","content":"返信","author":{"id":"bob"}}`
 	const starter = `{"id":"605","type":21,"channel_id":"600","content":"","author":{"id":"alice"},"referenced_message":{"id":"600","channel_id":"500","content":"元の発言","author":{"id":"alice"}}}`
 	cases := []struct {
-		name, last, messages, inbox, wantCursor string
+		name, seen, last, messages, inbox, wantCursor string
 	}{
-		{name: "forum post without replies", last: `"600"`, messages: "[" + post + "]", inbox: "600", wantCursor: "600"},
-		{name: "forum post without a last message ID", last: "null", messages: "[" + post + "]", inbox: "600", wantCursor: "600"},
-		{name: "forum post with replies", last: `"610"`, messages: "[" + reply + "," + post + "]", inbox: "600,610", wantCursor: "610"},
-		{name: "thread made from a message", last: `"610"`, messages: "[" + reply + "," + starter + "]", inbox: "610", wantCursor: "610"},
+		{name: "forum post without replies", seen: "400", last: `"600"`, messages: "[" + post + "]", inbox: "600", wantCursor: "600"},
+		{name: "forum post without a last message ID", seen: "400", last: "null", messages: "[" + post + "]", inbox: "600", wantCursor: "600"},
+		{name: "forum post with replies", seen: "400", last: `"610"`, messages: "[" + reply + "," + post + "]", inbox: "600,610", wantCursor: "610"},
+		{name: "thread made from a message", seen: "400", last: `"610"`, messages: "[" + reply + "," + starter + "]", inbox: "610", wantCursor: "610"},
+		{name: "first run skips a forum post without a last message ID", last: "null", messages: "[" + post + "]", wantCursor: "600"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			b, api, st := newBot(t)
-			if err := b.agent.SetCursor("seen", "400"); err != nil {
-				t.Fatal(err)
+			if c.seen != "" {
+				if err := b.agent.SetCursor("seen", c.seen); err != nil {
+					t.Fatal(err)
+				}
 			}
 			api.replies["GET /guilds/g/channels"] = `[{"id":"500","name":"相談","type":15,"last_message_id":"600"}]`
 			api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":` + c.last + `}]}`
@@ -378,7 +381,7 @@ func TestOnMessageRoutes(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
 		}
-		if got := len(b.ingest) > 0 && <-b.ingest == c.m; got != c.ingested {
+		if got := len(b.ingest) == 1 && <-b.ingest == c.m; got != c.ingested {
 			t.Errorf("%s: ingested=%v", c.name, got)
 		}
 	}
@@ -405,19 +408,6 @@ func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
 	b.backfill()
 	if got := inboxIDs(st); got != "" || b.agent.Cursor("600") != "600" {
 		t.Errorf("inbox=%s cursor=%s", got, b.agent.Cursor("600"))
-	}
-}
-
-func TestFirstRunSkipsForumPostWithoutLastMessageID(t *testing.T) {
-	b, api, st := newBot(t)
-	api.replies["GET /guilds/g/channels"] = `[{"id":"500","name":"core","last_message_id":"550"}]`
-	api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":null}]}`
-	api.replies["GET /channels/600/messages"] = `[{"id":"600","channel_id":"600","content":"前からある投稿","author":{"id":"alice"}}]`
-	for range 2 {
-		b.backfill()
-	}
-	if got := inboxIDs(st); got != "" {
-		t.Errorf("inbox=%s", got)
 	}
 }
 

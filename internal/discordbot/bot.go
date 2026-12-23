@@ -115,13 +115,14 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	if after == "" {
 		after = lastSeen
 	}
+	latest := cmp.Or(ch.LastMessageID, ch.ID)
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
-			return b.agent.SetCursor(ch.ID, cmp.Or(ch.LastMessageID, ch.ID))
+			return b.agent.SetCursor(ch.ID, latest)
 		}
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
-	if !agent.SnowflakeLess(after, ch.ID) && !agent.SnowflakeLess(after, ch.LastMessageID) {
+	if !agent.SnowflakeLess(after, latest) {
 		return nil
 	}
 	msgs, err := b.s.ChannelMessages(ch.ID, backfillLimit, "", "", "")

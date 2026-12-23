@@ -62,6 +62,7 @@ const (
 	reflectCheckEvery = 2 * time.Second
 	sweepEvery        = time.Minute
 	routineCheckEvery = time.Minute
+	routineSettle     = time.Minute
 )
 
 type Agent struct {
@@ -152,7 +153,9 @@ func (a *Agent) workRoutines(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			a.runRoutines(jctx)
+			if !a.routinesChanging() {
+				a.runRoutines(jctx)
+			}
 		}
 	}
 }
@@ -896,17 +899,39 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
 	rs, skipped := a.routines()
 	a.reportSkipped(ctx, skipped)
-	for _, r := range rs {
-		var last time.Time
-		a.st.View(func(s store.State) { last = s.RoutineLast[r.Key()] })
-		if !schedule.Due(r.spec, last, now) {
-			continue
+	for {
+		r, ok := a.firstDue(rs, now)
+		if !ok {
+			return
 		}
 		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
 		a.runRoutine(ctx, r.Routine)
+		if a.routinesChanging() {
+			return
+		}
+		rs, _ = a.routines()
 	}
+}
+
+func (a *Agent) firstDue(rs []registered, now time.Time) (registered, bool) {
+	var last map[string]time.Time
+	a.st.View(func(s store.State) { last = s.RoutineLast })
+	i := slices.IndexFunc(rs, func(r registered) bool { return schedule.Due(r.spec, last[r.Key()], now) })
+	if i < 0 {
+		return registered{}, false
+	}
+	return rs[i], true
+}
+
+func (a *Agent) routinesChanging() bool {
+	info, err := os.Stat(a.cfg.RoutinesPath())
+	if err != nil {
+		return false
+	}
+	age := a.now().Sub(info.ModTime())
+	return age >= 0 && age < routineSettle
 }
 
 func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
@@ -980,6 +1005,7 @@ func (a *Agent) routines() ([]registered, []error) {
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
 	t := a.turns.begin(notTalking, r.Name)
+	t.settled = a.settledQuestions()
 	res, err := a.runTurn(ctx, t, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
 	a.turns.end(t)
 	text := strings.TrimSpace(res.Text)

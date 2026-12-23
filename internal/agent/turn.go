@@ -22,6 +22,7 @@ type turn struct {
 	mu      sync.Mutex
 	place   place
 	routine string
+	settled []int
 	closed  []store.Item
 }
 

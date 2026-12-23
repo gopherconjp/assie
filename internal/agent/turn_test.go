@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,14 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/store"
 )
+
+func writeRoutines(t *testing.T, a *Agent, body string, edited time.Time) {
+	t.Helper()
+	writeFile(t, a.cfg.RoutinesPath(), body)
+	if err := os.Chtimes(a.cfg.RoutinesPath(), edited, edited); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func slowRoutine(took time.Duration) *RunnerMock {
 	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
@@ -96,4 +105,81 @@ func TestChannelCannotReadTheBoardWhileARoutineRuns(t *testing.T) {
 	}
 	a.turns.end(channel)
 	ask(t, a, board)
+}
+
+func TestRoutineCannotRepeatAQuestionAnsweredWhileItRuns(t *testing.T) {
+	llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
+	a, st, _ := newAgent(t, llm)
+	refused := func(q Query) bool {
+		_, err := a.answer(t.Context(), q)
+		return err != nil && strings.Contains(err.Error(), "同じ質問")
+	}
+	runMonitor(t, a, llm, func(from func(Query) Query) {
+		ask(t, a, from(mergeQuery("x")))
+		llm.RunFunc = replies(claude.Result{Text: "ok", SessionID: "s"}, nil).RunFunc
+		if err := a.Answer(t.Context(), questions(st)[0].ID, "question", 0); err != nil {
+			t.Fatal(err)
+		}
+		runJobs(a)
+		if !questions(st)[0].Delivered || !refused(from(mergeQuery("x"))) {
+			t.Error("asked again while its prompt still showed the question as waiting")
+		}
+	})
+	runMonitor(t, a, llm, func(from func(Query) Query) {
+		if refused(from(mergeQuery("x"))) {
+			t.Error("a later run saw the answer and may ask again")
+		}
+	})
+}
+
+func TestRemovedRoutineDoesNotRunFromTheOldList(t *testing.T) {
+	llm := &RunnerMock{}
+	a, _, _ := newAgent(t, llm)
+	write := func(body string) { writeRoutines(t, a, body, time.Now().Add(-time.Hour)) }
+	const first = "- {name: a, every: 1h, prompt: 一}\n"
+	write(first + "- {name: b, every: 1h, prompt: 二}\n- {name: c, every: 1h, prompt: 三}\n")
+	llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+		write(first + "- {name: c, every: 1h, prompt: 直した}\n")
+		return claude.Result{Text: noReport}, nil
+	}
+	a.runRoutines(t.Context())
+	if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "一") || !strings.Contains(got[1], "直した") {
+		t.Errorf("prompts=%q", got)
+	}
+}
+
+func TestRoutinesWaitUntilTheFileSettles(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := replies(claude.Result{Text: noReport}, nil)
+		a, _, _ := newAgent(t, llm)
+		writeRoutines(t, a, "- {name: a, every: 1h, prompt: p}\n", time.Now().Add(routineCheckEvery/2))
+		stop := running(t.Context(), a)
+		defer stop()
+		time.Sleep(routineCheckEvery + time.Second)
+		if n := len(llm.RunCalls()); n != 0 {
+			t.Errorf("ran %d times from a file that was just edited", n)
+		}
+		time.Sleep(routineCheckEvery)
+		if n := len(llm.RunCalls()); n != 1 {
+			t.Errorf("runs=%d", n)
+		}
+	})
+}
+
+func TestChannelHandoffCannotReadTheBoard(t *testing.T) {
+	var errs []error
+	llm := &RunnerMock{}
+	a, _, _ := newAgent(t, llm)
+	llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+		if req.Prompt == handoffPrompt {
+			_, err := a.answer(ctx, from(req, Query{Name: QueryBoard}))
+			errs = append(errs, err)
+		}
+		return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
+	}
+	talk(t, a, Msg{ChannelID: "c9", ID: "1", Text: "状況は"})
+	talk(t, a, Msg{ID: "2", Text: "状況は"})
+	if len(errs) != 2 || errs[0] == nil || errs[1] != nil {
+		t.Errorf("errs=%v", errs)
+	}
 }

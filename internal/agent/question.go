@@ -59,7 +59,8 @@ func checkLength(name, s string, limit int) error {
 }
 
 func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
-	place, routine := a.turns.of(query.Turn).now()
+	t := a.turns.of(query.Turn)
+	place, routine := t.now()
 	if place != inDM && routine == "" {
 		return "", errors.New("選択肢で尋ねられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
@@ -81,7 +82,7 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	asked := false
 	if err := a.st.Update(func(s *store.State) bool {
 		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
-			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !p.Delivered && a.shownBy(routine, p)
+			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !slices.Contains(t.settled, p.ID) && a.shownBy(routine, p)
 		})
 		if asked {
 			return false
@@ -121,6 +122,18 @@ func hidden(r rune) bool {
 
 func (a *Agent) shownBy(routine string, q store.Question) bool {
 	return routine != "" && q.Routine == routine && q.MessageID != "" && !a.overdue(q)
+}
+
+func (a *Agent) settledQuestions() []int {
+	var ids []int
+	a.st.View(func(s store.State) {
+		for _, q := range s.Questions {
+			if q.Delivered {
+				ids = append(ids, q.ID)
+			}
+		}
+	})
+	return ids
 }
 
 func (a *Agent) askedBy(routine string) []askedView {

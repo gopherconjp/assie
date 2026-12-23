@@ -209,7 +209,12 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
 func (a *Agent) rotate(ctx context.Context, where, session string) {
-	res, err := a.runAgent(ctx, handoffPrompt, session)
+	t := &turn{}
+	if where != "" {
+		t = a.turns.begin(inChannel, "")
+		defer a.turns.end(t)
+	}
+	res, err := a.runTurn(ctx, t, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
 	if err != nil || text == "" {
 		a.log.Warn("handoff", "where", where, "err", err)

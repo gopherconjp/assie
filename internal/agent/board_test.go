@@ -34,7 +34,7 @@ func talk(t *testing.T, a *Agent, m Msg) {
 
 func setStatus(t *testing.T, st *store.Store, id int, status store.Status) {
 	t.Helper()
-	if err := st.Update(func(s *store.State) error { s.Item(id).Status = status; return nil }); err != nil {
+	if err := st.Update(func(s *store.State) bool { s.Item(id).Status = status; return true }); err != nil {
 		t.Fatal(err)
 	}
 }

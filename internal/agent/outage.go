@@ -65,7 +65,7 @@ func outageNotice(since time.Time, err error) string {
 func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	now := a.now().Round(0)
 	var o store.Outage
-	err := a.st.Update(func(s *store.State) error {
+	err := a.st.Update(func(s *store.State) bool {
 		if s.Outage == nil || (!s.Outage.Notified && now.Sub(s.Outage.Last) > a.outageGap()) {
 			s.Outage = &store.Outage{Since: now}
 		}
@@ -74,7 +74,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 		s.Outage.Reflector = s.Outage.Reflector || reflector
 		s.Outage.Until = time.Time{}
 		o = *s.Outage
-		return nil
+		return true
 	})
 	if err != nil {
 		a.log.Error("record outage", "err", err)
@@ -86,7 +86,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 		a.log.Error("send outage notice", "err", err)
 		return
 	}
-	if err := a.st.Update(func(s *store.State) error { s.Outage.Notified = true; return nil }); err != nil {
+	if err := a.st.Update(func(s *store.State) bool { s.Outage.Notified = true; return true }); err != nil {
 		a.log.Error("record outage notice", "err", err)
 	}
 }
@@ -119,16 +119,16 @@ func (a *Agent) outage() store.Outage {
 
 func (a *Agent) outageOver(ctx context.Context) {
 	now := a.now().Round(0)
-	err := a.st.Update(func(s *store.State) error {
+	err := a.st.Update(func(s *store.State) bool {
 		switch {
 		case s.Outage == nil || !s.Outage.Until.IsZero():
-			return store.ErrNoChange
+			return false
 		case s.Outage.Notified:
 			s.Outage.Until = now
 		default:
 			s.Outage = nil
 		}
-		return nil
+		return true
 	})
 	if err != nil {
 		a.log.Error("record recovery", "err", err)
@@ -146,7 +146,7 @@ func (a *Agent) notifyRecovery(ctx context.Context) {
 		a.log.Error("send recovery notice", "err", err)
 		return
 	}
-	if err := a.st.Update(func(s *store.State) error { s.Outage = nil; return nil }); err != nil {
+	if err := a.st.Update(func(s *store.State) bool { s.Outage = nil; return true }); err != nil {
 		a.log.Error("clear outage", "err", err)
 	}
 }

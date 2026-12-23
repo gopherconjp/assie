@@ -16,12 +16,12 @@ func TestPersistAndPrune(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
-	if err := s.Update(func(st *State) error {
+	if err := s.Update(func(st *State) bool {
 		st.AddItem(Item{Title: "open"}, now.Add(-30*24*time.Hour))
 		old := st.AddItem(Item{Title: "old"}, now.Add(-30*24*time.Hour))
 		old.Status = StatusDone
 		st.Cursors["c"] = "1"
-		return nil
+		return true
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -29,12 +29,12 @@ func TestPersistAndPrune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s2.Update(func(st *State) error {
+	if err := s2.Update(func(st *State) bool {
 		if len(st.Items) != 2 || st.Cursors["c"] != "1" || st.NextItemID != 2 {
 			t.Errorf("reloaded state: %+v", st)
 		}
 		st.Prune(now, 7*24*time.Hour)
-		return nil
+		return true
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,24 +92,20 @@ func TestPruneKeepsUntilPeriodPasses(t *testing.T) {
 	}
 }
 
-func TestUpdateSavesOnlyOnSuccess(t *testing.T) {
+func TestUpdateSavesOnlyChanges(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "state.json")
-	if err := s.Update(func(*State) error { return ErrNoChange }); err != nil {
-		t.Errorf("ErrNoChange must not surface: %v", err)
-	}
-	boom := errors.New("boom")
-	if err := s.Update(func(*State) error { return boom }); !errors.Is(err, boom) {
-		t.Errorf("err=%v", err)
+	if err := s.Update(func(*State) bool { return false }); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("state must not be written: %v", err)
 	}
-	if err := s.Update(func(*State) error { return nil }); err != nil {
+	if err := s.Update(func(*State) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
@@ -143,9 +139,9 @@ func TestOpenKeepsSavedMaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
-	if err := s.Update(func(st *State) error {
+	if err := s.Update(func(st *State) bool {
 		st.Sessions["c"], st.Handoffs["c"], st.RoutineLast["r"] = "s", "h", now
-		return nil
+		return true
 	}); err != nil {
 		t.Fatal(err)
 	}

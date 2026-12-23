@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/gopherconjp/discord-agent/internal/agent"
-	"github.com/gopherconjp/discord-agent/internal/claude"
-	"github.com/gopherconjp/discord-agent/internal/config"
-	"github.com/gopherconjp/discord-agent/internal/discordbot"
-	"github.com/gopherconjp/discord-agent/internal/permission"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/discordbot"
+	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 func main() {
@@ -95,7 +95,7 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 			}
 		}()
 	}
-	log.Info("discord-agent started", "state", cfg.StateDir)
+	log.Info("assie started", "state", cfg.StateDir)
 	a.Run(ctx)
 	if err := bot.Close(); err != nil {
 		log.Warn("discord close", "err", err)
@@ -105,10 +105,10 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 
 func defaultConfigPath() string {
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-		return filepath.Join(dir, "discord-agent", "config.yaml")
+		return filepath.Join(dir, "assie", "config.yaml")
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".config", "discord-agent", "config.yaml")
+		return filepath.Join(home, ".config", "assie", "config.yaml")
 	}
 	return "config.yaml"
 }

@@ -7,8 +7,8 @@ import (
 	"io"
 	"regexp"
 
-	"github.com/gopherconjp/discord-agent/internal/agent"
-	"github.com/gopherconjp/discord-agent/internal/socket"
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/socket"
 )
 
 var (

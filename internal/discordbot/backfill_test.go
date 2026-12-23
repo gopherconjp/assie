@@ -12,9 +12,9 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/discord-agent/internal/agent"
-	"github.com/gopherconjp/discord-agent/internal/config"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 type fakeREST map[string]any

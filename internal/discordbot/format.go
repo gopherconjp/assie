@@ -9,9 +9,9 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/discord-agent/internal/agent"
-	"github.com/gopherconjp/discord-agent/internal/permission"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 var kindLabel = map[store.Kind]string{

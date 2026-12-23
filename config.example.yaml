@@ -1,4 +1,4 @@
-# discord-agent の設定例。~/.config/discord-agent/config.yaml に置く（--config で変えられる）。
+# assie の設定例。~/.config/assie/config.yaml に置く（--config で変えられる）。
 
 discord:
   # bot トークンを入れる環境変数の名前
@@ -36,7 +36,7 @@ claude:
     - Bash(gh project field-list *)
     - Bash(gh project item-add *)
     - Bash(gh project item-edit *)
-    - Edit(~/.local/state/discord-agent/notes.md)
+    - Edit(~/.local/state/assie/notes.md)
     # ルーティンの質問をボタンで受け取るなら足す。ないと、質問を出す許可に答えるまで本体が止まる（パスは assie の絶対パス）
     # - Bash(/Users/you/go/bin/assie ask *)
   permission_mode: default
@@ -77,4 +77,4 @@ routines:
   #   days: [1, 2, 3, 4, 5]
   #   prompt: 今日の予定とレビュー待ちの PR を確認して、やることがあれば知らせて
 
-state_dir: ~/.local/state/discord-agent
+state_dir: ~/.local/state/assie

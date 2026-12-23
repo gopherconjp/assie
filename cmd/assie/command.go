@@ -8,11 +8,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/discord-agent/internal/agent"
-	"github.com/gopherconjp/discord-agent/internal/config"
-	"github.com/gopherconjp/discord-agent/internal/discordbot"
-	"github.com/gopherconjp/discord-agent/internal/permission"
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/discordbot"
+	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gopherconjp/discord-agent/internal/store"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 //go:embed principles.md

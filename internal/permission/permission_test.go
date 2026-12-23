@@ -113,8 +113,8 @@ func TestAllowKeepsInput(t *testing.T) {
 }
 
 func TestE2EClaudeAsksThroughTool(t *testing.T) {
-	if os.Getenv("DISCORD_AGENT_E2E") == "" {
-		t.Skip("DISCORD_AGENT_E2E=1 で動く")
+	if os.Getenv("ASSIE_E2E") == "" {
+		t.Skip("ASSIE_E2E=1 で動く")
 	}
 	asker := &fakeAsker{d: Decision{Allow: true}}
 	socket := listen(t, asker)

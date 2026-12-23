@@ -31,6 +31,7 @@ type Query struct {
 	Old     string         `json:"old,omitempty"`
 	New     string         `json:"new,omitempty"`
 	Number  int            `json:"number,omitempty"`
+	Current string         `json:"current,omitempty"`
 	Routine config.Routine `json:"routine,omitzero"`
 }
 

@@ -92,7 +92,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 | --- | --- |
 | `assie daemon` | 常駐して Discord を見張る。`--config` で設定ファイル、`--debug` で詳しいログ |
 | `assie fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
-| `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない）。`--file` は `routines.yaml` の版と項目を `prompt` も含めて出し、`--version <版>` に `--add`・`--change <番号>`・`--remove <番号>` を付けると項目ごとに直す |
+| `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない）。`--file` は `routines.yaml` の版と項目を `prompt` も含めて出し、`--version <版>` に `--add`・`--change <番号>`・`--remove <番号>`（この 2 つは `--current '<今の名前>'` も）を付けると項目ごとに直す |
 | `assie notes` | 知見メモを版と一緒に出す。`--version <版> --old '<今の文>' --new '<新しい文>'` で一部を直す |
 | `assie status` | 版・起動時刻と、今効いている `agent_model`・`permission_mode`（DM で切り替えているかどうかも）・`allowed_tools`・`context_commands` の名前・見張る対象 |
 | `assie board` | ボードの開いている項目 |
@@ -117,7 +117,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
     - Bash(/Users/you/go/bin/assie ask *)
 ```
 
-ルーティンの質問をボタンで受け取るなら、`ask` を足します。足さないと、質問を出す許可にあなたが答えるまで本体が止まり、答えないまま `claude.timeout` が来るとそのルーティンは失敗します。ルーティンでボードを知らせるなら、同じ理由で `resend` も足します。
+ルーティンの質問をボタンで受け取るなら、`ask` を足します。足さないと、質問を出す許可にあなたが答えるまで本体が止まり、答えないまま `claude.timeout` が来るとそのルーティンは失敗します。ルーティンでボードを知らせるなら、同じ理由で `resend` も足します。`notes` も同じです。会話の引き継ぎでも本体が知見メモに書くことがあるので、足さないと、許可にあなたが答えるまで会話の列が止まることがあります。
 
 `assie routines *` を足すと、ルーティンの登録・変更・削除も確認なしになります。書く前に尋ねさせるなら足しません。
 

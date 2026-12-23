@@ -83,8 +83,8 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 		{"notes", "--version", "v", "--old", "", "--new", "末尾に足す文"},
 		{"routines", "--file"},
 		{"routines", "--version", "v", "--add", "--name", "朝", "--at", "09:00", "--days", "1,5", "--prompt", "p"},
-		{"routines", "--version", "v", "--change", "1", "--every", "4h"},
-		{"routines", "--version", "v", "--remove", "#1"},
+		{"routines", "--version", "v", "--change", "1", "--current", "朝", "--every", "4h"},
+		{"routines", "--version", "v", "--remove", "#1", "--current", ""},
 	} {
 		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "常駐プロセスに頼めません") {
 			t.Errorf("%q: err=%v", args, err)
@@ -137,8 +137,10 @@ func TestInvalidArguments(t *testing.T) {
 		{"--version", []string{"routines", "--add", "--name", "x"}},
 		{"空の値", []string{"routines", "--version", "v", "--change", "1", "--name", "x", "--prompt", ""}},
 		{"空の値", []string{"routines", "--version", "v", "--change", "1", "--name", "x", "--every", "0"}},
-		{"--remove には", []string{"routines", "--version", "v", "--remove", "1", "--name", "x"}},
-		{"番号を渡して", []string{"routines", "--version", "v", "--remove", "x"}},
+		{"--current", []string{"routines", "--version", "v", "--remove", "1"}},
+		{"--current", []string{"routines", "--version", "v", "--change", "1", "--name", "x"}},
+		{"--remove には", []string{"routines", "--version", "v", "--remove", "1", "--current", "a", "--name", "x"}},
+		{"番号を渡して", []string{"routines", "--version", "v", "--remove", "x", "--current", "a"}},
 		{"フラグを読めません", []string{"routines", "--version", "v", "--change", "1", "--days", "mon"}},
 	} {
 		out, err := execute(t, c.args...)

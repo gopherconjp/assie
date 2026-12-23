@@ -47,11 +47,15 @@ func (f *sharedFile) edit(version string, change func([]byte) ([]byte, error)) (
 	if err != nil {
 		return nil, fmt.Errorf("%s は書き換えていません: %w", f.name(), err)
 	}
-	tmp := f.path + ".tmp"
+	path := f.path
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, next, 0o600); err != nil {
 		return nil, fmt.Errorf("%s に書けません: %w", f.name(), err)
 	}
-	if err := os.Rename(tmp, f.path); err != nil {
+	if err := os.Rename(tmp, path); err != nil {
 		return nil, fmt.Errorf("%s を置き換えられません: %w", f.name(), err)
 	}
 	return next, nil

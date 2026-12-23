@@ -3,6 +3,7 @@ package agent
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -38,7 +39,8 @@ func TestEditNotes(t *testing.T) {
 		{"", "# 知見", "# 知見\n"},
 		{"", "- 好み: 短く\n", "# 知見\n- 好み: 短く\n"},
 		{"短く", "長く", "# 知見\n- 好み: 長く\n"},
-		{"- 好み: 長く\n", "", "# 知見\n"},
+		{"- 好み: 長く\n", "- 好み: 普通", "# 知見\n- 好み: 普通\n"},
+		{"- 好み: 普通\n", "", "# 知見\n"},
 	} {
 		v = versionIn(t, ask(t, a, Query{Name: QueryEditNotes, Version: v, Old: c.old, New: c.new}))
 		if got := readBack(t, a.notes.path); got != c.want {
@@ -172,12 +174,15 @@ func TestEditRoutines(t *testing.T) {
 	for _, q := range []Query{
 		{Name: QueryAddRoutine, Routine: config.Routine{Name: "朝", At: "09:00", Prompt: "p"}},
 		{Name: QueryAddRoutine, Routine: config.Routine{Name: "監視", Every: time.Hour, Prompt: "済み: 3"}},
-		{Name: QueryChangeRoutine, Number: 2, Routine: config.Routine{Prompt: "済み: 4"}},
-		{Name: QueryRemoveRoutine, Number: 1},
+		{Name: QueryChangeRoutine, Number: 2, Current: "監視", Routine: config.Routine{Prompt: "済み: 4"}},
 	} {
 		q.Version = v
 		v = versionIn(t, ask(t, a, q))
 	}
+	if out := ask(t, a, Query{Name: QueryRemoveRoutine, Version: v, Number: 1, Current: "朝"}); strings.Contains(out, versionLabel) {
+		t.Errorf("numbers have moved, so the version must be read again: %s", out)
+	}
+	v = versionIn(t, ask(t, a, Query{Name: QueryRoutineItems}))
 	if out := ask(t, a, Query{Name: QueryRoutineItems}); !strings.Contains(out, "## 1\n") || !strings.Contains(out, "済み: 4") || strings.Contains(out, "朝") || versionIn(t, out) != v {
 		t.Errorf("out=%s", out)
 	}
@@ -186,9 +191,11 @@ func TestEditRoutines(t *testing.T) {
 		{Name: QueryAddRoutine, Routine: config.Routine{Name: "短い", Every: time.Minute, Prompt: "p"}},
 		{Name: QueryAddRoutine, Routine: config.Routine{Name: "監視", Every: time.Hour, Prompt: "重なり"}},
 		{Name: QueryAddRoutine, Routine: config.Routine{Name: "mail", Every: 4 * time.Hour, Prompt: "設定と重なる"}},
-		{Name: QueryChangeRoutine, Number: 1, Routine: config.Routine{Name: "mail", Every: 4 * time.Hour}},
-		{Name: QueryChangeRoutine, Number: 1, Routine: config.Routine{At: "25:00"}},
-		{Name: QueryChangeRoutine, Number: 1},
+		{Name: QueryChangeRoutine, Number: 1, Current: "監視", Routine: config.Routine{Name: "mail", Every: 4 * time.Hour}},
+		{Name: QueryChangeRoutine, Number: 1, Current: "監視", Routine: config.Routine{At: "25:00"}},
+		{Name: QueryChangeRoutine, Number: 1, Current: "監視"},
+		{Name: QueryChangeRoutine, Number: 1, Current: "朝", Routine: config.Routine{Prompt: "p"}},
+		{Name: QueryRemoveRoutine, Number: 1, Current: "朝"},
 		{Name: QueryChangeRoutine, Number: 2, Routine: config.Routine{Prompt: "p"}},
 		{Name: QueryRemoveRoutine, Number: 2},
 	} {
@@ -206,7 +213,7 @@ func TestBrokenRoutineDoesNotBlockOthers(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	writeFile(t, a.cfg.RoutinesPath(), "- {name: 壊れた, every: 30min, prompt: p}\n- {name: 曜日, at: \"9:00\", days: [mon], prompt: p}\n")
 	v := versionIn(t, ask(t, a, Query{Name: QueryRoutineItems}))
-	ask(t, a, Query{Name: QueryChangeRoutine, Version: v, Number: 1, Routine: config.Routine{Every: 30 * time.Minute}})
+	ask(t, a, Query{Name: QueryChangeRoutine, Version: v, Number: 1, Current: "壊れた", Routine: config.Routine{Every: 30 * time.Minute}})
 	if rs, skipped := a.routines(); len(rs) != 1 || len(skipped) != 1 {
 		t.Errorf("routines=%v skipped=%v", rs, skipped)
 	}
@@ -220,5 +227,37 @@ func TestUnreadableFilesAreReported(t *testing.T) {
 		if out, err := a.answer(t.Context(), Query{Name: name}); err == nil {
 			t.Errorf("%s: out=%q", name, out)
 		}
+	}
+}
+
+func TestEmptyItemsDoNotShiftNumbers(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	writeFile(t, a.cfg.RoutinesPath(), "-\n- {name: a, every: 1h, prompt: p}\n- {name: b, every: 1h, prompt: p}\n")
+	out := ask(t, a, Query{Name: QueryRoutineItems})
+	if !strings.Contains(out, "## 1\n{name: a") || strings.Contains(out, "## 3") {
+		t.Errorf("out=%s", out)
+	}
+	q := Query{Name: QueryChangeRoutine, Version: versionIn(t, out), Number: 2, Current: "b", Routine: config.Routine{Every: time.Minute}}
+	if _, err := a.answer(t.Context(), q); err == nil {
+		t.Error("an invalid routine was written")
+	}
+	q.Routine.Every = 2 * time.Hour
+	ask(t, a, q)
+	if rs, skipped := a.routines(); len(rs) != 2 || rs[1].Every != 2*time.Hour || len(skipped) != 0 {
+		t.Errorf("routines=%v skipped=%v", rs, skipped)
+	}
+}
+
+func TestEditKeepsSymlink(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	target := filepath.Join(t.TempDir(), "real.md")
+	writeFile(t, target, "前\n")
+	if err := os.Symlink(target, a.notes.path); err != nil {
+		t.Fatal(err)
+	}
+	v := versionIn(t, ask(t, a, Query{Name: QueryNotes}))
+	ask(t, a, Query{Name: QueryEditNotes, Version: v, Old: "前", New: "後"})
+	if got := readBack(t, target); got != "後\n" {
+		t.Errorf("target=%q", got)
 	}
 }

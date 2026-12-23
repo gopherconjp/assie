@@ -36,7 +36,7 @@ claude:
     - Bash(gh project field-list *)
     - Bash(gh project item-add *)
     - Bash(gh project item-edit *)
-    # 知見メモを確認なしで読み書きさせるなら足す（本体は notes.md を Edit では書けない。パスは assie の絶対パス）
+    # 知見メモを確認なしで読み書きさせるなら足す。ないと、会話の引き継ぎやルーティンが許可に答えるまで止まることがある（本体は notes.md を Edit では書けない。パスは assie の絶対パス）
     # - Bash(/Users/you/go/bin/assie notes)
     # - Bash(/Users/you/go/bin/assie notes *)
     # ルーティンの質問をボタンで受け取るなら足す。ないと、質問を出す許可に答えるまで本体が止まる（パスは assie の絶対パス）

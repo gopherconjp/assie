@@ -2,9 +2,11 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -46,21 +48,24 @@ func AddRoutine(b []byte, r Routine) ([]byte, error) {
 		list.Style &^= yaml.FlowStyle
 	}
 	list.Content = append(list.Content, item)
+	var out []byte
 	if doc != nil {
-		return encodeRoutines(doc)
+		out, err = encodeYAML(doc)
+	} else {
+		out, err = encodeYAML(list)
+		if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
+			out = append([]byte("\n"), out...)
+		}
+		out = append(bytes.Clone(b), out...)
 	}
-	out, err := encodeRoutines(list)
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
-		out = append([]byte("\n"), out...)
-	}
-	return append(bytes.Clone(b), out...), nil
+	return verified(b, out, func(rs []Routine) []Routine { return append(rs, r) })
 }
 
-func ChangeRoutine(b []byte, number int, r Routine) ([]byte, error) {
-	doc, list, err := routineAt(b, number)
+func ChangeRoutine(b []byte, number int, name string, r Routine) ([]byte, error) {
+	doc, list, err := routineAt(b, number, name)
 	if err != nil {
 		return nil, err
 	}
@@ -71,24 +76,45 @@ func ChangeRoutine(b []byte, number int, r Routine) ([]byte, error) {
 	if err := setRoutine(item, r); err != nil {
 		return nil, err
 	}
-	return encodeRoutines(doc)
-}
-
-func RemoveRoutine(b []byte, number int) ([]byte, error) {
-	doc, list, err := routineAt(b, number)
+	out, err := encodeYAML(doc)
 	if err != nil {
 		return nil, err
 	}
-	list.Content = append(list.Content[:number-1], list.Content[number:]...)
-	return encodeRoutines(doc)
+	return verified(b, out, func(rs []Routine) []Routine {
+		rs[number-1] = rs[number-1].changed(r)
+		return rs
+	})
 }
 
-func routineAt(b []byte, number int) (doc, list *yaml.Node, err error) {
-	doc, list, err = routineNodes(b)
-	if err == nil && (number < 1 || number > len(list.Content)) {
-		err = fmt.Errorf("%d 番の項目はありません（全部で %d 件）", number, len(list.Content))
+func RemoveRoutine(b []byte, number int, name string) ([]byte, error) {
+	doc, list, err := routineAt(b, number, name)
+	if err != nil {
+		return nil, err
 	}
-	return doc, list, err
+	list.Content = slices.Delete(list.Content, number-1, number)
+	out, err := encodeYAML(doc)
+	if err != nil {
+		return nil, err
+	}
+	return verified(b, out, func(rs []Routine) []Routine { return slices.Delete(rs, number-1, number) })
+}
+
+func routineAt(b []byte, number int, name string) (doc, list *yaml.Node, err error) {
+	doc, list, err = routineNodes(b)
+	if err != nil {
+		return nil, nil, err
+	}
+	if number < 1 || number > len(list.Content) {
+		return nil, nil, fmt.Errorf("%d 番の項目はありません（全部で %d 件）", number, len(list.Content))
+	}
+	var now Routine
+	if err := list.Content[number-1].Decode(&now); err != nil {
+		return nil, nil, err
+	}
+	if now.Name != name {
+		return nil, nil, fmt.Errorf("%d 番の項目の名前は「%s」で、「%s」ではありません", number, now.Name, name)
+	}
+	return doc, list, nil
 }
 
 func routineNodes(b []byte) (doc, list *yaml.Node, err error) {
@@ -106,7 +132,42 @@ func routineNodes(b []byte) (doc, list *yaml.Node, err error) {
 	if list.Kind != yaml.SequenceNode {
 		return nil, nil, errors.New("ルーティンの配列ではありません")
 	}
+	list.Content = slices.DeleteFunc(list.Content, func(n *yaml.Node) bool { return n.ShortTag() == "!!null" })
 	return doc, list, nil
+}
+
+func (r Routine) changed(by Routine) Routine {
+	if by.Every != 0 {
+		r.Every, r.At, r.Days = by.Every, "", nil
+	}
+	if by.At != "" {
+		r.Every, r.At = 0, by.At
+	}
+	if len(by.Days) > 0 {
+		r.Days = by.Days
+	}
+	r.Name = cmp.Or(by.Name, r.Name)
+	r.Prompt = cmp.Or(by.Prompt, r.Prompt)
+	return r
+}
+
+func sameRoutine(want, got Routine) bool {
+	return want.Name == got.Name && want.Every == got.Every && want.At == got.At && slices.Equal(want.Days, got.Days) && want.Prompt == got.Prompt
+}
+
+func verified(before, after []byte, change func([]Routine) []Routine) ([]byte, error) {
+	was, err := ParseRoutines(before)
+	if err != nil {
+		return nil, err
+	}
+	got, err := ParseRoutines(after)
+	if err != nil {
+		return nil, fmt.Errorf("直すと読めなくなります: %w", err)
+	}
+	if !slices.EqualFunc(change(was), got, sameRoutine) {
+		return nil, errors.New("書き直すと、頼まれていない所の中身まで変わります。手で直してください")
+	}
+	return after, nil
 }
 
 func setRoutine(item *yaml.Node, r Routine) error {
@@ -149,7 +210,7 @@ func fieldIndex(item *yaml.Node, key string) int {
 
 func dropField(item *yaml.Node, key string) {
 	if i := fieldIndex(item, key); i >= 0 {
-		item.Content = append(item.Content[:i], item.Content[i+2:]...)
+		item.Content = slices.Delete(item.Content, i, i+2)
 	}
 }
 
@@ -168,17 +229,6 @@ func setField(item *yaml.Node, key string, value any) error {
 	}
 	item.Content = append(item.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, &v)
 	return nil
-}
-
-func encodeRoutines(n *yaml.Node) ([]byte, error) {
-	out, err := encodeYAML(n)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := ParseRoutines(out); err != nil {
-		return nil, fmt.Errorf("直すと読めなくなります: %w", err)
-	}
-	return out, nil
 }
 
 func encodeYAML(n *yaml.Node) ([]byte, error) {

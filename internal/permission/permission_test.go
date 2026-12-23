@@ -19,7 +19,7 @@ import (
 
 func TestMain(m *testing.M) {
 	if socket := os.Getenv("PERMISSION_TEST_MCP_SOCKET"); socket != "" {
-		if err := ServeMCP(context.Background(), os.Stdin, os.Stdout, socket); err != nil {
+		if err := ServeMCP(context.Background(), os.Stdin, os.Stdout, socket, ""); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -74,7 +74,7 @@ func TestServeMCPAsksOwner(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"rm -rf x"}}}}`,
 	}, "\n") + "\n"
 	var out bytes.Buffer
-	if err := ServeMCP(context.Background(), strings.NewReader(in), &out, path); err != nil {
+	if err := ServeMCP(context.Background(), strings.NewReader(in), &out, path, "ルーティン「x」"); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -95,7 +95,7 @@ func TestServeMCPAsksOwner(t *testing.T) {
 	if got := call.Result.Content[0].Text; got != `{"behavior":"deny","message":"だめ"}` {
 		t.Errorf("text=%s", got)
 	}
-	if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
+	if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].From != "ルーティン「x」" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
 		t.Errorf("reqs=%+v", asker.reqs)
 	}
 }

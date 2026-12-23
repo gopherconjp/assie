@@ -158,6 +158,9 @@ func permissionMessage(req permission.Request) (*discordgo.MessageEmbed, []*disc
 		Description: "```json\n" + shown + "\n```",
 		Color:       statusColor[store.StatusRunning],
 	}
+	if req.From != "" {
+		embed.Fields = []*discordgo.MessageEmbedField{{Name: "どの作業から", Value: clip.Fit(req.From, 1024)}}
+	}
 	if shown != escaped {
 		embed.Description += "\n全文は添付の input.json"
 		return embed, []*discordgo.File{{Name: "input.json", ContentType: "application/json", Reader: strings.NewReader(input)}}

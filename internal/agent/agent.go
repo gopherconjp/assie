@@ -826,7 +826,7 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 		Env:             []string{TurnEnv + "=" + t.key},
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
-		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket())
+		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket(), t.name())
 		req.PermissionTool = permission.PromptTool
 	}
 	return a.llm.Run(ctx, req)

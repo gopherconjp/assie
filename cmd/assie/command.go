@@ -223,17 +223,18 @@ func askCommand() *cobra.Command {
 }
 
 func permissionMCPCommand() *cobra.Command {
-	var socket string
+	var socket, from string
 	cmd := &cobra.Command{
-		Use:     permission.MCPCommand + " --socket PATH",
+		Use:     permission.MCPCommand + " --socket PATH --from TEXT",
 		Short:   "道具の許可をオーナーに尋ねる MCP サーバー（daemon が起動した claude が使う）",
 		GroupID: internalGroup,
 		Args:    noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket)
+			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket, from)
 		},
 	}
 	cmd.Flags().StringVar(&socket, permission.SocketFlag, "", "常駐プロセスの権限の確認の socket の `PATH`")
+	cmd.Flags().StringVar(&from, permission.FromFlag, "", "許可を尋ねる DM に出す、どの作業からかの `TEXT`")
 	return cmd
 }
 

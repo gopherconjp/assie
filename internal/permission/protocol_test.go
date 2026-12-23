@@ -21,7 +21,7 @@ func (f askFunc) AskPermission(ctx context.Context, req Request) (Decision, erro
 func serve(t *testing.T, socket string, in ...string) []string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := ServeMCP(t.Context(), strings.NewReader(strings.Join(in, "\n")), &out, socket); err != nil {
+	if err := ServeMCP(t.Context(), strings.NewReader(strings.Join(in, "\n")), &out, socket, "DM の会話"); err != nil {
 		t.Fatal(err)
 	}
 	return strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -139,8 +139,8 @@ func TestQuestionEndsWhenCallerLeaves(t *testing.T) {
 }
 
 func TestMCPConfig(t *testing.T) {
-	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s"],"command":"/bin/assie"}}}`
-	if got := MCPConfig("/bin/assie", "/s"); got != want {
+	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s","--from","DM の会話"],"command":"/bin/assie"}}}`
+	if got := MCPConfig("/bin/assie", "/s", "DM の会話"); got != want {
 		t.Errorf("got %s", got)
 	}
 }

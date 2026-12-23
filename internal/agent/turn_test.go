@@ -202,3 +202,19 @@ func TestRoutineCannotRepeatAQuestionWithdrawnByTheOwnersTalk(t *testing.T) {
 		ask(t, a, q)
 	})
 }
+
+func TestPermissionPromptNamesTheWork(t *testing.T) {
+	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport, SessionID: "s"}, nil))
+	llm := a.llm.(*RunnerMock)
+	talk(t, a, Msg{ID: "1", Text: "x"})
+	talk(t, a, Msg{ChannelID: "c9", ID: "2", Text: "x"})
+	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
+	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"DM の会話", "チャンネルの会話", "ルーティン「monitor」", "承認した項目の実行"} {
+		if got := reqs(llm)[i].MCPConfig; !strings.Contains(got, `"--from","`+want) {
+			t.Errorf("want %q in %s", want, got)
+		}
+	}
+}

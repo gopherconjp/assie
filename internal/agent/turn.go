@@ -33,6 +33,19 @@ func (t *turn) now() (place, string) {
 	return t.place, t.routine
 }
 
+func (t *turn) name() string {
+	place, routine := t.now()
+	switch {
+	case routine != "":
+		return "ルーティン「" + routine + "」"
+	case place == inDM:
+		return "DM の会話"
+	case place == inChannel:
+		return "チャンネルの会話"
+	}
+	return "承認した項目の実行か、会話の引き継ぎ"
+}
+
 func (t *turn) withOwner() (routine string, ok bool) {
 	place, routine := t.now()
 	return routine, place == inDM || routine != ""

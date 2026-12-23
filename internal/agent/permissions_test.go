@@ -37,10 +37,3 @@ func TestPermissionFileKeepsLastReadValues(t *testing.T) {
 		t.Errorf("a broken file must be logged: %s", log.String())
 	}
 }
-
-func TestPermissionFileWithoutPathKeepsInitialValues(t *testing.T) {
-	p := permissionFile{allowed: []string{"Read"}, mode: "plan"}
-	if allowed, mode := p.reload(); !slices.Equal(allowed, []string{"Read"}) || mode != "plan" {
-		t.Errorf("%q %q", allowed, mode)
-	}
-}

@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.6.0](https://github.com/gopherconjp/assie/compare/v0.5.0...v0.6.0) - 2026-12-23
+
+- Chat のメソッドが受け取った ctx を使い、Bot から ctx のフィールドをなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/88
+- 発言の順序と、項目の種類・状態の表示名を store に寄せる by @rin2yh in https://github.com/gopherconjp/assie/pull/91
+- 知見メモと routines.yaml を、常駐プロセスに版を渡して書く by @rin2yh in https://github.com/gopherconjp/assie/pull/92
+- agent.go を、通知の消化・項目・ルーティンのファイルに分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/94
+- 返事の送り先を型で表し、チャンネル ID がなければ DM に送らず誤りにする by @rin2yh in https://github.com/gopherconjp/assie/pull/95
+- ルーティンから、共有のチェックアウトの commit とブランチの切り替えをできなくする by @rin2yh in https://github.com/gopherconjp/assie/pull/96
+
 ## [v0.5.0](https://github.com/gopherconjp/assie/compare/v0.4.0...v0.5.0) - 2026-12-23
 
 - 内省役の出力の種類に型と定数を付け、JSON Schema を Go の値から組み立てる by @rin2yh in https://github.com/gopherconjp/assie/pull/79

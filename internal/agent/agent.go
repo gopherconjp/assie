@@ -486,7 +486,7 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 	for _, o := range ops {
 		o.Title = store.Clip(o.Title, store.MaxTitle)
 		o.Detail = store.Clip(o.Detail, store.MaxDetail)
-		o.Action = store.Clip(o.Action, store.MaxAction)
+		o.Action = store.Clip(strings.TrimSpace(o.Action), store.MaxAction)
 		switch o.Op {
 		case "add":
 			a.addItem(o)

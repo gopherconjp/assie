@@ -81,6 +81,14 @@ func TestApplyAddsWithKnownKind(t *testing.T) {
 	}
 }
 
+func TestApplyDropsBlankAction(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	a.apply(t.Context(), []op{{Op: "add", Kind: "decide", Title: "t", Action: " \n"}})
+	if it := itemOf(st, 1); it.Action != "" {
+		t.Errorf("action=%q", it.Action)
+	}
+}
+
 func TestDecide(t *testing.T) {
 	cases := []struct {
 		name   string

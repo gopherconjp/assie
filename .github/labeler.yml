@@ -1,18 +1,19 @@
 skip-release-note:
-  - all:
-      - changed-files:
-          - all-globs-to-all-files:
-              - "**/*.md"
-              - "**/*_test.go"
-              - "**/testdata/**"
-              - "docs/**"
-              - "tools/**"
-              - ".github/**"
-              - ".githooks/**"
-              - ".custom-gcl.yml"
-              - ".go-arch-lint.yml"
-              - ".golangci.yml"
-              - ".gitignore"
-              - ".tagpr"
-              - "mise.toml"
-              - "LICENSE"
+  - changed-files:
+      - any-glob-to-all-files: "{\
+          **/*.md,\
+          **/*_test.go,\
+          **/testdata/**,\
+          docs/**,\
+          tools/**,\
+          .github/**,\
+          .githooks/**,\
+          .custom-gcl.yml,\
+          .go-arch-lint.yml,\
+          .golangci.yml,\
+          .gitignore,\
+          .gomuignore,\
+          .tagpr,\
+          mise.toml,\
+          LICENSE\
+          }"

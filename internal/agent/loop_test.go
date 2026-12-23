@@ -343,8 +343,8 @@ func TestLoneEventSurvivesLongOutage(t *testing.T) {
 		}
 		time.Sleep(a.cfg.Reflect.MaxWait + 2*time.Second)
 		synctest.Wait()
-		if len(inbox(st)) != 0 || len(sent(chat)) != 0 {
-			t.Errorf("inbox=%v sent=%q", inbox(st), sent(chat))
+		if got := sent(chat); len(inbox(st)) != 0 || len(got) != 2 || strings.Contains(got[0]+got[1], "飛ばしました") {
+			t.Errorf("inbox=%v sent=%q", inbox(st), got)
 		}
 	})
 }
@@ -386,6 +386,9 @@ func TestShutdownIsNotCounted(t *testing.T) {
 	}
 	if got := inbox(st); len(got) != 1 || got[0].Attempts != 0 {
 		t.Errorf("inbox=%+v", got)
+	}
+	if o := outageOf(st); o != nil {
+		t.Errorf("outage=%+v", o)
 	}
 }
 

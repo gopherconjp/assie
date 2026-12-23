@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,6 +88,7 @@ func Args(req Request) []string {
 type output struct {
 	Result           string          `json:"result"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
+	Errors           []string        `json:"errors"`
 	SessionID        string          `json:"session_id"`
 	IsError          bool            `json:"is_error"`
 	Subtype          string          `json:"subtype"`
@@ -127,7 +129,11 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	runErr := cmd.Run()
 	res, parseErr := Parse(stdout.Bytes())
 	if runErr != nil && parseErr != nil {
-		return Result{}, fmt.Errorf("claude: %w: %s", runErr, truncate(stderr.String(), 500))
+		exit := fmt.Errorf("claude: %w: %s", runErr, truncate(stderr.String(), 500))
+		if errors.Is(parseErr, errUnparsed) {
+			return Result{}, exit
+		}
+		return Result{}, fmt.Errorf("%w（%w）", parseErr, exit)
 	}
 	if parseErr != nil {
 		return Result{}, parseErr
@@ -135,17 +141,19 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
+var errUnparsed = errors.New("claude: parse output")
+
 func Parse(b []byte) (Result, error) {
 	var o output
 	if err := json.Unmarshal(bytes.TrimSpace(b), &o); err != nil {
-		return Result{}, fmt.Errorf("claude: parse output: %w", err)
+		return Result{}, fmt.Errorf("%w: %w", errUnparsed, err)
 	}
 	res := Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed()}
 	if len(o.StructuredOutput) > 0 && string(o.StructuredOutput) != "null" {
 		res.Structured = o.StructuredOutput
 	}
 	if o.IsError {
-		return res, errors.New("claude: " + o.Subtype + ": " + truncate(o.Result, 500))
+		return res, errors.New("claude: " + o.Subtype + ": " + truncate(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500))
 	}
 	return res, nil
 }

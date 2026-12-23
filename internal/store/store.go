@@ -112,9 +112,19 @@ func (q Question) finished() bool {
 	return (q.Delivered || q.Expired) && (q.Synced || q.MessageID == "")
 }
 
+type Outage struct {
+	Since     time.Time `json:"since"`
+	Last      time.Time `json:"last"`
+	Failures  int       `json:"failures"`
+	Reflector bool      `json:"reflector,omitempty"`
+	Notified  bool      `json:"notified,omitempty"`
+	Until     time.Time `json:"until,omitzero"`
+}
+
 type State struct {
 	Inbox       []Event              `json:"inbox"`
 	Skipped     []string             `json:"skipped,omitempty"`
+	Outage      *Outage              `json:"outage,omitempty"`
 	Items       []Item               `json:"items"`
 	NextItemID  int                  `json:"next_item_id"`
 	Questions   []Question           `json:"questions,omitempty"`

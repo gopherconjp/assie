@@ -250,7 +250,7 @@ func (b *Bot) mentioned(m *discordgo.Message) bool {
 }
 
 func (b *Bot) dmMsg(m *discordgo.Message) agent.Msg {
-	return agent.Msg{ID: m.ID, Text: strings.TrimSpace(m.Content), Files: fileNames(m), ReplyTo: b.replied(m)}
+	return agent.Msg{Dest: agent.OwnerDM, ID: m.ID, Text: strings.TrimSpace(m.Content), Files: fileNames(m), ReplyTo: b.replied(m)}
 }
 
 func (b *Bot) channelMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
@@ -260,7 +260,7 @@ func (b *Bot) channelMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
 			text = strings.ReplaceAll(text, form, "")
 		}
 	}
-	msg := agent.Msg{ChannelID: m.ChannelID, ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
+	msg := agent.Msg{Dest: agent.ChannelDest(m.ChannelID), ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
 		b.log.Warn("channel", "err", err)

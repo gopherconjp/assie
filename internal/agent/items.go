@@ -295,7 +295,7 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 	if status == store.StatusFailed {
 		prefix = ""
 	}
-	if err := a.chat.Send(ctx, "", it.MessageID, prefix+text); err != nil {
+	if err := a.chat.Send(ctx, OwnerDM, it.MessageID, prefix+text); err != nil {
 		a.log.Error("send result", "id", it.ID, "err", err)
 	}
 }

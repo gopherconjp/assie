@@ -82,7 +82,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	if o.Notified || o.Failures < outageMinFailures || now.Sub(o.Since) < outageNotifyAfter {
 		return
 	}
-	if err := a.chat.Send(context.WithoutCancel(ctx), "", "", outageNotice(o.Since, cause)); err != nil {
+	if err := a.chat.Send(context.WithoutCancel(ctx), OwnerDM, "", outageNotice(o.Since, cause)); err != nil {
 		a.log.Error("send outage notice", "err", err)
 		return
 	}
@@ -142,7 +142,7 @@ func (a *Agent) notifyRecovery(ctx context.Context) {
 		return
 	}
 	text := fmt.Sprintf("通知の消化が直り、%s に再開しました（%s から止まっていました）。", localTime(o.Until), localTime(o.Since))
-	if err := a.chat.Send(ctx, "", "", text); err != nil {
+	if err := a.chat.Send(ctx, OwnerDM, "", text); err != nil {
 		a.log.Error("send recovery notice", "err", err)
 		return
 	}

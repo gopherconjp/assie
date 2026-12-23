@@ -93,7 +93,7 @@ func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
 		fmt.Fprintf(&b, "\n- %s", reason)
 	}
 	if b.Len() > 0 {
-		if err := a.chat.Send(ctx, "", "", skippedNotice+b.String()); err != nil {
+		if err := a.chat.Send(ctx, OwnerDM, "", skippedNotice+b.String()); err != nil {
 			a.log.Error("send skipped routines", "err", err)
 			return
 		}
@@ -162,7 +162,7 @@ func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
 	if text == "" || text == noReport {
 		return
 	}
-	if err := a.chat.Send(ctx, "", "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
+	if err := a.chat.Send(ctx, OwnerDM, "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
 		a.log.Error("routine send", "name", r.Name, "err", err)
 	}
 }

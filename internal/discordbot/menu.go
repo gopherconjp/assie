@@ -94,7 +94,7 @@ func (b *Bot) pressMenu(ctx context.Context, i *discordgo.InteractionCreate, c m
 	default:
 		b.deferUpdate(i)
 	}
-	b.converse(ctx, agent.Msg{ID: i.Message.ID, Text: c.command})
+	b.converse(ctx, agent.Msg{Dest: agent.OwnerDM, ID: i.Message.ID, Text: c.command})
 }
 
 const maxSelectText = 100

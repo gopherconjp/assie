@@ -12,7 +12,7 @@ import (
 
 // ChatMock is a mock of agent.Chat.
 type ChatMock struct {
-	AckFunc             func(ctx context.Context, channelID string, messageID string) error
+	AckFunc             func(ctx context.Context, to Dest, messageID string) error
 	BeforeFunc          func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
 	DeleteMessageFunc   func(ctx context.Context, messageID string) error
 	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
@@ -20,8 +20,8 @@ type ChatMock struct {
 	PostPickerFunc      func(ctx context.Context, p Picker) error
 	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
 	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
-	SendFunc            func(ctx context.Context, channelID string, replyTo string, text string) error
-	TypingFunc          func(ctx context.Context, channelID string) error
+	SendFunc            func(ctx context.Context, to Dest, replyTo string, text string) error
+	TypingFunc          func(ctx context.Context, to Dest) error
 	UpdateItemFunc      func(ctx context.Context, it store.Item) error
 	UpdatePickerFunc    func(ctx context.Context, messageID string, p Picker) error
 	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
@@ -45,19 +45,19 @@ type ChatMock struct {
 // ChatMockAckCall is one call of Chat.Ack.
 type ChatMockAckCall = struct {
 	Ctx       context.Context
-	ChannelID string
+	To        Dest
 	MessageID string
 }
 
-func (mock *ChatMock) Ack(ctx context.Context, channelID string, messageID string) error {
+func (mock *ChatMock) Ack(ctx context.Context, to Dest, messageID string) error {
 	if mock.AckFunc == nil {
 		panic("mimic: ChatMock.Ack called, but AckFunc is nil")
 	}
-	callInfo := ChatMockAckCall{Ctx: ctx, ChannelID: channelID, MessageID: messageID}
+	callInfo := ChatMockAckCall{Ctx: ctx, To: to, MessageID: messageID}
 	mock.mu.Lock()
 	mock.callsAck = append(mock.callsAck, callInfo)
 	mock.mu.Unlock()
-	return mock.AckFunc(ctx, channelID, messageID)
+	return mock.AckFunc(ctx, to, messageID)
 }
 
 // AckCalls returns the calls made to Ack so far.
@@ -255,21 +255,21 @@ func (mock *ChatMock) PostQuestionCalls() []ChatMockPostQuestionCall {
 
 // ChatMockSendCall is one call of Chat.Send.
 type ChatMockSendCall = struct {
-	Ctx       context.Context
-	ChannelID string
-	ReplyTo   string
-	Text      string
+	Ctx     context.Context
+	To      Dest
+	ReplyTo string
+	Text    string
 }
 
-func (mock *ChatMock) Send(ctx context.Context, channelID string, replyTo string, text string) error {
+func (mock *ChatMock) Send(ctx context.Context, to Dest, replyTo string, text string) error {
 	if mock.SendFunc == nil {
 		panic("mimic: ChatMock.Send called, but SendFunc is nil")
 	}
-	callInfo := ChatMockSendCall{Ctx: ctx, ChannelID: channelID, ReplyTo: replyTo, Text: text}
+	callInfo := ChatMockSendCall{Ctx: ctx, To: to, ReplyTo: replyTo, Text: text}
 	mock.mu.Lock()
 	mock.callsSend = append(mock.callsSend, callInfo)
 	mock.mu.Unlock()
-	return mock.SendFunc(ctx, channelID, replyTo, text)
+	return mock.SendFunc(ctx, to, replyTo, text)
 }
 
 // SendCalls returns the calls made to Send so far.
@@ -283,19 +283,19 @@ func (mock *ChatMock) SendCalls() []ChatMockSendCall {
 
 // ChatMockTypingCall is one call of Chat.Typing.
 type ChatMockTypingCall = struct {
-	Ctx       context.Context
-	ChannelID string
+	Ctx context.Context
+	To  Dest
 }
 
-func (mock *ChatMock) Typing(ctx context.Context, channelID string) error {
+func (mock *ChatMock) Typing(ctx context.Context, to Dest) error {
 	if mock.TypingFunc == nil {
 		panic("mimic: ChatMock.Typing called, but TypingFunc is nil")
 	}
-	callInfo := ChatMockTypingCall{Ctx: ctx, ChannelID: channelID}
+	callInfo := ChatMockTypingCall{Ctx: ctx, To: to}
 	mock.mu.Lock()
 	mock.callsTyping = append(mock.callsTyping, callInfo)
 	mock.mu.Unlock()
-	return mock.TypingFunc(ctx, channelID)
+	return mock.TypingFunc(ctx, to)
 }
 
 // TypingCalls returns the calls made to Typing so far.

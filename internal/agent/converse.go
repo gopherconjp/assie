@@ -13,12 +13,12 @@ import (
 )
 
 type Msg struct {
-	ChannelID string
-	ID        string
-	Text      string
-	Files     []string
-	ReplyTo   *store.Event
-	Recent    []store.Event
+	Dest    Dest
+	ID      string
+	Text    string
+	Files   []string
+	ReplyTo *store.Event
+	Recent  []store.Event
 
 	answered store.Question
 }
@@ -39,23 +39,26 @@ const onlyInDM = "`!model` と `!mode` は、オーナーとの DM で送って�
 
 func (m Msg) command() string {
 	text := strings.ToLower(strings.TrimSpace(m.Text))
-	if m.ChannelID == "" && m.ReplyTo == nil && len(m.Files) == 0 && slices.Contains([]string{"メニュー", "menu", "ヘルプ", "help"}, text) {
+	if m.Dest == OwnerDM && m.ReplyTo == nil && len(m.Files) == 0 && slices.Contains([]string{"メニュー", "menu", "ヘルプ", "help"}, text) {
 		return CommandMenu
 	}
 	return text
 }
 
 func (a *Agent) Converse(ctx context.Context, m Msg) error {
+	if m.Dest == (Dest{}) {
+		return fmt.Errorf("message %s: %w", m.ID, ErrNoDest)
+	}
 	untilStop, ctx := ctx, context.WithoutCancel(ctx)
 	switch command := m.command(); command {
 	case CommandHelp, CommandMenu:
-		if m.ChannelID == "" {
+		if m.Dest == OwnerDM {
 			return a.chat.PostMenu(ctx, help)
 		}
-		return a.chat.Send(ctx, m.ChannelID, m.ID, help)
+		return a.chat.Send(ctx, m.Dest, m.ID, help)
 	case CommandModel, CommandMode:
-		if m.ChannelID != "" {
-			return a.chat.Send(ctx, m.ChannelID, m.ID, onlyInDM)
+		if m.Dest != OwnerDM {
+			return a.chat.Send(ctx, m.Dest, m.ID, onlyInDM)
 		}
 		k := settingModel
 		if command == CommandMode {
@@ -76,21 +79,22 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		return nil
 	case CommandReflect:
 		a.RequestReflect()
-		return a.chat.Ack(ctx, m.ChannelID, m.ID)
+		return a.chat.Ack(ctx, m.Dest, m.ID)
 	case CommandReset:
+		key := m.Dest.stateKey()
 		a.submitOrLog(untilStop, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) bool {
-				_, session := s.Sessions[m.ChannelID]
-				_, handoff := s.Handoffs[m.ChannelID]
-				delete(s.Sessions, m.ChannelID)
-				delete(s.Handoffs, m.ChannelID)
+				_, session := s.Sessions[key]
+				_, handoff := s.Handoffs[key]
+				delete(s.Sessions, key)
+				delete(s.Handoffs, key)
 				return session || handoff
 			})
-			a.send(ctx, m.ChannelID, m.ID, "会話を新しく始めます。")
+			a.send(ctx, m.Dest, m.ID, "会話を新しく始めます。")
 		})
 		return nil
 	}
-	if err := a.chat.Ack(ctx, m.ChannelID, m.ID); err != nil {
+	if err := a.chat.Ack(ctx, m.Dest, m.ID); err != nil {
 		a.log.Warn("ack", "err", err)
 	}
 	if q, ok := a.answerByReply(m); ok {
@@ -104,27 +108,27 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 
 func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
 	a.convMu.Lock()
-	queued := len(a.conv[m.ChannelID]) > 0
-	a.conv[m.ChannelID] = append(a.conv[m.ChannelID], m)
+	queued := len(a.conv[m.Dest]) > 0
+	a.conv[m.Dest] = append(a.conv[m.Dest], m)
 	a.convMu.Unlock()
 	if !queued {
-		a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, m.ChannelID) })
+		a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, m.Dest) })
 	}
 }
 
 const dmFailed = "処理は済みましたが、結果を DM に送れませんでした。"
 
 func (a *Agent) answerInDM(ctx context.Context, m Msg, text string) error {
-	if m.ChannelID == "" {
-		return a.chat.Send(ctx, "", m.ID, text)
+	if m.Dest == OwnerDM {
+		return a.chat.Send(ctx, OwnerDM, m.ID, text)
 	}
-	if err := a.chat.Send(ctx, "", "", text); err != nil {
-		return errors.Join(err, a.chat.Send(ctx, m.ChannelID, m.ID, dmFailed))
+	if err := a.chat.Send(ctx, OwnerDM, "", text); err != nil {
+		return errors.Join(err, a.chat.Send(ctx, m.Dest, m.ID, dmFailed))
 	}
-	return a.chat.Ack(ctx, m.ChannelID, m.ID)
+	return a.chat.Ack(ctx, m.Dest, m.ID)
 }
 
-func (a *Agent) converse(ctx context.Context, where string) {
+func (a *Agent) converse(ctx context.Context, where Dest) {
 	a.convMu.Lock()
 	msgs := a.conv[where]
 	delete(a.conv, where)
@@ -134,18 +138,15 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	}
 	a.markDelivered(msgs)
 	last := msgs[len(msgs)-1]
+	key := where.stateKey()
 	var session, handoff string
-	a.st.View(func(s store.State) { session, handoff = s.Sessions[where], s.Handoffs[where] })
+	a.st.View(func(s store.State) { session, handoff = s.Sessions[key], s.Handoffs[key] })
 	if session != "" {
 		handoff = ""
 	}
 	stop := a.typing(ctx, where)
-	at := inDM
-	if where != "" {
-		at = inChannel
-	}
-	t := a.turns.begin(at, "")
-	res, err := a.runTurn(ctx, t, conversePrompt(where != "", handoff, msgs), session)
+	t := a.turns.begin(where.place, "")
+	res, err := a.runTurn(ctx, t, conversePrompt(where != OwnerDM, handoff, msgs), session)
 	closed := a.turns.end(t)
 	stop()
 	a.SyncQuestions(ctx)
@@ -155,18 +156,18 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	if err != nil {
 		a.log.Error("converse", "err", err)
 		detail := ": " + err.Error()
-		if where != "" {
+		if where != OwnerDM {
 			detail = "。詳しくは Bot のログにあります。"
 		}
 		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）"+detail+answerNotice(msgs)+closedNotice(closed))
 		return
 	}
 	a.updateSession(func(s *store.State) bool {
-		if s.Sessions[where] == res.SessionID && s.Handoffs[where] == "" {
+		if s.Sessions[key] == res.SessionID && s.Handoffs[key] == "" {
 			return false
 		}
-		s.Sessions[where] = res.SessionID
-		delete(s.Handoffs, where)
+		s.Sessions[key] = res.SessionID
+		delete(s.Handoffs, key)
 		return true
 	})
 	reply := strings.TrimSpace(res.Text)
@@ -181,14 +182,14 @@ func (a *Agent) converse(ctx context.Context, where string) {
 
 const typingEvery = 8 * time.Second
 
-func (a *Agent) typing(ctx context.Context, channelID string) func() {
+func (a *Agent) typing(ctx context.Context, where Dest) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		tick := time.NewTicker(typingEvery)
 		defer tick.Stop()
 		for {
-			if err := a.chat.Typing(ctx, channelID); err != nil && ctx.Err() == nil {
+			if err := a.chat.Typing(ctx, where); err != nil && ctx.Err() == nil {
 				a.log.Debug("typing", "err", err)
 			}
 			select {
@@ -210,24 +211,25 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 - まだ答えていない依頼・確認待ちのこと
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
-func (a *Agent) rotate(ctx context.Context, where, session string) {
+func (a *Agent) rotate(ctx context.Context, where Dest, session string) {
+	key := where.stateKey()
 	t := &turn{}
-	if where != "" {
+	if where != OwnerDM {
 		t = a.turns.begin(inChannel, "")
 		defer a.turns.end(t)
 	}
 	res, err := a.runTurn(ctx, t, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
 	if err != nil || text == "" {
-		a.log.Warn("handoff", "where", where, "err", err)
+		a.log.Warn("handoff", "where", key, "err", err)
 		return
 	}
 	a.updateSession(func(s *store.State) bool {
-		delete(s.Sessions, where)
-		s.Handoffs[where] = text
+		delete(s.Sessions, key)
+		s.Handoffs[key] = text
 		return true
 	})
-	a.log.Info("rotated conversation", "where", where, "context_used", fmt.Sprintf("%.2f", res.ContextUsed))
+	a.log.Info("rotated conversation", "where", key, "context_used", fmt.Sprintf("%.2f", res.ContextUsed))
 }
 
 func (m Msg) request() string {
@@ -287,8 +289,8 @@ func (a *Agent) updateSession(fn func(*store.State) bool) {
 	}
 }
 
-func (a *Agent) send(ctx context.Context, channelID, replyTo, text string) {
-	if err := a.chat.Send(ctx, channelID, replyTo, text); err != nil {
+func (a *Agent) send(ctx context.Context, to Dest, replyTo, text string) {
+	if err := a.chat.Send(ctx, to, replyTo, text); err != nil {
 		a.log.Error("send", "err", err)
 	}
 }

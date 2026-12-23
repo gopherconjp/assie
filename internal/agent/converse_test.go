@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +24,7 @@ func session(st *store.Store, where string) (id, handoff string) {
 
 func TestCommandsAnswerWithoutModel(t *testing.T) {
 	a, _, chat := newAgent(t, &RunnerMock{})
-	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: " !help\n"})
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: " !help\n"})
 	if got := sent(chat); !slices.Equal(got, []string{help}) {
 		t.Errorf("sent=%q", got)
 	}
@@ -32,15 +35,15 @@ func TestCommandsAnswerWithoutModel(t *testing.T) {
 		t.Errorf("acks=%d", n)
 	}
 	enqueue(t, a, event("1", "x"))
-	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: "!reflect"})
-	if acks := chat.AckCalls(); len(acks) != 1 || acks[0].ChannelID != "c9" || acks[0].MessageID != "m" || !a.shouldReflect() {
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!reflect"})
+	if acks := chat.AckCalls(); len(acks) != 1 || acks[0].To != ChannelDest("c9") || acks[0].MessageID != "m" || !a.shouldReflect() {
 		t.Errorf("acks=%+v", acks)
 	}
 }
 
 func TestChannelBoardAnswersInDM(t *testing.T) {
 	a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
-	if err := a.showBoard(t.Context(), Msg{ChannelID: "c9", ID: "m", Text: "!board"}); err != nil {
+	if err := a.showBoard(t.Context(), Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!board"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := sent(chat); !slices.Equal(got, []string{"1 件を、ボタン付きで出し直しました。\n"}) {
@@ -49,7 +52,7 @@ func TestChannelBoardAnswersInDM(t *testing.T) {
 	if got := sentTo(chat); !slices.Equal(got, []string{"/"}) {
 		t.Errorf("sentTo=%q", got)
 	}
-	if acks := chat.AckCalls(); len(acks) != 1 || acks[0].ChannelID != "c9" || acks[0].MessageID != "m" {
+	if acks := chat.AckCalls(); len(acks) != 1 || acks[0].To != ChannelDest("c9") || acks[0].MessageID != "m" {
 		t.Errorf("acks=%+v", acks)
 	}
 }
@@ -57,13 +60,13 @@ func TestChannelBoardAnswersInDM(t *testing.T) {
 func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
 	a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
 	failed := errors.New("DM closed")
-	chat.SendFunc = func(_ context.Context, channelID, _, _ string) error {
-		if channelID == "" {
+	chat.SendFunc = func(_ context.Context, to Dest, _, _ string) error {
+		if to == OwnerDM {
 			return failed
 		}
 		return nil
 	}
-	if err := a.showBoard(t.Context(), Msg{ChannelID: "c9", ID: "m", Text: "!board"}); !errors.Is(err, failed) {
+	if err := a.showBoard(t.Context(), Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!board"}); !errors.Is(err, failed) {
 		t.Errorf("err=%v", err)
 	}
 	if got := sentTo(chat); !slices.Equal(got, []string{"/", "c9/m"}) {
@@ -77,12 +80,68 @@ func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
 	}
 }
 
+func TestMissingDestIsRefused(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
+	for _, text := range []string{"!help", "!model", "!board", "!reflect", "!reset", "調べて"} {
+		if err := a.Converse(t.Context(), Msg{Dest: ChannelDest(""), ID: "m", Text: text}); !errors.Is(err, ErrNoDest) || !strings.Contains(err.Error(), "message m") {
+			t.Errorf("%s: err=%v", text, err)
+		}
+	}
+	runJobs(a)
+	if id, _ := session(st, ""); id != "dm" {
+		t.Errorf("dm session=%q", id)
+	}
+	if len(sent(chat)) != 0 || len(chat.PostMenuCalls()) != 0 || len(chat.AckCalls()) != 0 {
+		t.Errorf("sentTo=%q menus=%d acks=%+v", sentTo(chat), len(chat.PostMenuCalls()), chat.AckCalls())
+	}
+}
+
+func TestReplyThatCannotBeSentIsLogged(t *testing.T) {
+	a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+	var log bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&log, nil))
+	chat.SendFunc = func(context.Context, Dest, string, string) error { return errors.New("refused") }
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "調べて"})
+	if got := log.String(); !strings.Contains(got, "level=ERROR msg=send") || !strings.Contains(got, "refused") {
+		t.Errorf("log=%s", got)
+	}
+}
+
+func TestSavedConversationsContinue(t *testing.T) {
+	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		return claude.Result{Text: "ok", SessionID: req.Resume + "+"}, nil
+	}}
+	a, _, chat := newAgent(t, llm)
+	path := filepath.Join(a.cfg.StateDir, store.FileName)
+	writeFile(t, path, `{"sessions":{"":"dm","c9":"ch"},"handoffs":{"c8":"チャンネルの引き継ぎ"}}`)
+	a, _ = restart(t, a, chat)
+	for _, to := range []Dest{OwnerDM, ChannelDest("c9"), ChannelDest("c8")} {
+		talk(t, a, Msg{Dest: to, ID: "m", Text: "続けて"})
+	}
+	if got := pluck(reqs(llm), func(r claude.Request) string { return r.Resume }); !slices.Equal(got, []string{"dm", "ch", ""}) {
+		t.Errorf("resumed=%q", got)
+	}
+	if p := reqs(llm)[2].Prompt; !strings.Contains(p, "チャンネルの引き継ぎ") {
+		t.Errorf("prompt=%q", p)
+	}
+	if s := savedState(t, a); !maps.Equal(s.Sessions, map[string]string{"": "dm+", "c9": "ch+", "c8": "+"}) || len(s.Handoffs) != 0 {
+		t.Errorf("sessions=%q handoffs=%q", s.Sessions, s.Handoffs)
+	}
+	writeFile(t, path, `{"sessions":{},"handoffs":{"":"DM の引き継ぎ"}}`)
+	a, _ = restart(t, a, chat)
+	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "続けて"})
+	if p := reqs(llm)[3].Prompt; !strings.Contains(p, "DM の引き継ぎ") {
+		t.Errorf("prompt=%q", p)
+	}
+}
+
 func TestResetForgetsOnlyThatConversation(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) {
 		s.Sessions["c9"], s.Handoffs["c9"], s.Sessions[""] = "s1", "h", "dm"
 	})
-	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: "!reset"})
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!reset"})
 	if id, handoff := session(st, "c9"); id != "" || handoff != "" {
 		t.Errorf("session=%q handoff=%q", id, handoff)
 	}
@@ -97,7 +156,7 @@ func TestResetForgetsOnlyThatConversation(t *testing.T) {
 func TestStateIsWrittenOnlyWhenChanged(t *testing.T) {
 	makeAllDue := func(_ *testing.T, a *Agent) { a.makeAllDue() }
 	say := func(text string) func(*testing.T, *Agent) {
-		return func(t *testing.T, a *Agent) { talk(t, a, Msg{ID: "m", Text: text}) }
+		return func(t *testing.T, a *Agent) { talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: text}) }
 	}
 	cases := []struct {
 		name  string
@@ -133,8 +192,8 @@ func TestFailedAnswerKeepsSession(t *testing.T) {
 	llm := replies(claude.Result{SessionID: "new", ContextUsed: 1}, errors.New("timeout"))
 	a, st, chat := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
-	chat.AckFunc = func(context.Context, string, string) error { return errors.New("no permission") }
-	talk(t, a, Msg{ID: "m", Text: "調べて"})
+	chat.AckFunc = func(context.Context, Dest, string) error { return errors.New("no permission") }
+	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "調べて"})
 	if id, _ := session(st, ""); id != "old" {
 		t.Errorf("session=%q", id)
 	}
@@ -149,7 +208,7 @@ func TestFailedAnswerKeepsSession(t *testing.T) {
 func TestEmptyAnswerIsReported(t *testing.T) {
 	llm := replies(claude.Result{Text: " \n"}, nil)
 	a, _, chat := newAgent(t, llm)
-	talk(t, a, Msg{ID: "m", Text: "調べて"})
+	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "調べて"})
 	if got := sent(chat); !slices.Equal(got, []string{"（返事が空でした）"}) {
 		t.Errorf("sent=%q", got)
 	}
@@ -178,7 +237,7 @@ func TestRotation(t *testing.T) {
 			return claude.Result{Text: "ok", SessionID: "s1", ContextUsed: c.used}, nil
 		}}
 		a, st, _ := newAgent(t, llm)
-		talk(t, a, Msg{ID: "m", Text: "調べて"})
+		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "調べて"})
 		if id, handoff := session(st, ""); id != c.wantSession || handoff != c.wantHandoff {
 			t.Errorf("%s: session=%q handoff=%q", c.name, id, handoff)
 		}
@@ -192,7 +251,7 @@ func TestLiveSessionIgnoresOldHandoff(t *testing.T) {
 	llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
 	a, st, _ := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions[""], s.Handoffs[""] = "s", "古い引き継ぎ" })
-	talk(t, a, Msg{ID: "m", Text: "調べて"})
+	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "調べて"})
 	if got := reqs(llm)[0]; got.Resume != "s" || got.Prompt != "調べて" {
 		t.Errorf("req=%+v", got)
 	}

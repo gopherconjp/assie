@@ -26,9 +26,9 @@ type Chat interface {
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
-	Send(ctx context.Context, channelID, replyTo, text string) error
-	Ack(ctx context.Context, channelID, messageID string) error
-	Typing(ctx context.Context, channelID string) error
+	Send(ctx context.Context, to Dest, replyTo, text string) error
+	Ack(ctx context.Context, to Dest, messageID string) error
+	Typing(ctx context.Context, to Dest) error
 	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 
@@ -45,7 +45,7 @@ type Agent struct {
 	principlesPath string
 	jobs           chan func(context.Context)
 	convMu         sync.Mutex
-	conv           map[string][]Msg
+	conv           map[Dest][]Msg
 	self           string
 	startedAt      time.Time
 	turns          turns
@@ -70,7 +70,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
-		conv:           map[string][]Msg{},
+		conv:           map[Dest][]Msg{},
 		self:           self,
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},

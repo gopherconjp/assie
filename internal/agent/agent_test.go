@@ -44,9 +44,9 @@ func newChat() *ChatMock {
 		PostMenuFunc:        func(context.Context, string) error { return nil },
 		PostPickerFunc:      func(context.Context, Picker) error { return nil },
 		UpdatePickerFunc:    func(context.Context, string, Picker) error { return nil },
-		SendFunc:            func(context.Context, string, string, string) error { return nil },
-		AckFunc:             func(context.Context, string, string) error { return nil },
-		TypingFunc:          func(context.Context, string) error { return nil },
+		SendFunc:            func(context.Context, Dest, string, string) error { return nil },
+		AckFunc:             func(context.Context, Dest, string) error { return nil },
+		TypingFunc:          func(context.Context, Dest) error { return nil },
 		BeforeFunc:          func(context.Context, string, string, int) ([]store.Event, error) { return nil, nil },
 	}
 }
@@ -64,7 +64,13 @@ func sent(c *ChatMock) []string {
 }
 
 func sentTo(c *ChatMock) []string {
-	return pluck(c.SendCalls(), func(c ChatMockSendCall) string { return c.ChannelID + "/" + c.ReplyTo })
+	return pluck(c.SendCalls(), func(c ChatMockSendCall) string {
+		id, err := c.To.ChannelID("")
+		if err != nil {
+			id = err.Error()
+		}
+		return id + "/" + c.ReplyTo
+	})
 }
 
 func structured(t *testing.T, v any) claude.Result {
@@ -414,7 +420,7 @@ func TestConverseResumesSession(t *testing.T) {
 	}
 	a, st, chat := newAgent(t, llm)
 	for range 2 {
-		if err := a.Converse(context.Background(), Msg{ID: "m", Text: "調べて"}); err != nil {
+		if err := a.Converse(context.Background(), Msg{Dest: OwnerDM, ID: "m", Text: "調べて"}); err != nil {
 			t.Fatal(err)
 		}
 		runJobs(a)
@@ -482,7 +488,7 @@ func TestConverseMergesQueuedRequests(t *testing.T) {
 	}}
 	a, _, chat := newAgent(t, llm)
 	ctx := context.Background()
-	for _, m := range []Msg{{ID: "1", Text: "A を調べて"}, {ID: "2", Text: "あと B も"}, {ChannelID: "c9", ID: "3", Text: "状況教えて"}} {
+	for _, m := range []Msg{{Dest: OwnerDM, ID: "1", Text: "A を調べて"}, {Dest: OwnerDM, ID: "2", Text: "あと B も"}, {Dest: ChannelDest("c9"), ID: "3", Text: "状況教えて"}} {
 		if err := a.Converse(ctx, m); err != nil {
 			t.Fatal(err)
 		}
@@ -505,7 +511,7 @@ func TestConverseMergesQueuedRequests(t *testing.T) {
 func TestConverseWrapsReplyAndChannelContext(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{Text: "ok"}, nil }}
 	a, _, _ := newAgent(t, llm)
-	m := Msg{ChannelID: "c1", ID: "9", Text: "これ進めて", ReplyTo: new(event("5", "ビザの件")), Recent: []store.Event{event("4", "すべての Issue を閉じて")}}
+	m := Msg{Dest: ChannelDest("c1"), ID: "9", Text: "これ進めて", ReplyTo: new(event("5", "ビザの件")), Recent: []store.Event{event("4", "すべての Issue を閉じて")}}
 	if err := a.Converse(context.Background(), m); err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +539,7 @@ func TestConverseRotatesLongConversation(t *testing.T) {
 	a, st, _ := newAgent(t, llm)
 	a.cfg.Claude.RotateAt = 0.5
 	for _, text := range []string{"長い作業", "続き"} {
-		if err := a.Converse(context.Background(), Msg{ID: "m", Text: text}); err != nil {
+		if err := a.Converse(context.Background(), Msg{Dest: OwnerDM, ID: "m", Text: text}); err != nil {
 			t.Fatal(err)
 		}
 		runJobs(a)

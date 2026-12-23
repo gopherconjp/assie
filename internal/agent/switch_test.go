@@ -33,7 +33,7 @@ func withModels() *RunnerMock {
 
 func shown(t *testing.T, a *Agent, chat *ChatMock, command string) Picker {
 	t.Helper()
-	talk(t, a, Msg{ID: "m", Text: command})
+	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: command})
 	synctest.Wait()
 	calls := chat.PostPickerCalls()
 	if len(calls) == 0 {
@@ -305,7 +305,7 @@ func TestAgentCannotSwitch(t *testing.T) {
 			}
 			return claude.Result{Text: "!mode"}, nil
 		}
-		talk(t, a, Msg{ID: "m", Text: "聞いて"})
+		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "聞いて"})
 		q := chat.PostQuestionCalls()[0].Q
 		if err := a.Answer(t.Context(), q.ID, "question", 0); err != nil {
 			t.Fatal(err)
@@ -316,7 +316,7 @@ func TestAgentCannotSwitch(t *testing.T) {
 				t.Errorf("query %q must be unknown", name)
 			}
 		}
-		for _, m := range []Msg{{ID: "m", Text: "!mode にして"}, {ID: "m", Text: "!mode auto"}} {
+		for _, m := range []Msg{{Dest: OwnerDM, ID: "m", Text: "!mode にして"}, {Dest: OwnerDM, ID: "m", Text: "!mode auto"}} {
 			talk(t, a, m)
 		}
 		synctest.Wait()
@@ -336,7 +336,7 @@ func TestChannelCannotOpenPickersOrTheMenu(t *testing.T) {
 		llm := withModels()
 		a, _, chat := newAgent(t, llm)
 		for _, text := range []string{"!model", "!mode", "!menu", "!help", "メニュー"} {
-			talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: text})
+			talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: text})
 		}
 		synctest.Wait()
 		if len(chat.PostPickerCalls()) != 0 || len(chat.PostMenuCalls()) != 0 {
@@ -350,11 +350,11 @@ func TestChannelCannotOpenPickersOrTheMenu(t *testing.T) {
 
 func TestMenuWordsAloneOpenTheMenu(t *testing.T) {
 	menu := []string{"メニュー", "menu", " Menu\n", "ヘルプ", "HELP", "!help", "!Menu", "　ヘルプ　"}
-	requests := []Msg{{Text: "メニューを直して"}, {Text: "help me"}, {Text: "メニュー", Files: []string{"a.png"}}, {Text: "help", ReplyTo: &store.Event{ID: "1"}}}
+	requests := []Msg{{Dest: OwnerDM, Text: "メニューを直して"}, {Dest: OwnerDM, Text: "help me"}, {Dest: OwnerDM, Text: "メニュー", Files: []string{"a.png"}}, {Dest: OwnerDM, Text: "help", ReplyTo: &store.Event{ID: "1"}}}
 	llm := withModels()
 	a, _, chat := newAgent(t, llm)
 	for _, text := range menu {
-		talk(t, a, Msg{ID: "m", Text: text})
+		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: text})
 	}
 	if calls := chat.PostMenuCalls(); len(calls) != len(menu) || calls[0].Text != help || len(llm.RunCalls()) != 0 {
 		t.Errorf("menus=%d runs=%d", len(calls), len(llm.RunCalls()))

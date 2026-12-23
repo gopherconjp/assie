@@ -292,7 +292,7 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, refl
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
-		serr := a.chat.Send(context.WithoutCancel(ctx), "", "", msg)
+		serr := a.chat.Send(context.WithoutCancel(ctx), OwnerDM, "", msg)
 		if serr == nil {
 			a.log.Warn("skipped event", "link", ev.Link)
 			return errors.Join(err, a.resolve(batch, func(s *store.State) {

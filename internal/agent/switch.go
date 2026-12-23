@@ -190,7 +190,7 @@ func (a *Agent) Pick(ctx context.Context, messageID, key string, n int) error {
 		p.Result = a.pick(untilStop, p, c)
 		if err := a.chat.UpdatePicker(ctx, messageID, p); err != nil {
 			a.log.Error("update picker", "err", err)
-			a.send(ctx, "", "", p.Result)
+			a.send(ctx, OwnerDM, "", p.Result)
 		}
 	}()
 	return nil

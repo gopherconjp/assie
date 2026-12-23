@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		if link == "" {
 			return a.answerInDM(ctx, m, "止まっている発言はありません。")
 		}
+		a.log.Info("skip", "link", link)
 		a.RequestReflect()
 		return a.answerInDM(ctx, m, "飛ばしました: "+link)
 	case "!reflect":
@@ -62,12 +64,14 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	return nil
 }
 
+const dmFailed = "処理は済みましたが、結果を DM に送れませんでした。"
+
 func (a *Agent) answerInDM(ctx context.Context, m Msg, text string) error {
 	if m.ChannelID == "" {
 		return a.chat.Send(ctx, "", m.ID, text)
 	}
 	if err := a.chat.Send(ctx, "", "", text); err != nil {
-		return err
+		return errors.Join(err, a.chat.Send(ctx, m.ChannelID, m.ID, dmFailed))
 	}
 	return a.chat.Ack(ctx, m.ChannelID, m.ID)
 }

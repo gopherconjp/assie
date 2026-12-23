@@ -67,18 +67,31 @@ func TestChannelCommandsAnswerInDM(t *testing.T) {
 	}
 }
 
-func TestChannelCommandIsNotAckedWhenDMFails(t *testing.T) {
-	a, _, chat := newAgent(t, &RunnerMock{})
-	failed := errors.New("DM closed")
-	chat.SendFunc = func(context.Context, string, string, string) error { return failed }
-	if err := a.Converse(t.Context(), Msg{ChannelID: "c9", ID: "m", Text: "!board"}); !errors.Is(err, failed) {
-		t.Errorf("err=%v", err)
-	}
-	if got := sentTo(chat); !slices.Equal(got, []string{"/"}) {
-		t.Errorf("sentTo=%q", got)
-	}
-	if n := len(chat.AckCalls()); n != 0 {
-		t.Errorf("acks=%d", n)
+func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
+	for _, text := range []string{"!board", "!skip"} {
+		a, st, chat := newAgent(t, &RunnerMock{})
+		addOpenItem(t, st, store.Item{Title: "x"})
+		enqueue(t, a, event("1", "x"))
+		update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
+		failed := errors.New("DM closed")
+		chat.SendFunc = func(_ context.Context, channelID, _, _ string) error {
+			if channelID == "" {
+				return failed
+			}
+			return nil
+		}
+		if err := a.Converse(t.Context(), Msg{ChannelID: "c9", ID: "m", Text: text}); !errors.Is(err, failed) {
+			t.Errorf("%s: err=%v", text, err)
+		}
+		if got := sentTo(chat); !slices.Equal(got, []string{"/", "c9/m"}) {
+			t.Errorf("%s: sentTo=%q", text, got)
+		}
+		if got := sent(chat); got[len(got)-1] != dmFailed {
+			t.Errorf("%s: sent=%q", text, got)
+		}
+		if n := len(chat.AckCalls()); n != 0 {
+			t.Errorf("%s: acks=%d", text, n)
+		}
 	}
 }
 

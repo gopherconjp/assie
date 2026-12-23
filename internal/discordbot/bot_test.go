@@ -252,7 +252,7 @@ func TestBackfillChannelStartsFromTheRightPlace(t *testing.T) {
 		{name: "nothing new", cursor: "800", last: "800", wantCursor: "800"},
 		{name: "continues after the cursor", cursor: "700", lastSeen: "750", last: "800", messages: []string{"800", "710", "700", "600"}, inbox: "710,800", wantCursor: "800", fetched: true},
 		{name: "unseen channel starts from the last seen message", lastSeen: "700", last: "800", messages: []string{"800", "700", "600"}, inbox: "800", wantCursor: "800", fetched: true},
-		{name: "channel made after the last seen message is read from its start", lastSeen: "400", last: "800", messages: []string{"800", "510", "450"}, inbox: "510,800", wantCursor: "800", fetched: true},
+		{name: "channel made after the last seen message is read from its start", lastSeen: "400", last: "800", messages: []string{"800", "510"}, inbox: "510,800", wantCursor: "800", fetched: true},
 	}
 	for _, c := range cases {
 		b, api, st := newBot(t)
@@ -273,6 +273,37 @@ func TestBackfillChannelStartsFromTheRightPlace(t *testing.T) {
 		if (len(calls) == 1) != c.fetched || (c.fetched && calls[0].query != "limit=100") {
 			t.Errorf("%s: calls=%q", c.name, calls)
 		}
+	}
+}
+
+func TestBackfillReadsThreadsMadeWhileStopped(t *testing.T) {
+	const post = `{"id":"600","channel_id":"600","content":"投稿の本文","author":{"id":"alice"}}`
+	const reply = `{"id":"610","channel_id":"600","content":"返信","author":{"id":"bob"}}`
+	const starter = `{"id":"605","type":21,"channel_id":"600","content":"","author":{"id":"alice"},"referenced_message":{"id":"600","channel_id":"500","content":"元の発言","author":{"id":"alice"}}}`
+	cases := []struct {
+		name, last, messages, inbox, wantCursor string
+	}{
+		{name: "forum post without replies", last: `"600"`, messages: "[" + post + "]", inbox: "600", wantCursor: "600"},
+		{name: "forum post without a last message ID", last: "null", messages: "[" + post + "]", inbox: "600", wantCursor: "600"},
+		{name: "forum post with replies", last: `"610"`, messages: "[" + reply + "," + post + "]", inbox: "600,610", wantCursor: "610"},
+		{name: "thread made from a message", last: `"610"`, messages: "[" + reply + "," + starter + "]", inbox: "610", wantCursor: "610"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b, api, st := newBot(t)
+			if err := b.agent.SetCursor("seen", "400"); err != nil {
+				t.Fatal(err)
+			}
+			api.replies["GET /guilds/g/channels"] = `[{"id":"500","name":"相談","type":15,"last_message_id":"600"}]`
+			api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":` + c.last + `}]}`
+			api.replies["GET /channels/600/messages"] = c.messages
+			for range 2 {
+				b.backfill()
+				if got := inboxIDs(st); got != c.inbox || b.agent.Cursor("600") != c.wantCursor {
+					t.Errorf("inbox=%s cursor=%s", got, b.agent.Cursor("600"))
+				}
+			}
+		})
 	}
 }
 

@@ -430,17 +430,19 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		a.syncItems(ctx)
 	}
 	a.limit, a.freshFails = min(a.limit*2, maxBatch), 0
-	err = a.resolve(batch, func(s *store.State) {
+	if err := a.resolve(batch, func(s *store.State) {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.Attempts > 0 && len(sums) > 0 {
 				e.OthersPassed = true
 			}
 		}
-	})
-	if len(sums) > 0 || !a.reflectorDown() || tryReflector(ctx) == nil {
+	}); err != nil {
+		return err
+	}
+	if len(sums) > 0 || a.reflectorPasses(ctx, tryReflector) {
 		a.outageOver(ctx)
 	}
-	return err
+	return nil
 }
 
 func (a *Agent) readInContext(ctx context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]readEvent, error) {

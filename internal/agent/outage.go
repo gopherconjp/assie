@@ -23,7 +23,7 @@ var loginErrors = []string{
 	"Please run /login",
 	"claude auth login",
 	"Failed to authenticate. API Error: 401",
-	"Failed to authenticate: OAuth session expired",
+	"Failed to authenticate: ",
 }
 
 var secretLike = regexp.MustCompile(`[A-Za-z0-9_\-.=+/~:%@]{32,}|[A-Za-z0-9_\-.=+/~:%@]+…`)
@@ -43,6 +43,8 @@ func notRunnable(err error) bool {
 func outageHint(err error) string {
 	text := err.Error()
 	switch {
+	case strings.Contains(text, "CLAUDE_CODE_OAUTH_TOKEN"):
+		return ""
 	case slices.ContainsFunc(loginErrors, func(s string) bool { return strings.Contains(text, s) }):
 		return "Bot を動かしているマシンで `claude` を開き、`/login` でログインし直す。"
 	case notRunnable(err):
@@ -89,10 +91,30 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	}
 }
 
-func (a *Agent) reflectorDown() bool {
-	down := false
-	a.st.View(func(s store.State) { down = s.Outage != nil && s.Outage.Until.IsZero() && s.Outage.Reflector })
-	return down
+func (a *Agent) reflectorPasses(ctx context.Context, try func(context.Context) error) bool {
+	o := a.outage()
+	if !o.Reflector || !o.Until.IsZero() {
+		return true
+	}
+	if a.now().Sub(o.Last) < a.cfg.Reflect.MaxWait {
+		return false
+	}
+	err := try(ctx)
+	if err != nil && ctx.Err() == nil {
+		a.log.Error("reflector still down", "err", err)
+		a.outageFailed(ctx, err, true)
+	}
+	return err == nil
+}
+
+func (a *Agent) outage() store.Outage {
+	var o store.Outage
+	a.st.View(func(s store.State) {
+		if s.Outage != nil {
+			o = *s.Outage
+		}
+	})
+	return o
 }
 
 func (a *Agent) outageOver(ctx context.Context) {
@@ -115,12 +137,7 @@ func (a *Agent) outageOver(ctx context.Context) {
 }
 
 func (a *Agent) notifyRecovery(ctx context.Context) {
-	var o store.Outage
-	a.st.View(func(s store.State) {
-		if s.Outage != nil {
-			o = *s.Outage
-		}
-	})
+	o := a.outage()
 	if o.Until.IsZero() {
 		return
 	}

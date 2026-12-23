@@ -104,7 +104,12 @@ func (a *Agent) converse(ctx context.Context, where string) {
 		a.syncItems(ctx)
 	}
 	if err != nil {
-		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error()+closedNotice(closed))
+		a.log.Error("converse", "err", err)
+		detail := ": " + err.Error()
+		if where != "" {
+			detail = "。詳しくは Bot のログにあります。"
+		}
+		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）"+detail+closedNotice(closed))
 		return
 	}
 	a.updateSession(func(s *store.State) {

@@ -80,7 +80,7 @@ func TestOnlyOwnersSelectionInDMSwitches(t *testing.T) {
 			t.Errorf("calls=%q", calls)
 		}
 		interact(b, selectOn("owner", id, "2"))
-		only(t, api, respond, `"flags":64`, "もう使えません")
+		only(t, api, respond, `"flags":64`, "古くなっています")
 		if got := modeOf(st); got != "acceptEdits" {
 			t.Errorf("mode=%q", got)
 		}
@@ -93,7 +93,7 @@ func TestOldSelectDoesNotSwitch(t *testing.T) {
 		old := openModePicker(t, b, api)
 		openModePicker(t, b, api)
 		interact(b, selectOn("owner", old, "2"))
-		only(t, api, respond, `"flags":64`, "もう使えません")
+		only(t, api, respond, `"flags":64`, "古くなっています")
 		if got := modeOf(st); got != "" {
 			t.Errorf("mode=%q", got)
 		}
@@ -181,7 +181,6 @@ func TestMenuResetAsksFirst(t *testing.T) {
 		if session() != "s1" {
 			t.Fatal("an old confirmation must not reset")
 		}
-		time.Sleep(pressAgainAfter)
 		fresh := snowflakeAt(time.Now())
 		interact(b, pressOn(fresh, "owner", "menu:!reset:confirm"))
 		if calls := api.take(); len(calls) != 2 || !called(calls, respond, `"type":7`, `"components":[]`) || !called(calls, postDM, "会話を新しく始めます") {

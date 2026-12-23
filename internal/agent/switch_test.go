@@ -85,6 +85,9 @@ func TestOwnerSwitchesModelUntilReset(t *testing.T) {
 		if !slices.Equal(values, []string{"opus", "haiku", ""}) || !slices.Equal(current(p), []string{"opus"}) || !strings.Contains(p.Text, "opus（設定ファイルの値）") {
 			t.Errorf("picker=%+v", p)
 		}
+		if got := p.Choices[2].Description; !strings.Contains(got, "起動時に config.yaml から読んだ opus") {
+			t.Errorf("reset=%q", got)
+		}
 		if p.Choices[1].Label != "Haiku 1" || p.Choices[1].Description != "haiku ・ quick" {
 			t.Errorf("choice=%+v", p.Choices[1])
 		}
@@ -264,7 +267,7 @@ func TestSlowTrialDoesNotOverrideANewerPicker(t *testing.T) {
 		shown(t, a, chat, "!model")
 		time.Sleep(11 * time.Second)
 		synctest.Wait()
-		if calls := chat.UpdatePickerCalls(); len(calls) != 1 || !strings.Contains(calls[0].P.Result, "新しい選択肢") || a.switched(settingModel) != "" {
+		if calls := chat.UpdatePickerCalls(); len(calls) != 2 || !strings.Contains(calls[0].P.Result, "確かめています") || !strings.Contains(calls[1].P.Result, "新しい選択肢") || a.switched(settingModel) != "" {
 			t.Errorf("calls=%+v model=%q", calls, a.switched(settingModel))
 		}
 	})

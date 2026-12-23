@@ -72,14 +72,15 @@ func (b *Bot) closeConfirm(i *discordgo.InteractionCreate, text string) {
 }
 
 func (b *Bot) pressMenu(i *discordgo.InteractionCreate, c menuID) {
+	if c.confirmed && !recent(i.Message.ID) {
+		b.closeConfirm(i, "時間がたったので、会話はそのままにしました。やり直すなら、メニューから押し直してください。")
+		return
+	}
 	if i.Message.ChannelID != b.dm || b.presses.repeated(c) {
 		b.deferUpdate(i)
 		return
 	}
 	switch {
-	case c.confirmed && !recent(i.Message.ID):
-		b.closeConfirm(i, "時間がたったので、会話はそのままにしました。やり直すなら、メニューから押し直してください。")
-		return
 	case c.confirmed:
 		b.closeConfirm(i, "会話をやり直します。")
 	case c.command == agent.CommandReset:

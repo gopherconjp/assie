@@ -61,7 +61,7 @@ var modes = []Choice{
 	{value: "auto", Label: "auto", Description: "ほとんど尋ねない。代わりに分類器が確かめ、危ないとみなした操作を止める。対応しないモデルでは default で動く"},
 }
 
-var ErrPickerClosed = errors.New("この選択肢はもう使えません。変えるなら、`!menu` から出し直してください。")
+var ErrPickerClosed = errors.New("この選択肢は、もう選んだか、古くなっています。結果が出たあとに変えるなら、`!menu` から出し直してください。")
 
 type pickers struct {
 	offering sync.Mutex
@@ -125,10 +125,12 @@ func (a *Agent) offer(ctx context.Context, k setting) error {
 
 func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 	p := Picker{Key: rand.Text(), Title: "本体の権限モード", setting: k}
+	reset := Choice{Label: "設定ファイルの値に戻す", Description: "config.yaml の claude.permission_mode を使う"}
 	var configured string
 	var listErr error
 	if k == settingModel {
 		p.Title, configured = "本体のモデル", a.cfg.Claude.AgentModel
+		reset.Description = "起動時に config.yaml から読んだ " + configured + " を使う"
 		p.Choices, listErr = a.modelChoices(ctx)
 	} else {
 		_, configured = a.permissions()
@@ -139,7 +141,7 @@ func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 	if switched {
 		source = "DM で切り替えた値"
 	}
-	p.Choices = append(p.Choices[:min(len(p.Choices), maxChoices-1)], Choice{Label: "設定ファイルの値に戻す", Description: "config.yaml の claude." + string(k) + " を使う"})
+	p.Choices = append(p.Choices[:min(len(p.Choices), maxChoices-1)], reset)
 	i := slices.IndexFunc(p.Choices, func(c Choice) bool { return c.value == current })
 	if i < 0 && !switched {
 		i = len(p.Choices) - 1
@@ -176,8 +178,15 @@ func (a *Agent) Pick(ctx context.Context, messageID, key string, n int) error {
 	if !ok {
 		return ErrPickerClosed
 	}
+	c := p.Choices[n]
 	go func() {
-		p.Result = a.pick(ctx, p, p.Choices[n])
+		if p.setting == settingModel && c.value != "" {
+			p.Result = c.Label + " を動かせるか確かめています。終わるまで元の値のままです。"
+			if err := a.chat.UpdatePicker(ctx, messageID, p); err != nil {
+				a.log.Error("update picker", "err", err)
+			}
+		}
+		p.Result = a.pick(ctx, p, c)
 		if err := a.chat.UpdatePicker(ctx, messageID, p); err != nil {
 			a.log.Error("update picker", "err", err)
 			a.send(ctx, "", "", p.Result)

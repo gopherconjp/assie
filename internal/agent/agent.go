@@ -255,6 +255,7 @@ func (a *Agent) Run(ctx context.Context) {
 				a.expireQuestions()
 				a.SyncQuestions(ctx)
 				a.syncItems(ctx)
+				a.notifyRecovery(ctx)
 			}
 			if !a.shouldReflect() {
 				continue
@@ -428,6 +429,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		a.syncItems(ctx)
 	}
 	a.limit, a.freshFails = min(a.limit*2, maxBatch), 0
+	a.outageOver(ctx)
 	return a.resolve(batch, func(s *store.State) {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.Attempts > 0 && len(sums) > 0 {
@@ -672,6 +674,9 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try func(context.Context) error) error {
 	if perr := try(ctx); perr != nil {
+		if ctx.Err() == nil {
+			a.outageFailed(ctx, perr)
+		}
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
 	}
 	err = errors.Join(errEvents, err)

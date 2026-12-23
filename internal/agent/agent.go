@@ -295,7 +295,6 @@ func (a *Agent) expireOpen() {
 	})
 	if err != nil {
 		a.log.Error("expire items", "err", err)
-		return
 	}
 	for _, it := range expired {
 		if err := a.AppendNote(fmt.Sprintf("%s「%s」→ 反応なし", it.Kind, it.Title)); err != nil {
@@ -649,7 +648,6 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 	it, changed, err := a.updateItem(id, fn)
 	if err != nil {
 		a.log.Error("update item", "id", id, "err", err)
-		return store.Item{}, false
 	}
 	if changed {
 		a.syncItems(ctx)
@@ -905,7 +903,6 @@ func (a *Agent) runRoutines(ctx context.Context) {
 		}
 		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
-			continue
 		}
 		a.runRoutine(ctx, r.Routine)
 	}

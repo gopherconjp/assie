@@ -41,6 +41,9 @@ func newChat() *ChatMock {
 		DeleteMessageFunc:   func(context.Context, string) error { return nil },
 		PostQuestionFunc:    func(context.Context, store.Question) (string, error) { return "question", nil },
 		UpdateQuestionFunc:  func(context.Context, store.Question) error { return nil },
+		PostMenuFunc:        func(context.Context, string) error { return nil },
+		PostPickerFunc:      func(context.Context, Picker) error { return nil },
+		UpdatePickerFunc:    func(context.Context, string, Picker) error { return nil },
 		SendFunc:            func(context.Context, string, string, string) error { return nil },
 		AckFunc:             func(context.Context, string, string) error { return nil },
 		TypingFunc:          func(context.Context, string) error { return nil },
@@ -617,7 +620,7 @@ func TestRunAgentDeniesConfigDir(t *testing.T) {
 	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Read(//home/u/.config/assie/**)", "Edit(//home/u/.config/assie/**)"}
+	want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)", "Read(//home/u/.config/assie/**)", "Edit(//home/u/.config/assie/**)"}
 	if got := reqs(llm)[0].DisallowedTools; !slices.Equal(got, want) {
 		t.Errorf("disallowed tools: %v", got)
 	}

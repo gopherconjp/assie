@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -85,23 +86,60 @@ func (t *turn) closeInDM(closeItem func() (store.Item, bool, error)) (isDM, clos
 	return true, closed, err
 }
 
-const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
+const (
+	CommandHelp    = "!help"
+	CommandMenu    = "!menu"
+	CommandBoard   = "!board"
+	CommandReflect = "!reflect"
+	CommandReset   = "!reset"
+	CommandModel   = "!model"
+	CommandMode    = "!mode"
+)
+
+const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- `!model` 本体のモデルを選ぶ（DM だけ）\n- `!mode` 本体の権限モードを選ぶ（DM だけ）\n- `!menu` これらをボタンで出す（DM だけ。「メニュー」「ヘルプ」とだけ送っても出る）\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
+
+const onlyInDM = "`!model` と `!mode` は、オーナーとの DM で送ってください。"
+
+func (m Msg) command() string {
+	text := strings.ToLower(strings.TrimSpace(m.Text))
+	if m.ChannelID == "" && m.ReplyTo == nil && len(m.Files) == 0 && slices.Contains([]string{"メニュー", "menu", "ヘルプ", "help"}, text) {
+		return CommandMenu
+	}
+	return text
+}
 
 func (a *Agent) Converse(ctx context.Context, m Msg) error {
-	switch strings.TrimSpace(m.Text) {
-	case "!help":
+	switch command := m.command(); command {
+	case CommandHelp, CommandMenu:
+		if m.ChannelID == "" {
+			return a.chat.PostMenu(ctx, help)
+		}
 		return a.chat.Send(ctx, m.ChannelID, m.ID, help)
-	case "!board":
+	case CommandModel, CommandMode:
+		if m.ChannelID != "" {
+			return a.chat.Send(ctx, m.ChannelID, m.ID, onlyInDM)
+		}
+		k := settingModel
+		if command == CommandMode {
+			k = settingMode
+		}
+		go func() {
+			if err := a.offer(ctx, k); err != nil {
+				a.log.Error("offer", "setting", k, "err", err)
+			}
+		}()
+		return nil
+	case CommandBoard:
 		go func() {
 			if err := a.showBoard(ctx, m); err != nil {
 				a.log.Error("board", "err", err)
 			}
 		}()
 		return nil
-	case "!reflect":
+	case CommandReflect:
 		a.RequestReflect()
 		return a.chat.Ack(ctx, m.ChannelID, m.ID)
-	case "!reset":
+	case CommandReset:
 		a.submitOrLog(ctx, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) bool {
 				_, session := s.Sessions[m.ChannelID]

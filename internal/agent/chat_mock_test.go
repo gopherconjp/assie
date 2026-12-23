@@ -16,11 +16,14 @@ type ChatMock struct {
 	BeforeFunc          func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
 	DeleteMessageFunc   func(ctx context.Context, messageID string) error
 	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
+	PostMenuFunc        func(ctx context.Context, text string) error
+	PostPickerFunc      func(ctx context.Context, p Picker) error
 	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
 	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
 	SendFunc            func(ctx context.Context, channelID string, replyTo string, text string) error
 	TypingFunc          func(ctx context.Context, channelID string) error
 	UpdateItemFunc      func(ctx context.Context, it store.Item) error
+	UpdatePickerFunc    func(ctx context.Context, messageID string, p Picker) error
 	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
 
 	mu                   sync.Mutex
@@ -28,11 +31,14 @@ type ChatMock struct {
 	callsBefore          []ChatMockBeforeCall
 	callsDeleteMessage   []ChatMockDeleteMessageCall
 	callsPostItem        []ChatMockPostItemCall
+	callsPostMenu        []ChatMockPostMenuCall
+	callsPostPicker      []ChatMockPostPickerCall
 	callsPostPlaceholder []ChatMockPostPlaceholderCall
 	callsPostQuestion    []ChatMockPostQuestionCall
 	callsSend            []ChatMockSendCall
 	callsTyping          []ChatMockTypingCall
 	callsUpdateItem      []ChatMockUpdateItemCall
+	callsUpdatePicker    []ChatMockUpdatePickerCall
 	callsUpdateQuestion  []ChatMockUpdateQuestionCall
 }
 
@@ -138,6 +144,58 @@ func (mock *ChatMock) PostItem(ctx context.Context, it store.Item) (string, erro
 func (mock *ChatMock) PostItemCalls() []ChatMockPostItemCall {
 	mock.mu.Lock()
 	calls := append([]ChatMockPostItemCall(nil), mock.callsPostItem...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// ChatMockPostMenuCall is one call of Chat.PostMenu.
+type ChatMockPostMenuCall = struct {
+	Ctx  context.Context
+	Text string
+}
+
+func (mock *ChatMock) PostMenu(ctx context.Context, text string) error {
+	if mock.PostMenuFunc == nil {
+		panic("mimic: ChatMock.PostMenu called, but PostMenuFunc is nil")
+	}
+	callInfo := ChatMockPostMenuCall{Ctx: ctx, Text: text}
+	mock.mu.Lock()
+	mock.callsPostMenu = append(mock.callsPostMenu, callInfo)
+	mock.mu.Unlock()
+	return mock.PostMenuFunc(ctx, text)
+}
+
+// PostMenuCalls returns the calls made to PostMenu so far.
+func (mock *ChatMock) PostMenuCalls() []ChatMockPostMenuCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockPostMenuCall(nil), mock.callsPostMenu...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// ChatMockPostPickerCall is one call of Chat.PostPicker.
+type ChatMockPostPickerCall = struct {
+	Ctx context.Context
+	P   Picker
+}
+
+func (mock *ChatMock) PostPicker(ctx context.Context, p Picker) error {
+	if mock.PostPickerFunc == nil {
+		panic("mimic: ChatMock.PostPicker called, but PostPickerFunc is nil")
+	}
+	callInfo := ChatMockPostPickerCall{Ctx: ctx, P: p}
+	mock.mu.Lock()
+	mock.callsPostPicker = append(mock.callsPostPicker, callInfo)
+	mock.mu.Unlock()
+	return mock.PostPickerFunc(ctx, p)
+}
+
+// PostPickerCalls returns the calls made to PostPicker so far.
+func (mock *ChatMock) PostPickerCalls() []ChatMockPostPickerCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockPostPickerCall(nil), mock.callsPostPicker...)
 	mock.mu.Unlock()
 
 	return calls
@@ -270,6 +328,33 @@ func (mock *ChatMock) UpdateItem(ctx context.Context, it store.Item) error {
 func (mock *ChatMock) UpdateItemCalls() []ChatMockUpdateItemCall {
 	mock.mu.Lock()
 	calls := append([]ChatMockUpdateItemCall(nil), mock.callsUpdateItem...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// ChatMockUpdatePickerCall is one call of Chat.UpdatePicker.
+type ChatMockUpdatePickerCall = struct {
+	Ctx       context.Context
+	MessageID string
+	P         Picker
+}
+
+func (mock *ChatMock) UpdatePicker(ctx context.Context, messageID string, p Picker) error {
+	if mock.UpdatePickerFunc == nil {
+		panic("mimic: ChatMock.UpdatePicker called, but UpdatePickerFunc is nil")
+	}
+	callInfo := ChatMockUpdatePickerCall{Ctx: ctx, MessageID: messageID, P: p}
+	mock.mu.Lock()
+	mock.callsUpdatePicker = append(mock.callsUpdatePicker, callInfo)
+	mock.mu.Unlock()
+	return mock.UpdatePickerFunc(ctx, messageID, p)
+}
+
+// UpdatePickerCalls returns the calls made to UpdatePicker so far.
+func (mock *ChatMock) UpdatePickerCalls() []ChatMockUpdatePickerCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockUpdatePickerCall(nil), mock.callsUpdatePicker...)
 	mock.mu.Unlock()
 
 	return calls

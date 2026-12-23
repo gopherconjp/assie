@@ -2,6 +2,7 @@ package discordbot
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,9 +13,16 @@ const (
 	itemPrefix       = "item"
 	permissionPrefix = "perm"
 	questionPrefix   = "ask"
+	pickerPrefix     = "pick"
+	menuPrefix       = "menu"
 
 	permissionAllow = "allow"
 	permissionDeny  = "deny"
+
+	pickerSelect = "select"
+
+	menuPress   = "press"
+	menuConfirm = "confirm"
 )
 
 func joinCustomID(prefix, target, choice string) string {
@@ -33,6 +41,12 @@ func parseCustomID(s string) fmt.Stringer {
 		return parsePermissionID(parts[1], parts[2])
 	case questionPrefix:
 		return parseQuestionID(parts[1], parts[2])
+	case pickerPrefix:
+		if parts[2] == pickerSelect {
+			return pickerID{parts[1]}
+		}
+	case menuPrefix:
+		return parseMenuID(parts[1], parts[2])
 	}
 	return nil
 }
@@ -99,4 +113,35 @@ func parseQuestionID(target, choice string) fmt.Stringer {
 		return nil
 	}
 	return questionID{id, n}
+}
+
+type pickerID struct {
+	key string
+}
+
+func (c pickerID) String() string {
+	return joinCustomID(pickerPrefix, c.key, pickerSelect)
+}
+
+type menuID struct {
+	command   string
+	confirmed bool
+}
+
+func (c menuID) String() string {
+	if c.confirmed {
+		return joinCustomID(menuPrefix, c.command, menuConfirm)
+	}
+	return joinCustomID(menuPrefix, c.command, menuPress)
+}
+
+func parseMenuID(command, choice string) fmt.Stringer {
+	c := menuID{command, choice == menuConfirm}
+	if !slices.ContainsFunc(menuButtons, func(m menuButton) bool { return m.command == command }) {
+		return nil
+	}
+	if choice == menuPress || (c.confirmed && command == agent.CommandReset) {
+		return c
+	}
+	return nil
 }

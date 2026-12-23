@@ -66,7 +66,7 @@ type Agent struct {
 	conv           map[string][]Msg
 	self           string
 	startedAt      time.Time
-	dm             dmTurn
+	talking        turn
 	syncMu         sync.Mutex
 
 	pendMu  sync.Mutex
@@ -568,6 +568,15 @@ func (a *Agent) syncItems(ctx context.Context) {
 }
 
 func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool) {
+	it, changed, err := a.tryChangeItem(ctx, id, fn)
+	if err != nil {
+		a.log.Error("update item", "id", id, "err", err)
+		return store.Item{}, false
+	}
+	return it, changed
+}
+
+func (a *Agent) tryChangeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool, error) {
 	var it store.Item
 	changed := false
 	err := a.st.Update(func(s *store.State) error {
@@ -579,15 +588,10 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 		it, changed = *p, true
 		return nil
 	})
-	if err != nil {
-		a.log.Error("update item", "id", id, "err", err)
-		return store.Item{}, false
+	if err == nil && changed {
+		a.syncItems(ctx)
 	}
-	if !changed {
-		return it, false
-	}
-	a.syncItems(ctx)
-	return it, true
+	return it, changed, err
 }
 
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event) error {

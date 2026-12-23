@@ -41,7 +41,7 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 	case QueryStatus:
 		return indented(a.status())
 	case QueryBoard:
-		return a.openBoard(), nil
+		return a.openBoard()
 	case QueryClose:
 		return a.closeFromDM(ctx, q.ItemID, q.Reason)
 	}

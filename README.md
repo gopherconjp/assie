@@ -59,7 +59,7 @@ mise use -g github:gopherconjp/discord-agent
 mkdir -p ~/.config/discord-agent
 cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
 printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env   # 本体はこのディレクトリを読めない
-discord-agent   # 設定ファイルと同じディレクトリの env も読む
+discord-agent daemon   # 設定ファイルと同じディレクトリの env も読む
 ```
 
 常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/shims/discord-agent` にします。
@@ -71,6 +71,31 @@ discord-agent   # 設定ファイルと同じディレクトリの env も読む
 ```sh
 go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest   # または mise up github:gopherconjp/discord-agent
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
+```
+
+以前の plist は、コマンドなしの `discord-agent` で常駐を起動していました。当面はそのままでも動きますが、起動のたびにログに警告が出ます。`ProgramArguments` に `<string>daemon</string>` を足し、`launchctl bootout` と `launchctl bootstrap` で plist を読み込み直してください。先に v0.1.0 より新しい版に更新してから変えます。
+
+## コマンド
+
+常駐も、常駐プロセスに尋ねる道具も `discord-agent` のサブコマンドです。使い方は `discord-agent --help` と `discord-agent <コマンド> --help` で見られます。
+
+| コマンド | 中身 |
+| --- | --- |
+| `discord-agent daemon` | 常駐して Discord を見張る。`-config` で設定ファイル、`-debug` で詳しいログ |
+| `discord-agent fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
+| `discord-agent routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
+| `discord-agent status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |
+| `discord-agent board` | ボードの開いている項目 |
+| `discord-agent close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
+
+本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
+
+```yaml
+    - Bash(/Users/you/go/bin/discord-agent --help)
+    - Bash(/Users/you/go/bin/discord-agent routines)
+    - Bash(/Users/you/go/bin/discord-agent status)
+    - Bash(/Users/you/go/bin/discord-agent board)
+    - Bash(/Users/you/go/bin/discord-agent close *)
 ```
 
 ## 使い方
@@ -110,6 +135,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | --- | --- |
 | `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
 | `fetch.sock` | 本体が Discord を読む `discord-agent fetch` の問い合わせを受ける unix socket |
+| `query.sock` | `discord-agent routines`・`status`・`board`・`close` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `discord-agent permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

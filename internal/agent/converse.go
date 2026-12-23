@@ -3,9 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,15 +76,15 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	if session != "" {
 		handoff = ""
 	}
-	var board []store.Item
-	if where == "" && !isSlashCommand(msgs) {
-		board = a.openBoard()
-	}
 	stop := a.typing(ctx, where)
-	res, err := a.runAgent(ctx, conversePrompt(where != "", handoff, board, msgs), session)
+	if where == "" {
+		a.dm.begin()
+	}
+	res, err := a.runAgent(ctx, conversePrompt(where != "", handoff, msgs), session)
+	closed := a.dm.end()
 	stop()
 	if err != nil {
-		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error())
+		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error()+closedNotice(closed))
 		return
 	}
 	a.updateSession(func(s *store.State) {
@@ -95,88 +92,13 @@ func (a *Agent) converse(ctx context.Context, where string) {
 		delete(s.Handoffs, where)
 	})
 	reply := strings.TrimSpace(res.Text)
-	if where == "" {
-		reply = a.closeFromReply(ctx, reply)
-	}
 	if reply == "" {
 		reply = "（返事が空でした）"
 	}
-	a.send(ctx, where, last.ID, reply)
+	a.send(ctx, where, last.ID, reply+closedNotice(closed))
 	if res.ContextUsed >= a.cfg.Claude.RotateAt {
 		a.rotate(ctx, where, res.SessionID)
 	}
-}
-
-func isSlashCommand(msgs []Msg) bool {
-	return len(msgs) == 1 && strings.HasPrefix(msgs[0].Text, "/")
-}
-
-func (a *Agent) openBoard() []store.Item {
-	var out []store.Item
-	a.st.View(func(s store.State) {
-		for _, it := range boardFor(s, a.now(), false) {
-			out = append(out, store.Item{ID: it.ID, Kind: it.Kind, Status: it.Status, Title: it.Title})
-		}
-	})
-	return out
-}
-
-type closing struct {
-	id     int
-	reason string
-}
-
-var closeItemRE = regexp.MustCompile(`^` + closeItem + `\s+#?(\d+)(?:\s+(.*))?$`)
-
-func splitClosings(reply string) (string, []closing) {
-	lines := strings.Split(strings.TrimSpace(reply), "\n")
-	var out []closing
-	for len(lines) > 0 {
-		line := strings.TrimSpace(lines[len(lines)-1])
-		if line != "" {
-			m := closeItemRE.FindStringSubmatch(line)
-			if m == nil {
-				break
-			}
-			id, err := strconv.Atoi(m[1])
-			if err != nil {
-				break
-			}
-			out = append(out, closing{id: id, reason: m[2]})
-		}
-		lines = lines[:len(lines)-1]
-	}
-	slices.Reverse(out)
-	return strings.Join(lines, "\n"), out
-}
-
-func (a *Agent) closeFromReply(ctx context.Context, reply string) string {
-	text, closings := splitClosings(reply)
-	if len(closings) == 0 {
-		return reply
-	}
-	var b strings.Builder
-	b.WriteString(text)
-	for _, c := range closings {
-		it, ok := a.changeItem(ctx, c.id, func(it *store.Item) bool {
-			if it.Status != store.StatusOpen && it.Status != store.StatusFailed {
-				return false
-			}
-			it.Status = store.StatusDone
-			it.Result = "会話で済ませた"
-			if c.reason != "" {
-				it.Result += ": " + oneLine(c.reason)
-			}
-			return true
-		})
-		a.log.Info("close from conversation", "item", c.id, "closed", ok, "reason", c.reason)
-		if ok {
-			fmt.Fprintf(&b, "\n✅ ボードの #%d「%s」を閉じました。", it.ID, it.Title)
-		} else {
-			fmt.Fprintf(&b, "\n⚠️ ボードの #%d は閉じられませんでした（開いている項目ではありません）。", c.id)
-		}
-	}
-	return strings.TrimSpace(b.String())
 }
 
 const typingEvery = 8 * time.Second
@@ -224,13 +146,10 @@ func (a *Agent) rotate(ctx context.Context, where, session string) {
 	a.log.Info("rotated conversation", "where", where, "context_used", fmt.Sprintf("%.2f", res.ContextUsed))
 }
 
-func conversePrompt(inChannel bool, handoff string, board []store.Item, msgs []Msg) string {
+func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	var b strings.Builder
 	if handoff != "" {
 		section(&b, "前の会話からの引き継ぎ", handoff)
-	}
-	if len(board) > 0 {
-		section(&b, "ボードの開いている項目（番号と題名）", wrapExternal(boardViews(board)))
 	}
 	last := msgs[len(msgs)-1]
 	if inChannel {

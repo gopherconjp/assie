@@ -1,0 +1,132 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gopherconjp/discord-agent/internal/claude"
+	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/discord-agent/internal/store"
+)
+
+func ask(t *testing.T, a *Agent, q Query) string {
+	t.Helper()
+	out, err := a.answer(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestQueryRoutines(t *testing.T) {
+	old := time.Local
+	time.Local = time.FixedZone("JST", 9*60*60)
+	t.Cleanup(func() { time.Local = old })
+	a, st, _ := newAgent(t, &RunnerMock{})
+	if got := ask(t, a, Query{Name: QueryRoutines}); got != "[]" {
+		t.Errorf("empty list: %s", got)
+	}
+	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
+	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n"
+	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	last := time.Date(2026, 12, 22, 20, 0, 0, 5, time.UTC)
+	if err := st.Update(func(s *store.State) error { s.RoutineLast["mail"] = last; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryRoutines})), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{"name": "mail", "every": "4h0m0s", "last": "2026-12-23T05:00:00+09:00", "source": "config.yaml"},
+		{"name": "朝の確認", "at": "09:00", "days": []any{1.0, 5.0}, "source": "routines.yaml"},
+	}
+	g, _ := json.Marshal(got)
+	w, _ := json.Marshal(want)
+	if !bytes.Equal(g, w) {
+		t.Errorf("got %s\nwant %s", g, w)
+	}
+}
+
+func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	a.self = "/bin/discord-agent"
+	a.permAllowed, a.permMode = []string{"Read"}, "default"
+	a.cfg.Discord = config.Discord{TokenEnv: "SECRET_ENV", GuildID: "g1", OwnerID: "owner1", Channels: []string{"c1"}}
+	a.cfg.Purpose = "secret purpose"
+	a.cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"gh", "secret-arg"}}}
+	out := ask(t, a, Query{Name: QueryStatus})
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"allowed_tools", "context_commands", "permission_mode", "started_at", "version", "watch"}
+	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
+		t.Errorf("keys=%q", keys)
+	}
+	for _, s := range []string{`"Read"`, `"Bash(/bin/discord-agent fetch`, `"issues"`, `"g1"`, `"c1"`} {
+		if !strings.Contains(out, s) {
+			t.Errorf("missing %s: %s", s, out)
+		}
+	}
+	for _, s := range []string{"SECRET_ENV", "owner1", "secret"} {
+		if strings.Contains(out, s) {
+			t.Errorf("must not show %q: %s", s, out)
+		}
+	}
+}
+
+func TestQueryGoesThroughSocket(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	dir, err := os.MkdirTemp("", "query")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "q.sock")
+	go func() { _ = a.ServeQueries(t.Context(), path) }()
+	var out bytes.Buffer
+	for range 50 {
+		if err = Ask(t.Context(), path, Query{Name: QueryRoutines}, &out); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil || out.String() != "[]\n" {
+		t.Fatalf("out=%q err=%v", out.String(), err)
+	}
+	if err := Ask(t.Context(), path, Query{Name: "x"}, &out); err == nil {
+		t.Error("unknown query must be an error")
+	}
+}
+
+func TestSystemPromptDoesNotChangeWithRoutines(t *testing.T) {
+	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
+	a, st, _ := newAgent(t, llm)
+	for i := range 2 {
+		if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
+			t.Fatal(err)
+		}
+		a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "x"}}
+		if err := st.Update(func(s *store.State) error { s.RoutineLast["mail"] = time.Unix(int64(i), 0); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := reqs(llm)
+	if got[0].AppendSystem != got[1].AppendSystem {
+		t.Error("system prompt must stay the same")
+	}
+	if !strings.Contains(got[0].AppendSystem, a.self+" --help") {
+		t.Errorf("system prompt must point to the help: %s", got[0].AppendSystem)
+	}
+}

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestSpecString(t *testing.T) {
+func TestSpecKey(t *testing.T) {
 	cases := []struct {
 		spec Spec
 		want string
@@ -18,7 +18,7 @@ func TestSpecString(t *testing.T) {
 		{Spec{Hour: 9, Days: []time.Weekday{6, 5, 4, 3, 2, 1, 0}}, "at=09:00"},
 	}
 	for _, c := range cases {
-		if got := c.spec.String(); got != c.want {
+		if got := c.spec.Key(); got != c.want {
 			t.Errorf("got %q want %q", got, c.want)
 		}
 	}

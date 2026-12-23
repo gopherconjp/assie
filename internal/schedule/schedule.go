@@ -15,7 +15,7 @@ type Spec struct {
 	Days   []time.Weekday
 }
 
-func (s Spec) String() string {
+func (s Spec) Key() string {
 	if s.Every > 0 {
 		return "every=" + s.Every.String()
 	}

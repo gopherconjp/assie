@@ -950,7 +950,7 @@ type registered struct {
 }
 
 func (r registered) Key() string {
-	return r.spec.String() + " " + r.Name
+	return r.spec.Key() + " " + r.Name
 }
 
 func (a *Agent) routines() ([]registered, []error) {

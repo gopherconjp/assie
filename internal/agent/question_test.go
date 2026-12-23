@@ -166,12 +166,15 @@ func TestAnswerReachesDMConversationOnce(t *testing.T) {
 	}
 	run := llm.RunFunc
 	llm.RunFunc = func(ctx context.Context, r claude.Request) (claude.Result, error) {
-		if got := deleted(chat); !slices.Equal(got, []string{"question"}) {
-			t.Errorf("deleted=%q", got)
+		if _, saved := restart(t, a, newChat()); len(deleted(chat)) != 0 || !questions(saved)[1].Delivered {
+			t.Errorf("deleted=%q saved=%+v", deleted(chat), questions(saved))
 		}
 		return run(ctx, r)
 	}
 	runJobs(a)
+	if got := deleted(chat); !slices.Equal(got, []string{"question"}) {
+		t.Errorf("deleted=%q", got)
+	}
 	got := reqs(llm)
 	if len(got) != 1 || got[0].Resume != "s" {
 		t.Fatalf("reqs=%+v", got)
@@ -630,7 +633,7 @@ func TestListWaitingQuestions(t *testing.T) {
 	now := time.Now()
 	update(t, st, func(s *store.State) {
 		s.Questions = []store.Question{
-			{ID: 1, MessageID: "m", Text: "一", AskedAt: now},
+			{ID: 1, MessageID: "m", Text: "一", AskedAt: now, Options: mergeQuery("").Options},
 			{ID: 2, MessageID: "m", Text: "二", AskedAt: now, Routine: "monitor"},
 			{ID: 3, MessageID: "m", AskedAt: now, AnsweredAt: now},
 			{ID: 4, MessageID: "m", AskedAt: now, WithdrawnAt: now},
@@ -638,7 +641,7 @@ func TestListWaitingQuestions(t *testing.T) {
 			{ID: 6, AskedAt: now},
 		}
 	})
-	want := wrapExternal([]waitingView{{ID: 1, Question: "一", AskedAt: localTime(now)}, {ID: 2, Question: "二", AskedAt: localTime(now), Routine: "monitor"}})
+	want := wrapExternal([]waitingView{{ID: 1, Question: "一", Options: []string{"はい", "いいえ"}, AskedAt: localTime(now)}, {ID: 2, Question: "二", AskedAt: localTime(now), Routine: "monitor"}})
 	if got := ask(t, a, list); got != want {
 		t.Errorf("got=%s want=%s", got, want)
 	}
@@ -695,8 +698,8 @@ func TestRoutineSeesItsWithdrawnQuestion(t *testing.T) {
 	a.now = func() time.Time { return now }
 	runMonitor(t, a, llm, func() { ask(t, a, mergeQuery("x")) })
 	now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
-	if _, err := withdraw(a, questions(st)[0].ID); err != nil {
-		t.Fatal(err)
+	if out, err := withdraw(a, questions(st)[0].ID); err != nil || !strings.HasSuffix(out, thenLabel+`: "x"`) {
+		t.Errorf("out=%q err=%v", out, err)
 	}
 	now = now.Add(time.Minute)
 	if p := runMonitor(t, a, llm, func() {
@@ -714,5 +717,17 @@ func TestRoutineSeesItsWithdrawnQuestion(t *testing.T) {
 	now = now.Add(a.cfg.Board.ExpireAfter)
 	if p := runMonitor(t, a, llm, func() {}); strings.Contains(p, "#12") {
 		t.Errorf("prompt=%s", p)
+	}
+}
+
+func TestFailureTellsWhichAnswerWasLost(t *testing.T) {
+	a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("timeout")))
+	askInDM(t, a)
+	if err := a.Answer(t.Context(), questions(st)[0].ID, "question", 1); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(a)
+	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "timeout\n受けていた答え: 「次のリリースは どのバージョンにしますか」→「v0.3.0」") {
+		t.Errorf("sent=%q", got)
 	}
 }

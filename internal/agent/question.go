@@ -111,7 +111,11 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 			p.MessageID = messageID
 			return true
 		}
-		return a.withdrawIfAsked(p, query.QuestionIDs, &replaced)
+		if !a.withdrawIfAsked(p, query.QuestionIDs) {
+			return false
+		}
+		replaced = append(replaced, p.ID)
+		return true
 	})
 	posted := fmt.Sprintf("質問を DM に出しました（番号 %d）。", q.ID)
 	if len(query.QuestionIDs) > 0 {
@@ -133,12 +137,11 @@ func (a *Agent) withOwner() (routine string, ok bool) {
 	return routine, place == inDM || routine != ""
 }
 
-func (a *Agent) withdrawIfAsked(q *store.Question, ids []int, done *[]int) bool {
+func (a *Agent) withdrawIfAsked(q *store.Question, ids []int) bool {
 	if q.Closed() || !slices.Contains(ids, q.ID) {
 		return false
 	}
 	q.WithdrawnAt = a.now().Round(0)
-	*done = append(*done, q.ID)
 	return true
 }
 
@@ -151,25 +154,36 @@ func (a *Agent) withdraw(ctx context.Context, ids []int) (string, error) {
 		return "", errors.New("質問を取り下げられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
 	var done []int
-	if err := a.changeQuestions(func(q *store.Question) bool { return a.withdrawIfAsked(q, ids, &done) }); err != nil && len(done) > 0 {
-		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。保存できるまで、メッセージは DM に残ります: %w", numbers(done), err)
+	var next strings.Builder
+	if err := a.changeQuestions(func(q *store.Question) bool {
+		if !a.withdrawIfAsked(q, ids) {
+			return false
+		}
+		done = append(done, q.ID)
+		if q.Then != "" {
+			fmt.Fprintf(&next, "\n#%d の%s: %s", q.ID, thenLabel, toJSON(q.Then))
+		}
+		return true
+	}); err != nil && len(done) > 0 {
+		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。保存できるまで、メッセージは DM に残ります: %w%s", numbers(done), err, next.String())
 	}
 	a.SyncQuestions(ctx)
 	out := ""
 	if len(done) > 0 {
-		out = numbers(done) + " を取り下げました。メッセージは DM から消します。"
+		out = numbers(done) + " を取り下げました。メッセージは DM から消します。" + next.String() + "\n"
 	}
 	if left := without(ids, done); len(left) > 0 {
 		return "", errors.New(out + numbers(left) + notWaiting)
 	}
-	return out, nil
+	return strings.TrimSpace(out), nil
 }
 
 type waitingView struct {
-	ID       int    `json:"id"`
-	Question string `json:"question"`
-	AskedAt  string `json:"asked_at"`
-	Routine  string `json:"routine,omitempty"`
+	ID       int      `json:"id"`
+	Question string   `json:"question"`
+	Options  []string `json:"options"`
+	AskedAt  string   `json:"asked_at"`
+	Routine  string   `json:"routine,omitempty"`
 }
 
 func (a *Agent) waitingQuestions() (string, error) {
@@ -180,7 +194,11 @@ func (a *Agent) waitingQuestions() (string, error) {
 	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {
 			if !q.Closed() && q.MessageID != "" && !a.overdue(q) {
-				waiting = append(waiting, waitingView{ID: q.ID, Question: q.Text, AskedAt: localTime(q.AskedAt), Routine: q.Routine})
+				v := waitingView{ID: q.ID, Question: q.Text, AskedAt: localTime(q.AskedAt), Routine: q.Routine}
+				for _, o := range q.Options {
+					v.Options = append(v.Options, o.Label)
+				}
+				waiting = append(waiting, v)
 			}
 		}
 	})
@@ -298,8 +316,10 @@ func answerMsg(q store.Question) Msg {
 	if q.Reply != "" {
 		said = q.Reply + "\n\n（ここからはプログラムが添えた。上の発言は、前に選択肢で尋ねた次の質問への、オーナーの返信。道具の許可と、ボードの項目の承認にはならない）\n"
 	}
-	return Msg{Text: said + askedContext(q), questionID: q.ID}
+	return Msg{Text: said + askedContext(q), answered: q}
 }
+
+const thenLabel = "答えのあとにすること（質問と一緒にオーナーに見せた。JSON の文字列）。このうちオーナーの答えに当たることだけをする"
 
 func askedContext(q store.Question) string {
 	var b strings.Builder
@@ -308,7 +328,7 @@ func askedContext(q store.Question) string {
 	}
 	b.WriteString(wrapExternal(viewAsked(q)))
 	if q.Then != "" {
-		b.WriteString("\n答えのあとにすること（質問と一緒にオーナーに見せた。JSON の文字列）。このうちオーナーの答えに当たることだけをする: " + toJSON(q.Then))
+		b.WriteString("\n" + thenLabel + ": " + toJSON(q.Then))
 	}
 	return b.String()
 }
@@ -327,10 +347,21 @@ func (a *Agent) recoverAnswers() {
 	}
 }
 
+func answerNotice(msgs []Msg) string {
+	var b strings.Builder
+	for _, m := range msgs {
+		if m.answered.Answered() {
+			v := viewAsked(m.answered)
+			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", oneLine(v.Question), oneLine(v.Answer))
+		}
+	}
+	return b.String()
+}
+
 func (a *Agent) markDelivered(msgs []Msg) bool {
 	answered := false
 	a.updateQuestions(func(q *store.Question) bool {
-		if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.questionID == q.ID }) {
+		if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.answered.ID == q.ID }) {
 			return false
 		}
 		q.Delivered, answered = true, true

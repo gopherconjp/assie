@@ -29,7 +29,7 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 		case questionID:
 			b.answerQuestion(i, c.id, c.choice)
 		case itemID:
-			if b.agent.Superseded(c.id, i.Message.ID) {
+			if b.owner.Superseded(c.id, i.Message.ID) {
 				b.respondEphemeral(i, "この項目は出し直しました。下にある新しいメッセージのボタンを押してください。")
 				return
 			}
@@ -53,7 +53,7 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 }
 
 func (b *Bot) decide(id int, act agent.Action, reason string) {
-	if err := b.agent.Decide(b.ctx, id, act, reason); err != nil {
+	if err := b.owner.Decide(b.ctx, id, act, reason); err != nil {
 		b.log.Warn("decide", "id", id, "action", act, "err", err)
 	}
 }
@@ -116,10 +116,10 @@ func modalValue(data discordgo.ModalSubmitInteractionData) string {
 }
 
 func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, id, choice int) {
-	if err := b.agent.Answer(b.ctx, id, i.Message.ID, choice); err != nil {
+	if err := b.owner.Answer(b.ctx, id, i.Message.ID, choice); err != nil {
 		b.respondEphemeral(i, err.Error())
 		return
 	}
 	b.deferUpdate(i)
-	go b.agent.SyncQuestions(b.ctx)
+	go b.owner.SyncQuestions(b.ctx)
 }

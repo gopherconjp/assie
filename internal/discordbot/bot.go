@@ -17,10 +17,26 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
+type Inbox interface {
+	LastSeen() string
+	Cursor(channelID string) string
+	SetCursor(channelID, messageID string) error
+	Enqueue(evs ...store.Event) error
+}
+
+type OwnerActions interface {
+	Converse(ctx context.Context, m agent.Msg) error
+	Decide(ctx context.Context, id int, act agent.Action, reason string) error
+	Superseded(id int, messageID string) bool
+	Answer(ctx context.Context, id int, messageID string, choice int) error
+	SyncQuestions(ctx context.Context)
+}
+
 type Bot struct {
 	cfg   config.Discord
 	s     *discordgo.Session
-	agent *agent.Agent
+	inbox Inbox
+	owner OwnerActions
 	log   *slog.Logger
 	ctx   context.Context
 
@@ -42,9 +58,10 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000), permissions: newPermissionAsker(s, log)}, nil
 }
 
-func (b *Bot) Start(ctx context.Context, a *agent.Agent) error {
+func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error {
 	b.ctx = ctx
-	b.agent = a
+	b.inbox = inbox
+	b.owner = owner
 	dm, err := b.s.UserChannelCreate(b.cfg.OwnerID)
 	if err != nil {
 		return fmt.Errorf("open DM with owner: %w", err)
@@ -95,7 +112,7 @@ func (b *Bot) backfill() {
 		b.log.Error("list channels", "err", err)
 		return
 	}
-	lastSeen := b.agent.LastSeen()
+	lastSeen := b.inbox.LastSeen()
 	for _, ch := range chans {
 		if err := b.backfillChannel(ch, names[parentID(ch)], lastSeen); err != nil {
 			b.log.Debug("backfill", "channel", ch.Name, "err", err)
@@ -107,14 +124,14 @@ func (b *Bot) backfill() {
 const backfillLimit = 100
 
 func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) error {
-	after := b.agent.Cursor(ch.ID)
+	after := b.inbox.Cursor(ch.ID)
 	if after == "" {
 		after = lastSeen
 	}
 	latest := cmp.Or(ch.LastMessageID, ch.ID)
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
-			return b.agent.SetCursor(ch.ID, latest)
+			return b.inbox.SetCursor(ch.ID, latest)
 		}
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
@@ -134,7 +151,7 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 			evs = append(evs, ev)
 		}
 	}
-	return b.agent.Enqueue(evs...)
+	return b.inbox.Enqueue(evs...)
 }
 
 func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error) {
@@ -208,7 +225,7 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 }
 
 func (b *Bot) converse(m agent.Msg) {
-	if err := b.agent.Converse(b.ctx, m); err != nil {
+	if err := b.owner.Converse(b.ctx, m); err != nil {
 		b.log.Error("converse", "err", err)
 	}
 }
@@ -289,7 +306,7 @@ func (b *Bot) enqueue(m *discordgo.Message) error {
 		return err
 	}
 	if ev, ok := b.event(m, ch, b.parentName(ch)); ok {
-		return b.agent.Enqueue(ev)
+		return b.inbox.Enqueue(ev)
 	}
 	return nil
 }

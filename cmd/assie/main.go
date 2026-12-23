@@ -75,7 +75,7 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 		return err
 	}
 	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, log)
-	if err := bot.Start(ctx, a); err != nil {
+	if err := bot.Start(ctx, a, a); err != nil {
 		return err
 	}
 	go func() {

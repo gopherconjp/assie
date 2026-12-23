@@ -32,31 +32,24 @@ func (f fakeREST) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
 }
 
-func newPlaceBot(t *testing.T, cfg config.Discord, rest fakeREST) (*Bot, *store.Store) {
+func newPlaceBot(t *testing.T, cfg config.Discord, rest fakeREST) (*Bot, *InboxMock) {
 	t.Helper()
-	log := slog.New(slog.DiscardHandler)
-	b, err := New(cfg, "dummy", log)
+	b, err := New(cfg, "dummy", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.s.Client = &http.Client{Transport: rest}
 	b.s.State.User = &discordgo.User{ID: "1"}
-	dir := t.TempDir()
-	st, err := store.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.agent = agent.New(&config.Config{StateDir: dir}, st, nil, b, log)
-	return b, st
+	in := newInbox("", nil)
+	b.inbox = in
+	return b, in
 }
 
-func inbox(st *store.Store) map[string]store.Event {
+func enqueuedByChannel(in *InboxMock) map[string]store.Event {
 	evs := map[string]store.Event{}
-	st.View(func(s store.State) {
-		for _, ev := range s.Inbox {
-			evs[ev.ChannelID] = ev
-		}
-	})
+	for _, ev := range enqueued(in) {
+		evs[ev.ChannelID] = ev
+	}
 	return evs
 }
 
@@ -101,15 +94,15 @@ func TestBackfillShowsSamePlaceAsGateway(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := config.Discord{GuildID: "9", Channels: c.channels, IgnoreChannels: c.ignore, BackfillHours: 1}
-			backfilled, backfillStore := newPlaceBot(t, cfg, rest)
+			backfilled, backfillInbox := newPlaceBot(t, cfg, rest)
 			backfilled.backfill()
-			live, liveStore := newPlaceBot(t, cfg, rest)
+			live, liveInbox := newPlaceBot(t, cfg, rest)
 			for _, m := range msgs {
 				if err := live.enqueue(m); err != nil {
 					t.Fatal(err)
 				}
 			}
-			fromBackfill, fromGateway := inbox(backfillStore), inbox(liveStore)
+			fromBackfill, fromGateway := enqueuedByChannel(backfillInbox), enqueuedByChannel(liveInbox)
 			if len(fromBackfill) != len(c.want) || len(fromGateway) != len(c.want) {
 				t.Fatalf("want channels %v, backfill %v, gateway %v", c.want, fromBackfill, fromGateway)
 			}

@@ -11,7 +11,7 @@
 - PR で変わったファイルだけを gomu にかけ、集計も指摘も変わった行に絞る。元からある見逃しは出さない。
 - コメントは `gomu survivors --format json` をもとに `tools/mutation-comment.jq` で組み立てる。行へのリンク、書き換えの内容、足りないテストを載せる。コメントは marocchino/sticky-pull-request-comment で付け、push のたびに同じコメントを書き換える。
 - スコアで CI を落とさない。文言の書き換えなど、テストを足すまでもない見逃しも混ざるため。
-- `survivors` はまだリリースに入っていないので、gomu は main のコミットを指す版で固定する。入ったリリースが出たらそれに上げる。
+- `survivors` はまだリリースに入っていないので、gomu は main のコミットを指す版を `go.mod` の `tool` で固定し、`go tool gomu` で動かす。入ったリリースが出たらそれに上げる。
 - `tools/` は `.gomuignore` で外す。
 
 ## 結果

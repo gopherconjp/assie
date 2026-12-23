@@ -3,7 +3,6 @@ go = "1.27.5"
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = { version = "2.16.0", install_env = { CGO_ENABLED = "0" } }
 "go:github.com/fe3dback/go-arch-lint" = "1.19.3"
 "go:github.com/sivchari/mimic/cmd/mimic" = "0.1.1"
-"go:github.com/sivchari/gomu/cmd/gomu" = "0.3.1-0.20261222085245-772bb86eb672"
 
 [tasks.build]
 description = "Build the assie binary"
@@ -32,10 +31,10 @@ echo '{}' > "$out/report.json"
 echo '[]' > "$out/survivors.json"
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
 rm -f mutation-report.json
-gomu run . --base-sha "$base" --fail-on-gate=false --output json
+go tool gomu run . --base-sha "$base" --fail-on-gate=false --output json
 if [ -f mutation-report.json ]; then
   mv mutation-report.json "$out/report.json"
-  gomu survivors --format json > "$out/survivors.json"
+  go tool gomu survivors --format json > "$out/survivors.json"
 fi
 changed=$(git diff -U0 "$base" HEAD -- '*.go' |
   awk '/^\+\+\+ b\// { f = substr($2, 3) } /^@@/ { n = split(substr($3, 2), a, ",") < 2 ? 1 : a[2]; for (i = 0; i < n; i++) print f ":" a[1] + i }')

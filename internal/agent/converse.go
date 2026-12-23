@@ -35,9 +35,12 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		return a.chat.Ack(ctx, m.ChannelID, m.ID)
 	case "!reset":
 		a.submitOrLog(ctx, func(ctx context.Context) {
-			a.updateSession(func(s *store.State) {
+			a.updateSession(func(s *store.State) bool {
+				_, session := s.Sessions[m.ChannelID]
+				_, handoff := s.Handoffs[m.ChannelID]
 				delete(s.Sessions, m.ChannelID)
 				delete(s.Handoffs, m.ChannelID)
+				return session || handoff
 			})
 			a.send(ctx, m.ChannelID, m.ID, "会話を新しく始めます。")
 		})
@@ -113,9 +116,13 @@ func (a *Agent) converse(ctx context.Context, where string) {
 		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）"+detail+closedNotice(closed))
 		return
 	}
-	a.updateSession(func(s *store.State) {
+	a.updateSession(func(s *store.State) bool {
+		if s.Sessions[where] == res.SessionID && s.Handoffs[where] == "" {
+			return false
+		}
 		s.Sessions[where] = res.SessionID
 		delete(s.Handoffs, where)
+		return true
 	})
 	reply := strings.TrimSpace(res.Text)
 	if reply == "" {
@@ -165,9 +172,10 @@ func (a *Agent) rotate(ctx context.Context, where, session string) {
 		a.log.Warn("handoff", "where", where, "err", err)
 		return
 	}
-	a.updateSession(func(s *store.State) {
+	a.updateSession(func(s *store.State) bool {
 		delete(s.Sessions, where)
 		s.Handoffs[where] = text
+		return true
 	})
 	a.log.Info("rotated conversation", "where", where, "context_used", fmt.Sprintf("%.2f", res.ContextUsed))
 }
@@ -223,8 +231,8 @@ func (a *Agent) submitOrLog(ctx context.Context, job func(context.Context)) {
 	}
 }
 
-func (a *Agent) updateSession(fn func(*store.State)) {
-	if err := a.st.Update(func(s *store.State) error { fn(s); return nil }); err != nil {
+func (a *Agent) updateSession(fn func(*store.State) bool) {
+	if err := a.st.Update(fn); err != nil {
 		a.log.Error("save session", "err", err)
 	}
 }

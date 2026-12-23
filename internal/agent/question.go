@@ -78,15 +78,21 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	}
 	q.AskedAt = a.now().Round(0)
 	q.ID = int(q.AskedAt.UnixNano())
-	if err := a.st.Update(func(s *store.State) error {
-		if slices.ContainsFunc(s.Questions, func(p store.Question) bool {
+	asked := false
+	err = a.st.Update(func(s *store.State) bool {
+		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
 			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !p.Delivered && a.shownBy(routine, p)
-		}) {
-			return errors.New("同じ質問が、もうオーナーの答えを待っています")
+		})
+		if asked {
+			return false
 		}
 		s.Questions = append(s.Questions, q)
-		return nil
-	}); err != nil {
+		return true
+	})
+	if asked {
+		err = errors.New("同じ質問が、もうオーナーの答えを待っています")
+	}
+	if err != nil {
 		return "", fmt.Errorf("質問を出しませんでした: %w", err)
 	}
 	messageID, err := a.chat.PostQuestion(ctx, q)
@@ -136,16 +142,16 @@ func (a *Agent) askedBy(routine string) []askedView {
 }
 
 func (a *Agent) updateQuestions(fn func(*store.Question) bool) {
-	if err := a.st.Update(func(s *store.State) error {
+	if err := a.st.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Questions {
 			changed = fn(&s.Questions[i]) || changed
 		}
 		if !changed {
-			return store.ErrNoChange
+			return false
 		}
 		s.DropFinishedQuestions(a.now().Add(-a.cfg.Board.ExpireAfter))
-		return nil
+		return true
 	}); err != nil {
 		a.log.Error("save questions", "err", err)
 	}

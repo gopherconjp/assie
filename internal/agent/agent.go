@@ -164,18 +164,18 @@ func (a *Agent) LastSeen() string {
 }
 
 func (a *Agent) SetCursor(channelID, messageID string) error {
-	return a.st.Update(func(s *store.State) error {
+	return a.st.Update(func(s *store.State) bool {
 		if !SnowflakeLess(s.Cursors[channelID], messageID) {
-			return store.ErrNoChange
+			return false
 		}
 		s.Cursors[channelID] = messageID
-		return nil
+		return true
 	})
 }
 
 func (a *Agent) Enqueue(evs ...store.Event) error {
 	now := a.now()
-	return a.st.Update(func(s *store.State) error {
+	return a.st.Update(func(s *store.State) bool {
 		changed := false
 		for _, ev := range evs {
 			if !SnowflakeLess(s.Cursors[ev.ChannelID], ev.ID) {
@@ -188,10 +188,7 @@ func (a *Agent) Enqueue(evs ...store.Event) error {
 				s.Inbox = append(s.Inbox, ev)
 			}
 		}
-		if !changed {
-			return store.ErrNoChange
-		}
-		return nil
+		return changed
 	})
 }
 
@@ -203,11 +200,15 @@ func (a *Agent) RequestReflect() {
 
 func (a *Agent) makeAllDue() {
 	a.retryAt = time.Time{}
-	err := a.st.Update(func(s *store.State) error {
+	err := a.st.Update(func(s *store.State) bool {
+		changed := false
 		for i := range s.Inbox {
-			s.Inbox[i].EnqueuedAt, s.Inbox[i].RetryAt = time.Time{}, time.Time{}
+			if e := &s.Inbox[i]; !e.EnqueuedAt.IsZero() || !e.RetryAt.IsZero() {
+				e.EnqueuedAt, e.RetryAt = time.Time{}, time.Time{}
+				changed = true
+			}
 		}
-		return nil
+		return changed
 	})
 	if err != nil {
 		a.log.Error("request reflect", "err", err)
@@ -286,17 +287,14 @@ func (a *Agent) sweep(ctx context.Context) {
 func (a *Agent) expireOpen() {
 	now := a.now()
 	var expired []store.Item
-	err := a.st.Update(func(s *store.State) error {
+	err := a.st.Update(func(s *store.State) bool {
 		for i := range s.Items {
 			if it := &s.Items[i]; it.Status == store.StatusOpen && now.Sub(it.CreatedAt) >= a.cfg.Board.ExpireAfter {
 				it.Status, it.Result, it.UpdatedAt = store.StatusRejected, "反応なし", now
 				expired = append(expired, *it)
 			}
 		}
-		if len(expired) == 0 {
-			return store.ErrNoChange
-		}
-		return nil
+		return len(expired) > 0
 	})
 	if err != nil {
 		a.log.Error("expire items", "err", err)
@@ -310,7 +308,7 @@ func (a *Agent) expireOpen() {
 }
 
 func (a *Agent) recoverRunning() {
-	err := a.st.Update(func(s *store.State) error {
+	err := a.st.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Items {
 			if it := &s.Items[i]; it.Status == store.StatusRunning {
@@ -320,10 +318,7 @@ func (a *Agent) recoverRunning() {
 				changed = true
 			}
 		}
-		if !changed {
-			return store.ErrNoChange
-		}
-		return nil
+		return changed
 	})
 	if err != nil {
 		a.log.Error("recover running items", "err", err)
@@ -616,9 +611,9 @@ func (a *Agent) addItem(o op) {
 		kind = store.KindInfo
 	}
 	o.Action = actionOf(kind, o.Action, o.Title)
-	err := a.st.Update(func(s *store.State) error {
+	err := a.st.Update(func(s *store.State) bool {
 		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
-		return nil
+		return true
 	})
 	if err != nil {
 		a.log.Error("add item", "err", err)
@@ -648,13 +643,13 @@ func (a *Agent) syncItems(ctx context.Context) {
 			a.log.Error("sync item message", "id", it.ID, "err", err)
 			continue
 		}
-		if err := a.st.Update(func(s *store.State) error {
+		if err := a.st.Update(func(s *store.State) bool {
 			p := s.Item(it.ID)
 			if p == nil {
-				return store.ErrNoChange
+				return false
 			}
 			p.MessageID, p.SyncedAt = msgID, it.UpdatedAt
-			return nil
+			return true
 		}); err != nil {
 			a.log.Error("save message id", "id", it.ID, "err", err)
 		}
@@ -676,14 +671,14 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
 	var it store.Item
 	changed := false
-	err := a.st.Update(func(s *store.State) error {
+	err := a.st.Update(func(s *store.State) bool {
 		p := s.Item(id)
 		if p == nil || !fn(p) {
-			return store.ErrNoChange
+			return false
 		}
 		p.UpdatedAt = a.now()
 		it, changed = *p, true
-		return nil
+		return true
 	})
 	return it, changed, err
 }
@@ -716,7 +711,8 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, refl
 		}
 		err = errors.Join(err, fmt.Errorf("send skip notice: %w", serr))
 	}
-	return errors.Join(err, a.st.Update(func(s *store.State) error {
+	return errors.Join(err, a.st.Update(func(s *store.State) bool {
+		changed := false
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.ID == ev.ID {
 				if e.RetryAt = a.now().Round(0); e.Attempts > 0 {
@@ -726,20 +722,21 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, refl
 					e.Blamed++
 				}
 				e.OthersPassed = false
+				changed = true
 			}
 		}
-		return nil
+		return changed
 	}))
 }
 
 func (a *Agent) resolve(batch []store.Event, then func(*store.State)) error {
-	return a.st.Update(func(s *store.State) error {
+	return a.st.Update(func(s *store.State) bool {
 		s.Inbox = slices.DeleteFunc(s.Inbox, func(e store.Event) bool {
 			return slices.ContainsFunc(batch, func(b store.Event) bool { return b.ID == e.ID })
 		})
 		then(s)
 		s.Prune(a.now(), keepClosed)
-		return nil
+		return true
 	})
 }
 
@@ -910,7 +907,7 @@ func (a *Agent) runRoutines(ctx context.Context) {
 		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
 			continue
 		}
-		if err := a.st.Update(func(s *store.State) error { s.RoutineLast[r.Key()] = now; return nil }); err != nil {
+		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 			continue
 		}
@@ -943,7 +940,7 @@ func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
 			return
 		}
 	}
-	if err := a.st.Update(func(s *store.State) error { s.RoutineSkip = reasons; return nil }); err != nil {
+	if err := a.st.Update(func(s *store.State) bool { s.RoutineSkip = reasons; return true }); err != nil {
 		a.log.Error("save skipped routines", "err", err)
 	}
 }

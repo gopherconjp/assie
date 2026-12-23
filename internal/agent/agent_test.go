@@ -94,7 +94,7 @@ func replies(res claude.Result, err error) *RunnerMock {
 
 func update(t *testing.T, st *store.Store, fn func(*store.State)) {
 	t.Helper()
-	if err := st.Update(func(s *store.State) error { fn(s); return nil }); err != nil {
+	if err := st.Update(func(s *store.State) bool { fn(s); return true }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -267,7 +267,7 @@ func TestReflectSkipsReflectorWhenNothingRelevant(t *testing.T) {
 func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
-	if err := st.Update(func(s *store.State) error { s.Item(id).Status = store.StatusRunning; return nil }); err != nil {
+	if err := st.Update(func(s *store.State) bool { s.Item(id).Status = store.StatusRunning; return true }); err != nil {
 		t.Fatal(err)
 	}
 	chat := newChat()
@@ -302,11 +302,11 @@ func TestDecideRefusedAfterShutdown(t *testing.T) {
 func addOpenItem(t *testing.T, st *store.Store, it store.Item) int {
 	t.Helper()
 	var id int
-	if err := st.Update(func(s *store.State) error {
+	if err := st.Update(func(s *store.State) bool {
 		p := s.AddItem(it, time.Now())
 		p.MessageID, p.SyncedAt = "m1", p.UpdatedAt
 		id = p.ID
-		return nil
+		return true
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -506,7 +506,7 @@ func TestExpireOpenItems(t *testing.T) {
 	old := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "古い候補"})
 	fresh := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "新しい候補"})
 	now := time.Now().Add(73 * time.Hour)
-	if err := st.Update(func(s *store.State) error { s.Item(fresh).CreatedAt = now; return nil }); err != nil {
+	if err := st.Update(func(s *store.State) bool { s.Item(fresh).CreatedAt = now; return true }); err != nil {
 		t.Fatal(err)
 	}
 	a.now = func() time.Time { return now }

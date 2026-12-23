@@ -40,7 +40,7 @@ func TestQueryRoutines(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := time.Date(2026, 12, 22, 20, 0, 0, 5, time.UTC)
-	if err := st.Update(func(s *store.State) error { s.RoutineLast["every=4h0m0s mail"] = last; return nil }); err != nil {
+	if err := st.Update(func(s *store.State) bool { s.RoutineLast["every=4h0m0s mail"] = last; return true }); err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
@@ -130,7 +130,7 @@ func TestSystemPromptDoesNotChangeWithRoutines(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "x"}}
-		if err := st.Update(func(s *store.State) error { s.RoutineLast["every=4h0m0s mail"] = time.Unix(int64(i), 0); return nil }); err != nil {
+		if err := st.Update(func(s *store.State) bool { s.RoutineLast["every=4h0m0s mail"] = time.Unix(int64(i), 0); return true }); err != nil {
 			t.Fatal(err)
 		}
 	}

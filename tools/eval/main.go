@@ -178,12 +178,12 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 		return verdict{}, "", err
 	}
 	if len(c.Board) > 0 {
-		if err := st.Update(func(s *store.State) error {
+		if err := st.Update(func(s *store.State) bool {
 			for _, it := range c.Board {
 				p := s.AddItem(it, time.Now())
 				p.MessageID, p.SyncedAt = "board", p.UpdatedAt
 			}
-			return nil
+			return true
 		}); err != nil {
 			return verdict{}, "", err
 		}

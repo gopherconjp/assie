@@ -211,16 +211,11 @@ func (s *Store) View(fn func(State)) {
 	fn(s.st)
 }
 
-var ErrNoChange = errors.New("no change")
-
-func (s *Store) Update(fn func(*State) error) error {
+func (s *Store) Update(fn func(*State) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := fn(&s.st); err != nil {
-		if errors.Is(err, ErrNoChange) {
-			return nil
-		}
-		return err
+	if !fn(&s.st) {
+		return nil
 	}
 	return s.save()
 }

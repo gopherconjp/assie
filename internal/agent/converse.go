@@ -248,7 +248,7 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	if inChannel {
 		b.WriteString("チャンネルで bot が呼ばれた。返事はそのチャンネルの依頼への返信になり、運営メンバーも読む。\n\n")
 		if len(last.Recent) > 0 {
-			section(&b, "このチャンネルの直近の発言（古い順）", wrapExternal(eventViews(last.Recent)))
+			section(&b, "このチャンネルの直近の発言（古い順）", FormatEvents(last.Recent))
 		}
 	}
 	var replied []store.Event
@@ -258,7 +258,7 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 		}
 	}
 	if len(replied) > 0 {
-		section(&b, "オーナーが返信した先の発言", wrapExternal(eventViews(replied)))
+		section(&b, "オーナーが返信した先の発言", FormatEvents(replied))
 	}
 	if b.Len() == 0 && len(msgs) == 1 {
 		return last.request()

@@ -35,7 +35,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 | `internal/discordbot` | gateway・取り込み・DM のボタンとモーダル |
 | `internal/claude` | `claude -p --output-format json` の呼び出し |
 | `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
-| `internal/store` | `state.json` の読み書き |
+| `internal/store` | `state.json` の読み書きと、発言の順序・項目の種類と状態の表示名 |
 | `internal/schedule` | ルーティンの時刻判定 |
 | `internal/clip` | 文字数で切る処理。`Fit` は印も含めて n 字に収め、`CutAndMark` は n 字で切ったあとに印を足す |
 

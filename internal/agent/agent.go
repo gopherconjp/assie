@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -170,7 +169,7 @@ func (a *Agent) LastSeen() string {
 	var last string
 	a.st.View(func(s store.State) {
 		for _, c := range s.Cursors {
-			if SnowflakeLess(last, c) {
+			if store.CompareMessageIDs(last, c) < 0 {
 				last = c
 			}
 		}
@@ -180,11 +179,7 @@ func (a *Agent) LastSeen() string {
 
 func (a *Agent) SetCursor(channelID, messageID string) error {
 	return a.st.Update(func(s *store.State) bool {
-		if !SnowflakeLess(s.Cursors[channelID], messageID) {
-			return false
-		}
-		s.Cursors[channelID] = messageID
-		return true
+		return s.Advance(channelID, messageID)
 	})
 }
 
@@ -193,10 +188,9 @@ func (a *Agent) Enqueue(evs ...store.Event) error {
 	return a.st.Update(func(s *store.State) bool {
 		changed := false
 		for _, ev := range evs {
-			if !SnowflakeLess(s.Cursors[ev.ChannelID], ev.ID) {
+			if !s.Advance(ev.ChannelID, ev.ID) {
 				continue
 			}
-			s.Cursors[ev.ChannelID] = ev.ID
 			changed = true
 			if strings.TrimSpace(ev.Content) != "" {
 				ev.EnqueuedAt = now
@@ -853,29 +847,13 @@ func (a *Agent) agentTools(allowed []string) []string {
 func boardSummary(items []store.Item) string {
 	var b strings.Builder
 	for _, it := range items {
-		fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, StatusLabel(it.Status), it.Title)
+		fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, it.Status.Label(), it.Title)
 		if it.Status == store.StatusFailed && it.Result != "" {
 			fmt.Fprintf(&b, "（%s）", oneLine(it.Result))
 		}
 		b.WriteString("\n")
 	}
 	return b.String()
-}
-
-func StatusLabel(s store.Status) string {
-	switch s {
-	case store.StatusOpen:
-		return "あなたの番"
-	case store.StatusRunning:
-		return "進めています"
-	case store.StatusFailed:
-		return "失敗"
-	case store.StatusDone:
-		return "完了"
-	case store.StatusRejected:
-		return "しない"
-	}
-	return string(s)
 }
 
 func (a *Agent) runRoutines(ctx context.Context) {
@@ -1011,12 +989,4 @@ func mergeLinks(a, b []string) []string {
 		}
 	}
 	return out
-}
-
-func SnowflakeLess(a, b string) bool {
-	return compareSnowflakes(a, b) < 0
-}
-
-func compareSnowflakes(a, b string) int {
-	return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
 }

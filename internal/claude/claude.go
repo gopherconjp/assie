@@ -60,6 +60,8 @@ type CLI struct {
 	Bin string
 }
 
+const waitDelay = 10 * time.Second
+
 var noTools = []string{"--tools", "", "--strict-mcp-config", "--setting-sources", ""}
 
 func Args(req Request) []string {
@@ -137,11 +139,7 @@ func (o output) contextUsed() float64 {
 }
 
 func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
-	argv, err := c.argv(req)
-	if err != nil {
-		return Result{}, err
-	}
-	stdout, exit := c.exec(ctx, req.Dir, req.Env, req.Prompt, argv)
+	stdout, exit := c.exec(ctx, req.Dir, req.Env, req.Prompt, slices.Concat(req.Wrap, []string{c.Bin}, Args(req)))
 	res, parseErr := Parse(stdout)
 	if exit != nil && parseErr != nil {
 		if errors.Is(parseErr, errUnparsed) {
@@ -155,22 +153,11 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
-func (c CLI) argv(req Request) ([]string, error) {
-	if len(req.Wrap) == 0 {
-		return append([]string{c.Bin}, Args(req)...), nil
-	}
-	bin, err := exec.LookPath(c.Bin)
-	if err != nil {
-		return nil, fmt.Errorf("claude: %w", err)
-	}
-	return slices.Concat(req.Wrap, []string{bin}, Args(req)), nil
-}
-
 func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, argv []string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
-	cmd.WaitDelay = 10 * time.Second
+	cmd.WaitDelay = waitDelay
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

@@ -14,12 +14,16 @@ import (
 )
 
 type Query struct {
-	Name string `json:"name"`
+	Name   string `json:"name"`
+	ItemID int    `json:"item_id,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 const (
 	QueryRoutines = "routines"
 	QueryStatus   = "status"
+	QueryBoard    = "board"
+	QueryClose    = "close"
 )
 
 func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
@@ -36,6 +40,10 @@ func (a *Agent) answer(_ context.Context, q Query) (string, error) {
 		return indented(a.routineList())
 	case QueryStatus:
 		return indented(a.status())
+	case QueryBoard:
+		return a.openBoard()
+	case QueryClose:
+		return a.closeFromDM(q.ItemID, q.Reason)
 	}
 	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 }

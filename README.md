@@ -25,7 +25,7 @@ flowchart LR
 - 発言の本文を読むのは**読み手だけ**。道具・MCP・設定を持たない `claude -p` で動く。
 - 内省役が受け取るのは読み手の要旨だけで、こちらも道具を持たない。ボードへの反映はプログラムが行う。
 - 外へ手を動かすのは、オーナーが「する」を押した項目と、オーナーの依頼（DM・メンション）・ルーティンだけ。`allowed_tools` にない道具は、使う前に DM で許可を尋ねる。
-- 本体は `discord-agent fetch` で Discord の発言を読める（読み取りだけ）。fetch は常駐プロセスに socket で頼んで読み、bot トークンは常駐プロセスだけが持つ。承認された項目は、実行の前に根拠のスレッドを読み直し、済んでいないかを確かめる。
+- 本体は `assie fetch` で Discord の発言を読める（読み取りだけ）。fetch は常駐プロセスに socket で頼んで読み、bot トークンは常駐プロセスだけが持つ。承認された項目は、実行の前に根拠のスレッドを読み直し、済んでいないかを確かめる。
 - 「しない」の理由・「不要」は `notes.md`（知見メモ）に残り、次から読み手と内省役の判断材料になる。本体も会話の中でこのメモを書き直せる。
 - 発言は 15 秒静かになったら（続いていても 5 分たったら）まとめて消化する。止まっていた間の発言は、起動時にチャンネルごとのカーソルから取り込む。
 
@@ -47,7 +47,7 @@ flowchart LR
 
 ```sh
 # go install（~/go/bin に入る）
-go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest
+go install github.com/gopherconjp/discord-agent/cmd/assie@latest
 
 # mise（Release のバイナリを入れる）
 mise use -g github:gopherconjp/discord-agent
@@ -59,39 +59,41 @@ mise use -g github:gopherconjp/discord-agent
 mkdir -p ~/.config/discord-agent
 cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
 printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env   # 本体はこのディレクトリを読めない
-discord-agent daemon   # 設定ファイルと同じディレクトリの env も読む
+assie daemon   # 設定ファイルと同じディレクトリの env も読む
 ```
 
-常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/installs/github-gopherconjp-discord-agent/latest/discord-agent` にします。shim を起動すると、本体が打つコマンドのパスに版が入り、`allowed_tools` の許可が更新のたびに外れます。
+常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/installs/github-gopherconjp-discord-agent/latest/assie` にします。shim を起動すると、本体が打つコマンドのパスに版が入り、`allowed_tools` の許可が更新のたびに外れます。
 
 ### 4. 更新する
 
 入れ直して、常駐を再起動します。
 
 ```sh
-go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest   # または mise up github:gopherconjp/discord-agent
+go install github.com/gopherconjp/discord-agent/cmd/assie@latest   # または mise up github:gopherconjp/discord-agent
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 ```
 
-v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動していました。今は引数なしだと使い方をログに出して終わるので、更新と一緒に plist の `ProgramArguments` に `<string>daemon</string>` を足し、`kickstart` の代わりに `launchctl bootout` と `launchctl bootstrap` で plist を読み込み直します。
-
 ## コマンド
 
-常駐も、常駐プロセスに尋ねる道具も `discord-agent` のサブコマンドです。使い方は `discord-agent --help` と `discord-agent <コマンド> --help` で見られます。
+常駐も、常駐プロセスに尋ねる道具も `assie` のサブコマンドです。使い方は `assie --help` と `assie <コマンド> --help` で見られます。
 
 | コマンド | 中身 |
 | --- | --- |
-| `discord-agent daemon` | 常駐して Discord を見張る。`-config` で設定ファイル、`-debug` で詳しいログ |
-| `discord-agent fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
-| `discord-agent routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
-| `discord-agent status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |
+| `assie daemon` | 常駐して Discord を見張る。`--config` で設定ファイル、`--debug` で詳しいログ |
+| `assie fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
+| `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
+| `assie status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |
+| `assie board` | ボードの開いている項目 |
+| `assie close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
 
 本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
 
 ```yaml
-    - Bash(/Users/you/go/bin/discord-agent --help)
-    - Bash(/Users/you/go/bin/discord-agent routines)
-    - Bash(/Users/you/go/bin/discord-agent status)
+    - Bash(/Users/you/go/bin/assie --help)
+    - Bash(/Users/you/go/bin/assie routines)
+    - Bash(/Users/you/go/bin/assie status)
+    - Bash(/Users/you/go/bin/assie board)
+    - Bash(/Users/you/go/bin/assie close *)
 ```
 
 ## 使い方
@@ -100,6 +102,7 @@ v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動してい�
 | --- | --- |
 | 項目が届いたら | 「する」で本体が実行して結果を返信、「しない」で理由（任意）を残す。お知らせは「既読」「不要」 |
 | 頼みたいとき | bot に DM する。返信で送ると、返信先（ボードの項目など）も本体に渡る。👀 が付いたら受け取り済みで、終わったら返事が来る |
+| 項目を会話で済ませたとき | DM で頼んで済んだ項目は、本体が閉じる。閉じた項目は返事に出る |
 | チャンネルで頼みたいとき | bot（か bot のロール）をメンションして書く。そのチャンネルの直近の発言を添えて本体に渡り、返事はそこに返る |
 | 許可を聞かれたら | 「許可」か「断る」。答えないまま本体の時間切れになると断ったことになる |
 | 一覧を見たい | `!board`（開いている項目）・`!reflect`（今すぐ消化）・`!skip`（消化が止まっている発言を飛ばす）・`!reset`（会話をやり直す）・`!help` |
@@ -129,9 +132,9 @@ v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動してい�
 | ファイル | 中身 |
 | --- | --- |
 | `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
-| `fetch.sock` | 本体が Discord を読む `discord-agent fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `discord-agent routines`・`status` の問い合わせを受ける unix socket |
-| `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `discord-agent permission-mcp` がつなぐ） |
+| `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
+| `query.sock` | `assie routines`・`status`・`board`・`close` の問い合わせを受ける unix socket |
+| `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |
 

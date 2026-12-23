@@ -77,10 +77,19 @@ func (a *Agent) converse(ctx context.Context, where string) {
 		handoff = ""
 	}
 	stop := a.typing(ctx, where)
+	if where == "" {
+		a.talking.begin(inDM)
+	} else {
+		a.talking.begin(inChannel)
+	}
 	res, err := a.runAgent(ctx, conversePrompt(where != "", handoff, msgs), session)
+	closed := a.talking.end()
 	stop()
+	if len(closed) > 0 {
+		a.syncItems(ctx)
+	}
 	if err != nil {
-		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error())
+		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error()+closedNotice(closed))
 		return
 	}
 	a.updateSession(func(s *store.State) {
@@ -91,7 +100,7 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	if reply == "" {
 		reply = "（返事が空でした）"
 	}
-	a.send(ctx, where, last.ID, reply)
+	a.send(ctx, where, last.ID, reply+closedNotice(closed))
 	if res.ContextUsed >= a.cfg.Claude.RotateAt {
 		a.rotate(ctx, where, res.SessionID)
 	}

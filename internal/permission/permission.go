@@ -16,6 +16,8 @@ import (
 const (
 	ServerName = "discordagent"
 	ToolName   = "approve"
+	MCPCommand = "permission-mcp"
+	SocketFlag = "socket"
 )
 
 const PromptTool = "mcp__" + ServerName + "__" + ToolName
@@ -53,7 +55,7 @@ func responseFor(req Request, d Decision) response {
 
 func MCPConfig(bin, path string) string {
 	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		ServerName: map[string]any{"command": bin, "args": []string{"permission-mcp", "-socket", path}},
+		ServerName: map[string]any{"command": bin, "args": []string{MCPCommand, "--" + SocketFlag, path}},
 	}})
 	return string(b)
 }

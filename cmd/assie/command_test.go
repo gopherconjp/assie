@@ -1,0 +1,107 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/gopherconjp/discord-agent/internal/config"
+)
+
+func execute(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	t.Setenv(config.StateDirEnv, t.TempDir())
+	root := newRoot()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetArgs(append([]string{}, args...))
+	err := root.Execute()
+	return out.String(), err
+}
+
+func TestHelpShowsEveryCommand(t *testing.T) {
+	help, err := execute(t, "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, internal, ok := strings.Cut(help, "内部用:")
+	if !ok {
+		t.Fatalf("no internal section: %s", help)
+	}
+	for _, c := range newRoot().Commands() {
+		section := public
+		if c.GroupID == internalGroup {
+			section = internal
+		}
+		for _, want := range append(strings.Split(c.Long, "\n"), "\n  "+c.Use+"\n", c.Short) {
+			if !strings.Contains(section, want) {
+				t.Errorf("%s: missing %q: %s", c.Name(), want, help)
+			}
+		}
+	}
+	if strings.Contains(help, "completion") {
+		t.Errorf("completion must not be offered: %s", help)
+	}
+	if out, err := execute(t); out != "" || err == nil || err.Error() != strings.TrimSpace(help) {
+		t.Errorf("no arguments must fail with the help: out=%q err=%v", out, err)
+	}
+}
+
+func TestCommandHelpDoesNotRunTheCommand(t *testing.T) {
+	for _, args := range [][]string{
+		{"close", "3", "--help"},
+		{"close", "3", "-h"},
+		{"close", "--help", "3", "送った"},
+		{"help", "close"},
+	} {
+		out, err := execute(t, args...)
+		if err != nil || !strings.Contains(out, `assie close <番号> "<何をして済んだか>"`) {
+			t.Errorf("%q: out=%q err=%v", args, out, err)
+		}
+	}
+}
+
+func TestCommandsReachTheDaemon(t *testing.T) {
+	for _, args := range [][]string{
+		{"fetch", "1"},
+		{"fetch", "1", "--limit", "5"},
+		{"routines"},
+		{"status"},
+		{"board"},
+		{"close", "3", "送った"},
+		{"close", "#3", "送った"},
+	} {
+		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "常駐プロセスに頼めません") {
+			t.Errorf("%q: err=%v", args, err)
+		}
+	}
+}
+
+func TestInvalidArguments(t *testing.T) {
+	for _, c := range []struct {
+		want string
+		args []string
+	}{
+		{"知らないコマンド", []string{"fetchh"}},
+		{"知らないコマンド", []string{"completion"}},
+		{"知らないコマンド", []string{"help", "fetchh"}},
+		{"フラグを読めません", []string{"--config", "x.yaml"}},
+		{"フラグを読めません", []string{"fetch", "--limit", "x", "1"}},
+		{"フラグを読めません", []string{"close", "3", "--force"}},
+		{"余分な引数", []string{"daemon", "x"}},
+		{"余分な引数", []string{"board", "x"}},
+		{"余分な引数", []string{"permission-mcp", "x"}},
+		{"1 つ渡して", []string{"fetch"}},
+		{"1 つ渡して", []string{"fetch", "1", "2"}},
+		{"引用符で囲んで", []string{"close"}},
+		{"引用符で囲んで", []string{"close", "3"}},
+		{"引用符で囲んで", []string{"close", "3", " "}},
+		{"引用符で囲んで", []string{"close", "3", "4", "両方送った"}},
+		{"引用符で囲んで", []string{"close", "x", "送った"}},
+	} {
+		out, err := execute(t, c.args...)
+		if out != "" || err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%q: out=%q err=%v", c.args, out, err)
+		}
+	}
+}

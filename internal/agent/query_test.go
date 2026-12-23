@@ -72,7 +72,7 @@ func TestQueryRoutines(t *testing.T) {
 
 func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
-	a.self = "/bin/discord-agent"
+	a.self = "/bin/assie"
 	a.permAllowed, a.permMode = []string{"Read"}, "default"
 	a.cfg.Discord = config.Discord{TokenEnv: "SECRET_ENV", GuildID: "g1", OwnerID: "owner1", Channels: []string{"c1"}}
 	a.cfg.Purpose = "secret purpose"
@@ -86,7 +86,7 @@ func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
 	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
 		t.Errorf("keys=%q", keys)
 	}
-	for _, s := range []string{`"Read"`, `"Bash(/bin/discord-agent fetch`, `"issues"`, `"g1"`, `"c1"`} {
+	for _, s := range []string{`"Read"`, `"Bash(/bin/assie fetch`, `"issues"`, `"g1"`, `"c1"`} {
 		if !strings.Contains(out, s) {
 			t.Errorf("missing %s: %s", s, out)
 		}

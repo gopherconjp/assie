@@ -6,8 +6,8 @@ go = "1.27.5"
 "go:github.com/sivchari/gomu/cmd/gomu" = "0.3.1-0.20261222085245-772bb86eb672"
 
 [tasks.build]
-description = "Build the discord-agent binary"
-run = "go build -o bin/discord-agent ./cmd/discord-agent"
+description = "Build the assie binary"
+run = "go build -o bin/assie ./cmd/assie"
 
 [tasks.test]
 description = "Run the Go test suites"

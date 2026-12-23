@@ -66,6 +66,7 @@ type Agent struct {
 	conv           map[string][]Msg
 	self           string
 	startedAt      time.Time
+	talking        turn
 	syncMu         sync.Mutex
 
 	pendMu  sync.Mutex
@@ -567,6 +568,18 @@ func (a *Agent) syncItems(ctx context.Context) {
 }
 
 func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool) {
+	it, changed, err := a.updateItem(id, fn)
+	if err != nil {
+		a.log.Error("update item", "id", id, "err", err)
+		return store.Item{}, false
+	}
+	if changed {
+		a.syncItems(ctx)
+	}
+	return it, changed
+}
+
+func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
 	var it store.Item
 	changed := false
 	err := a.st.Update(func(s *store.State) error {
@@ -578,15 +591,7 @@ func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) boo
 		it, changed = *p, true
 		return nil
 	})
-	if err != nil {
-		a.log.Error("update item", "id", id, "err", err)
-		return store.Item{}, false
-	}
-	if !changed {
-		return it, false
-	}
-	a.syncItems(ctx)
-	return it, true
+	return it, changed, err
 }
 
 func (a *Agent) failed(ctx context.Context, err error, batch []store.Event) error {
@@ -638,7 +643,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 		return errors.New("shutting down")
 	}
 	it, ok := a.changeItem(ctx, id, func(it *store.Item) bool {
-		if it.Status != store.StatusOpen && it.Status != store.StatusFailed {
+		if !it.Actionable() {
 			return false
 		}
 		switch act {

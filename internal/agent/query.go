@@ -135,11 +135,13 @@ func contextCommandNames(cs []config.ContextCommand) []string {
 	return names
 }
 
+const queryPrecision = time.Second
+
 func localSecond(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
 	}
-	return t.Local().Truncate(time.Second)
+	return t.Local().Truncate(queryPrecision)
 }
 
 func version() string {

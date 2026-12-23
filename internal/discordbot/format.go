@@ -181,13 +181,20 @@ func questionEmbed(q store.Question) *discordgo.MessageEmbed {
 	case q.Expired:
 		color, footer = statusColor[store.StatusRejected], "時間切れ（答えは DM に書いてください）"
 	}
-	e := &discordgo.MessageEmbed{Title: "質問", Description: q.Text, Color: color, Footer: &discordgo.MessageEmbedFooter{Text: footer}}
+	title := "質問"
+	if q.Routine != "" {
+		title = "ルーティン「" + q.Routine + "」からの質問"
+	}
+	e := &discordgo.MessageEmbed{Title: title, Description: q.Text, Color: color, Footer: &discordgo.MessageEmbedFooter{Text: footer}}
 	for n, o := range q.Options {
 		name := optionLabel(q, n)
 		if q.Chosen != nil && *q.Chosen == n {
 			name = "✅ " + name
 		}
 		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: name, Value: o.Description})
+	}
+	if q.Then != "" {
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "答えのあとにすること", Value: q.Then})
 	}
 	return e
 }

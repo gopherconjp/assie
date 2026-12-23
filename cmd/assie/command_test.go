@@ -72,6 +72,7 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 		{"close", "#3", "送った"},
 		{"ask", "どれにしますか", "A=早い", "B=x=y"},
 		{"ask", "--recommend", "1", "どれにしますか", "A=早い", "B=安い"},
+		{"ask", "--then", "はいなら進める", "進めますか", "はい=進める", "いいえ=やめる"},
 	} {
 		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "常駐プロセスに頼めません") {
 			t.Errorf("%q: err=%v", args, err)

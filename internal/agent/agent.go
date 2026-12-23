@@ -859,7 +859,9 @@ func (a *Agent) routines() ([]registered, []error) {
 }
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
-	res, err := a.runAgent(ctx, routinePrompt(r.Name, r.Prompt), "")
+	a.talking.beginRoutine(r.Name)
+	res, err := a.runAgent(ctx, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
+	a.talking.end()
 	text := strings.TrimSpace(res.Text)
 	if err != nil {
 		text = "実行に失敗しました: " + err.Error()

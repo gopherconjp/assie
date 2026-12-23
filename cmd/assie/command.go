@@ -140,15 +140,16 @@ func closeCommand() *cobra.Command {
 
 func askCommand() *cobra.Command {
 	var recommend int
+	var then string
 	cmd := &cobra.Command{
-		Use:   agent.QueryAsk + ` [--recommend N] "<質問>" "<ラベル>=<説明>" "<ラベル>=<説明>"...`,
-		Short: "オーナーの DM に、選択肢をボタンにして尋ねる（オーナーとの DM の会話中だけ）",
-		Long:  "選択肢は 2〜5 個。ラベルは 60 字、説明は 200 字、質問は 1000 字まで。最初の = までがラベルになる。\n質問を出したらすぐ終わる。答えを待たずに返事を終える。答えは、オーナーからの次の依頼として会話に届く。\n道具の許可と、ボードの項目の承認の代わりにはならない。",
+		Use:   agent.QueryAsk + ` [--recommend N] [--then "<答えのあとにすること>"] "<質問>" "<ラベル>=<説明>" "<ラベル>=<説明>"...`,
+		Short: "オーナーの DM に、選択肢をボタンにして尋ねる（オーナーとの DM の会話中と、ルーティンの実行中だけ）",
+		Long:  "選択肢は 2〜5 個。ラベルは 60 字、説明は 200 字、質問は 1000 字まで。最初の = までがラベルになる。\n質問を出したらすぐ終わる。答えを待たずに返事を終える。答えは、オーナーからの次の依頼として DM の会話に届く。\nルーティンでは --then が要る。答えを受け取る DM の会話はルーティンの経緯を知らないので、答えごとに何をするかを、対象のリンクや番号も入れて、それだけで分かるように 1000 字までで書く。質問と一緒にオーナーに見せ、答えと一緒に会話へ渡す。\n道具の許可と、ボードの項目の承認の代わりにはならない。",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return errors.New("質問と選択肢を、それぞれ引用符で囲んで渡してください" + hint(cmd))
 			}
-			q := agent.Query{Name: agent.QueryAsk, Text: args[0], Recommend: recommend}
+			q := agent.Query{Name: agent.QueryAsk, Text: args[0], Recommend: recommend, Then: then}
 			for _, arg := range args[1:] {
 				label, description, ok := strings.Cut(arg, "=")
 				if !ok {
@@ -160,6 +161,7 @@ func askCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVar(&recommend, "recommend", 0, "推奨する選択肢の番号 `N`（1 から。先頭に置き、推奨と付ける）")
+	cmd.Flags().StringVar(&then, "then", "", "答えのあとにすること `TEXT`（ルーティンでは必須。オーナーにも見せる）")
 	return cmd
 }
 

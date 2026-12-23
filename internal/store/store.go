@@ -78,6 +78,8 @@ type Question struct {
 	Text        string    `json:"text"`
 	Options     []Option  `json:"options"`
 	Recommended bool      `json:"recommended,omitempty"`
+	Routine     string    `json:"routine,omitempty"`
+	Then        string    `json:"then,omitempty"`
 	AskedAt     time.Time `json:"asked_at"`
 	Chosen      *int      `json:"chosen,omitempty"`
 	Expired     bool      `json:"expired,omitempty"`
@@ -123,8 +125,10 @@ func (s *State) AddItem(it Item, now time.Time) *Item {
 	return &s.Items[len(s.Items)-1]
 }
 
-func (s *State) DropFinishedQuestions() {
-	s.Questions = slices.DeleteFunc(s.Questions, Question.finished)
+func (s *State) DropFinishedQuestions(keepRoutineSince time.Time) {
+	s.Questions = slices.DeleteFunc(s.Questions, func(q Question) bool {
+		return q.finished() && (q.Routine == "" || !q.AskedAt.After(keepRoutineSince))
+	})
 }
 
 func (s *State) Prune(now time.Time, keep time.Duration) {

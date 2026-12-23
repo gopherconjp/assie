@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -53,7 +52,6 @@ const (
 	maxBlamed      = 5
 	keepClosed     = 7 * 24 * time.Hour
 	recentClosed   = 3 * 24 * time.Hour
-	maxMaterial    = 20000
 	maxBackoff     = 5
 	maxFreshFails  = 3
 	maxSkipped     = 100
@@ -64,8 +62,6 @@ const (
 	reflectCheckEvery = 2 * time.Second
 	sweepEvery        = time.Minute
 	routineCheckEvery = time.Minute
-	materialTimeout   = 30 * time.Second
-	materialWaitDelay = 5 * time.Second
 )
 
 type Agent struct {
@@ -89,6 +85,7 @@ type Agent struct {
 	limit          int
 	freshFails     int
 	trigger        reflectTrigger
+	materials      materialCommands
 	pickers        pickers
 
 	permMu      sync.Mutex
@@ -112,6 +109,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		permAllowed:    cfg.Claude.AllowedTools,
 		permMode:       cfg.Claude.PermissionMode,
 		limit:          maxBatch,
+		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 	}
 	if self, err := os.Executable(); err == nil {
 		a.self = self
@@ -485,7 +483,7 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 	res, err := a.llm.Run(ctx, claude.Request{
 		Model:   a.cfg.Claude.ReflectorModel,
 		System:  reflectorSystem,
-		Prompt:  reflectorPrompt(a.purpose(), notes, board, a.materials(ctx), sums),
+		Prompt:  reflectorPrompt(a.purpose(), notes, board, a.materials.run(ctx), sums),
 		Schema:  reflectorSchema(),
 		NoTools: true,
 		Dir:     a.cfg.StateDir,
@@ -504,24 +502,6 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 		a.log.Info("reflect", "op", "none", "events", len(sums))
 	}
 	return out.Ops, nil
-}
-
-func (a *Agent) materials(ctx context.Context) map[string]string {
-	out := make(map[string]string, len(a.cfg.ContextCommands))
-	for _, cc := range a.cfg.ContextCommands {
-		cctx, cancel := context.WithTimeout(ctx, materialTimeout)
-		cmd := exec.CommandContext(cctx, cc.Run[0], cc.Run[1:]...)
-		cmd.Dir = a.cfg.Claude.Workdir
-		cmd.WaitDelay = materialWaitDelay
-		b, err := cmd.Output()
-		cancel()
-		text := string(b)
-		if err != nil {
-			text = "（取得に失敗: " + err.Error() + "）"
-		}
-		out[cc.Name] = clip.CutAndMark(text, maxMaterial, "\n…（以下略）")
-	}
-	return out
 }
 
 func (a *Agent) apply(ctx context.Context, ops []op) {

@@ -1,0 +1,129 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"runtime/debug"
+	"time"
+
+	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/discord-agent/internal/socket"
+	"github.com/gopherconjp/discord-agent/internal/store"
+)
+
+type Query struct {
+	Name string `json:"name"`
+}
+
+const (
+	QueryRoutines = "routines"
+	QueryStatus   = "status"
+)
+
+func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
+	return socket.CallText(ctx, path, q, w)
+}
+
+func (a *Agent) ServeQueries(ctx context.Context, path string) error {
+	return socket.ServeText(ctx, path, a.answer, a.log)
+}
+
+func (a *Agent) answer(_ context.Context, q Query) (string, error) {
+	switch q.Name {
+	case QueryRoutines:
+		return indented(a.routineViews())
+	case QueryStatus:
+		return indented(a.status())
+	}
+	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
+}
+
+func indented(v any) (string, error) {
+	b, err := json.MarshalIndent(v, "", " ")
+	if err != nil {
+		return "", fmt.Errorf("encode: %w", err)
+	}
+	return string(b), nil
+}
+
+type routineView struct {
+	Name   string    `json:"name"`
+	Every  string    `json:"every,omitempty"`
+	At     string    `json:"at,omitempty"`
+	Days   []int     `json:"days,omitempty"`
+	Last   time.Time `json:"last,omitzero"`
+	Source string    `json:"source"`
+}
+
+func (a *Agent) routineViews() []routineView {
+	rs := a.routines()
+	views := make([]routineView, len(rs))
+	a.st.View(func(s store.State) {
+		for i, r := range rs {
+			v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(s.RoutineLast[r.Name]), Source: "routines.yaml"}
+			if r.Every > 0 {
+				v.Every = r.Every.String()
+			}
+			if i < len(a.cfg.Routines) {
+				v.Source = "config.yaml"
+			}
+			views[i] = v
+		}
+	})
+	return views
+}
+
+type statusView struct {
+	Version         string    `json:"version"`
+	StartedAt       time.Time `json:"started_at"`
+	PermissionMode  string    `json:"permission_mode"`
+	AllowedTools    []string  `json:"allowed_tools"`
+	ContextCommands []string  `json:"context_commands"`
+	Watch           watchView `json:"watch"`
+}
+
+type watchView struct {
+	GuildID        string   `json:"guild_id"`
+	Channels       []string `json:"channels"`
+	IgnoreChannels []string `json:"ignore_channels"`
+	IgnoreAuthors  []string `json:"ignore_authors"`
+}
+
+func (a *Agent) status() statusView {
+	a.permMu.Lock()
+	allowed, mode := a.permAllowed, a.permMode
+	a.permMu.Unlock()
+	d := a.cfg.Discord
+	return statusView{
+		Version:         version(),
+		StartedAt:       localSecond(a.startedAt),
+		PermissionMode:  mode,
+		AllowedTools:    a.agentTools(allowed),
+		ContextCommands: contextCommandNames(a.cfg.ContextCommands),
+		Watch:           watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},
+	}
+}
+
+func contextCommandNames(cs []config.ContextCommand) []string {
+	names := make([]string, len(cs))
+	for i, c := range cs {
+		names[i] = c.Name
+	}
+	return names
+}
+
+func localSecond(t time.Time) time.Time {
+	if t.IsZero() {
+		return t
+	}
+	return t.Local().Truncate(time.Second)
+}
+
+func version() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return "unknown"
+}

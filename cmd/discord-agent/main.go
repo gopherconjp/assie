@@ -53,6 +53,19 @@ func runFetch(args []string) error {
 	return discordbot.Fetch(context.Background(), *path, fs.Arg(0), *limit, os.Stdout)
 }
 
+func runQuery(name string) func([]string) error {
+	return func(args []string) error {
+		fs := newFlags(name)
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if fs.NArg() > 0 {
+			return fmt.Errorf("余分な引数です: %q", fs.Args())
+		}
+		return agent.Ask(context.Background(), config.ClientQuerySocket(), agent.Query{Name: name}, os.Stdout)
+	}
+}
+
 func runPermissionMCP(args []string) error {
 	fs := newFlags("permission-mcp")
 	socket := fs.String("socket", "", "常駐プロセスの権限の確認の socket")
@@ -119,6 +132,11 @@ func daemon(args []string, legacy bool) error {
 	go func() {
 		if err := bot.ServeFetch(ctx, cfg.FetchSocket()); err != nil {
 			log.Error("fetch socket", "err", err)
+		}
+	}()
+	go func() {
+		if err := a.ServeQueries(ctx, cfg.QuerySocket()); err != nil {
+			log.Error("query socket", "err", err)
 		}
 	}()
 	if *cfg.Claude.AskPermission {

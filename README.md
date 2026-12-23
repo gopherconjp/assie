@@ -83,6 +83,16 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | --- | --- |
 | `discord-agent daemon` | 常駐して Discord を見張る。`-config` で設定ファイル、`-debug` で詳しいログ |
 | `discord-agent fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
+| `discord-agent routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
+| `discord-agent status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |
+
+本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
+
+```yaml
+    - Bash(/Users/you/go/bin/discord-agent --help)
+    - Bash(/Users/you/go/bin/discord-agent routines)
+    - Bash(/Users/you/go/bin/discord-agent status)
+```
 
 ## 使い方
 
@@ -120,6 +130,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | --- | --- |
 | `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
 | `fetch.sock` | 本体が Discord を読む `discord-agent fetch` の問い合わせを受ける unix socket |
+| `query.sock` | `discord-agent routines`・`status` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `discord-agent permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

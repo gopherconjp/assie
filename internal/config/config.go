@@ -212,6 +212,12 @@ func (c *Config) FetchSocket() string {
 	return filepath.Join(c.StateDir, "fetch.sock")
 }
 
+func ClientQuerySocket() string { return client().QuerySocket() }
+
+func (c *Config) QuerySocket() string {
+	return filepath.Join(c.StateDir, "query.sock")
+}
+
 func (c *Config) PermissionSocket() string {
 	return filepath.Join(c.StateDir, "permission.sock")
 }

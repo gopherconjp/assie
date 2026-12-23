@@ -65,6 +65,7 @@ type Agent struct {
 	convMu         sync.Mutex
 	conv           map[string][]Msg
 	self           string
+	startedAt      time.Time
 	syncMu         sync.Mutex
 
 	pendMu  sync.Mutex
@@ -84,6 +85,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		chat:           chat,
 		log:            log,
 		now:            time.Now,
+		startedAt:      time.Now(),
 		notesPath:      filepath.Join(cfg.StateDir, "notes.md"),
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
@@ -705,21 +707,17 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Claude.Timeout)
 	defer cancel()
-	fetch := a.fetchCommand()
 	allowed, mode := a.permissions()
 	req := claude.Request{
 		Model:           a.cfg.Claude.AgentModel,
-		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), fetch) + routinesSection(a.routineViews()),
+		AppendSystem:    agentSystem(a.principles(), a.notesPath, a.cfg.RoutinesPath(), a.self, a.fetchCommand()),
 		Prompt:          prompt,
-		AllowedTools:    allowed,
+		AllowedTools:    a.agentTools(allowed),
 		PermissionMode:  mode,
 		Resume:          resume,
 		Persist:         true,
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.secretRules(),
-	}
-	if fetch != "" {
-		req.AllowedTools = append(slices.Clone(req.AllowedTools), "Bash("+fetch+" *)")
 	}
 	if *a.cfg.Claude.AskPermission && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket())
@@ -749,6 +747,13 @@ func (a *Agent) secretRules() []string {
 	}
 	dir := "/" + filepath.ToSlash(filepath.Dir(a.cfg.Path)) + "/**"
 	return []string{"Read(" + dir + ")", "Edit(" + dir + ")"}
+}
+
+func (a *Agent) agentTools(allowed []string) []string {
+	if fetch := a.fetchCommand(); fetch != "" {
+		return append(slices.Clone(allowed), "Bash("+fetch+" *)")
+	}
+	return allowed
 }
 
 func (a *Agent) fetchCommand() string {
@@ -826,21 +831,6 @@ func (a *Agent) routines() []config.Routine {
 		rs = append(rs, r)
 	}
 	return rs
-}
-
-func (a *Agent) routineViews() []routineView {
-	rs := a.routines()
-	views := make([]routineView, len(rs))
-	a.st.View(func(s store.State) {
-		for i, r := range rs {
-			source := "routines.yaml"
-			if i < len(a.cfg.Routines) {
-				source = "設定ファイル"
-			}
-			views[i] = routineView{Routine: r, Source: source, Last: s.RoutineLast[r.Name]}
-		}
-	})
-	return views
 }
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {

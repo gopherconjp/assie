@@ -56,11 +56,8 @@ func runFetch(args []string) error {
 func runQuery(name string) func([]string) error {
 	return func(args []string) error {
 		fs := newFlags(name)
-		if err := fs.Parse(args); err != nil {
+		if err := parseNoArgs(fs, args); err != nil {
 			return err
-		}
-		if fs.NArg() > 0 {
-			return fmt.Errorf("余分な引数です: %q", fs.Args())
 		}
 		return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: name}, os.Stdout)
 	}
@@ -71,12 +68,20 @@ func runClose(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	id, err := strconv.Atoi(strings.TrimPrefix(fs.Arg(0), "#"))
-	reason := strings.TrimSpace(strings.Join(fs.Args()[min(1, fs.NArg()):], " "))
-	if err != nil || reason == "" {
-		return fmt.Errorf("項目の番号と、何をして済んだかを渡してください（使い方: %s close --help）", cliName)
+	id, reason, err := parseClose(fs.Args())
+	if err != nil {
+		return err
 	}
 	return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: agent.QueryClose, ItemID: id, Reason: reason}, os.Stdout)
+}
+
+func parseClose(args []string) (int, string, error) {
+	if len(args) == 2 && strings.TrimSpace(args[1]) != "" && !strings.HasPrefix(args[1], "-") {
+		if id, err := strconv.Atoi(strings.TrimPrefix(args[0], "#")); err == nil {
+			return id, args[1], nil
+		}
+	}
+	return 0, "", fmt.Errorf("項目の番号 1 つと、何をして済んだかを引用符で囲んで渡してください（使い方: %s close --help）", cliName)
 }
 
 func runPermissionMCP(args []string) error {
@@ -92,11 +97,8 @@ func runDaemon(args []string) error {
 	fs := newFlags("daemon")
 	path := fs.String("config", defaultConfigPath(), "設定ファイル")
 	debug := fs.Bool("debug", false, "詳しいログを出す")
-	if err := fs.Parse(args); err != nil {
+	if err := parseNoArgs(fs, args); err != nil {
 		return err
-	}
-	if fs.NArg() > 0 {
-		return fmt.Errorf("余分な引数です: %q", fs.Args())
 	}
 
 	level := slog.LevelInfo

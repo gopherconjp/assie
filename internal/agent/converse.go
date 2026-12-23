@@ -78,11 +78,16 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	}
 	stop := a.typing(ctx, where)
 	if where == "" {
-		a.dm.begin()
+		a.talking.begin(inDM)
+	} else {
+		a.talking.begin(inChannel)
 	}
 	res, err := a.runAgent(ctx, conversePrompt(where != "", handoff, msgs), session)
-	closed := a.dm.end()
+	closed := a.talking.end()
 	stop()
+	if len(closed) > 0 {
+		a.syncItems(ctx)
+	}
 	if err != nil {
 		a.send(ctx, where, last.ID, "うまく動きませんでした（`!reset` で会話を新しく始められます）: "+err.Error()+closedNotice(closed))
 		return

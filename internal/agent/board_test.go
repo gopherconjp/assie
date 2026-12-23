@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,15 +12,16 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-func closing(a **Agent, result error, ids ...int) (*RunnerMock, *[]error) {
+func closeDuringRun(a *Agent, llm *RunnerMock, result error, ids ...int) *[]error {
 	var errs []error
-	return &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+	llm.RunFunc = func(ctx context.Context, _ claude.Request) (claude.Result, error) {
 		for _, id := range ids {
-			_, err := (*a).answer(ctx, Query{Name: QueryClose, ItemID: id, Reason: "送った"})
+			_, err := a.answer(ctx, Query{Name: QueryClose, ItemID: id, Reason: "送った"})
 			errs = append(errs, err)
 		}
 		return claude.Result{Text: "済みました。", SessionID: "s"}, result
-	}}, &errs
+	}
+	return &errs
 }
 
 func talk(t *testing.T, a *Agent, m Msg) {
@@ -43,9 +46,9 @@ func itemOf(st *store.Store, id int) store.Item {
 }
 
 func TestCloseDuringDM(t *testing.T) {
-	var a *Agent
-	llm, errs := closing(&a, nil, 1, 2, 3, 4, 99)
+	llm := &RunnerMock{}
 	a, st, chat := newAgent(t, llm)
+	errs := closeDuringRun(a, llm, nil, 1, 2, 3, 4, 99)
 	for _, title := range []string{"フォームを送る", "日程を決める", "実行中", "しない"} {
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: title})
 	}
@@ -76,9 +79,9 @@ func TestCloseDuringDM(t *testing.T) {
 }
 
 func TestClosedItemsAreReportedWhenRunFails(t *testing.T) {
-	var a *Agent
-	llm, _ := closing(&a, errors.New("timeout"), 1)
+	llm := &RunnerMock{}
 	a, st, chat := newAgent(t, llm)
+	closeDuringRun(a, llm, errors.New("timeout"), 1)
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	talk(t, a, Msg{ID: "m", Text: "送って"})
 	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "timeout") || !strings.Contains(got[0], "#1「x」を閉じました") {
@@ -99,15 +102,15 @@ func TestCloseOutsideDMIsRefused(t *testing.T) {
 			runJobs(a)
 		},
 		"DM のあと": func(t *testing.T, a *Agent, _ *store.Store) {
-			a.dm.begin()
-			a.dm.end()
+			a.talking.begin(inDM)
+			a.talking.end()
 			_, _ = a.runAgent(t.Context(), "x", "")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var a *Agent
-			llm, errs := closing(&a, nil, 1)
+			llm := &RunnerMock{}
 			a, st, _ := newAgent(t, llm)
+			errs := closeDuringRun(a, llm, nil, 1)
 			addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "無関係"})
 			run(t, a, st)
 			if len(*errs) != 1 || (*errs)[0] == nil {
@@ -127,5 +130,47 @@ func TestQueryBoardListsOpenItemsAsExternalData(t *testing.T) {
 	got := ask(t, a, Query{Name: QueryBoard})
 	if !strings.HasPrefix(got, "<external_event>") || !strings.Contains(got, `"id": 1`) || !strings.Contains(got, "開いている項目") || strings.Contains(got, "閉じた項目") {
 		t.Errorf("board=%s", got)
+	}
+}
+
+func TestBoardIsRefusedInChannel(t *testing.T) {
+	var errs []error
+	llm := &RunnerMock{}
+	a, st, _ := newAgent(t, llm)
+	llm.RunFunc = func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+		_, err := a.answer(ctx, Query{Name: QueryBoard})
+		errs = append(errs, err)
+		return claude.Result{Text: "ok", SessionID: "s"}, nil
+	}
+	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
+	talk(t, a, Msg{ChannelID: "c9", ID: "1", Text: "状況は"})
+	talk(t, a, Msg{ID: "2", Text: "状況は"})
+	if len(errs) != 2 || errs[0] == nil || errs[1] != nil {
+		t.Errorf("errs=%v", errs)
+	}
+}
+
+func TestCloseReportsSaveFailure(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
+	a.talking.begin(inDM)
+	if err := os.Mkdir(filepath.Join(a.cfg.StateDir, "state.json.tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := a.answer(t.Context(), Query{Name: QueryClose, ItemID: 1, Reason: "送った"})
+	if err == nil || !strings.Contains(err.Error(), "保存できませんでした") {
+		t.Errorf("err=%v", err)
+	}
+	if closed := a.talking.end(); len(closed) != 1 {
+		t.Errorf("the owner must hear about the closed item: %+v", closed)
+	}
+}
+
+func TestCloseDoesNotReturnExternalTitle(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
+	a.talking.begin(inDM)
+	if out := ask(t, a, Query{Name: QueryClose, ItemID: 1, Reason: "送った"}); strings.Contains(out, "外部の題名") {
+		t.Errorf("out=%s", out)
 	}
 }

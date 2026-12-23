@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,18 +9,19 @@ import (
 func TestResolve(t *testing.T) {
 	for _, c := range []struct {
 		args []string
-		run  func([]string) error
+		name string
 		rest []string
 	}{
-		{[]string{"daemon", "-debug"}, runDaemon, []string{"-debug"}},
-		{[]string{"fetch", "-limit", "5", "1"}, runFetch, []string{"-limit", "5", "1"}},
-		{[]string{"permission-mcp", "-socket", "s"}, runPermissionMCP, []string{"-socket", "s"}},
+		{[]string{"daemon", "-debug"}, "daemon", []string{"-debug"}},
+		{[]string{"fetch", "-limit", "5", "1"}, "fetch", []string{"-limit", "5", "1"}},
+		{[]string{"permission-mcp", "-socket", "s"}, "permission-mcp", []string{"-socket", "s"}},
+		{[]string{"--help"}, "help", nil},
 	} {
 		got, rest, err := resolve(c.args)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if reflect.ValueOf(got.run).Pointer() != reflect.ValueOf(c.run).Pointer() || !slices.Equal(rest, c.rest) {
+		if got.name != c.name || !slices.Equal(rest, c.rest) {
 			t.Errorf("%q: command=%q rest=%q", c.args, got.name, rest)
 		}
 	}
@@ -34,13 +33,13 @@ func TestResolve(t *testing.T) {
 }
 
 func TestHelpListsCommands(t *testing.T) {
-	var b bytes.Buffer
-	if err := writeHelp(&b); err != nil {
-		t.Fatal(err)
+	help := helpText()
+	if _, _, err := resolve(nil); err == nil || err.Error() != help {
+		t.Errorf("no arguments must fail with the help: %v", err)
 	}
-	public, internal, ok := strings.Cut(b.String(), "内部用:")
+	public, internal, ok := strings.Cut(help, "内部用:")
 	if !ok {
-		t.Fatalf("no internal section: %s", b.String())
+		t.Fatalf("no internal section: %s", help)
 	}
 	for _, c := range commands() {
 		section := public
@@ -48,7 +47,20 @@ func TestHelpListsCommands(t *testing.T) {
 			section = internal
 		}
 		if !strings.Contains(section, "\n  "+c.name) {
-			t.Errorf("%s is missing: %s", c.name, b.String())
+			t.Errorf("%s is missing: %s", c.name, help)
+		}
+	}
+}
+
+func TestParseClose(t *testing.T) {
+	for _, args := range [][]string{{"3", "送った"}, {"#3", "送った"}} {
+		if id, reason, err := parseClose(args); id != 3 || reason != "送った" || err != nil {
+			t.Errorf("%q: %d %q %v", args, id, reason, err)
+		}
+	}
+	for _, args := range [][]string{nil, {"3"}, {"3", " "}, {"3", "--help"}, {"3", "4", "両方送った"}, {"x", "送った"}} {
+		if _, _, err := parseClose(args); err == nil {
+			t.Errorf("%q must be an error", args)
 		}
 	}
 }

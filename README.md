@@ -62,7 +62,7 @@ printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/en
 assie daemon   # 設定ファイルと同じディレクトリの env も読む
 ```
 
-常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/shims/assie` にします。
+常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/installs/github-gopherconjp-discord-agent/latest/assie` にします。shim を起動すると、本体が打つコマンドのパスに版が入り、`allowed_tools` の許可が更新のたびに外れます。
 
 ### 4. 更新する
 

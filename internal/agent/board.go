@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,40 +9,53 @@ import (
 	"github.com/gopherconjp/discord-agent/internal/store"
 )
 
-type dmTurn struct {
+type place int
+
+const (
+	notTalking place = iota
+	inDM
+	inChannel
+)
+
+type turn struct {
 	mu     sync.Mutex
-	active bool
+	place  place
 	closed []store.Item
 }
 
-func (d *dmTurn) begin() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.active = true
+func (t *turn) begin(p place) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.place = p
 }
 
-func (d *dmTurn) end() []store.Item {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	closed := d.closed
-	d.active, d.closed = false, nil
+func (t *turn) end() []store.Item {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	closed := t.closed
+	t.place, t.closed = notTalking, nil
 	return closed
 }
 
-func (a *Agent) openBoard() string {
+func (a *Agent) openBoard() (string, error) {
+	a.talking.mu.Lock()
+	defer a.talking.mu.Unlock()
+	if a.talking.place == inChannel {
+		return "", errors.New("チャンネルの会話ではボードを見られません（返事をほかの人も読むため）")
+	}
 	var open []store.Item
 	a.st.View(func(s store.State) { open = boardFor(s, a.now(), false) })
-	return wrapExternal(boardViews(open))
+	return wrapExternal(boardViews(open)), nil
 }
 
-func (a *Agent) closeFromDM(ctx context.Context, id int, reason string) (string, error) {
-	a.dm.mu.Lock()
-	defer a.dm.mu.Unlock()
-	if !a.dm.active {
+func (a *Agent) closeFromDM(id int, reason string) (string, error) {
+	a.talking.mu.Lock()
+	defer a.talking.mu.Unlock()
+	if a.talking.place != inDM {
 		return "", errors.New("項目を閉じられるのは、オーナーとの DM の会話中だけです")
 	}
-	it, ok := a.changeItem(ctx, id, func(it *store.Item) bool {
-		if it.Status != store.StatusOpen && it.Status != store.StatusFailed {
+	it, ok, err := a.updateItem(id, func(it *store.Item) bool {
+		if !it.Actionable() {
 			return false
 		}
 		it.Status = store.StatusDone
@@ -53,9 +65,13 @@ func (a *Agent) closeFromDM(ctx context.Context, id int, reason string) (string,
 	if !ok {
 		return "", fmt.Errorf("#%d は閉じられません（開いている項目か失敗した項目の番号を渡してください）", id)
 	}
+	a.talking.closed = append(a.talking.closed, it)
+	if err != nil {
+		a.log.Error("close from conversation", "item", id, "err", err)
+		return "", fmt.Errorf("#%d は閉じましたが、保存できませんでした。常駐プロセスを再起動すると開いた状態に戻ることがあります: %w", id, err)
+	}
 	a.log.Info("close from conversation", "item", id, "reason", reason)
-	a.dm.closed = append(a.dm.closed, it)
-	return fmt.Sprintf("#%d「%s」を閉じました。オーナーへの返事にも出ます。", it.ID, it.Title), nil
+	return fmt.Sprintf("#%d を閉じました。番号と題名は、オーナーへの返事にプログラムが書き添えます。", id), nil
 }
 
 func closedNotice(closed []store.Item) string {

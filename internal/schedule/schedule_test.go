@@ -22,9 +22,14 @@ func TestDue(t *testing.T) {
 		{"at on time", Spec{At: "09:00"}, time.Time{}, at(22, 9, 0), true},
 		{"at catch up", Spec{At: "09:00"}, at(21, 9, 0), at(22, 9, 50), true},
 		{"at too late", Spec{At: "09:00"}, at(21, 9, 0), at(22, 10, 1), false},
+		{"at exactly one hour late", Spec{At: "09:00"}, at(21, 9, 0), at(22, 10, 0), true},
+		{"at ran earlier the same day", Spec{At: "09:00"}, at(22, 8, 59), at(22, 9, 0), true},
+		{"at uses the minutes", Spec{At: "09:30"}, time.Time{}, at(22, 9, 29), false},
+		{"at is not a time", Spec{At: "later"}, time.Time{}, at(22, 0, 0), false},
 		{"at already ran", Spec{At: "09:00"}, at(22, 9, 0), at(22, 9, 30), false},
 		{"weekday on Tuesday", Spec{At: "09:00", Days: weekdays}, time.Time{}, at(22, 9, 0), true},
 		{"weekday on Sunday", Spec{At: "09:00", Days: weekdays}, time.Time{}, at(27, 9, 0), false},
+		{"Sunday is 0", Spec{At: "09:00", Days: []int{0}}, time.Time{}, at(27, 9, 0), true},
 	}
 	for _, c := range cases {
 		if got := Due(c.spec, c.last, c.now); got != c.want {

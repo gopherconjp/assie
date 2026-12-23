@@ -1,0 +1,152 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gopherconjp/discord-agent/internal/claude"
+	"github.com/gopherconjp/discord-agent/internal/store"
+)
+
+func session(st *store.Store, where string) (id, handoff string) {
+	st.View(func(s store.State) { id, handoff = s.Sessions[where], s.Handoffs[where] })
+	return id, handoff
+}
+
+func TestCommandsAnswerWithoutModel(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	addOpenItem(t, st, store.Item{Title: "x"})
+	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: " !help\n"})
+	talk(t, a, Msg{ID: "m", Text: "!board"})
+	if got := sent(chat); !slices.Equal(got, []string{help, "- #1 [あなたの番] x\n"}) {
+		t.Errorf("sent=%q", got)
+	}
+	if got := sentTo(chat); !slices.Equal(got, []string{"c9/m", "/m"}) {
+		t.Errorf("sentTo=%q", got)
+	}
+	if n := len(chat.AckCalls()); n != 0 {
+		t.Errorf("acks=%d", n)
+	}
+	enqueue(t, a, event("1", "x"))
+	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: "!reflect"})
+	if acks := chat.AckCalls(); len(acks) != 1 || acks[0].ChannelID != "c9" || acks[0].MessageID != "m" || !a.shouldReflect() {
+		t.Errorf("acks=%+v", acks)
+	}
+}
+
+func TestResetForgetsOnlyThatConversation(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	update(t, st, func(s *store.State) {
+		s.Sessions["c9"], s.Handoffs["c9"], s.Sessions[""] = "s1", "h", "dm"
+	})
+	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: "!reset"})
+	if id, handoff := session(st, "c9"); id != "" || handoff != "" {
+		t.Errorf("session=%q handoff=%q", id, handoff)
+	}
+	if id, _ := session(st, ""); id != "dm" {
+		t.Errorf("dm session=%q", id)
+	}
+	if got := sent(chat); !slices.Equal(got, []string{"会話を新しく始めます。"}) {
+		t.Errorf("sent=%q", got)
+	}
+}
+
+func TestFailedAnswerKeepsSession(t *testing.T) {
+	llm := replies(claude.Result{SessionID: "new", ContextUsed: 1}, errors.New("timeout"))
+	a, st, chat := newAgent(t, llm)
+	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
+	chat.AckFunc = func(context.Context, string, string) error { return errors.New("no permission") }
+	talk(t, a, Msg{ID: "m", Text: "調べて"})
+	if id, _ := session(st, ""); id != "old" {
+		t.Errorf("session=%q", id)
+	}
+	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "!reset") || !strings.HasSuffix(got[0], ": timeout") {
+		t.Errorf("sent=%q", got)
+	}
+	if n := len(llm.RunCalls()); n != 1 {
+		t.Errorf("must not hand off after a failure: %d", n)
+	}
+}
+
+func TestEmptyAnswerIsReported(t *testing.T) {
+	llm := replies(claude.Result{Text: " \n"}, nil)
+	a, _, chat := newAgent(t, llm)
+	talk(t, a, Msg{ID: "m", Text: "調べて"})
+	if got := sent(chat); !slices.Equal(got, []string{"（返事が空でした）"}) {
+		t.Errorf("sent=%q", got)
+	}
+}
+
+func TestRotation(t *testing.T) {
+	cases := []struct {
+		name        string
+		used        float64
+		handoff     string
+		err         error
+		wantSession string
+		wantHandoff string
+		wantRuns    int
+	}{
+		{"below the threshold", 0.49, "引き継ぎ", nil, "s1", "", 1},
+		{"at the threshold", 0.5, " 引き継ぎ\n", nil, "", "引き継ぎ", 2},
+		{"empty handoff keeps the session", 0.9, " ", nil, "s1", "", 2},
+		{"failed handoff keeps the session", 0.9, "途中", errors.New("timeout"), "s1", "", 2},
+	}
+	for _, c := range cases {
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			if req.Prompt == handoffPrompt {
+				return claude.Result{Text: c.handoff}, c.err
+			}
+			return claude.Result{Text: "ok", SessionID: "s1", ContextUsed: c.used}, nil
+		}}
+		a, st, _ := newAgent(t, llm)
+		talk(t, a, Msg{ID: "m", Text: "調べて"})
+		if id, handoff := session(st, ""); id != c.wantSession || handoff != c.wantHandoff {
+			t.Errorf("%s: session=%q handoff=%q", c.name, id, handoff)
+		}
+		if n := len(llm.RunCalls()); n != c.wantRuns {
+			t.Errorf("%s: runs=%d", c.name, n)
+		}
+	}
+}
+
+func TestLiveSessionIgnoresOldHandoff(t *testing.T) {
+	llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
+	a, st, _ := newAgent(t, llm)
+	update(t, st, func(s *store.State) { s.Sessions[""], s.Handoffs[""] = "s", "古い引き継ぎ" })
+	talk(t, a, Msg{ID: "m", Text: "調べて"})
+	if got := reqs(llm)[0]; got.Resume != "s" || got.Prompt != "調べて" {
+		t.Errorf("req=%+v", got)
+	}
+}
+
+func TestConversePromptSections(t *testing.T) {
+	reply, recent := event("5", "返信先"), event("4", "直近")
+	cases := []struct {
+		name          string
+		inChannel     bool
+		handoff       string
+		msgs          []Msg
+		want, without []string
+	}{
+		{"channel without recent", true, "", []Msg{{Text: "A"}}, []string{"bot が呼ばれた", "オーナーからの依頼\n\nA"}, []string{"直近の発言", "返信した先"}},
+		{"DM ignores recent", false, "引き継ぎ文", []Msg{{Text: "A", Recent: []store.Event{recent}}}, []string{"引き継ぎ文", "A"}, []string{"直近", "bot が呼ばれた"}},
+		{"replies of every message", false, "", []Msg{{Text: "A", ReplyTo: &reply}, {Text: "B"}}, []string{"返信先", "(1) A\n(2) B", "まとめて1通で返す"}, []string{"引き継ぎ"}},
+	}
+	for _, c := range cases {
+		got := conversePrompt(c.inChannel, c.handoff, c.msgs)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: missing %q in %s", c.name, w, got)
+			}
+		}
+		for _, w := range c.without {
+			if strings.Contains(got, w) {
+				t.Errorf("%s: unwanted %q in %s", c.name, w, got)
+			}
+		}
+	}
+}

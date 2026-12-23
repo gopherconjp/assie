@@ -40,7 +40,6 @@ type Bot struct {
 	inbox Inbox
 	owner OwnerActions
 	log   *slog.Logger
-	ctx   context.Context
 
 	dm     string
 	ingest chan *discordgo.Message
@@ -70,7 +69,6 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 }
 
 func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error {
-	b.ctx = ctx
 	b.inbox = inbox
 	b.owner = owner
 	dm, err := b.s.UserChannelCreate(b.cfg.OwnerID)
@@ -79,8 +77,8 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 	}
 	b.dm = dm.ID
 	b.s.AddHandler(b.onReady)
-	b.s.AddHandler(b.onMessage)
-	b.s.AddHandler(b.onInteraction)
+	b.s.AddHandler(func(s *discordgo.Session, m *discordgo.MessageCreate) { b.onMessage(ctx, s, m) })
+	b.s.AddHandler(func(s *discordgo.Session, i *discordgo.InteractionCreate) { b.onInteraction(ctx, s, i) })
 	if err := b.s.Open(); err != nil {
 		return fmt.Errorf("discord open: %w", err)
 	}
@@ -213,7 +211,7 @@ func (b *Bot) watched(ch *discordgo.Channel) bool {
 	return len(b.cfg.Channels) == 0 || containsAny(b.cfg.Channels, ids)
 }
 
-func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
+func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.MessageCreate) {
 	if m.Author == nil || m.Author.ID == s.State.User.ID {
 		return
 	}
@@ -222,7 +220,7 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 			return
 		}
 		if msg := b.dmMsg(m.Message); msg.Text != "" || len(msg.Files) > 0 || msg.ReplyTo != nil {
-			b.converse(msg)
+			b.converse(ctx, msg)
 		}
 		return
 	}
@@ -230,7 +228,7 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 		return
 	}
 	if m.Author.ID == b.cfg.OwnerID && b.mentioned(m.Message) {
-		b.converse(b.channelMsg(m.Message))
+		b.converse(ctx, b.channelMsg(ctx, m.Message))
 		if m.ID == m.ChannelID {
 			b.ingest <- &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}
 		}
@@ -239,8 +237,8 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	b.ingest <- m.Message
 }
 
-func (b *Bot) converse(m agent.Msg) {
-	if err := b.owner.Converse(b.ctx, m); err != nil {
+func (b *Bot) converse(ctx context.Context, m agent.Msg) {
+	if err := b.owner.Converse(ctx, m); err != nil {
 		b.log.Error("converse", "err", err)
 	}
 }
@@ -255,7 +253,7 @@ func (b *Bot) dmMsg(m *discordgo.Message) agent.Msg {
 	return agent.Msg{ID: m.ID, Text: strings.TrimSpace(m.Content), Files: fileNames(m), ReplyTo: b.replied(m)}
 }
 
-func (b *Bot) channelMsg(m *discordgo.Message) agent.Msg {
+func (b *Bot) channelMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
 	text := m.Content
 	for _, id := range append([]string{b.s.State.User.ID}, b.roles...) {
 		for _, form := range []string{"<@" + id + ">", "<@!" + id + ">", "<@&" + id + ">"} {
@@ -268,7 +266,7 @@ func (b *Bot) channelMsg(m *discordgo.Message) agent.Msg {
 		b.log.Warn("channel", "err", err)
 		return msg
 	}
-	recent, err := b.messages(b.ctx, ch, 20, m.ID, "")
+	recent, err := b.messages(ctx, ch, 20, m.ID, "")
 	if err != nil {
 		b.log.Warn("recent messages", "err", err)
 		return msg

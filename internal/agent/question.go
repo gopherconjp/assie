@@ -397,6 +397,7 @@ func (a *Agent) expireQuestions() {
 }
 
 func (a *Agent) SyncQuestions(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
 	var todo []store.Question

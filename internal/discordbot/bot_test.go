@@ -35,6 +35,9 @@ type fakeDiscord struct {
 type apiCall struct{ route, query, body string }
 
 func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
 	c := apiCall{route: r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion), query: r.URL.RawQuery}
 	if r.Body != nil {
 		b, err := io.ReadAll(r.Body)
@@ -114,7 +117,7 @@ func newBareBot(t *testing.T) (*Bot, *fakeDiscord) {
 	api := &fakeDiscord{replies: map[string]string{}, refused: map[string]bool{}}
 	b.s.Client = &http.Client{Transport: api}
 	b.s.State.User = &discordgo.User{ID: "bot"}
-	b.ctx, b.dm = t.Context(), "dm"
+	b.dm = "dm"
 	return b, api
 }
 
@@ -211,11 +214,9 @@ func TestStartOpensDMFirst(t *testing.T) {
 	}
 }
 
-func TestIngestContinuesWhileStoppingAndCloseWaitsForIt(t *testing.T) {
+func TestCloseWaitsForIngest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, api, in := newInboxBot(t, "", nil)
-		ctx, stopping := context.WithCancel(t.Context())
-		b.ctx = ctx
 		api.replies["GET /channels/500"] = coreChannel
 		saved := 0
 		in.EnqueueFunc = func(...store.Event) error {
@@ -224,8 +225,6 @@ func TestIngestContinuesWhileStoppingAndCloseWaitsForIt(t *testing.T) {
 			return nil
 		}
 		b.ingesting.Go(b.ingestLoop)
-		stopping()
-		synctest.Wait()
 		b.ingest <- message("1", "500", "alice")
 		synctest.Wait()
 		if err := b.Close(); err != nil {
@@ -468,7 +467,7 @@ func TestOnMessageRoutes(t *testing.T) {
 	}
 	for _, c := range cases {
 		b, api, _ := newBot(t)
-		b.onMessage(b.s, &discordgo.MessageCreate{Message: c.m})
+		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: c.m})
 		ack := "PUT /channels/" + c.m.ChannelID + "/messages/" + c.m.ID + "/reactions/👀/@me"
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
@@ -491,7 +490,7 @@ func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
 	m := message("600", "600", "owner")
 	m.Mentions = []*discordgo.User{{ID: "bot"}}
 	m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}
-	b.onMessage(b.s, &discordgo.MessageCreate{Message: m})
+	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
 	for len(b.ingest) > 0 {
 		if err := b.enqueue(<-b.ingest); err != nil {
 			t.Fatal(err)
@@ -529,7 +528,7 @@ func TestRequestsNameAttachedFiles(t *testing.T) {
 	if got := b.dmMsg(with(message("1", "dm", "owner"), " これを見て ", "a.png", "b.pdf")); got.Text != "これを見て" || !slices.Equal(got.Files, []string{"a.png", "b.pdf"}) {
 		t.Errorf("DM with files: %+v", got)
 	}
-	if got := b.channelMsg(with(message("1", "500", "owner"), "<@bot>", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) {
+	if got := b.channelMsg(t.Context(), with(message("1", "500", "owner"), "<@bot>", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) {
 		t.Errorf("channel with only a file: %+v", got)
 	}
 }
@@ -544,7 +543,7 @@ func TestRequestsLeaveOutLinkPreviews(t *testing.T) {
 	}
 	mention := with(message("1", "500", "owner"), "<@bot> これを読んで https://example.com")
 	mention.Embeds = preview
-	if got := b.channelMsg(mention); got.Text != "これを読んで https://example.com" || got.Files != nil {
+	if got := b.channelMsg(t.Context(), mention); got.Text != "これを読んで https://example.com" || got.Files != nil {
 		t.Errorf("channel with a link: %+v", got)
 	}
 }
@@ -553,7 +552,7 @@ func TestCommandWorksWithAFile(t *testing.T) {
 	b, api, _ := newBot(t)
 	m := with(message("1", "dm", "owner"), "!help", "a.png")
 	m.GuildID = ""
-	b.onMessage(b.s, &discordgo.MessageCreate{Message: m})
+	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
 	only(t, api, "POST /channels/dm/messages", "使えるコマンド")
 }
 
@@ -562,15 +561,15 @@ func TestChannelMsg(t *testing.T) {
 	b.roles = []string{"r1"}
 	m := message("900", "500", "owner")
 	m.Content = "<@bot> <@!bot> <@&r1> <@alice> の件を進めて "
-	if got := b.channelMsg(m); got.Text != "<@alice> の件を進めて" || got.ChannelID != "500" || got.ID != "900" || got.Recent != nil {
+	if got := b.channelMsg(t.Context(), m); got.Text != "<@alice> の件を進めて" || got.ChannelID != "500" || got.ID != "900" || got.Recent != nil {
 		t.Errorf("unknown channel: %+v", got)
 	}
 	api.replies["GET /channels/500"] = coreChannel
-	if got := b.channelMsg(m); got.Text == "" || got.Recent != nil {
+	if got := b.channelMsg(t.Context(), m); got.Text == "" || got.Recent != nil {
 		t.Errorf("unreadable messages: %+v", got)
 	}
 	api.replies["GET /channels/500/messages"] = messagesJSON("890", "880")
-	got := b.channelMsg(m)
+	got := b.channelMsg(t.Context(), m)
 	if len(got.Recent) != 2 || got.Recent[0].ID != "880" || got.Recent[0].ChannelName != "core" {
 		t.Errorf("recent=%+v", got.Recent)
 	}
@@ -649,7 +648,7 @@ func press(user, customID string) *discordgo.InteractionCreate {
 }
 
 func interact(b *Bot, i *discordgo.InteractionCreate) {
-	b.onInteraction(nil, i)
+	b.onInteraction(context.Background(), nil, i)
 	synctest.Wait()
 }
 
@@ -793,7 +792,7 @@ func TestOldMessageButtonsPointToTheNewOne(t *testing.T) {
 	b, api, st := newBot(t)
 	addItem(t, st)
 	for _, act := range []string{"ack", "reject"} {
-		b.onInteraction(nil, pressOn("old", "owner", "item:1:"+act))
+		b.onInteraction(t.Context(), nil, pressOn("old", "owner", "item:1:"+act))
 		only(t, api, respond, `"type":4`, `"flags":64`, "新しいメッセージ")
 	}
 	if it := firstItem(st); it.Status != store.StatusOpen {
@@ -809,8 +808,8 @@ func TestSlowEditDoesNotHoldUpTheNextPress(t *testing.T) {
 	api.stalled = map[string]chan struct{}{editBoard: done}
 	pressed := make(chan struct{})
 	go func() {
-		b.onInteraction(nil, press("owner", "item:1:ack"))
-		b.onInteraction(nil, press("owner", "item:2:ack"))
+		b.onInteraction(t.Context(), nil, press("owner", "item:1:ack"))
+		b.onInteraction(t.Context(), nil, press("owner", "item:2:ack"))
 		close(pressed)
 	}()
 	select {
@@ -1009,7 +1008,7 @@ func TestAskPermission(t *testing.T) {
 					t.Fatalf("no permission button: %s", asked.body)
 				}
 				if c.press != "" {
-					b.onInteraction(nil, press("owner", "perm:"+perm.key+":"+c.press))
+					b.onInteraction(t.Context(), nil, press("owner", "perm:"+perm.key+":"+c.press))
 				}
 				if d := <-got; d != c.want {
 					t.Errorf("decision=%+v", d)
@@ -1021,7 +1020,7 @@ func TestAskPermission(t *testing.T) {
 				if c.press != "" && !called(calls, respond, `"type":6`) {
 					t.Errorf("the press must be answered: %q", calls)
 				}
-				b.onInteraction(nil, press("owner", "perm:"+perm.key+":allow"))
+				b.onInteraction(t.Context(), nil, press("owner", "perm:"+perm.key+":allow"))
 				only(t, api, respond, `"type":4`, "もう終わっています")
 			})
 		})

@@ -263,7 +263,7 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-sweepTimer.C:
-			a.sweep(ctx)
+			a.sweep(context.WithoutCancel(ctx))
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
 			if !a.shouldReflect() {
@@ -360,6 +360,7 @@ var errEvents = errors.New("発言のせいで消化に失敗しました")
 var probe = store.Event{ID: "1", ChannelName: "probe", AuthorName: "probe", Content: "おはようございます"}
 
 func (a *Agent) Reflect(ctx context.Context) error {
+	untilStop, ctx := ctx, context.WithoutCancel(ctx)
 	var batch []store.Event
 	var bad []string
 	var open, recent []store.Item
@@ -379,9 +380,9 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		return nil
 	}
 	notes := a.notes.read()
-	read, err := a.readInContext(ctx, notes, open, bad, batch)
+	read, err := a.readInContext(untilStop, notes, open, bad, batch)
 	if err != nil {
-		return a.failed(ctx, err, batch, false, func(ctx context.Context) error {
+		return a.failed(untilStop, err, batch, false, func(ctx context.Context) error {
 			_, err := a.read(ctx, notes, open, nil, []store.Event{probe})
 			return err
 		})
@@ -397,9 +398,9 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		}
 	}
 	if len(sums) > 0 {
-		ops, err := a.reflect(ctx, notes, recent, sums)
+		ops, err := a.reflect(untilStop, notes, recent, sums)
 		if err != nil {
-			return a.failed(ctx, err, batch, true, tryReflector)
+			return a.failed(untilStop, err, batch, true, tryReflector)
 		}
 		a.apply(ctx, ops)
 		a.syncItems(ctx)
@@ -414,7 +415,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if len(sums) > 0 || a.reflectorPasses(ctx, tryReflector) {
+	if len(sums) > 0 || a.reflectorPasses(untilStop, tryReflector) {
 		a.outageOver(ctx)
 	}
 	return nil
@@ -687,7 +688,7 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, refl
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
-		serr := a.chat.Send(ctx, "", "", msg)
+		serr := a.chat.Send(context.WithoutCancel(ctx), "", "", msg)
 		if serr == nil {
 			a.log.Warn("skipped event", "link", ev.Link)
 			return errors.Join(err, a.resolve(batch, func(s *store.State) {
@@ -730,7 +731,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 	if ctx.Err() != nil {
 		return errors.New("shutting down")
 	}
-	it, ok := a.changeItem(ctx, id, func(it *store.Item) bool {
+	it, ok := a.changeItem(context.WithoutCancel(ctx), id, func(it *store.Item) bool {
 		if !it.Actionable() {
 			return false
 		}

@@ -82,7 +82,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	if o.Notified || o.Failures < outageMinFailures || now.Sub(o.Since) < outageNotifyAfter {
 		return
 	}
-	if err := a.chat.Send(ctx, "", "", outageNotice(o.Since, cause)); err != nil {
+	if err := a.chat.Send(context.WithoutCancel(ctx), "", "", outageNotice(o.Since, cause)); err != nil {
 		a.log.Error("send outage notice", "err", err)
 		return
 	}

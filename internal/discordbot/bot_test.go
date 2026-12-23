@@ -640,6 +640,20 @@ func TestQuestionButtons(t *testing.T) {
 	only(t, api, respond, `"type":4`, `"flags":64`, "もう終わっています")
 }
 
+func TestRoutineQuestionShowsWhatFollows(t *testing.T) {
+	b, api, _ := newBot(t)
+	q := store.Question{ID: 1, Text: "q", Routine: "monitor", Then: "はいならマージ", Options: []store.Option{{Label: "はい", Description: "x"}, {Label: "いいえ", Description: "y"}}}
+	if _, err := b.PostQuestion(t.Context(), q); err != nil {
+		t.Fatal(err)
+	}
+	only(t, api, "POST /channels/dm/messages", `"title":"ルーティン「monitor」からの質問"`, `"name":"答えのあとにすること","value":"`+"```\\nはいならマージ\\n```"+`"`, "このメッセージに返信")
+	q.MessageID, q.Expired = "board", true
+	if err := b.UpdateQuestion(t.Context(), q); err != nil {
+		t.Fatal(err)
+	}
+	only(t, api, editBoard, "ルーティンがもう一度尋ねます", `"components":[]`)
+}
+
 func TestExpiredQuestionMessage(t *testing.T) {
 	b, api, _ := newBot(t)
 	q := store.Question{MessageID: "board", Expired: true, Text: "q", Options: []store.Option{{Label: "a", Description: "x"}, {Label: "b", Description: "y"}}}

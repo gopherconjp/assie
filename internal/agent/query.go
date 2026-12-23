@@ -20,6 +20,7 @@ type Query struct {
 	Text      string         `json:"text,omitempty"`
 	Options   []store.Option `json:"options,omitempty"`
 	Recommend int            `json:"recommend,omitempty"`
+	Then      string         `json:"then,omitempty"`
 }
 
 const (

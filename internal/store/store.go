@@ -81,15 +81,30 @@ type Question struct {
 	Text        string    `json:"text"`
 	Options     []Option  `json:"options"`
 	Recommended bool      `json:"recommended,omitempty"`
+	Routine     string    `json:"routine,omitempty"`
+	Then        string    `json:"then,omitempty"`
 	AskedAt     time.Time `json:"asked_at"`
 	Chosen      *int      `json:"chosen,omitempty"`
+	Reply       string    `json:"reply,omitempty"`
+	AnsweredAt  time.Time `json:"answered_at,omitzero"`
 	Expired     bool      `json:"expired,omitempty"`
 	Delivered   bool      `json:"delivered,omitempty"`
 	Synced      bool      `json:"synced,omitempty"`
 }
 
 func (q Question) Closed() bool {
-	return q.Chosen != nil || q.Expired
+	return q.Answered() || q.Expired
+}
+
+func (q Question) Answered() bool {
+	return !q.AnsweredAt.IsZero()
+}
+
+func (q Question) UpdatedAt() time.Time {
+	if q.Answered() {
+		return q.AnsweredAt
+	}
+	return q.AskedAt
 }
 
 func (q Question) finished() bool {
@@ -127,8 +142,10 @@ func (s *State) AddItem(it Item, now time.Time) *Item {
 	return &s.Items[len(s.Items)-1]
 }
 
-func (s *State) DropFinishedQuestions() {
-	s.Questions = slices.DeleteFunc(s.Questions, Question.finished)
+func (s *State) DropFinishedQuestions(keepRoutineSince time.Time) {
+	s.Questions = slices.DeleteFunc(s.Questions, func(q Question) bool {
+		return q.finished() && (q.Routine == "" || !q.UpdatedAt().After(keepRoutineSince))
+	})
 }
 
 func (s *State) Prune(now time.Time, keep time.Duration) {

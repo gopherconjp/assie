@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -49,14 +48,14 @@ func (a *Agent) openBoard() (string, error) {
 	return wrapExternal(boardViews(open)), nil
 }
 
-func (a *Agent) closeFromDM(ctx context.Context, id int, reason string) (string, error) {
+func (a *Agent) closeFromDM(id int, reason string) (string, error) {
 	a.talking.mu.Lock()
 	defer a.talking.mu.Unlock()
 	if a.talking.place != inDM {
 		return "", errors.New("項目を閉じられるのは、オーナーとの DM の会話中だけです")
 	}
-	it, ok, err := a.tryChangeItem(ctx, id, func(it *store.Item) bool {
-		if it.Status != store.StatusOpen && it.Status != store.StatusFailed {
+	it, ok, err := a.updateItem(id, func(it *store.Item) bool {
+		if !it.Actionable() {
 			return false
 		}
 		it.Status = store.StatusDone
@@ -67,10 +66,11 @@ func (a *Agent) closeFromDM(ctx context.Context, id int, reason string) (string,
 		return "", fmt.Errorf("#%d は閉じられません（開いている項目か失敗した項目の番号を渡してください）", id)
 	}
 	a.talking.closed = append(a.talking.closed, it)
-	a.log.Info("close from conversation", "item", id, "reason", reason, "err", err)
 	if err != nil {
+		a.log.Error("close from conversation", "item", id, "err", err)
 		return "", fmt.Errorf("#%d は閉じましたが、保存できませんでした。常駐プロセスを再起動すると開いた状態に戻ることがあります: %w", id, err)
 	}
+	a.log.Info("close from conversation", "item", id, "reason", reason)
 	return fmt.Sprintf("#%d を閉じました。番号と題名は、オーナーへの返事にプログラムが書き添えます。", id), nil
 }
 

@@ -62,6 +62,10 @@ func (i Item) Closed() bool {
 	return i.Status == StatusDone || i.Status == StatusRejected
 }
 
+func (i Item) Actionable() bool {
+	return i.Status == StatusOpen || i.Status == StatusFailed
+}
+
 type State struct {
 	Inbox       []Event              `json:"inbox"`
 	Items       []Item               `json:"items"`

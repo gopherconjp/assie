@@ -34,7 +34,7 @@ func (a *Agent) ServeQueries(ctx context.Context, path string) error {
 	return socket.ServeText(ctx, path, a.answer, a.log)
 }
 
-func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
+func (a *Agent) answer(_ context.Context, q Query) (string, error) {
 	switch q.Name {
 	case QueryRoutines:
 		return indented(a.routineList())
@@ -43,7 +43,7 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 	case QueryBoard:
 		return a.openBoard()
 	case QueryClose:
-		return a.closeFromDM(ctx, q.ItemID, q.Reason)
+		return a.closeFromDM(q.ItemID, q.Reason)
 	}
 	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 }

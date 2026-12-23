@@ -568,15 +568,18 @@ func (a *Agent) syncItems(ctx context.Context) {
 }
 
 func (a *Agent) changeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool) {
-	it, changed, err := a.tryChangeItem(ctx, id, fn)
+	it, changed, err := a.updateItem(id, fn)
 	if err != nil {
 		a.log.Error("update item", "id", id, "err", err)
 		return store.Item{}, false
 	}
+	if changed {
+		a.syncItems(ctx)
+	}
 	return it, changed
 }
 
-func (a *Agent) tryChangeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool, error) {
+func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
 	var it store.Item
 	changed := false
 	err := a.st.Update(func(s *store.State) error {
@@ -588,9 +591,6 @@ func (a *Agent) tryChangeItem(ctx context.Context, id int, fn func(*store.Item) 
 		it, changed = *p, true
 		return nil
 	})
-	if err == nil && changed {
-		a.syncItems(ctx)
-	}
 	return it, changed, err
 }
 
@@ -643,7 +643,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 		return errors.New("shutting down")
 	}
 	it, ok := a.changeItem(ctx, id, func(it *store.Item) bool {
-		if it.Status != store.StatusOpen && it.Status != store.StatusFailed {
+		if !it.Actionable() {
 			return false
 		}
 		switch act {

@@ -967,18 +967,18 @@ func TestAskPermissionReportsPostFailure(t *testing.T) {
 	if _, err := b.AskPermission(t.Context(), permission.Request{}); err == nil || !strings.Contains(err.Error(), "post permission request") {
 		t.Errorf("err=%v", err)
 	}
-	if len(b.perms) != 0 {
-		t.Errorf("perms=%v", b.perms)
+	if len(b.permissions.waiting) != 0 {
+		t.Errorf("waiting=%v", b.permissions.waiting)
 	}
 }
 
 func TestSecondPressDoesNotBlock(t *testing.T) {
 	b, _, _ := newBot(t)
-	b.perms["k"] = make(chan permission.Decision, 1)
-	if !b.answerPermission("k", true) || !b.answerPermission("k", false) {
+	b.permissions.waiting["k"] = make(chan permission.Decision, 1)
+	if !b.permissions.answer("k", true) || !b.permissions.answer("k", false) {
 		t.Error("the question is still open")
 	}
-	if d := <-b.perms["k"]; !d.Allow {
+	if d := <-b.permissions.waiting["k"]; !d.Allow {
 		t.Error("the first answer must win")
 	}
 }

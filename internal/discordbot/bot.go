@@ -3,20 +3,17 @@ package discordbot
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -31,8 +28,7 @@ type Bot struct {
 	ingest chan *discordgo.Message
 	roles  []string
 
-	permMu sync.Mutex
-	perms  map[string]chan permission.Decision
+	permissions *permissionAsker
 }
 
 func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
@@ -43,7 +39,7 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
 	s.SyncEvents = true
-	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000), perms: map[string]chan permission.Decision{}}, nil
+	return &Bot{cfg: cfg, s: s, log: log, ingest: make(chan *discordgo.Message, 1000), permissions: newPermissionAsker(s, log)}, nil
 }
 
 func (b *Bot) Start(ctx context.Context, a *agent.Agent) error {
@@ -344,324 +340,6 @@ func (b *Bot) channel(id string) (*discordgo.Channel, error) {
 		return nil, fmt.Errorf("channel %s: %w", id, err)
 	}
 	return ch, nil
-}
-
-func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate) {
-	user := i.User
-	if i.Member != nil {
-		user = i.Member.User
-	}
-	if user == nil || user.ID != b.cfg.OwnerID {
-		b.respondEphemeral(i, "この操作はオーナーだけができます。")
-		return
-	}
-	switch i.Type {
-	case discordgo.InteractionMessageComponent:
-		if key, allow, ok := parsePermissionID(i.MessageComponentData().CustomID); ok {
-			if !b.answerPermission(key, allow) {
-				b.respondEphemeral(i, "この確認はもう終わっています。")
-				return
-			}
-			b.deferUpdate(i)
-			return
-		}
-		if id, choice, ok := parseQuestionID(i.MessageComponentData().CustomID); ok {
-			b.answerQuestion(i, id, choice)
-			return
-		}
-		id, act, ok := parseCustomID(i.MessageComponentData().CustomID)
-		if !ok {
-			return
-		}
-		if b.agent.Superseded(id, i.Message.ID) {
-			b.respondEphemeral(i, "この項目は出し直しました。下にある新しいメッセージのボタンを押してください。")
-			return
-		}
-		if act == agent.ActionReject {
-			b.askReason(i, id)
-			return
-		}
-		b.deferUpdate(i)
-		go b.decide(id, act, "")
-	case discordgo.InteractionModalSubmit:
-		data := i.ModalSubmitData()
-		id, act, ok := parseCustomID(data.CustomID)
-		if !ok {
-			return
-		}
-		b.deferUpdate(i)
-		go b.decide(id, act, modalValue(data))
-	default:
-	}
-}
-
-func (b *Bot) decide(id int, act agent.Action, reason string) {
-	if err := b.agent.Decide(b.ctx, id, act, reason); err != nil {
-		b.log.Warn("decide", "id", id, "action", act, "err", err)
-	}
-}
-
-func (b *Bot) deferUpdate(i *discordgo.InteractionCreate) {
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredMessageUpdate,
-	}); err != nil {
-		b.log.Warn("interaction respond", "err", err)
-	}
-}
-
-func (b *Bot) respondEphemeral(i *discordgo.InteractionCreate, text string) {
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Content: text, Flags: discordgo.MessageFlagsEphemeral},
-	}); err != nil {
-		b.log.Warn("interaction respond", "err", err)
-	}
-}
-
-func (b *Bot) askReason(i *discordgo.InteractionCreate, id int) {
-	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseModal,
-		Data: &discordgo.InteractionResponseData{
-			CustomID: customID(id, agent.ActionReject),
-			Title:    "しない理由（任意）",
-			Components: []discordgo.MessageComponent{
-				discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-					discordgo.TextInput{
-						CustomID:    "reason",
-						Label:       "理由（次から判断の材料になります）",
-						Style:       discordgo.TextInputParagraph,
-						Required:    false,
-						MaxLength:   500,
-						Placeholder: "例: 個人の設定だけで済む話は上げなくていい",
-					},
-				}},
-			},
-		},
-	})
-	if err != nil {
-		b.log.Warn("open modal", "err", err)
-	}
-}
-
-func modalValue(data discordgo.ModalSubmitInteractionData) string {
-	for _, c := range data.Components {
-		row, ok := c.(*discordgo.ActionsRow)
-		if !ok {
-			continue
-		}
-		for _, cc := range row.Components {
-			if ti, ok := cc.(*discordgo.TextInput); ok && ti.CustomID == "reason" {
-				return strings.TrimSpace(ti.Value)
-			}
-		}
-	}
-	return ""
-}
-
-var noMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
-
-func (b *Bot) postCard(embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
-	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{embed},
-		Components:      comps,
-		AllowedMentions: noMentions,
-	})
-	if err != nil {
-		return "", err
-	}
-	return msg.ID, nil
-}
-
-func (b *Bot) editCard(messageID string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) error {
-	embeds := []*discordgo.MessageEmbed{embed}
-	_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: messageID, Channel: b.dm, Embeds: &embeds, Components: &comps})
-	return err
-}
-
-func (b *Bot) PostItem(_ context.Context, it store.Item) (string, error) {
-	id, err := b.postCard(itemEmbed(it), itemComponents(it))
-	if err != nil {
-		return "", fmt.Errorf("post item: %w", err)
-	}
-	return id, nil
-}
-
-func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
-	if err := b.editCard(it.MessageID, itemEmbed(it), itemComponents(it)); err != nil {
-		return fmt.Errorf("edit item: %w", err)
-	}
-	return nil
-}
-
-func (b *Bot) PostPlaceholder(_ context.Context, it store.Item) (string, error) {
-	id, err := b.postCard(placeholderEmbed(it), nil)
-	if err != nil {
-		return "", fmt.Errorf("post placeholder: %w", err)
-	}
-	return id, nil
-}
-
-func (b *Bot) DeleteMessage(_ context.Context, messageID string) error {
-	err := b.s.ChannelMessageDelete(b.dm, messageID)
-	if rest, ok := errors.AsType[*discordgo.RESTError](err); ok && rest.Message != nil && rest.Message.Code == discordgo.ErrCodeUnknownMessage {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("delete message: %w", err)
-	}
-	return nil
-}
-
-func (b *Bot) PostQuestion(_ context.Context, q store.Question) (string, error) {
-	id, err := b.postCard(questionEmbed(q), questionComponents(q))
-	if err != nil {
-		return "", fmt.Errorf("post question: %w", err)
-	}
-	return id, nil
-}
-
-func (b *Bot) UpdateQuestion(_ context.Context, q store.Question) error {
-	if err := b.editCard(q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
-		return fmt.Errorf("edit question: %w", err)
-	}
-	return nil
-}
-
-func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, id, choice int) {
-	if err := b.agent.Answer(b.ctx, id, i.Message.ID, choice); err != nil {
-		b.respondEphemeral(i, err.Error())
-		return
-	}
-	b.deferUpdate(i)
-	go b.agent.SyncQuestions(b.ctx)
-}
-
-func (b *Bot) Send(_ context.Context, channelID, replyTo, text string) error {
-	to := b.to(channelID)
-	var errs []error
-	for n, chunk := range SplitMessage(text, 1900) {
-		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
-		if n == 0 && replyTo != "" {
-			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: to, FailIfNotExists: new(false)}
-		}
-		if _, err := b.s.ChannelMessageSendComplex(to, send); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func (b *Bot) Ack(_ context.Context, channelID, messageID string) error {
-	return b.s.MessageReactionAdd(b.to(channelID), messageID, "👀")
-}
-
-func (b *Bot) Typing(ctx context.Context, channelID string) error {
-	return b.s.ChannelTyping(b.to(channelID), discordgo.WithContext(ctx))
-}
-
-func (b *Bot) Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error) {
-	ch, err := b.channel(channelID)
-	if err != nil {
-		return nil, err
-	}
-	evs, err := b.messages(ctx, ch, min(limit*beforeOverfetch, 100), messageID, "")
-	if err != nil {
-		return nil, err
-	}
-	return b.lastRead(evs, limit), nil
-}
-
-const beforeOverfetch = 4
-
-func (b *Bot) lastRead(evs []store.Event, limit int) []store.Event {
-	evs = slices.DeleteFunc(evs, func(ev store.Event) bool { return b.ignored(ev.AuthorID) })
-	return evs[max(len(evs)-limit, 0):]
-}
-
-func (b *Bot) messages(ctx context.Context, ch *discordgo.Channel, limit int, before, around string) ([]store.Event, error) {
-	msgs, err := b.s.ChannelMessages(ch.ID, limit, before, "", around, discordgo.WithContext(ctx))
-	if err != nil {
-		return nil, fmt.Errorf("messages in %s: %w", ch.ID, err)
-	}
-	return b.events(msgs, ch), nil
-}
-
-func (b *Bot) to(channelID string) string {
-	if channelID == "" {
-		return b.dm
-	}
-	return channelID
-}
-
-func (b *Bot) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
-	key := strconv.FormatInt(time.Now().UnixNano(), 36)
-	answer := make(chan permission.Decision, 1)
-	b.permMu.Lock()
-	b.perms[key] = answer
-	b.permMu.Unlock()
-	defer func() {
-		b.permMu.Lock()
-		delete(b.perms, key)
-		b.permMu.Unlock()
-	}()
-	embed, files := permissionMessage(req)
-	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{embed},
-		Components:      permissionComponents(key),
-		Files:           files,
-		AllowedMentions: noMentions,
-	})
-	if err != nil {
-		return permission.Decision{}, fmt.Errorf("post permission request: %w", err)
-	}
-	var d permission.Decision
-	select {
-	case d = <-answer:
-	case <-ctx.Done():
-		d = permission.Decision{Message: "時間内にオーナーの答えがありませんでした"}
-	}
-	embed.Footer = &discordgo.MessageEmbedFooter{Text: permissionResult(d, ctx.Err() != nil)}
-	embeds := []*discordgo.MessageEmbed{embed}
-	comps := []discordgo.MessageComponent{}
-	if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: msg.ID, Channel: b.dm, Embeds: &embeds, Components: &comps}); err != nil {
-		b.log.Warn("edit permission request", "err", err)
-	}
-	return d, nil
-}
-
-func (b *Bot) answerPermission(key string, allow bool) bool {
-	b.permMu.Lock()
-	answer, ok := b.perms[key]
-	b.permMu.Unlock()
-	if !ok {
-		return false
-	}
-	select {
-	case answer <- permission.Decision{Allow: allow}:
-	default:
-	}
-	return true
-}
-
-func customID(id int, act agent.Action) string {
-	return fmt.Sprintf("item:%d:%s", id, act)
-}
-
-func parseCustomID(s string) (int, agent.Action, bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) != 3 || parts[0] != "item" {
-		return 0, "", false
-	}
-	id, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return 0, "", false
-	}
-	act := agent.Action(parts[2])
-	switch act {
-	case agent.ActionApprove, agent.ActionReject, agent.ActionAck, agent.ActionDismiss:
-		return id, act, true
-	}
-	return 0, "", false
 }
 
 func containsAny(list, ids []string) bool {

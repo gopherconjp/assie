@@ -13,7 +13,6 @@ skip-release-note:
               - ".go-arch-lint.yml"
               - ".golangci.yml"
               - ".gitignore"
-              - ".gomuignore"
               - ".tagpr"
               - "mise.toml"
               - "LICENSE"

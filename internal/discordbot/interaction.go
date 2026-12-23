@@ -1,6 +1,7 @@
 package discordbot
 
 import (
+	"context"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -8,7 +9,7 @@ import (
 	"github.com/gopherconjp/assie/internal/agent"
 )
 
-func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate) {
+func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discordgo.InteractionCreate) {
 	user := i.User
 	if i.Member != nil {
 		user = i.Member.User
@@ -27,11 +28,11 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			}
 			b.deferUpdate(i)
 		case questionID:
-			b.answerQuestion(i, c.id, c.choice)
+			b.answerQuestion(ctx, i, c.id, c.choice)
 		case pickerID:
-			b.pick(i, c.key)
+			b.pick(ctx, i, c.key)
 		case menuID:
-			b.pressMenu(i, c)
+			b.pressMenu(ctx, i, c)
 		case itemID:
 			if b.owner.Superseded(c.id, i.Message.ID) {
 				b.respondEphemeral(i, "この項目は出し直しました。下にある新しいメッセージのボタンを押してください。")
@@ -42,7 +43,7 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 				return
 			}
 			b.deferUpdate(i)
-			go b.decide(c.id, c.act, "")
+			go b.decide(ctx, c.id, c.act, "")
 		}
 	case discordgo.InteractionModalSubmit:
 		data := i.ModalSubmitData()
@@ -51,13 +52,13 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			return
 		}
 		b.deferUpdate(i)
-		go b.decide(c.id, c.act, modalValue(data))
+		go b.decide(ctx, c.id, c.act, modalValue(data))
 	default:
 	}
 }
 
-func (b *Bot) decide(id int, act agent.Action, reason string) {
-	if err := b.owner.Decide(b.ctx, id, act, reason); err != nil {
+func (b *Bot) decide(ctx context.Context, id int, act agent.Action, reason string) {
+	if err := b.owner.Decide(ctx, id, act, reason); err != nil {
 		b.log.Warn("decide", "id", id, "action", act, "err", err)
 	}
 }
@@ -106,11 +107,11 @@ func modalValue(data discordgo.ModalSubmitInteractionData) string {
 	return ""
 }
 
-func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, id, choice int) {
-	if err := b.owner.Answer(b.ctx, id, i.Message.ID, choice); err != nil {
+func (b *Bot) answerQuestion(ctx context.Context, i *discordgo.InteractionCreate, id, choice int) {
+	if err := b.owner.Answer(ctx, id, i.Message.ID, choice); err != nil {
 		b.respondEphemeral(i, err.Error())
 		return
 	}
 	b.deferUpdate(i)
-	go b.owner.SyncQuestions(b.ctx)
+	go b.owner.SyncQuestions(ctx)
 }

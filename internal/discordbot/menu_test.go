@@ -41,7 +41,7 @@ var pickerRE = regexp.MustCompile(`"pick:[^"]+"`)
 
 func openModePicker(t *testing.T, b *Bot, api *fakeDiscord) string {
 	t.Helper()
-	b.onMessage(b.s, dmFrom("owner", "!mode"))
+	b.onMessage(t.Context(), b.s, dmFrom("owner", "!mode"))
 	synctest.Wait()
 	call := only(t, api, postDM, `"title":"本体の権限モード"`, `"label":"auto"`, `"label":"設定ファイルの値に戻す"`, `"default":true`)
 	if strings.Contains(call.body, "bypassPermissions") {
@@ -54,8 +54,8 @@ func TestOnlyOwnersSelectionInDMSwitches(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, api, st := newBot(t)
 		for _, user := range []string{"bot", "alice"} {
-			b.onMessage(b.s, dmFrom(user, "!mode"))
-			b.onMessage(b.s, dmFrom(user, "menu"))
+			b.onMessage(t.Context(), b.s, dmFrom(user, "!mode"))
+			b.onMessage(t.Context(), b.s, dmFrom(user, "menu"))
 		}
 		synctest.Wait()
 		if calls := api.take(); len(calls) != 0 {
@@ -102,7 +102,7 @@ func TestOldSelectDoesNotSwitch(t *testing.T) {
 
 func TestMenuShowsEveryButton(t *testing.T) {
 	b, api, _ := newBot(t)
-	b.onMessage(b.s, dmFrom("owner", "メニュー"))
+	b.onMessage(t.Context(), b.s, dmFrom("owner", "メニュー"))
 	call := only(t, api, postDM, "使えるコマンド")
 	var body struct {
 		Components []struct {

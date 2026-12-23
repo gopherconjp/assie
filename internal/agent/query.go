@@ -48,6 +48,7 @@ func (a *Agent) ServeQueries(ctx context.Context, l *socket.Listener) error {
 }
 
 func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
+	ctx = context.WithoutCancel(ctx)
 	t := a.turns.of(q.Turn)
 	switch q.Name {
 	case QueryRoutines:

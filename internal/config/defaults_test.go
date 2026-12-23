@@ -16,7 +16,7 @@ func TestApplyDefaultsFillsEmpty(t *testing.T) {
 		Discord: Discord{TokenEnv: "DISCORD_TOKEN"},
 		Claude: Claude{
 			Bin: "claude", ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus",
-			PermissionMode: "default", Timeout: 20 * time.Minute, AskPermission: new(true), RotateAt: 0.5,
+			PermissionMode: "default", Timeout: 20 * time.Minute, RotateAt: 0.5,
 		},
 		Reflect:  Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute},
 		Board:    Board{ExpireAfter: 72 * time.Hour},
@@ -57,9 +57,20 @@ func TestExpandHome(t *testing.T) {
 	}
 }
 
+func TestAsksPermissionUnlessTurnedOff(t *testing.T) {
+	for _, c := range []struct {
+		set  *bool
+		want bool
+	}{{nil, true}, {new(true), true}, {new(false), false}} {
+		if got := (Claude{AskPermission: c.set}).AsksPermission(); got != c.want {
+			t.Errorf("want %v, got %v", c.want, got)
+		}
+	}
+}
+
 func TestStatePaths(t *testing.T) {
-	c := Config{StateDir: "/s"}
-	got := []string{c.RoutinesPath(), c.FetchSocket(), c.QuerySocket(), c.PermissionSocket()}
+	p := Paths{StateDir: "/s"}
+	got := []string{p.RoutinesPath(), p.FetchSocket(), p.QuerySocket(), p.PermissionSocket()}
 	want := []string{"/s/routines.yaml", "/s/fetch.sock", "/s/query.sock", "/s/permission.sock"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)

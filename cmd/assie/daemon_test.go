@@ -132,13 +132,13 @@ func (e *daemonEnv) startReady(t *testing.T) *daemon {
 
 func (e *daemonEnv) serving(t *testing.T) bool {
 	t.Helper()
-	cfg := config.Config{StateDir: e.state}
-	for _, path := range []string{cfg.FetchSocket(), cfg.PermissionSocket()} {
+	paths := config.Paths{StateDir: e.state}
+	for _, path := range []string{paths.FetchSocket(), paths.PermissionSocket()} {
 		if _, err := os.Stat(path); err != nil {
 			return false
 		}
 	}
-	return agent.Ask(t.Context(), cfg.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard) == nil
+	return agent.Ask(t.Context(), paths.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard) == nil
 }
 
 func (d *daemon) stop(t *testing.T, sig os.Signal) {

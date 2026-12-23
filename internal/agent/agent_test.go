@@ -162,7 +162,7 @@ func TestShouldReflectWaitsForQuiet(t *testing.T) {
 	if !a.shouldReflect() {
 		t.Fatal("did not reflect after quiet")
 	}
-	a.retryAt = now.Add(time.Minute)
+	a.trigger.waitUntil(now.Add(time.Minute))
 	if a.shouldReflect() {
 		t.Fatal("reflected before retryAt")
 	}

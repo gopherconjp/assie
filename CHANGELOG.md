@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.5.0](https://github.com/gopherconjp/assie/compare/v0.4.0...v0.5.0) - 2026-12-23
+
+- 内省役の出力の種類に型と定数を付け、JSON Schema を Go の値から組み立てる by @rin2yh in https://github.com/gopherconjp/assie/pull/79
+- state.json に書けないときは変更を残してやり直し、View は状態を写して渡す by @rin2yh in https://github.com/gopherconjp/assie/pull/80
+- ルーティンの at と days の解釈を 1 か所にまとめ、schedule.Due から文字列の解釈をなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/81
+- 済んだ質問を DM から消し、要らなくなった質問を本体が取り下げられるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/82
+- 権限の読み直しを、Agent から小さい型に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/83
+- 起動時の復旧を agent.New から分け、失敗したら daemon をエラーで終える by @rin2yh in https://github.com/gopherconjp/assie/pull/84
+- ルーティンが長く動いていても、DM とチャンネルの依頼に返事をする by @rin2yh in https://github.com/gopherconjp/assie/pull/89
+
 ## [v0.4.0](https://github.com/gopherconjp/assie/compare/v0.3.0...v0.4.0) - 2026-12-23
 
 - ボタンの CustomID の組み立てと読み取りを、1つのファイルにまとめる by @rin2yh in https://github.com/gopherconjp/assie/pull/72

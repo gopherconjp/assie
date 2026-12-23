@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -47,6 +48,11 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
+		return err
+	}
+	if err := store.LockUntilExit(cfg.StateDir); errors.Is(err, store.ErrLocked) {
+		return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら、動いている daemon を止めてから起動してください", cfg.StateDir)
+	} else if err != nil {
 		return err
 	}
 	token, err := takeToken(cfg.Discord.TokenEnv)

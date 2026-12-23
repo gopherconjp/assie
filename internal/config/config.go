@@ -22,8 +22,12 @@ type Config struct {
 	Purpose         string           `yaml:"purpose"`
 	ContextCommands []ContextCommand `yaml:"context_commands"`
 	Routines        []Routine        `yaml:"routines"`
-	StateDir        string           `yaml:"state_dir"`
-	Path            string           `yaml:"-"`
+	Paths           `yaml:",inline"`
+	Path            string `yaml:"-"`
+}
+
+type Paths struct {
+	StateDir string `yaml:"state_dir"`
 }
 
 type Discord struct {
@@ -132,9 +136,6 @@ func (c *Config) ApplyDefaults() {
 	if c.Claude.Timeout == 0 {
 		c.Claude.Timeout = 20 * time.Minute
 	}
-	if c.Claude.AskPermission == nil {
-		c.Claude.AskPermission = new(true)
-	}
 	if c.Claude.RotateAt == 0 {
 		c.Claude.RotateAt = 0.5
 	}
@@ -152,6 +153,10 @@ func (c *Config) ApplyDefaults() {
 	}
 	c.StateDir = absolute(c.StateDir)
 	c.Claude.Workdir = expandHome(c.Claude.Workdir)
+}
+
+func (c Claude) AsksPermission() bool {
+	return c.AskPermission == nil || *c.AskPermission
 }
 
 func (c *Config) validate() error {
@@ -219,8 +224,8 @@ func (r Routine) Key() string {
 	return spec + " " + r.Name
 }
 
-func (c *Config) RoutinesPath() string {
-	return filepath.Join(c.StateDir, "routines.yaml")
+func (p Paths) RoutinesPath() string {
+	return filepath.Join(p.StateDir, "routines.yaml")
 }
 
 func LoadRoutines(path string) ([]Routine, error) {
@@ -243,24 +248,24 @@ const (
 	defaultStateDir = "~/.local/state/assie"
 )
 
-func ForClient() *Config {
+func ForClient() Paths {
 	dir := os.Getenv(StateDirEnv)
 	if dir == "" {
 		dir = defaultStateDir
 	}
-	return &Config{StateDir: absolute(dir)}
+	return Paths{StateDir: absolute(dir)}
 }
 
-func (c *Config) FetchSocket() string {
-	return filepath.Join(c.StateDir, "fetch.sock")
+func (p Paths) FetchSocket() string {
+	return filepath.Join(p.StateDir, "fetch.sock")
 }
 
-func (c *Config) QuerySocket() string {
-	return filepath.Join(c.StateDir, "query.sock")
+func (p Paths) QuerySocket() string {
+	return filepath.Join(p.StateDir, "query.sock")
 }
 
-func (c *Config) PermissionSocket() string {
-	return filepath.Join(c.StateDir, "permission.sock")
+func (p Paths) PermissionSocket() string {
+	return filepath.Join(p.StateDir, "permission.sock")
 }
 
 func absolute(p string) string {

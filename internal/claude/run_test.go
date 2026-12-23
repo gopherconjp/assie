@@ -38,14 +38,6 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
-func TestTruncate(t *testing.T) {
-	for in, want := range map[string]string{"あ": "あ", "あい": "あい", "あいう": "あい…"} {
-		if got := truncate(in, 2); got != want {
-			t.Errorf("truncate(%q)=%q want %q", in, got, want)
-		}
-	}
-}
-
 func TestContextUsedNeedsWindowAndUsage(t *testing.T) {
 	for _, in := range []string{
 		`{"usage":{"iterations":[{"input_tokens":1}]}}`,

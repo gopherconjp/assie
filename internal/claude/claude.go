@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/gopherconjp/assie/internal/clip"
 )
 
 type Request struct {
@@ -129,7 +131,7 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	runErr := cmd.Run()
 	res, parseErr := Parse(stdout.Bytes())
 	if runErr != nil && parseErr != nil {
-		exit := fmt.Errorf("claude: %w: %s", runErr, truncate(stderr.String(), 500))
+		exit := fmt.Errorf("claude: %w: %s", runErr, clip.CutAndMark(stderr.String(), 500, "…"))
 		if errors.Is(parseErr, errUnparsed) {
 			return Result{}, exit
 		}
@@ -153,15 +155,7 @@ func Parse(b []byte) (Result, error) {
 		res.Structured = o.StructuredOutput
 	}
 	if o.IsError {
-		return res, errors.New("claude: " + o.Subtype + ": " + truncate(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500))
+		return res, errors.New("claude: " + o.Subtype + ": " + clip.CutAndMark(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500, "…"))
 	}
 	return res, nil
-}
-
-func truncate(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
 }

@@ -59,7 +59,7 @@ mise use -g github:gopherconjp/discord-agent
 mkdir -p ~/.config/discord-agent
 cp config.example.yaml ~/.config/discord-agent/config.yaml   # guild_id・owner_id・workdir を埋める
 printf 'DISCORD_TOKEN=%s\n' '<bot のトークン>' > ~/.config/discord-agent/env && chmod 600 ~/.config/discord-agent/env   # 本体はこのディレクトリを読めない
-discord-agent   # 設定ファイルと同じディレクトリの env も読む
+discord-agent daemon   # 設定ファイルと同じディレクトリの env も読む
 ```
 
 常駐させるなら [docs/launchd.plist.example](docs/launchd.plist.example) を使います。mise で入れたときは、plist の起動パスを `~/.local/share/mise/shims/discord-agent` にします。
@@ -72,6 +72,17 @@ discord-agent   # 設定ファイルと同じディレクトリの env も読む
 go install github.com/gopherconjp/discord-agent/cmd/discord-agent@latest   # または mise up github:gopherconjp/discord-agent
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 ```
+
+v0.1.0 の plist は引数なしの `discord-agent` で常駐を起動していました。今は引数なしだと使い方をログに出して終わるので、更新と一緒に plist の `ProgramArguments` に `<string>daemon</string>` を足し、`kickstart` の代わりに `launchctl bootout` と `launchctl bootstrap` で plist を読み込み直します。
+
+## コマンド
+
+常駐も、常駐プロセスに尋ねる道具も `discord-agent` のサブコマンドです。使い方は `discord-agent --help` と `discord-agent <コマンド> --help` で見られます。
+
+| コマンド | 中身 |
+| --- | --- |
+| `discord-agent daemon` | 常駐して Discord を見張る。`-config` で設定ファイル、`-debug` で詳しいログ |
+| `discord-agent fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
 
 ## 使い方
 

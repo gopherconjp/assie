@@ -136,6 +136,14 @@ func newInbox(lastSeen string, cursors map[string]string) *InboxMock {
 	}
 }
 
+func newInboxBot(t *testing.T, lastSeen string, cursors map[string]string) (*Bot, *fakeDiscord, *InboxMock) {
+	t.Helper()
+	b, api := newBareBot(t)
+	in := newInbox(lastSeen, cursors)
+	b.inbox = in
+	return b, api, in
+}
+
 func enqueued(in *InboxMock) []store.Event {
 	var out []store.Event
 	for _, c := range in.EnqueueCalls() {
@@ -216,9 +224,7 @@ func TestReadyLearnsRolesAndBackfills(t *testing.T) {
 
 func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		b, api := newBareBot(t)
-		in := newInbox("", nil)
-		b.inbox = in
+		b, api, in := newInboxBot(t, "", nil)
 		ctx, cancel := context.WithCancel(t.Context())
 		b.ctx = ctx
 		api.replies["GET /channels/500"] = coreChannel
@@ -289,9 +295,7 @@ func TestBackfillChannelStartsFromTheRightPlace(t *testing.T) {
 		{name: "channel made after the last seen message is read from its start", lastSeen: "400", last: "800", messages: []string{"800", "510"}, enqueued: "510,800", fetched: true},
 	}
 	for _, c := range cases {
-		b, api := newBareBot(t)
-		in := newInbox(c.lastSeen, map[string]string{"500": c.cursor})
-		b.inbox = in
+		b, api, in := newInboxBot(t, "", map[string]string{"500": c.cursor})
 		b.cfg.BackfillHours = c.hours
 		api.replies["GET /channels/500/messages"] = messagesJSON(c.messages...)
 		if err := b.backfillChannel(&discordgo.Channel{ID: "500", LastMessageID: c.last}, "", c.lastSeen); err != nil {
@@ -349,9 +353,7 @@ func TestBackfillReadsNewThreadsFromTheirFirstMessage(t *testing.T) {
 }
 
 func TestBackfillContinuesPastForbiddenChannel(t *testing.T) {
-	b, api := newBareBot(t)
-	in := newInbox("700", nil)
-	b.inbox = in
+	b, api, in := newInboxBot(t, "700", nil)
 	b.cfg.IgnoreAuthors = []string{"notifier"}
 	api.replies["GET /guilds/g/channels"] = `[{"id":"400","name":"closed","last_message_id":"800"},{"id":"500","name":"core","last_message_id":"800"}]`
 	api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"相談","parent_id":"500","type":11,"last_message_id":"900"}]}`
@@ -369,9 +371,7 @@ func TestBackfillContinuesPastForbiddenChannel(t *testing.T) {
 }
 
 func TestBackfillFailuresKeepCursors(t *testing.T) {
-	b, api := newBareBot(t)
-	in := newInbox("700", map[string]string{"500": "700"})
-	b.inbox = in
+	b, api, in := newInboxBot(t, "", map[string]string{"500": "700"})
 	if err := b.backfillChannel(&discordgo.Channel{ID: "500", LastMessageID: "800"}, "", ""); err == nil {
 		t.Error("want the API error")
 	}
@@ -551,9 +551,7 @@ func TestReplied(t *testing.T) {
 }
 
 func TestEnqueueFillsEvent(t *testing.T) {
-	b, api := newBareBot(t)
-	in := newInbox("", nil)
-	b.inbox = in
+	b, api, in := newInboxBot(t, "", nil)
 	b.cfg.IgnoreAuthors = []string{"notifier"}
 	api.replies["GET /channels/600"] = `{"id":"600","name":"相談","parent_id":"500","type":11}`
 	api.replies["GET /channels/500"] = coreChannel

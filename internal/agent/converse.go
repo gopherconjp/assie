@@ -19,7 +19,7 @@ type Msg struct {
 	Recent    []store.Event
 }
 
-const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!skip` 消化が止まっている発言を飛ばす\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` と `!skip` の結果は、チャンネルで送っても DM に届きます。"
+const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
 
 func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	switch strings.TrimSpace(m.Text) {
@@ -27,17 +27,6 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		return a.chat.Send(ctx, m.ChannelID, m.ID, help)
 	case "!board":
 		return a.answerInDM(ctx, m, a.boardSummary())
-	case "!skip":
-		link, err := a.skip()
-		if err != nil {
-			return err
-		}
-		if link == "" {
-			return a.answerInDM(ctx, m, "止まっている発言はありません。")
-		}
-		a.log.Info("skip", "link", link)
-		a.RequestReflect()
-		return a.answerInDM(ctx, m, "飛ばしました: "+link)
 	case "!reflect":
 		a.RequestReflect()
 		return a.chat.Ack(ctx, m.ChannelID, m.ID)

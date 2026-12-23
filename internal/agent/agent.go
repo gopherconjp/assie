@@ -68,6 +68,7 @@ type Agent struct {
 	startedAt      time.Time
 	talking        turn
 	syncMu         sync.Mutex
+	limit          int
 
 	pendMu  sync.Mutex
 	force   bool
@@ -93,6 +94,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, log 
 		conv:           map[string][]Msg{},
 		permAllowed:    cfg.Claude.AllowedTools,
 		permMode:       cfg.Claude.PermissionMode,
+		limit:          maxBatch,
 	}
 	if self, err := os.Executable(); err == nil {
 		a.self = self
@@ -185,28 +187,35 @@ func (a *Agent) RequestReflect() {
 	a.pendMu.Unlock()
 }
 
-func (a *Agent) shouldReflect() bool {
-	var first, last time.Time
-	n := 0
-	a.st.View(func(s store.State) {
-		if n = len(s.Inbox); n > 0 {
-			first, last = s.Inbox[0].EnqueuedAt, s.Inbox[n-1].EnqueuedAt
+func nextBatch(inbox []store.Event, now time.Time, limit int) []store.Event {
+	var fresh []store.Event
+	for _, ev := range inbox {
+		if ev.Attempts == 0 {
+			fresh = append(fresh, ev)
+		} else if !now.Before(ev.RetryAt) {
+			return []store.Event{ev}
 		}
-	})
+	}
+	return fresh[:min(len(fresh), limit)]
+}
+
+func (a *Agent) shouldReflect() bool {
+	now := a.now()
+	var batch []store.Event
+	a.st.View(func(s store.State) { batch = nextBatch(s.Inbox, now, len(s.Inbox)) })
 	a.pendMu.Lock()
 	defer a.pendMu.Unlock()
 	force := a.force
 	a.force = false
-	now := a.now()
 	switch {
-	case n == 0:
+	case len(batch) == 0:
 		return false
 	case force:
 		return true
 	case now.Before(a.retryAt):
 		return false
 	}
-	return now.Sub(last) >= a.cfg.Reflect.Quiet || now.Sub(first) >= a.cfg.Reflect.MaxWait
+	return now.Sub(batch[len(batch)-1].EnqueuedAt) >= a.cfg.Reflect.Quiet || now.Sub(batch[0].EnqueuedAt) >= a.cfg.Reflect.MaxWait
 }
 
 func (a *Agent) Run(ctx context.Context) {
@@ -227,11 +236,11 @@ func (a *Agent) Run(ctx context.Context) {
 			if !a.shouldReflect() {
 				continue
 			}
-			rctx, cancel := context.WithTimeout(ctx, reflectTimeout)
-			err := a.Reflect(rctx)
-			cancel()
+			err := a.Reflect(ctx)
 			if err != nil {
 				a.log.Error("reflect", "err", err)
+			}
+			if err != nil && !errors.Is(err, errEvents) {
 				a.pendMu.Lock()
 				a.retryAt = a.now().Add(a.cfg.Reflect.MaxWait)
 				a.pendMu.Unlock()
@@ -350,27 +359,37 @@ func boardFor(s store.State, now time.Time, withClosed bool) []store.Item {
 	return out
 }
 
+var errEvents = errors.New("発言のせいで消化に失敗しました")
+
+var probe = store.Event{ID: "1", ChannelName: "probe", AuthorName: "probe", Content: "おはようございます"}
+
 func (a *Agent) Reflect(ctx context.Context) error {
 	var batch []store.Event
 	var open, recent []store.Item
 	now := a.now()
 	a.st.View(func(s store.State) {
-		n := maxBatch
-		if len(s.Inbox) > 0 && s.Inbox[0].Attempts > 0 {
-			n = 1
-		}
-		batch = slices.Clone(s.Inbox[:min(len(s.Inbox), n)])
+		batch = nextBatch(s.Inbox, now, a.limit)
 		open = boardFor(s, now, false)
 		recent = boardFor(s, now, true)
 	})
 	if len(batch) == 0 {
 		return nil
 	}
+	a.limit = maxBatch
 	notes := a.notes()
+	rctx, cancel := context.WithTimeout(ctx, reflectTimeout)
+	defer cancel()
 
-	read, err := a.read(ctx, notes, open, batch)
+	var before []store.Event
+	if batch[0].Attempts == 0 {
+		before = a.contextFor(rctx, batch)
+	}
+	read, err := a.read(rctx, notes, open, before, batch)
 	if err != nil {
-		return a.failed(ctx, err, batch)
+		return a.failed(ctx, err, batch, func(ctx context.Context) error {
+			_, err := a.read(ctx, notes, open, nil, []store.Event{probe})
+			return err
+		})
 	}
 	var sums []summarized
 	for _, ev := range batch {
@@ -379,21 +398,24 @@ func (a *Agent) Reflect(ctx context.Context) error {
 		}
 	}
 	if len(sums) > 0 {
-		ops, err := a.reflect(ctx, notes, recent, sums)
+		ops, err := a.reflect(rctx, notes, recent, sums)
 		if err != nil {
-			return a.failed(ctx, err, batch)
+			return a.failed(ctx, err, batch, func(ctx context.Context) error {
+				_, err := a.reflect(ctx, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
+				return err
+			})
 		}
-		a.apply(ctx, ops)
-		a.syncItems(ctx)
+		a.apply(rctx, ops)
+		a.syncItems(rctx)
 	}
 	return a.resolve(batch)
 }
 
-func (a *Agent) read(ctx context.Context, notes string, open []store.Item, batch []store.Event) (map[string]readEvent, error) {
+func (a *Agent) read(ctx context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]readEvent, error) {
 	res, err := a.llm.Run(ctx, claude.Request{
 		Model:   a.cfg.Claude.ReaderModel,
 		System:  readerSystem,
-		Prompt:  readerPrompt(a.purpose(), notes, open, a.contextFor(ctx, batch), batch),
+		Prompt:  readerPrompt(a.purpose(), notes, open, before, batch),
 		Schema:  readerSchema(),
 		NoTools: true,
 		Dir:     a.cfg.StateDir,
@@ -594,38 +616,36 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 	return it, changed, err
 }
 
-func (a *Agent) failed(ctx context.Context, err error, batch []store.Event) error {
-	var stuck *store.Event
-	uerr := a.st.Update(func(s *store.State) error {
-		if len(s.Inbox) == 0 || s.Inbox[0].ID != batch[0].ID {
-			return nil
-		}
-		s.Inbox[0].Attempts++
-		if s.Inbox[0].Attempts == maxAttempts {
-			e := s.Inbox[0]
-			stuck = &e
-		}
-		return nil
-	})
-	if stuck != nil {
-		msg := fmt.Sprintf("通知の消化が %d 回続けて失敗しています（%s）。止まっている発言: %s\nこの発言を飛ばすなら `!skip` と送ってください。", maxAttempts, oneLine(err.Error()), stuck.Link)
-		if serr := a.chat.Send(ctx, "", "", msg); serr != nil {
-			a.log.Error("send stuck notice", "err", serr)
-		}
+func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, reflectTimeout)
+	defer cancel()
+	if perr := try(ctx); perr != nil {
+		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
 	}
-	return errors.Join(err, uerr)
-}
-
-func (a *Agent) skip() (string, error) {
-	var link string
-	err := a.st.Update(func(s *store.State) error {
-		if len(s.Inbox) > 0 && s.Inbox[0].Attempts > 0 {
-			link = s.Inbox[0].Link
-			s.Inbox = s.Inbox[1:]
+	err = errors.Join(errEvents, err)
+	if len(batch) > 1 {
+		a.limit = len(batch) / 2
+		return err
+	}
+	ev := batch[0]
+	if ev.Attempts+1 >= maxAttempts {
+		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", maxAttempts, ev.Link)
+		serr := a.chat.Send(ctx, "", "", msg)
+		if serr == nil {
+			a.log.Warn("skipped event", "link", ev.Link)
+			return errors.Join(err, a.resolve(batch))
+		}
+		err = errors.Join(err, fmt.Errorf("send skip notice: %w", serr))
+	}
+	return errors.Join(err, a.st.Update(func(s *store.State) error {
+		for i := range s.Inbox {
+			if e := &s.Inbox[i]; e.ID == ev.ID {
+				e.Attempts++
+				e.RetryAt = a.now().Add(a.cfg.Reflect.MaxWait)
+			}
 		}
 		return nil
-	})
-	return link, err
+	}))
 }
 
 func (a *Agent) resolve(batch []store.Event) error {

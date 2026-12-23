@@ -23,6 +23,7 @@ type Event struct {
 	Timestamp   time.Time `json:"timestamp"`
 	EnqueuedAt  time.Time `json:"enqueued_at,omitzero"`
 	Attempts    int       `json:"attempts,omitempty"`
+	RetryAt     time.Time `json:"retry_at,omitzero"`
 }
 
 type Kind string

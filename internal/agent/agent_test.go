@@ -262,46 +262,6 @@ func TestReflectSkipsReflectorWhenNothingRelevant(t *testing.T) {
 	})
 }
 
-func TestReflectStuckEventNotifiesAndSkips(t *testing.T) {
-	llm := &RunnerMock{}
-	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
-		if strings.Contains(req.Prompt, "壊れた") {
-			return claude.Result{}, errors.New("prompt is too long")
-		}
-		return structured(t, readerOutput{}), nil
-	}
-	a, st, chat := newAgent(t, llm)
-	for _, ev := range []store.Event{event("1", "壊れた発言"), event("2", "ふつうの発言")} {
-		if err := a.Enqueue(ev); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for range maxAttempts + 2 {
-		if err := a.Reflect(context.Background()); err == nil {
-			t.Fatal("want error")
-		}
-	}
-	st.View(func(s store.State) {
-		if len(s.Inbox) != 2 || s.Inbox[1].Attempts != 0 {
-			t.Errorf("events must not be dropped automatically: %+v", s.Inbox)
-		}
-	})
-	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "!skip") {
-		t.Errorf("want one stuck notice: %v", got)
-	}
-	if err := a.Converse(context.Background(), Msg{ID: "m", Text: "!skip"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Reflect(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	st.View(func(s store.State) {
-		if len(s.Inbox) != 0 {
-			t.Errorf("inbox=%+v", s.Inbox)
-		}
-	})
-}
-
 func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})

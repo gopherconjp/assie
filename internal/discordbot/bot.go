@@ -30,6 +30,7 @@ type OwnerActions interface {
 	Superseded(id int, messageID string) bool
 	Answer(ctx context.Context, id int, messageID string, choice int) error
 	SyncQuestions(ctx context.Context)
+	Pick(ctx context.Context, messageID, key string, n int) error
 }
 
 type Bot struct {
@@ -45,6 +46,7 @@ type Bot struct {
 	roles  []string
 
 	permissions *permissionAsker
+	presses     presses
 }
 
 func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {

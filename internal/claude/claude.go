@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,15 +38,26 @@ type Result struct {
 	Structured  json.RawMessage
 	SessionID   string
 	ContextUsed float64
+	Models      []string
+}
+
+type Model struct {
+	Value       string `json:"value"`
+	Resolved    string `json:"resolvedModel"`
+	Name        string `json:"displayName"`
+	Description string `json:"description"`
 }
 
 type Runner interface {
 	Run(ctx context.Context, req Request) (Result, error)
+	Models(ctx context.Context, dir string) ([]Model, error)
 }
 
 type CLI struct {
 	Bin string
 }
+
+var noTools = []string{"--tools", "", "--strict-mcp-config", "--setting-sources", ""}
 
 func Args(req Request) []string {
 	args := []string{"-p", "--output-format", "json"}
@@ -61,7 +74,7 @@ func Args(req Request) []string {
 		args = append(args, "--json-schema", string(req.Schema))
 	}
 	if req.NoTools {
-		args = append(args, "--tools", "", "--strict-mcp-config", "--setting-sources", "")
+		args = append(args, noTools...)
 	}
 	if len(req.AllowedTools) > 0 {
 		args = append(args, "--allowed-tools", strings.Join(req.AllowedTools, ","))
@@ -121,17 +134,9 @@ func (o output) contextUsed() float64 {
 }
 
 func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
-	cmd := exec.CommandContext(ctx, c.Bin, Args(req)...)
-	cmd.Dir = req.Dir
-	cmd.WaitDelay = 10 * time.Second
-	cmd.Stdin = strings.NewReader(req.Prompt)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	runErr := cmd.Run()
-	res, parseErr := Parse(stdout.Bytes())
-	if runErr != nil && parseErr != nil {
-		exit := fmt.Errorf("claude: %w: %s", runErr, clip.CutAndMark(stderr.String(), 500, "…"))
+	stdout, exit := c.exec(ctx, req.Dir, req.Prompt, Args(req))
+	res, parseErr := Parse(stdout)
+	if exit != nil && parseErr != nil {
 		if errors.Is(parseErr, errUnparsed) {
 			return Result{}, exit
 		}
@@ -143,6 +148,44 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
+func (c CLI) exec(ctx context.Context, dir, stdin string, args []string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, c.Bin, args...)
+	cmd.Dir = dir
+	cmd.WaitDelay = 10 * time.Second
+	cmd.Stdin = strings.NewReader(stdin)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return stdout.Bytes(), fmt.Errorf("claude: %w: %s", err, clip.CutAndMark(stderr.String(), 500, "…"))
+	}
+	return stdout.Bytes(), nil
+}
+
+const initializeRequest = `{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}` + "\n"
+
+func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
+	args := append([]string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"}, noTools...)
+	stdout, err := c.exec(ctx, dir, initializeRequest, args)
+	if err != nil {
+		return nil, err
+	}
+	for line := range bytes.Lines(stdout) {
+		var m struct {
+			Type     string `json:"type"`
+			Response struct {
+				Response struct {
+					Models []Model `json:"models"`
+				} `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(line, &m) == nil && m.Type == "control_response" && len(m.Response.Response.Models) > 0 {
+			return m.Response.Response.Models, nil
+		}
+	}
+	return nil, errors.New("claude: 応答にモデルの一覧がありません")
+}
+
 var errUnparsed = errors.New("claude: parse output")
 
 func Parse(b []byte) (Result, error) {
@@ -150,7 +193,7 @@ func Parse(b []byte) (Result, error) {
 	if err := json.Unmarshal(bytes.TrimSpace(b), &o); err != nil {
 		return Result{}, fmt.Errorf("%w: %w", errUnparsed, err)
 	}
-	res := Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed()}
+	res := Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed(), Models: slices.Sorted(maps.Keys(o.ModelUsage))}
 	if len(o.StructuredOutput) > 0 && string(o.StructuredOutput) != "null" {
 		res.Structured = o.StructuredOutput
 	}

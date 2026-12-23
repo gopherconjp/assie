@@ -30,6 +30,9 @@ type Chat interface {
 	DeleteMessage(ctx context.Context, messageID string) error
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
+	PostMenu(ctx context.Context, text string) error
+	PostPicker(ctx context.Context, p Picker) error
+	UpdatePicker(ctx context.Context, messageID string, p Picker) error
 	Send(ctx context.Context, channelID, replyTo, text string) error
 	Ack(ctx context.Context, channelID, messageID string) error
 	Typing(ctx context.Context, channelID string) error
@@ -86,6 +89,7 @@ type Agent struct {
 	limit          int
 	freshFails     int
 	trigger        reflectTrigger
+	pickers        pickers
 
 	permMu      sync.Mutex
 	permAllowed []string
@@ -811,15 +815,15 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 	defer cancel()
 	allowed, mode := a.permissions()
 	req := claude.Request{
-		Model:           a.cfg.Claude.AgentModel,
+		Model:           cmp.Or(a.switched(settingModel), a.cfg.Claude.AgentModel),
 		AppendSystem:    agentSystem(a.principles(), a.notes.path, a.cfg.RoutinesPath(), a.self),
 		Prompt:          prompt,
 		AllowedTools:    a.agentTools(allowed),
-		PermissionMode:  mode,
+		PermissionMode:  cmp.Or(a.switched(settingMode), mode),
 		Resume:          resume,
 		Persist:         true,
 		Dir:             a.cfg.Claude.Workdir,
-		DisallowedTools: a.secretRules(),
+		DisallowedTools: a.denyRules(),
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket())
@@ -843,12 +847,13 @@ func (a *Agent) permissions() ([]string, string) {
 	return a.permAllowed, a.permMode
 }
 
-func (a *Agent) secretRules() []string {
+func (a *Agent) denyRules() []string {
+	rules := []string{"Edit(/" + filepath.ToSlash(filepath.Join(a.cfg.StateDir, "state.json")) + "*)"}
 	if a.cfg.Path == "" {
-		return nil
+		return rules
 	}
 	dir := "/" + filepath.ToSlash(filepath.Dir(a.cfg.Path)) + "/**"
-	return []string{"Read(" + dir + ")", "Edit(" + dir + ")"}
+	return append(rules, "Read("+dir+")", "Edit("+dir+")")
 }
 
 func (a *Agent) agentTools(allowed []string) []string {

@@ -193,7 +193,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 
 	before := events(c.Where, c.Before, 1)
 	msgs := events(c.Where, c.Messages, len(before)+1)
-	rec := &recorder{cli: r.cli}
+	rec := &recorder{CLI: r.cli}
 	ch := &chat{before: before}
 	a := agent.New(cfg, st, rec, ch, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := a.Enqueue(msgs...); err != nil {
@@ -271,13 +271,13 @@ func events(where, text string, firstID int) []store.Event {
 }
 
 type recorder struct {
-	cli claude.CLI
+	claude.CLI
 	mu  sync.Mutex
 	out []json.RawMessage
 }
 
 func (r *recorder) Run(ctx context.Context, req claude.Request) (claude.Result, error) {
-	res, err := r.cli.Run(ctx, req)
+	res, err := r.CLI.Run(ctx, req)
 	r.mu.Lock()
 	r.out = append(r.out, res.Structured)
 	r.mu.Unlock()
@@ -301,6 +301,9 @@ func (*chat) PostPlaceholder(context.Context, store.Item) (string, error)  { ret
 func (*chat) DeleteMessage(context.Context, string) error                  { return nil }
 func (*chat) PostQuestion(context.Context, store.Question) (string, error) { return "question", nil }
 func (*chat) UpdateQuestion(context.Context, store.Question) error         { return nil }
+func (*chat) PostMenu(context.Context, string) error                       { return nil }
+func (*chat) PostPicker(context.Context, agent.Picker) error               { return nil }
+func (*chat) UpdatePicker(context.Context, string, agent.Picker) error     { return nil }
 func (*chat) Send(context.Context, string, string, string) error           { return nil }
 func (*chat) Ack(context.Context, string, string) error                    { return nil }
 func (*chat) Typing(context.Context, string) error                         { return nil }

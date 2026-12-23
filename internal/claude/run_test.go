@@ -100,3 +100,35 @@ func TestRunKeepsResultOfNonZeroExit(t *testing.T) {
 		t.Errorf("res=%+v err=%v", res, err)
 	}
 }
+
+func TestModelsAsksWithoutAPrompt(t *testing.T) {
+	cli := stub(t, `out=$(dirname "$0"); cat > "$out/stdin"; echo "$@" > "$out/args"
+echo 'noise'
+echo '{"type":"system"}'
+echo '{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"opus","resolvedModel":"claude-opus-9","displayName":"Opus 9","description":"d","overflow":true}]}}}'`)
+	got, err := cli.Models(t.Context(), t.TempDir())
+	if want := []Model{{Value: "opus", Resolved: "claude-opus-9", Name: "Opus 9", Description: "d"}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got=%+v err=%v", got, err)
+	}
+	for name, want := range map[string]string{"stdin": `"subtype":"initialize"`, "args": "--setting-sources"} {
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(cli.Bin), name)); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s=%q err=%v", name, b, err)
+		}
+	}
+	for script, want := range map[string]string{
+		`cat >/dev/null; echo broken >&2; exit 2`:                     "exit status 2: broken",
+		`cat >/dev/null; echo '{"type":"control_response"}'`:          "モデルの一覧がありません",
+		`cat >/dev/null; echo '{"type":"system","response":{"x":1}}'`: "モデルの一覧がありません",
+	} {
+		if got, err := stub(t, script).Models(t.Context(), t.TempDir()); err == nil || !strings.Contains(err.Error(), want) || got != nil {
+			t.Errorf("%s: got=%v err=%v", script, got, err)
+		}
+	}
+}
+
+func TestParseTellsWhichModelsRan(t *testing.T) {
+	res, err := Parse([]byte(`{"result":"ok","modelUsage":{"b":{},"a":{}}}`))
+	if err != nil || !slices.Equal(res.Models, []string{"a", "b"}) {
+		t.Errorf("models=%q err=%v", res.Models, err)
+	}
+}

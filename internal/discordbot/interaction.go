@@ -28,6 +28,10 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			b.deferUpdate(i)
 		case questionID:
 			b.answerQuestion(i, c.id, c.choice)
+		case pickerID:
+			b.pick(i, c.key)
+		case menuID:
+			b.pressMenu(i, c)
 		case itemID:
 			if b.owner.Superseded(c.id, i.Message.ID) {
 				b.respondEphemeral(i, "この項目は出し直しました。下にある新しいメッセージのボタンを押してください。")
@@ -59,18 +63,15 @@ func (b *Bot) decide(id int, act agent.Action, reason string) {
 }
 
 func (b *Bot) deferUpdate(i *discordgo.InteractionCreate) {
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredMessageUpdate,
-	}); err != nil {
-		b.log.Warn("interaction respond", "err", err)
-	}
+	b.respond(i, discordgo.InteractionResponseDeferredMessageUpdate, nil)
 }
 
 func (b *Bot) respondEphemeral(i *discordgo.InteractionCreate, text string) {
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Content: text, Flags: discordgo.MessageFlagsEphemeral},
-	}); err != nil {
+	b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, &discordgo.InteractionResponseData{Content: text, Flags: discordgo.MessageFlagsEphemeral})
+}
+
+func (b *Bot) respond(i *discordgo.InteractionCreate, kind discordgo.InteractionResponseType, data *discordgo.InteractionResponseData) {
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: kind, Data: data}); err != nil {
 		b.log.Warn("interaction respond", "err", err)
 	}
 }

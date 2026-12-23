@@ -82,7 +82,7 @@ func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"allowed_tools", "context_commands", "permission_mode", "started_at", "version", "watch"}
+	want := []string{"agent_model", "agent_model_switched", "allowed_tools", "context_commands", "permission_mode", "permission_mode_switched", "started_at", "version", "watch"}
 	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
 		t.Errorf("keys=%q", keys)
 	}

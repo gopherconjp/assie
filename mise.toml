@@ -31,7 +31,11 @@ echo '{}' > "$out/report.json"
 echo '[]' > "$out/survivors.json"
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
 rm -f mutation-report.json
-go tool gomu run . --base-sha "$base" --fail-on-gate=false --output json
+home=$(mktemp -d)
+trap 'rm -rf "$home"' EXIT
+GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE) GOPATH=$(go env GOPATH) \
+  HOME=$home XDG_CONFIG_HOME=$home/.config DISCORD_AGENT_STATE_DIR=$home/state DISCORD_TOKEN= DISCORD_AGENT_E2E= \
+  go tool gomu run . --base-sha "$base" --fail-on-gate=false --output json
 if [ -f mutation-report.json ]; then
   mv mutation-report.json "$out/report.json"
   go tool gomu survivors --format json > "$out/survivors.json"

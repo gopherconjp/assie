@@ -31,9 +31,9 @@ type Chat interface {
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
-	Send(ctx context.Context, channelID, replyTo, text string) error
-	Ack(ctx context.Context, channelID, messageID string) error
-	Typing(ctx context.Context, channelID string) error
+	Send(ctx context.Context, to Dest, replyTo, text string) error
+	Ack(ctx context.Context, to Dest, messageID string) error
+	Typing(ctx context.Context, to Dest) error
 	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 
@@ -77,7 +77,7 @@ type Agent struct {
 	principlesPath string
 	jobs           chan func(context.Context)
 	convMu         sync.Mutex
-	conv           map[string][]Msg
+	conv           map[Dest][]Msg
 	self           string
 	startedAt      time.Time
 	turns          turns
@@ -103,7 +103,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
-		conv:           map[string][]Msg{},
+		conv:           map[Dest][]Msg{},
 		self:           self,
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
@@ -690,7 +690,7 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, refl
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
-		serr := a.chat.Send(context.WithoutCancel(ctx), "", "", msg)
+		serr := a.chat.Send(context.WithoutCancel(ctx), OwnerDM, "", msg)
 		if serr == nil {
 			a.log.Warn("skipped event", "link", ev.Link)
 			return errors.Join(err, a.resolve(batch, func(s *store.State) {
@@ -796,7 +796,7 @@ func (a *Agent) execute(ctx context.Context, it store.Item) {
 	if status == store.StatusFailed {
 		prefix = ""
 	}
-	if err := a.chat.Send(ctx, "", it.MessageID, prefix+text); err != nil {
+	if err := a.chat.Send(ctx, OwnerDM, it.MessageID, prefix+text); err != nil {
 		a.log.Error("send result", "id", it.ID, "err", err)
 	}
 }
@@ -920,7 +920,7 @@ func (a *Agent) reportSkipped(ctx context.Context, skipped []error) {
 		fmt.Fprintf(&b, "\n- %s", reason)
 	}
 	if b.Len() > 0 {
-		if err := a.chat.Send(ctx, "", "", skippedNotice+b.String()); err != nil {
+		if err := a.chat.Send(ctx, OwnerDM, "", skippedNotice+b.String()); err != nil {
 			a.log.Error("send skipped routines", "err", err)
 			return
 		}
@@ -989,7 +989,7 @@ func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
 	if text == "" || text == noReport {
 		return
 	}
-	if err := a.chat.Send(ctx, "", "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
+	if err := a.chat.Send(ctx, OwnerDM, "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
 		a.log.Error("routine send", "name", r.Name, "err", err)
 	}
 }

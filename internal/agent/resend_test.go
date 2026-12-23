@@ -316,7 +316,7 @@ func TestBoardCommandResendsOldestCardsFirst(t *testing.T) {
 		a, st, chat, dm := boardOf(t, &RunnerMock{}, maxResend+3)
 		setStatus(t, st, 2, store.StatusRunning)
 		setStatus(t, st, 3, store.StatusFailed)
-		talk(t, a, Msg{ID: "m", Text: "!board"})
+		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "!board"})
 		synctest.Wait()
 		if got := dm.order(); !slices.Equal(got, []int{2, 12, 13, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11}) {
 			t.Errorf("order=%v", got)
@@ -325,7 +325,7 @@ func TestBoardCommandResendsOldestCardsFirst(t *testing.T) {
 		if got := sent(chat); !slices.Equal(got, []string{want}) || !slices.Equal(sentTo(chat), []string{"/m"}) {
 			t.Errorf("sent=%q to=%q", got, sentTo(chat))
 		}
-		talk(t, a, Msg{ID: "m", Text: "!board"})
+		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "!board"})
 		synctest.Wait()
 		if got := dm.order(); !slices.Equal(got[len(got)-2:], []int{12, 13}) {
 			t.Errorf("the rest must come next: %v", got)
@@ -401,10 +401,10 @@ func TestResendOnlyWhereTheOwnerIsTheReader(t *testing.T) {
 		errs = append(errs, err)
 		return claude.Result{Text: noReport, SessionID: "s"}, nil
 	}
-	talk(t, a, Msg{ID: "m", Text: "出して"})
+	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "出して"})
 	a.runRoutine(t.Context(), config.Routine{Name: "board", Prompt: "知らせて"})
 	allowed := len(chat.PostPlaceholderCalls())
-	talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: "出して"})
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "出して"})
 	if err := a.Decide(t.Context(), 2, ActionApprove, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -453,8 +453,8 @@ func TestOldMessageStaysUntilTheNewIDIsSaved(t *testing.T) {
 func TestBoardCommandsTakeTurns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, _, _, dm := boardOf(t, &RunnerMock{}, maxResend+2)
-		talk(t, a, Msg{ID: "1", Text: "!board"})
-		talk(t, a, Msg{ID: "2", Text: "!board"})
+		talk(t, a, Msg{Dest: OwnerDM, ID: "1", Text: "!board"})
+		talk(t, a, Msg{Dest: OwnerDM, ID: "2", Text: "!board"})
 		synctest.Wait()
 		if got := dm.order(); !slices.Equal(got, []int{9, 10, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12}) {
 			t.Errorf("the second must start from what the first left: %v", got)

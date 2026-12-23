@@ -122,7 +122,7 @@ func TestRunWorksThroughJobsAndRoutines(t *testing.T) {
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 		stop := running(t.Context(), a)
 		defer stop()
-		if err := a.Converse(t.Context(), Msg{ID: "m", Text: "調べて"}); err != nil {
+		if err := a.Converse(t.Context(), Msg{Dest: OwnerDM, ID: "m", Text: "調べて"}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -144,10 +144,10 @@ func TestTypingRepeatsUntilAnswered(t *testing.T) {
 			return claude.Result{Text: "ok"}, nil
 		}}
 		a, _, chat := newAgent(t, llm)
-		talk(t, a, Msg{ChannelID: "c9", ID: "m", Text: "調べて"})
+		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "調べて"})
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if got := chat.TypingCalls(); len(got) != 3 || got[0].ChannelID != "c9" {
+		if got := chat.TypingCalls(); len(got) != 3 || got[0].To != ChannelDest("c9") {
 			t.Errorf("typing=%d", len(got))
 		}
 	})
@@ -727,7 +727,7 @@ func TestEventStaysUntilNoticeIsSent(t *testing.T) {
 		s.Inbox[0].Attempts, s.Inbox[0].Blamed, s.Inbox[0].OthersPassed = 9, maxBlamed-1, true
 	})
 	closed := errors.New("DM closed")
-	chat.SendFunc = func(context.Context, string, string, string) error { return closed }
+	chat.SendFunc = func(context.Context, Dest, string, string) error { return closed }
 	if err := a.Reflect(t.Context()); !errors.Is(err, closed) {
 		t.Errorf("err=%v", err)
 	}
@@ -917,7 +917,7 @@ func TestSkippedRoutinesAreToldOnce(t *testing.T) {
 	a, st, chat := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, Prompt: "p"}}
 	var failing error
-	chat.SendFunc = func(context.Context, string, string, string) error { return failing }
+	chat.SendFunc = func(context.Context, Dest, string, string) error { return failing }
 	failing = errors.New("discord is down")
 	a.runRoutines(t.Context())
 	failing = nil

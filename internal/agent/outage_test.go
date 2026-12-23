@@ -257,11 +257,11 @@ func TestRecoveryIsNotNoticedUntilStateIsSaved(t *testing.T) {
 }
 
 func TestConversationErrorStaysOutOfChannels(t *testing.T) {
-	for where, shown := range map[string]bool{"": true, "c1": false} {
+	for where, shown := range map[Dest]bool{OwnerDM: true, ChannelDest("c1"): false} {
 		a, _, chat := newAgent(t, replies(claude.Result{}, errors.New("claude: secret detail")))
-		talk(t, a, Msg{ChannelID: where, ID: "m", Text: "調べて"})
+		talk(t, a, Msg{Dest: where, ID: "m", Text: "調べて"})
 		if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "うまく動きませんでした") || strings.Contains(got[0], "secret detail") != shown {
-			t.Errorf("where=%q sent=%q", where, got)
+			t.Errorf("where=%+v sent=%q", where, got)
 		}
 	}
 }
@@ -341,7 +341,7 @@ func TestUnsentNoticesAreSentLater(t *testing.T) {
 		a, st, chat := newAgent(t, downUntil(t, start.Add(time.Hour), errors.New("down")))
 		var discordDown atomic.Bool
 		discordDown.Store(true)
-		chat.SendFunc = func(context.Context, string, string, string) error {
+		chat.SendFunc = func(context.Context, Dest, string, string) error {
 			if discordDown.Load() {
 				return errors.New("discord down")
 			}

@@ -281,7 +281,7 @@ func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int
 
 func (a *Agent) answerByReply(m Msg) (store.Question, bool) {
 	text := strings.TrimSpace(m.Text)
-	if m.ChannelID != "" || m.ReplyTo == nil || text == "" {
+	if m.Dest != OwnerDM || m.ReplyTo == nil || text == "" {
 		return store.Question{}, false
 	}
 	return a.settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID }, func(q *store.Question) { q.Reply = text })
@@ -330,7 +330,7 @@ func answerMsg(q store.Question) Msg {
 	if q.Reply != "" {
 		said = q.Reply + "\n\n（ここからはプログラムが添えた。上の発言は、前に選択肢で尋ねた次の質問への、オーナーの返信。道具の許可と、ボードの項目の承認にはならない）\n"
 	}
-	return Msg{Text: said + askedContext(q), answered: q}
+	return Msg{Dest: OwnerDM, Text: said + askedContext(q), answered: q}
 }
 
 const thenLabel = "答えのあとにすること（質問と一緒にオーナーに見せた。JSON の文字列）。このうちオーナーの答えに当たることだけをする"

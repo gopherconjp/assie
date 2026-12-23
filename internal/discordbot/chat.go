@@ -8,6 +8,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
+	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -80,27 +81,38 @@ func (b *Bot) UpdateQuestion(ctx context.Context, q store.Question) error {
 	return nil
 }
 
-func (b *Bot) Send(ctx context.Context, channelID, replyTo, text string) error {
-	to := b.to(channelID)
+func (b *Bot) Send(ctx context.Context, to agent.Dest, replyTo, text string) error {
+	channelID, err := to.ChannelID(b.dm)
+	if err != nil {
+		return err
+	}
 	var errs []error
 	for n, chunk := range SplitMessage(text, 1900) {
 		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
 		if n == 0 && replyTo != "" {
-			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: to, FailIfNotExists: new(false)}
+			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: channelID, FailIfNotExists: new(false)}
 		}
-		if _, err := b.s.ChannelMessageSendComplex(to, send, discordgo.WithContext(ctx)); err != nil {
+		if _, err := b.s.ChannelMessageSendComplex(channelID, send, discordgo.WithContext(ctx)); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func (b *Bot) Ack(ctx context.Context, channelID, messageID string) error {
-	return b.s.MessageReactionAdd(b.to(channelID), messageID, "👀", discordgo.WithContext(ctx))
+func (b *Bot) Ack(ctx context.Context, to agent.Dest, messageID string) error {
+	channelID, err := to.ChannelID(b.dm)
+	if err != nil {
+		return err
+	}
+	return b.s.MessageReactionAdd(channelID, messageID, "👀", discordgo.WithContext(ctx))
 }
 
-func (b *Bot) Typing(ctx context.Context, channelID string) error {
-	return b.s.ChannelTyping(b.to(channelID), discordgo.WithContext(ctx))
+func (b *Bot) Typing(ctx context.Context, to agent.Dest) error {
+	channelID, err := to.ChannelID(b.dm)
+	if err != nil {
+		return err
+	}
+	return b.s.ChannelTyping(channelID, discordgo.WithContext(ctx))
 }
 
 func (b *Bot) Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error) {
@@ -128,11 +140,4 @@ func (b *Bot) messages(ctx context.Context, ch *discordgo.Channel, limit int, be
 		return nil, fmt.Errorf("messages in %s: %w", ch.ID, err)
 	}
 	return b.events(msgs, ch), nil
-}
-
-func (b *Bot) to(channelID string) string {
-	if channelID == "" {
-		return b.dm
-	}
-	return channelID
 }

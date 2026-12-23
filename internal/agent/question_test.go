@@ -469,11 +469,11 @@ func TestReplyAnswersTheQuestion(t *testing.T) {
 			m    Msg
 			want bool
 		}{
-			{Msg{ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
-			{Msg{ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
-			{Msg{ID: "m", Text: "来週まで待って"}, false},
-			{Msg{ID: "m", Text: " ", ReplyTo: &reply}, false},
-			{Msg{ChannelID: "c9", ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
+			{Msg{Dest: OwnerDM, ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
+			{Msg{Dest: OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
+			{Msg{Dest: OwnerDM, ID: "m", Text: "来週まで待って"}, false},
+			{Msg{Dest: OwnerDM, ID: "m", Text: " ", ReplyTo: &reply}, false},
+			{Msg{Dest: ChannelDest("c9"), ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
 		} {
 			llm := replies(claude.Result{Text: "ok"}, nil)
 			a, st, chat := newAgent(t, llm)
@@ -504,7 +504,7 @@ func TestReplyAnswersTheQuestion(t *testing.T) {
 			if got := a.askedBy("monitor"); len(got) != 1 || got[0].Answer != "来週まで待って" {
 				t.Errorf("asked=%+v", got)
 			}
-			talk(t, a, Msg{ID: "n", Text: "ありがとう", ReplyTo: &reply})
+			talk(t, a, Msg{Dest: OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})
 			if p := prompts(llm)[1]; strings.Contains(p, "はいなら #12") {
 				t.Errorf("a closed question must not be followed again: %s", p)
 			}
@@ -518,7 +518,7 @@ func TestUndeliveredReplySurvivesRestart(t *testing.T) {
 		a, _, chat := newAgent(t, llm)
 		askInDM(t, a)
 		reply := event("question", "")
-		if err := a.Converse(t.Context(), Msg{ID: "m", Text: "まだ決めない", ReplyTo: &reply}); err != nil {
+		if err := a.Converse(t.Context(), Msg{Dest: OwnerDM, ID: "m", Text: "まだ決めない", ReplyTo: &reply}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()

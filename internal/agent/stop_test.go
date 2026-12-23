@@ -21,7 +21,7 @@ func stoppedByPosts(t *testing.T, llm claude.Runner) (context.Context, *Agent, *
 	chat.PostItemFunc = func(ctx context.Context, it store.Item) (string, error) { return "msg-" + it.Title, post(ctx) }
 	chat.UpdateItemFunc = func(ctx context.Context, _ store.Item) error { return post(ctx) }
 	chat.PostQuestionFunc = func(ctx context.Context, _ store.Question) (string, error) { return "question", post(ctx) }
-	chat.SendFunc = func(ctx context.Context, _, _, _ string) error { return post(ctx) }
+	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error { return post(ctx) }
 	return ctx, a, st, chat
 }
 

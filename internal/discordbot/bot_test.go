@@ -3,7 +3,9 @@ package discordbot
 //go:generate mimic gen -o inbox_mock_test.go -pkg discordbot -skip-ensure . Inbox
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -478,6 +480,32 @@ func TestOnMessageRoutes(t *testing.T) {
 	}
 }
 
+func TestCallWithoutChannelIsLoggedAndNotAnsweredInDM(t *testing.T) {
+	for _, text := range []string{"!help", "!model", "!board", "!reflect", "!reset", "調べて"} {
+		synctest.Test(t, func(t *testing.T) {
+			b, api, _ := newBot(t)
+			var log bytes.Buffer
+			b.log = slog.New(slog.NewTextHandler(&log, nil))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer synctest.Wait()
+			defer cancel()
+			go b.owner.(*agent.Agent).Run(ctx)
+			m := message("900", "", "owner")
+			m.Content, m.Mentions = "<@bot> "+text, []*discordgo.User{{ID: "bot"}}
+			b.onMessage(ctx, b.s, &discordgo.MessageCreate{Message: m})
+			synctest.Wait()
+			for _, route := range routes(api.take()) {
+				if strings.Contains(route, "/channels/dm/") {
+					t.Errorf("%s: %s", text, route)
+				}
+			}
+			if got := log.String(); !strings.Contains(got, "level=ERROR msg=converse") || !strings.Contains(got, "900") {
+				t.Errorf("%s: log=%s", text, got)
+			}
+		})
+	}
+}
+
 func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
 	b, api, st := newBot(t)
 	if err := b.inbox.SetCursor("seen", "400"); err != nil {
@@ -522,7 +550,7 @@ func with(m *discordgo.Message, content string, files ...string) *discordgo.Mess
 
 func TestRequestsNameAttachedFiles(t *testing.T) {
 	b, _, _ := newBot(t)
-	if got := b.dmMsg(with(message("1", "dm", "owner"), "", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) || got.ID != "1" || got.ChannelID != "" {
+	if got := b.dmMsg(with(message("1", "dm", "owner"), "", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) || got.ID != "1" || got.Dest != agent.OwnerDM {
 		t.Errorf("DM with only a file: %+v", got)
 	}
 	if got := b.dmMsg(with(message("1", "dm", "owner"), " これを見て ", "a.png", "b.pdf")); got.Text != "これを見て" || !slices.Equal(got.Files, []string{"a.png", "b.pdf"}) {
@@ -561,7 +589,7 @@ func TestChannelMsg(t *testing.T) {
 	b.roles = []string{"r1"}
 	m := message("900", "500", "owner")
 	m.Content = "<@bot> <@!bot> <@&r1> <@alice> の件を進めて "
-	if got := b.channelMsg(t.Context(), m); got.Text != "<@alice> の件を進めて" || got.ChannelID != "500" || got.ID != "900" || got.Recent != nil {
+	if got := b.channelMsg(t.Context(), m); got.Text != "<@alice> の件を進めて" || got.Dest != agent.ChannelDest("500") || got.ID != "900" || got.Recent != nil {
 		t.Errorf("unknown channel: %+v", got)
 	}
 	api.replies["GET /channels/500"] = coreChannel
@@ -909,14 +937,14 @@ func TestBoardMessages(t *testing.T) {
 
 func TestSend(t *testing.T) {
 	b, api, _ := newBot(t)
-	if err := b.Send(t.Context(), "", "", "やあ"); err != nil {
+	if err := b.Send(t.Context(), agent.OwnerDM, "", "やあ"); err != nil {
 		t.Fatal(err)
 	}
 	if c := only(t, api, "POST /channels/dm/messages", `"content":"やあ"`, `"allowed_mentions":{"parse":[]`); strings.Contains(c.body, "message_reference") {
 		t.Errorf("body=%s", c.body)
 	}
 	long := strings.Repeat("x", 1900) + "y"
-	if err := b.Send(t.Context(), "500", "9", long); err != nil {
+	if err := b.Send(t.Context(), agent.ChannelDest("500"), "9", long); err != nil {
 		t.Fatal(err)
 	}
 	calls := api.take()
@@ -932,22 +960,39 @@ func TestSend(t *testing.T) {
 		t.Errorf("only the first part replies: %s", calls[1].body)
 	}
 	api.refused["POST /channels/500/messages"] = true
-	if err := b.Send(t.Context(), "500", "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 {
+	if err := b.Send(t.Context(), agent.ChannelDest("500"), "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 {
 		t.Errorf("err=%v", err)
 	}
 }
 
 func TestAckAndTyping(t *testing.T) {
 	b, api, _ := newBot(t)
-	for ch, to := range map[string]string{"": "dm", "500": "500"} {
-		if err := b.Ack(t.Context(), ch, "9"); err != nil {
+	for dest, to := range map[agent.Dest]string{agent.OwnerDM: "dm", agent.ChannelDest("500"): "500"} {
+		if err := b.Ack(t.Context(), dest, "9"); err != nil {
 			t.Error(err)
 		}
 		only(t, api, "PUT /channels/"+to+"/messages/9/reactions/👀/@me")
-		if err := b.Typing(t.Context(), ch); err != nil {
+		if err := b.Typing(t.Context(), dest); err != nil {
 			t.Error(err)
 		}
 		only(t, api, "POST /channels/"+to+"/typing")
+	}
+}
+
+func TestMissingDestReachesNoChannel(t *testing.T) {
+	b, api, _ := newBot(t)
+	var missing agent.Dest
+	for name, err := range map[string]error{
+		"Send":   b.Send(t.Context(), missing, "", "やあ"),
+		"Ack":    b.Ack(t.Context(), missing, "9"),
+		"Typing": b.Typing(t.Context(), missing),
+	} {
+		if !errors.Is(err, agent.ErrNoDest) {
+			t.Errorf("%s: err=%v", name, err)
+		}
+	}
+	if calls := api.take(); len(calls) != 0 {
+		t.Errorf("calls=%q", calls)
 	}
 }
 

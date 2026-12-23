@@ -30,8 +30,8 @@ func TestChatGivesUpAtTheCallersDeadline(t *testing.T) {
 		{"PostMenu", postDM, func(ctx context.Context, c agent.Chat) error { return c.PostMenu(ctx, "") }},
 		{"PostPicker", postDM, func(ctx context.Context, c agent.Chat) error { return c.PostPicker(ctx, agent.Picker{}) }},
 		{"UpdatePicker", "PATCH " + card, func(ctx context.Context, c agent.Chat) error { return c.UpdatePicker(ctx, "card", agent.Picker{}) }},
-		{"Send", postDM, func(ctx context.Context, c agent.Chat) error { return c.Send(ctx, "", "", "やあ") }},
-		{"Ack", "PUT " + reaction, func(ctx context.Context, c agent.Chat) error { return c.Ack(ctx, "", "card") }},
+		{"Send", postDM, func(ctx context.Context, c agent.Chat) error { return c.Send(ctx, agent.OwnerDM, "", "やあ") }},
+		{"Ack", "PUT " + reaction, func(ctx context.Context, c agent.Chat) error { return c.Ack(ctx, agent.OwnerDM, "card") }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

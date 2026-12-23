@@ -39,7 +39,7 @@ func TestConversationDoesNotWaitForARoutine(t *testing.T) {
 		a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
 		stop := running(t.Context(), a)
 		time.Sleep(routineCheckEvery + time.Second)
-		if err := a.Converse(t.Context(), Msg{ID: "m", Text: "調べて"}); err != nil {
+		if err := a.Converse(t.Context(), Msg{Dest: OwnerDM, ID: "m", Text: "調べて"}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -177,8 +177,8 @@ func TestChannelHandoffCannotReadTheBoard(t *testing.T) {
 		}
 		return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 	}
-	talk(t, a, Msg{ChannelID: "c9", ID: "1", Text: "状況は"})
-	talk(t, a, Msg{ID: "2", Text: "状況は"})
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "1", Text: "状況は"})
+	talk(t, a, Msg{Dest: OwnerDM, ID: "2", Text: "状況は"})
 	if len(errs) != 2 || errs[0] == nil || errs[1] != nil {
 		t.Errorf("errs=%v", errs)
 	}
@@ -206,8 +206,8 @@ func TestRoutineCannotRepeatAQuestionWithdrawnByTheOwnersTalk(t *testing.T) {
 func TestPermissionPromptNamesTheWork(t *testing.T) {
 	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport, SessionID: "s"}, nil))
 	llm := a.llm.(*RunnerMock)
-	talk(t, a, Msg{ID: "1", Text: "x"})
-	talk(t, a, Msg{ChannelID: "c9", ID: "2", Text: "x"})
+	talk(t, a, Msg{Dest: OwnerDM, ID: "1", Text: "x"})
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "x"})
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
 	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
 		t.Fatal(err)

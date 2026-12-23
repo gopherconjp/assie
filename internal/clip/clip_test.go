@@ -3,11 +3,9 @@ package clip
 import "testing"
 
 func TestFit(t *testing.T) {
-	for _, c := range []struct {
-		in, want string
-	}{{"あい", "あい"}, {"あいう", "あいう"}, {"あいうえ", "あい…"}} {
-		if got := Fit(c.in, 3); got != c.want {
-			t.Errorf("Fit(%q)=%q want %q", c.in, got, c.want)
+	for in, want := range map[string]string{"あい": "あい", "あいう": "あいう", "あいうえ": "あい…"} {
+		if got := Fit(in, 3); got != want {
+			t.Errorf("Fit(%q)=%q want %q", in, got, want)
 		}
 	}
 }

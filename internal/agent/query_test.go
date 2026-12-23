@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -153,5 +154,13 @@ func TestSystemPromptDoesNotChangeWithRoutines(t *testing.T) {
 	}
 	if !strings.Contains(got[0].AppendSystem, a.self+" --help") {
 		t.Errorf("system prompt must point to the help: %s", got[0].AppendSystem)
+	}
+}
+
+func TestBuildVersion(t *testing.T) {
+	for in, want := range map[string]string{"v0.6.0": "v0.6.0", "v0.6.0+dirty": "v0.6.0+dirty", "(devel)": "(devel)", "": "unknown"} {
+		if got := buildVersion(&debug.BuildInfo{Main: debug.Module{Version: in}}); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
 	}
 }

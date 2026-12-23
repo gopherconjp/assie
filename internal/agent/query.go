@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -208,6 +209,8 @@ func contextCommandNames(cs []config.ContextCommand) []string {
 
 const queryPrecision = time.Second
 
+const unknownVersion = "unknown"
+
 func localSecond(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
@@ -217,7 +220,11 @@ func localSecond(t time.Time) time.Time {
 
 func Version() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
-		return info.Main.Version
+		return buildVersion(info)
 	}
-	return "unknown"
+	return unknownVersion
+}
+
+func buildVersion(info *debug.BuildInfo) string {
+	return cmp.Or(info.Main.Version, unknownVersion)
 }

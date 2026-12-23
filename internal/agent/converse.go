@@ -194,7 +194,7 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	if len(msgs) == 0 {
 		return
 	}
-	answered := a.markDelivered(msgs)
+	a.markDelivered(msgs)
 	last := msgs[len(msgs)-1]
 	var session, handoff string
 	a.st.View(func(s store.State) { session, handoff = s.Sessions[where], s.Handoffs[where] })
@@ -210,9 +210,7 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	res, err := a.runAgent(ctx, conversePrompt(where != "", handoff, msgs), session)
 	closed := a.talking.end()
 	stop()
-	if answered {
-		a.SyncQuestions(ctx)
-	}
+	a.SyncQuestions(ctx)
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}

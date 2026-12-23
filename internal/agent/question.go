@@ -81,9 +81,13 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	asked := false
 	var gone []int
 	if err := a.st.Update(func(s *store.State) bool {
-		gone = slices.DeleteFunc(slices.Clone(query.QuestionIDs), func(id int) bool {
-			return slices.ContainsFunc(s.Questions, func(p store.Question) bool { return p.ID == id && !p.Closed() })
-		})
+		var open []int
+		for _, p := range s.Questions {
+			if !p.Closed() {
+				open = append(open, p.ID)
+			}
+		}
+		gone = without(query.QuestionIDs, open)
 		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
 			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !p.Delivered && !p.Withdrawn() && a.shownBy(routine, p) && !slices.Contains(query.QuestionIDs, p.ID)
 		})
@@ -358,16 +362,14 @@ func answerNotice(msgs []Msg) string {
 	return b.String()
 }
 
-func (a *Agent) markDelivered(msgs []Msg) bool {
-	answered := false
+func (a *Agent) markDelivered(msgs []Msg) {
 	a.updateQuestions(func(q *store.Question) bool {
 		if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.answered.ID == q.ID }) {
 			return false
 		}
-		q.Delivered, answered = true, true
+		q.Delivered = true
 		return true
 	})
-	return answered
 }
 
 func (a *Agent) overdue(q store.Question) bool {

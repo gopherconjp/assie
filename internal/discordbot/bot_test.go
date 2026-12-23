@@ -1,0 +1,721 @@
+package discordbot
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+
+	"github.com/gopherconjp/discord-agent/internal/agent"
+	"github.com/gopherconjp/discord-agent/internal/config"
+	"github.com/gopherconjp/discord-agent/internal/permission"
+	"github.com/gopherconjp/discord-agent/internal/store"
+)
+
+type fakeDiscord struct {
+	mu      sync.Mutex
+	replies map[string]string
+	refused map[string]bool
+	calls   []apiCall
+}
+
+type apiCall struct{ route, query, body string }
+
+func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
+	c := apiCall{route: r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion), query: r.URL.RawQuery}
+	if r.Body != nil {
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		c.body = string(b)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, c)
+	status := http.StatusOK
+	body, ok := f.replies[c.route]
+	switch {
+	case f.refused[c.route]:
+		status, body = http.StatusForbidden, `{"message":"Missing Access","code":50001}`
+	case ok:
+	case r.Method == http.MethodGet:
+		status, body = http.StatusNotFound, `{"message":"Unknown","code":10003}`
+	default:
+		body = `{"id":"sent"}`
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func (f *fakeDiscord) take() []apiCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	calls := f.calls
+	f.calls = nil
+	return calls
+}
+
+func routes(calls []apiCall) []string {
+	var out []string
+	for _, c := range calls {
+		out = append(out, c.route)
+	}
+	return out
+}
+
+func only(t *testing.T, f *fakeDiscord, route string, bodyParts ...string) apiCall {
+	t.Helper()
+	calls := f.take()
+	if len(calls) != 1 || calls[0].route != route {
+		t.Fatalf("calls=%q, want only %q", calls, route)
+	}
+	for _, p := range bodyParts {
+		if !strings.Contains(calls[0].body, p) {
+			t.Errorf("%s: missing %s in %s", route, p, calls[0].body)
+		}
+	}
+	return calls[0]
+}
+
+func newBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	b, err := New(config.Discord{GuildID: "g", OwnerID: "owner"}, "token", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := &fakeDiscord{replies: map[string]string{}, refused: map[string]bool{}}
+	b.s.Client = &http.Client{Transport: api}
+	b.s.State.User = &discordgo.User{ID: "bot"}
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ctx, b.dm = t.Context(), "dm"
+	b.agent = agent.New(&config.Config{StateDir: dir}, st, nil, b, log)
+	return b, api, st
+}
+
+func inboxOf(st *store.Store) []store.Event {
+	var out []store.Event
+	st.View(func(s store.State) { out = slices.Clone(s.Inbox) })
+	return out
+}
+
+func inboxIDs(st *store.Store) string {
+	var ids []string
+	for _, ev := range inboxOf(st) {
+		ids = append(ids, ev.ID)
+	}
+	return strings.Join(ids, ",")
+}
+
+func message(id, channelID, authorID string) *discordgo.Message {
+	return &discordgo.Message{ID: id, ChannelID: channelID, GuildID: "g", Content: "本文" + id, Author: &discordgo.User{ID: authorID, Username: authorID}}
+}
+
+func messagesJSON(ids ...string) string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, fmt.Sprintf(`{"id":%q,"channel_id":"500","content":"x","author":{"id":"alice","username":"alice"}}`, id))
+	}
+	return "[" + strings.Join(out, ",") + "]"
+}
+
+func TestNewAsksForMessageContent(t *testing.T) {
+	b, _, _ := newBot(t)
+	want := discordgo.IntentsGuilds | discordgo.IntentsGuildMessages | discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
+	if b.s.Identify.Intents != want || !b.s.SyncEvents || b.s.Token != "Bot token" {
+		t.Errorf("intents=%b sync=%v token=%q", b.s.Identify.Intents, b.s.SyncEvents, b.s.Token)
+	}
+}
+
+func TestStartOpensDMFirst(t *testing.T) {
+	b, api, _ := newBot(t)
+	a := b.agent
+	b.dm, b.agent = "", nil
+	api.refused["POST /users/@me/channels"] = true
+	if err := b.Start(t.Context(), a); err == nil || !strings.Contains(err.Error(), "open DM with owner") {
+		t.Errorf("err=%v", err)
+	}
+	only(t, api, "POST /users/@me/channels", `"recipient_id":"owner"`)
+	api.refused = map[string]bool{"GET /gateway": true}
+	api.replies["POST /users/@me/channels"] = `{"id":"dm1"}`
+	if err := b.Start(t.Context(), a); err == nil || !strings.Contains(err.Error(), "discord open") {
+		t.Errorf("err=%v", err)
+	}
+	if b.dm != "dm1" || b.agent != a {
+		t.Errorf("dm=%q agent=%v", b.dm, b.agent)
+	}
+}
+
+func TestReadyLearnsRolesAndBackfills(t *testing.T) {
+	b, api, _ := newBot(t)
+	ready := &discordgo.Ready{User: &discordgo.User{ID: "bot", Username: "assie"}}
+	api.replies["GET /guilds/g/members/bot"] = `{"roles":["r1","r2"]}`
+	b.onReady(nil, ready)
+	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 || <-b.ingest != nil {
+		t.Errorf("roles=%v", b.roles)
+	}
+	api.refused["GET /guilds/g/members/bot"] = true
+	b.onReady(nil, ready)
+	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 {
+		t.Errorf("a failure must keep the roles and still backfill: %v", b.roles)
+	}
+}
+
+func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		b.ctx = ctx
+		api.replies["GET /channels/500"] = `{"id":"500","name":"core"}`
+		done := make(chan struct{})
+		go func() { b.ingestLoop(); close(done) }()
+		b.ingest <- message("900", "unknown", "alice")
+		b.ingest <- message("901", "500", "alice")
+		b.ingest <- nil
+		synctest.Wait()
+		if got := inboxIDs(st); got != "901" {
+			t.Errorf("inbox=%s", got)
+		}
+		if got := routes(api.take()); !slices.Equal(got, []string{"GET /channels/unknown", "GET /channels/500", "GET /guilds/g/channels"}) {
+			t.Errorf("calls=%q", got)
+		}
+		cancel()
+		<-done
+	})
+}
+
+func TestWatchedChannels(t *testing.T) {
+	b, api, _ := newBot(t)
+	b.cfg.IgnoreChannels = []string{"noisy"}
+	api.replies["GET /guilds/g/channels"] = `[{"id":"cat","name":"分類","type":4},{"id":"text","name":"core","type":0},{"id":"news","name":"news","type":5},{"id":"voice","name":"v","type":2},{"id":"noisy","name":"noisy","type":0}]`
+	api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"t1","parent_id":"text","type":11},{"id":"t2","parent_id":"noisy","type":11}]}`
+	list := func() (string, map[string]string) {
+		t.Helper()
+		chans, names, err := b.watchedChannels()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, ch := range chans {
+			ids = append(ids, ch.ID)
+		}
+		return strings.Join(ids, ","), names
+	}
+	if got, names := list(); got != "text,news,t1" || names["text"] != "core" {
+		t.Errorf("channels=%s names=%v", got, names)
+	}
+	api.refused["GET /guilds/g/threads/active"] = true
+	if got, names := list(); got != "text,news" || names["text"] != "core" {
+		t.Errorf("without threads: %s %v", got, names)
+	}
+	api.refused["GET /guilds/g/channels"] = true
+	if _, _, err := b.watchedChannels(); err == nil || !strings.Contains(err.Error(), "guild g channels") {
+		t.Errorf("err=%v", err)
+	}
+}
+
+func TestBackfillChannelStartsFromTheRightPlace(t *testing.T) {
+	recent := snowflakeAt(time.Now().Add(-119 * time.Minute))
+	old := snowflakeAt(time.Now().Add(-121 * time.Minute))
+	cases := []struct {
+		name                   string
+		cursor, lastSeen, last string
+		hours                  int
+		messages               []string
+		inbox, wantCursor      string
+		fetched                bool
+	}{
+		{name: "first run skips history", last: "800", wantCursor: "800"},
+		{name: "first run in an empty channel"},
+		{name: "first run reads the configured hours", last: recent, hours: 2, messages: []string{recent, old}, inbox: recent, wantCursor: recent, fetched: true},
+		{name: "nothing new", cursor: "800", last: "800", wantCursor: "800"},
+		{name: "continues after the cursor", cursor: "700", lastSeen: "750", last: "800", messages: []string{"800", "710", "700", "600"}, inbox: "710,800", wantCursor: "800", fetched: true},
+		{name: "unseen channel starts from the last seen message", lastSeen: "700", last: "800", messages: []string{"800", "700", "600"}, inbox: "800", wantCursor: "800", fetched: true},
+		{name: "channel made after the last seen message is read from its start", lastSeen: "400", last: "800", messages: []string{"800", "510", "500", "450"}, inbox: "510,800", wantCursor: "800", fetched: true},
+	}
+	for _, c := range cases {
+		b, api, st := newBot(t)
+		b.cfg.BackfillHours = c.hours
+		if c.cursor != "" {
+			if err := b.agent.SetCursor("500", c.cursor); err != nil {
+				t.Fatal(err)
+			}
+		}
+		api.replies["GET /channels/500/messages"] = messagesJSON(c.messages...)
+		if err := b.backfillChannel(&discordgo.Channel{ID: "500", LastMessageID: c.last}, "", c.lastSeen); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if got := inboxIDs(st); got != c.inbox || b.agent.Cursor("500") != c.wantCursor {
+			t.Errorf("%s: inbox=%s cursor=%s", c.name, got, b.agent.Cursor("500"))
+		}
+		calls := api.take()
+		if (len(calls) == 1) != c.fetched || (c.fetched && calls[0].query != "limit=100") {
+			t.Errorf("%s: calls=%q", c.name, calls)
+		}
+	}
+}
+
+func TestBackfillContinuesPastForbiddenChannel(t *testing.T) {
+	b, api, st := newBot(t)
+	if err := b.agent.SetCursor("seen", "700"); err != nil {
+		t.Fatal(err)
+	}
+	b.cfg.IgnoreAuthors = []string{"notifier"}
+	api.replies["GET /guilds/g/channels"] = `[{"id":"400","name":"closed","last_message_id":"800"},{"id":"500","name":"core","last_message_id":"800"}]`
+	api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"相談","parent_id":"500","type":11,"last_message_id":"900"}]}`
+	api.refused["GET /channels/400/messages"] = true
+	api.replies["GET /channels/500/messages"] = messagesJSON("800")
+	api.replies["GET /channels/600/messages"] = `[{"id":"900","channel_id":"600","content":"y","author":{"id":"alice"}},{"id":"890","channel_id":"600","content":"z","author":{"id":"notifier"}}]`
+	b.backfill()
+	got := inboxOf(st)
+	if len(got) != 2 || got[0].ChannelName != "core" || got[1].ChannelName != "相談" || got[1].ParentName != "core" {
+		t.Errorf("inbox=%+v", got)
+	}
+	if c := b.agent.Cursor("400"); c != "" {
+		t.Errorf("an unread channel must keep its cursor: %q", c)
+	}
+}
+
+func TestBackfillFailuresKeepCursors(t *testing.T) {
+	b, api, st := newBot(t)
+	if err := b.agent.SetCursor("500", "700"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.backfillChannel(&discordgo.Channel{ID: "500", LastMessageID: "800"}, "", ""); err == nil {
+		t.Error("want the API error")
+	}
+	b.backfill()
+	if got := routes(api.take()); !slices.Equal(got, []string{"GET /channels/500/messages", "GET /guilds/g/channels"}) {
+		t.Errorf("calls=%q", got)
+	}
+	if b.agent.Cursor("500") != "700" || len(inboxOf(st)) != 0 {
+		t.Errorf("cursor=%s inbox=%v", b.agent.Cursor("500"), inboxOf(st))
+	}
+}
+
+func TestSnowflakeAt(t *testing.T) {
+	if got := snowflakeAt(time.UnixMilli(1420070400001)); got != "4194304" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestOnMessageRoutes(t *testing.T) {
+	mention := func(m *discordgo.Message) *discordgo.Message {
+		m.Mentions = []*discordgo.User{{ID: "someone"}, {ID: "bot"}}
+		return m
+	}
+	in := func(m *discordgo.Message, guild string) *discordgo.Message { m.GuildID = guild; return m }
+	cases := []struct {
+		name            string
+		m               *discordgo.Message
+		talks, ingested bool
+	}{
+		{"no author", &discordgo.Message{ID: "1", GuildID: "g"}, false, false},
+		{"itself", mention(message("1", "500", "bot")), false, false},
+		{"DM from the owner", in(message("1", "dm", "owner"), ""), true, false},
+		{"DM from someone else", in(message("1", "dm2", "alice"), ""), false, false},
+		{"another server", mention(in(message("1", "500", "owner"), "other")), false, false},
+		{"owner calls the bot", mention(message("1", "500", "owner")), true, false},
+		{"owner talks to others", message("1", "500", "owner"), false, true},
+		{"someone else calls the bot", mention(message("1", "500", "alice")), false, true},
+	}
+	for _, c := range cases {
+		b, api, _ := newBot(t)
+		b.onMessage(b.s, &discordgo.MessageCreate{Message: c.m})
+		ack := "PUT /channels/" + c.m.ChannelID + "/messages/1/reactions/👀/@me"
+		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
+			t.Errorf("%s: talks=%v", c.name, got)
+		}
+		if got := len(b.ingest) == 1 && <-b.ingest == c.m; got != c.ingested {
+			t.Errorf("%s: ingested=%v", c.name, got)
+		}
+	}
+}
+
+func TestMentionedByRole(t *testing.T) {
+	b, _, _ := newBot(t)
+	b.roles = []string{"r1"}
+	for role, want := range map[string]bool{"r1": true, "r2": false} {
+		if got := b.mentioned(&discordgo.Message{MentionRoles: []string{role}}); got != want {
+			t.Errorf("%s: %v", role, got)
+		}
+	}
+}
+
+func TestChannelMsg(t *testing.T) {
+	b, api, _ := newBot(t)
+	b.roles = []string{"r1"}
+	m := message("900", "500", "owner")
+	m.Content = "<@bot> <@!bot> <@&r1> <@alice> の件を進めて "
+	if got := b.channelMsg(m); got.Text != "<@alice> の件を進めて" || got.ChannelID != "500" || got.ID != "900" || got.Recent != nil {
+		t.Errorf("unknown channel: %+v", got)
+	}
+	api.replies["GET /channels/500"] = `{"id":"500","name":"core"}`
+	if got := b.channelMsg(m); got.Text == "" || got.Recent != nil {
+		t.Errorf("unreadable messages: %+v", got)
+	}
+	api.take()
+	api.replies["GET /channels/500/messages"] = messagesJSON("890", "880")
+	got := b.channelMsg(m)
+	if len(got.Recent) != 2 || got.Recent[0].ID != "880" || got.Recent[0].ChannelName != "core" {
+		t.Errorf("recent=%+v", got.Recent)
+	}
+	if calls := api.take(); calls[len(calls)-1].query != "before=900&limit=20" {
+		t.Errorf("calls=%q", calls)
+	}
+}
+
+func TestReplied(t *testing.T) {
+	b, api, _ := newBot(t)
+	for _, ref := range []*discordgo.Message{nil, {ID: "1"}} {
+		if got := b.replied(&discordgo.Message{ReferencedMessage: ref}); got != nil {
+			t.Errorf("got %+v", got)
+		}
+	}
+	dm := b.replied(&discordgo.Message{ReferencedMessage: message("1", "dm", "bot")})
+	if dm.ChannelName != "DM" || dm.Link != "https://discord.com/channels/@me/dm/1" || len(api.take()) != 0 {
+		t.Errorf("dm=%+v", dm)
+	}
+	api.replies["GET /channels/600"] = `{"id":"600","name":"相談","parent_id":"500","type":11}`
+	api.replies["GET /channels/500"] = `{"id":"500","name":"core"}`
+	th := b.replied(&discordgo.Message{ReferencedMessage: message("1", "600", "alice")})
+	if th.ChannelName != "相談" || th.ParentName != "core" || th.Link != "https://discord.com/channels/g/600/1" {
+		t.Errorf("thread=%+v", th)
+	}
+}
+
+func TestEnqueueFillsEvent(t *testing.T) {
+	b, api, st := newBot(t)
+	b.cfg.IgnoreAuthors = []string{"notifier"}
+	api.replies["GET /channels/600"] = `{"id":"600","name":"相談","parent_id":"500","type":11}`
+	at := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	m := message("900", "600", "alice")
+	m.Timestamp, m.Thread = at, &discordgo.Channel{ID: "900", Name: "続き"}
+	for _, m := range []*discordgo.Message{{ID: "1", ChannelID: "600"}, message("2", "600", "notifier"), message("3", "600", "bot"), m} {
+		if err := b.enqueue(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := inboxOf(st)
+	if len(got) != 1 {
+		t.Fatalf("inbox=%+v", got)
+	}
+	got[0].EnqueuedAt = time.Time{}
+	want := store.Event{
+		ID: "900", ChannelID: "600", ChannelName: "相談", AuthorID: "alice", AuthorName: "alice",
+		Content: "本文900\n[スレッド: 900 続き]", Link: "https://discord.com/channels/g/600/900", Timestamp: at,
+	}
+	if got[0] != want {
+		t.Errorf("got  %+v\nwant %+v", got[0], want)
+	}
+	if err := b.enqueue(message("901", "none", "alice")); err == nil || !strings.Contains(err.Error(), "channel none") {
+		t.Errorf("err=%v", err)
+	}
+}
+
+func TestChannelUsesState(t *testing.T) {
+	b, api, _ := newBot(t)
+	if err := b.s.State.GuildAdd(&discordgo.Guild{ID: "g"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.State.ChannelAdd(&discordgo.Channel{ID: "500", GuildID: "g", Name: "core"}); err != nil {
+		t.Fatal(err)
+	}
+	if ch, err := b.channel("500"); err != nil || ch.Name != "core" || len(api.take()) != 0 {
+		t.Errorf("ch=%+v err=%v", ch, err)
+	}
+}
+
+func press(user, customID string) *discordgo.InteractionCreate {
+	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
+		ID: "i", Token: "t", Type: discordgo.InteractionMessageComponent, User: &discordgo.User{ID: user},
+		Data: discordgo.MessageComponentInteractionData{CustomID: customID},
+	}}
+}
+
+func submitReason(customID string, comps ...discordgo.MessageComponent) *discordgo.InteractionCreate {
+	i := press("owner", "")
+	i.Type = discordgo.InteractionModalSubmit
+	i.Data = discordgo.ModalSubmitInteractionData{CustomID: customID, Components: comps}
+	return i
+}
+
+func addItem(t *testing.T, st *store.Store) {
+	t.Helper()
+	if err := st.Update(func(s *store.State) error {
+		it := s.AddItem(store.Item{Kind: store.KindInfo, Title: "題"}, time.Now())
+		it.MessageID, it.SyncedAt = "board", it.UpdatedAt
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func firstItem(st *store.Store) store.Item {
+	var it store.Item
+	st.View(func(s store.State) { it = s.Items[0] })
+	return it
+}
+
+const (
+	respond   = "POST /interactions/i/t/callback"
+	editBoard = "PATCH /channels/dm/messages/board"
+)
+
+func TestOnlyOwnerCanPress(t *testing.T) {
+	b, api, st := newBot(t)
+	addItem(t, st)
+	asMember := press("owner", "item:1:ack")
+	asMember.Member = &discordgo.Member{User: &discordgo.User{ID: "alice"}}
+	nobody := press("", "item:1:ack")
+	nobody.User = nil
+	for _, i := range []*discordgo.InteractionCreate{press("alice", "item:1:ack"), asMember, nobody} {
+		b.onInteraction(nil, i)
+		only(t, api, respond, `"type":4`, `"flags":64`, "オーナーだけ")
+	}
+	if it := firstItem(st); it.Status != store.StatusOpen {
+		t.Errorf("item=%+v", it)
+	}
+	asMember.Member.User.ID = "owner"
+	b.onInteraction(nil, asMember)
+	if calls := api.take(); !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
+		t.Errorf("calls=%q", calls)
+	}
+	if it := firstItem(st); it.Status != store.StatusDone {
+		t.Errorf("item=%+v", it)
+	}
+}
+
+func TestItemButtons(t *testing.T) {
+	b, api, st := newBot(t)
+	addItem(t, st)
+	for _, id := range []string{"unknown", "item:1:ack:x", "a:1:ack"} {
+		b.onInteraction(nil, press("owner", id))
+	}
+	b.onInteraction(nil, submitReason("unknown"))
+	if calls := api.take(); len(calls) != 0 {
+		t.Errorf("calls=%q", calls)
+	}
+	b.onInteraction(nil, press("owner", "item:1:reject"))
+	only(t, api, respond, `"type":9`, `"custom_id":"item:1:reject"`, `"custom_id":"reason"`, `"required":false`, `"max_length":500`)
+	if it := firstItem(st); it.Status != store.StatusOpen {
+		t.Errorf("must wait for the reason: %+v", it)
+	}
+	api.refused[respond] = true
+	b.onInteraction(nil, submitReason("item:1:reject", &discordgo.TextInput{CustomID: "reason"},
+		&discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			&discordgo.TextInput{CustomID: "other", Value: "違う"}, &discordgo.TextInput{CustomID: "reason", Value: " 個人の話 "},
+		}}))
+	if it := firstItem(st); it.Status != store.StatusRejected || it.Result != "しない: 個人の話" {
+		t.Errorf("a failed response must not lose the decision: %+v", it)
+	}
+	if calls := api.take(); !slices.Equal(routes(calls), []string{respond, editBoard}) || !strings.Contains(calls[0].body, `"type":6`) {
+		t.Errorf("calls=%q", calls)
+	}
+	if got := modalValue(discordgo.ModalSubmitInteractionData{}); got != "" {
+		t.Errorf("no reason: %q", got)
+	}
+}
+
+func TestBoardMessages(t *testing.T) {
+	b, api, _ := newBot(t)
+	it := store.Item{ID: 7, MessageID: "board", Kind: store.KindTask, Status: store.StatusOpen, Title: "題"}
+	if id, err := b.PostItem(t.Context(), it); err != nil || id != "sent" {
+		t.Errorf("id=%q err=%v", id, err)
+	}
+	only(t, api, "POST /channels/dm/messages", `"title":"#7 題"`, `"custom_id":"item:7:approve"`, `"allowed_mentions":{"parse":[]`)
+	it.Status = store.StatusDone
+	if err := b.UpdateItem(t.Context(), it); err != nil {
+		t.Error(err)
+	}
+	only(t, api, editBoard, `"title":"#7 題"`, `"components":[]`)
+	api.refused["POST /channels/dm/messages"], api.refused[editBoard] = true, true
+	if id, err := b.PostItem(t.Context(), it); err == nil || id != "" || !strings.Contains(err.Error(), "post item") {
+		t.Errorf("id=%q err=%v", id, err)
+	}
+	if err := b.UpdateItem(t.Context(), it); err == nil || !strings.Contains(err.Error(), "edit item") {
+		t.Errorf("err=%v", err)
+	}
+}
+
+func TestSend(t *testing.T) {
+	b, api, _ := newBot(t)
+	if err := b.Send(t.Context(), "", "", "やあ"); err != nil {
+		t.Fatal(err)
+	}
+	if c := only(t, api, "POST /channels/dm/messages", `"content":"やあ"`, `"allowed_mentions":{"parse":[]`); strings.Contains(c.body, "message_reference") {
+		t.Errorf("body=%s", c.body)
+	}
+	long := strings.Repeat("x", 1900) + "y"
+	if err := b.Send(t.Context(), "500", "9", long); err != nil {
+		t.Fatal(err)
+	}
+	calls := api.take()
+	if !slices.Equal(routes(calls), []string{"POST /channels/500/messages", "POST /channels/500/messages"}) {
+		t.Fatalf("calls=%q", calls)
+	}
+	for _, p := range []string{`"message_id":"9"`, `"channel_id":"500"`, `"fail_if_not_exists":false`} {
+		if !strings.Contains(calls[0].body, p) {
+			t.Errorf("missing %s", p)
+		}
+	}
+	if strings.Contains(calls[1].body, "message_reference") || !strings.Contains(calls[1].body, `"content":"y"`) {
+		t.Errorf("only the first part replies: %s", calls[1].body)
+	}
+	api.refused["POST /channels/500/messages"] = true
+	if err := b.Send(t.Context(), "500", "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 {
+		t.Errorf("err=%v", err)
+	}
+}
+
+func TestAckAndTyping(t *testing.T) {
+	b, api, _ := newBot(t)
+	for ch, to := range map[string]string{"": "dm", "500": "500"} {
+		if err := b.Ack(t.Context(), ch, "9"); err != nil {
+			t.Error(err)
+		}
+		only(t, api, "PUT /channels/"+to+"/messages/9/reactions/👀/@me")
+		if err := b.Typing(t.Context(), ch); err != nil {
+			t.Error(err)
+		}
+		only(t, api, "POST /channels/"+to+"/typing")
+	}
+}
+
+func TestBeforeReadsEnoughToSkipIgnored(t *testing.T) {
+	b, api, _ := newBot(t)
+	if _, err := b.Before(t.Context(), "500", "900", 2); err == nil || !strings.Contains(err.Error(), "channel 500") {
+		t.Errorf("err=%v", err)
+	}
+	api.replies["GET /channels/500"] = `{"id":"500","name":"core"}`
+	if _, err := b.Before(t.Context(), "500", "900", 2); err == nil || !strings.Contains(err.Error(), "messages in 500") {
+		t.Errorf("err=%v", err)
+	}
+	api.replies["GET /channels/500/messages"] = messagesJSON("890", "880", "870")
+	for limit, query := range map[int]string{2: "before=900&limit=8", 30: "before=900&limit=100"} {
+		api.take()
+		evs, err := b.Before(t.Context(), "500", "900", limit)
+		if err != nil || len(evs) != min(limit, 3) || evs[len(evs)-1].ID != "890" {
+			t.Errorf("evs=%+v err=%v", evs, err)
+		}
+		if calls := api.take(); calls[1].query != query {
+			t.Errorf("query=%q", calls[1].query)
+		}
+	}
+}
+
+func TestAskPermission(t *testing.T) {
+	const post, edit = "POST /channels/dm/messages", "PATCH /channels/dm/messages/sent"
+	timedOut := permission.Decision{Message: "時間内にオーナーの答えがありませんでした"}
+	cases := []struct {
+		name, press, footer string
+		want                permission.Decision
+	}{
+		{"allow", "allow", "許可しました", permission.Decision{Allow: true}},
+		{"deny", "deny", "断りました", permission.Decision{}},
+		{"no answer", "", "時間切れ（断りました）", timedOut},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, api, _ := newBot(t)
+				api.refused[edit] = true
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				got := make(chan permission.Decision, 1)
+				go func() {
+					d, err := b.AskPermission(ctx, permission.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
+					if err != nil {
+						t.Error(err)
+					}
+					got <- d
+				}()
+				synctest.Wait()
+				asked := only(t, api, post, "道具を使う許可: Bash", `"allowed_mentions":{"parse":[]`)
+				_, rest, _ := strings.Cut(asked.body, `"custom_id":"perm:`)
+				key, _, _ := strings.Cut(rest, ":")
+				id := "perm:" + key + ":" + c.press
+				if c.press != "" {
+					b.onInteraction(nil, press("owner", id))
+				}
+				if d := <-got; d != c.want {
+					t.Errorf("decision=%+v", d)
+				}
+				calls := api.take()
+				last := calls[len(calls)-1]
+				if last.route != edit || !strings.Contains(last.body, `"text":"`+c.footer+`"`) || !strings.Contains(last.body, `"components":[]`) {
+					t.Errorf("last=%q", last)
+				}
+				if c.press != "" && !slices.ContainsFunc(calls, func(a apiCall) bool { return a.route == respond && strings.Contains(a.body, `"type":6`) }) {
+					t.Errorf("calls=%q", calls)
+				}
+				b.onInteraction(nil, press("owner", "perm:"+key+":allow"))
+				only(t, api, respond, `"type":4`, "もう終わっています")
+			})
+		})
+	}
+}
+
+func TestAskPermissionReportsPostFailure(t *testing.T) {
+	b, api, _ := newBot(t)
+	api.refused["POST /channels/dm/messages"] = true
+	if _, err := b.AskPermission(t.Context(), permission.Request{}); err == nil || !strings.Contains(err.Error(), "post permission request") {
+		t.Errorf("err=%v", err)
+	}
+	if len(b.perms) != 0 {
+		t.Errorf("perms=%v", b.perms)
+	}
+}
+
+func TestSecondPressDoesNotBlock(t *testing.T) {
+	b, _, _ := newBot(t)
+	b.perms["k"] = make(chan permission.Decision, 1)
+	if !b.answerPermission("k", true) || !b.answerPermission("k", false) {
+		t.Error("the question is still open")
+	}
+	if d := <-b.perms["k"]; !d.Allow {
+		t.Error("the first answer must win")
+	}
+}
+
+func TestFetchReadsWatchedChannelOnly(t *testing.T) {
+	b, api, _ := newBot(t)
+	b.cfg.IgnoreChannels = []string{"501"}
+	api.replies["GET /channels/500"] = `{"id":"500","name":"core","guild_id":"g"}`
+	api.replies["GET /channels/501"] = `{"id":"501","guild_id":"g"}`
+	api.replies["GET /channels/502"] = `{"id":"502","guild_id":"other"}`
+	for target, want := range map[string]string{"501": "見張る対象", "502": "見張る対象", "503": "channel 503", "500": "messages in 500"} {
+		if out, err := b.fetch(target, 10); err == nil || !strings.Contains(err.Error(), want) || out != "" {
+			t.Errorf("%s: out=%q err=%v", target, out, err)
+		}
+	}
+	api.replies["GET /channels/500/messages"] = messagesJSON("890")
+	link := "https://discord.com/channels/1/500/880"
+	for _, c := range []struct {
+		target string
+		limit  int
+		query  string
+	}{{"500", 0, "limit=1"}, {"500", 101, "limit=100"}, {link, 20, "around=880&limit=20"}} {
+		api.take()
+		out, err := b.fetch(c.target, c.limit)
+		if err != nil || !strings.HasPrefix(out, "<external_event>") || !strings.Contains(out, `"id": "890"`) {
+			t.Errorf("out=%q err=%v", out, err)
+		}
+		if calls := api.take(); calls[len(calls)-1].query != c.query {
+			t.Errorf("query=%q want %q", calls[len(calls)-1].query, c.query)
+		}
+	}
+}

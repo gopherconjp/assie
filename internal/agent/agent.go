@@ -900,7 +900,7 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	for _, r := range rs {
 		var last time.Time
 		a.st.View(func(s store.State) { last = s.RoutineLast[r.Key()] })
-		if !schedule.Due(schedule.Spec{Every: r.Every, At: r.At, Days: r.Days}, last, now) {
+		if !schedule.Due(r.spec, last, now) {
 			continue
 		}
 		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
@@ -945,7 +945,12 @@ const skippedNotice = "書き方に誤りがあって動かしていないルー
 
 type registered struct {
 	config.Routine
+	spec   schedule.Spec
 	source string
+}
+
+func (r registered) Key() string {
+	return r.spec.String() + " " + r.Name
 }
 
 func (a *Agent) routines() ([]registered, []error) {
@@ -953,15 +958,17 @@ func (a *Agent) routines() ([]registered, []error) {
 	var skipped []error
 	add := func(list []config.Routine, source string) {
 		for _, r := range list {
-			if err := r.Validate(); err != nil {
+			spec, err := r.Schedule()
+			if err != nil {
 				skipped = append(skipped, fmt.Errorf("%s: %w", source, err))
 				continue
 			}
-			if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == r.Key() }) {
+			added := registered{Routine: r, spec: spec, source: source}
+			if slices.ContainsFunc(rs, func(c registered) bool { return c.Key() == added.Key() }) {
 				skipped = append(skipped, fmt.Errorf("%s: routine %q: duplicate name and schedule", source, r.Name))
 				continue
 			}
-			rs = append(rs, registered{Routine: r, source: source})
+			rs = append(rs, added)
 		}
 	}
 	add(a.cfg.Routines, "config.yaml")

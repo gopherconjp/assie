@@ -14,7 +14,7 @@
   - `discordbot` → agent・clip・config・permission・socket・store、外部は discordgo だけ
   - `agent` → claude・clip・config・permission・schedule・socket・store
   - `claude` → clip（文字数で切る処理を、agent・discordbot と共有する）
-  - `config` → 外部は yaml.v3 だけ
+  - `config` → schedule（読み込んだルーティンの時刻の指定を、判定に使う型に直す）、外部は yaml.v3 だけ
   - `permission` → socket（常駐プロセスの unix socket の開き方と呼び方を、fetch・agent への問い合わせと共有する）
   - `clip`・`schedule`・`socket`・`store` → 内部のパッケージに依存しない
 - Discord（discordgo）を知るのは discordbot だけ。agent は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。

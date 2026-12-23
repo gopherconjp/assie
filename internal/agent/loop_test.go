@@ -873,6 +873,64 @@ func TestRoutinesAreToldApartByNameAndSchedule(t *testing.T) {
 	})
 }
 
+func TestRoutineKeysMatchSavedState(t *testing.T) {
+	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
+	cases := []struct {
+		r    config.Routine
+		want string
+	}{
+		{config.Routine{Name: "確認", Every: 90 * time.Minute}, "every=1h30m0s 確認"},
+		{config.Routine{Name: "at=09:00 a", Every: 4 * time.Hour}, "every=4h0m0s at=09:00 a"},
+		{config.Routine{Name: "確認", At: "09:05"}, "at=09:05 確認"},
+		{config.Routine{Name: "確認", At: "9:05"}, "at=09:05 確認"},
+		{config.Routine{Name: "確認", At: "00:00"}, "at=00:00 確認"},
+		{config.Routine{Name: "確認", At: "23:59", Days: []int{5, 1, 0, 1}}, "at=23:59,days=0.1.5 確認"},
+		{config.Routine{Name: "確認", At: "21:00", Days: []int{6}}, "at=21:00,days=6 確認"},
+		{config.Routine{Name: "確認", At: "21:00", Days: []int{6, 5, 4, 3, 2, 1, 0}}, "at=21:00 確認"},
+	}
+	for _, c := range cases {
+		c.r.Prompt = "p"
+		a.cfg.Routines = []config.Routine{c.r}
+		rs, skipped := a.routines()
+		if len(rs) != 1 || len(skipped) != 0 {
+			t.Errorf("%+v: routines=%+v skipped=%v", c.r, rs, skipped)
+			continue
+		}
+		if got := rs[0].Key(); got != c.want {
+			t.Errorf("%+v: key=%q want %q", c.r, got, c.want)
+		}
+	}
+}
+
+func TestSkippedReasonListsEveryMistake(t *testing.T) {
+	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
+	cases := []struct {
+		r    config.Routine
+		want string
+	}{
+		{
+			config.Routine{Name: "a", Every: time.Minute, At: "later", Days: []int{7, -1}},
+			`config.yaml: routine "a": name and prompt are required
+routine "a": set exactly one of every or at
+routine "a": every must be at least 5m
+routine "a": at must be HH:MM
+routine "a": days must be 0 (Sunday) to 6 (Saturday), got 7
+routine "a": days must be 0 (Sunday) to 6 (Saturday), got -1`,
+		},
+		{
+			config.Routine{Name: "b", Prompt: "p", Every: time.Hour, Days: []int{1}},
+			`config.yaml: routine "b": days needs at`,
+		},
+	}
+	for _, c := range cases {
+		a.cfg.Routines = []config.Routine{c.r}
+		rs, skipped := a.routines()
+		if len(rs) != 0 || len(skipped) != 1 || skipped[0].Error() != c.want {
+			t.Errorf("routines=%+v skipped=%v\nwant %s", rs, skipped, c.want)
+		}
+	}
+}
+
 func TestSkippedRoutinesAreToldOnce(t *testing.T) {
 	llm := replies(claude.Result{Text: noReport}, nil)
 	a, st, chat := newAgent(t, llm)

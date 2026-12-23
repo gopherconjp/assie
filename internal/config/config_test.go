@@ -72,7 +72,7 @@ func TestMistypedRoutineValueBreaksOnlyThatRoutine(t *testing.T) {
 			t.Fatalf("routines=%+v", rs)
 		}
 		for i, want := range wants {
-			err := rs[i].Validate()
+			_, err := rs[i].Schedule()
 			if want == nil {
 				if err != nil {
 					t.Errorf("routine %d: %v", i, err)
@@ -83,33 +83,6 @@ func TestMistypedRoutineValueBreaksOnlyThatRoutine(t *testing.T) {
 				t.Errorf("routine %d: want only %q, got %v", i, want, err)
 			}
 		}
-	}
-}
-
-func TestRoutineKey(t *testing.T) {
-	morning := Routine{Name: "確認", At: "09:00", Days: []int{1, 5}, Prompt: "x"}
-	same := Routine{Name: "確認", At: "9:00", Days: []int{5, 1, 1}, Prompt: "言い回しを変えた"}
-	differ := []Routine{
-		{Name: "確認", At: "21:00", Days: []int{1, 5}},
-		{Name: "確認", At: "09:00", Days: []int{1}},
-		{Name: "確認", At: "09:00"},
-		{Name: "確認", Every: 9 * time.Hour},
-		{Name: "別の確認", At: "09:00", Days: []int{1, 5}},
-	}
-	if same.Key() != morning.Key() {
-		t.Errorf("key %q, want %q", same.Key(), morning.Key())
-	}
-	for _, r := range differ {
-		if r.Key() == morning.Key() {
-			t.Errorf("%+v must differ from %q", r, morning.Key())
-		}
-	}
-	daily, every := Routine{Name: "a", At: "09:00"}, Routine{Name: "a", At: "09:00", Days: []int{6, 5, 4, 3, 2, 1, 0}}
-	if daily.Key() != every.Key() || daily.Key() != "at=09:00 a" {
-		t.Errorf("every weekday is daily: %q, %q", daily.Key(), every.Key())
-	}
-	if got := (Routine{Name: "at=09:00 a", Every: 4 * time.Hour}).Key(); got != "every=4h0m0s at=09:00 a" {
-		t.Errorf("key=%q", got)
 	}
 }
 

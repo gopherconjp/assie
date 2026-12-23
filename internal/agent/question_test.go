@@ -5,8 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -604,10 +602,7 @@ func TestWithdrawnQuestionIsNeverAnswered(t *testing.T) {
 func TestMessageStaysUntilTheWithdrawalIsSaved(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	askInDM(t, a)
-	blocker := filepath.Join(a.cfg.StateDir, store.FileName+".tmp")
-	if err := os.Mkdir(blocker, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	unblock := blockSaves(t, a)
 	if out, err := withdraw(a, questions(st)[0].ID); out != "" || err == nil || !strings.Contains(err.Error(), "まだ保存できていません") {
 		t.Errorf("out=%q err=%v", out, err)
 	}
@@ -615,9 +610,7 @@ func TestMessageStaysUntilTheWithdrawalIsSaved(t *testing.T) {
 	if got := deleted(chat); len(got) != 0 {
 		t.Errorf("deleted=%q", got)
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
+	unblock()
 	a.sweep(t.Context())
 	if got := deleted(chat); !slices.Equal(got, []string{"question"}) || len(questions(st)) != 0 {
 		t.Errorf("deleted=%q questions=%+v", got, questions(st))

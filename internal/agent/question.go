@@ -169,7 +169,7 @@ func (a *Agent) withdraw(ctx context.Context, ids []int) (string, error) {
 		}
 		return true
 	}); err != nil && len(done) > 0 {
-		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。保存できるまで、メッセージは DM に残ります: %w%s", numbers(done), err, next.String())
+		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。1分ごとに保存をやり直し、保存できるまで、メッセージは DM に残ります: %w%s", numbers(done), err, next.String())
 	}
 	a.SyncQuestions(ctx)
 	out := ""
@@ -390,14 +390,17 @@ func (a *Agent) SyncQuestions(ctx context.Context) {
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
 	var todo []store.Question
-	if err := a.st.Update(func(s *store.State) bool {
+	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {
 			if q.MessageID != "" && (q.Done() && !q.Deleted || q.Answered() && !q.Delivered && !q.Synced) {
 				todo = append(todo, q)
 			}
 		}
-		return len(todo) > 0
-	}); err != nil {
+	})
+	if len(todo) == 0 {
+		return
+	}
+	if err := a.st.Flush(); err != nil {
 		a.log.Error("save questions before closing messages", "err", err)
 		return
 	}

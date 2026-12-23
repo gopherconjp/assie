@@ -799,3 +799,59 @@ func TestRoutinesContinuePastSkipped(t *testing.T) {
 		t.Errorf("runs=%d", n)
 	}
 }
+
+func TestPassRestoresPace(t *testing.T) {
+	a, _, _ := newAgent(t, poisoned(t, "haiku"))
+	a.limit, a.freshFails = 12, 2
+	for _, want := range []int{24, 48, maxBatch} {
+		enqueue(t, a, event(strconv.Itoa(want), "x"))
+		if err := a.Reflect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if a.limit != want || a.freshFails != 0 {
+			t.Errorf("limit=%d want %d freshFails=%d", a.limit, want, a.freshFails)
+		}
+	}
+}
+
+func TestRetryIntervalDoublesUpToTheCap(t *testing.T) {
+	now := time.Now().Round(0)
+	a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
+	a.now = func() time.Time { return now }
+	enqueue(t, a, event("1", "壊れた"))
+	for i, times := range []time.Duration{0, 1, 2, 4, 8, 16, 32, 32} {
+		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
+			t.Fatalf("err=%v", err)
+		}
+		next := inbox(st)[0].RetryAt
+		if got := next.Sub(now); got != times*a.cfg.Reflect.MaxWait {
+			t.Errorf("wait %d = %s", i, got)
+		}
+		now = next
+	}
+	if a.freshFails != 1 {
+		t.Errorf("retries must not count as fresh failures: %d", a.freshFails)
+	}
+}
+
+func TestSkipRemembersNewestIDs(t *testing.T) {
+	a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
+	enqueue(t, a, event("1", "壊れた"))
+	update(t, st, func(s *store.State) {
+		s.Inbox[0].Attempts, s.Inbox[0].Blamed, s.Inbox[0].OthersPassed = 6, maxBlamed-1, true
+		for i := range maxSkipped {
+			s.Skipped = append(s.Skipped, strconv.Itoa(1000+i))
+		}
+	})
+	if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
+		t.Fatalf("err=%v", err)
+	}
+	st.View(func(s store.State) {
+		if n := len(s.Skipped); n != maxSkipped || s.Skipped[0] != "1001" || s.Skipped[n-1] != "1" {
+			t.Errorf("skipped=%v", s.Skipped)
+		}
+	})
+	if got := sent(chat); len(got) != 1 || !strings.HasPrefix(got[0], "7 回") {
+		t.Errorf("sent=%q", got)
+	}
+}

@@ -79,7 +79,7 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 	q.AskedAt = a.now().Round(0)
 	q.ID = int(q.AskedAt.UnixNano())
 	asked := false
-	err = a.st.Update(func(s *store.State) bool {
+	if err := a.st.Update(func(s *store.State) bool {
 		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
 			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !p.Delivered && a.shownBy(routine, p)
 		})
@@ -88,12 +88,11 @@ func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
 		}
 		s.Questions = append(s.Questions, q)
 		return true
-	})
-	if asked {
-		err = errors.New("同じ質問が、もうオーナーの答えを待っています")
-	}
-	if err != nil {
+	}); err != nil {
 		return "", fmt.Errorf("質問を出しませんでした: %w", err)
+	}
+	if asked {
+		return "", errors.New("質問を出しませんでした: 同じ質問が、もうオーナーの答えを待っています")
 	}
 	messageID, err := a.chat.PostQuestion(ctx, q)
 	if err != nil {

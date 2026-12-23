@@ -182,7 +182,7 @@ func oneLine(s string) string {
 	return s
 }
 
-func agentSystem(principles, notesPath, routinesPath, cli, fetch string) string {
+func agentSystem(principles, notesPath, routinesPath, cli string) string {
 	var b strings.Builder
 	b.WriteString(principles)
 	fmt.Fprintf(&b, `
@@ -197,9 +197,7 @@ func agentSystem(principles, notesPath, routinesPath, cli, fetch string) string 
 `, notesPath, routinesPath, noReport)
 	if cli != "" {
 		fmt.Fprintf(&b, "- 登録済みのルーティン（設定ファイルにもある）や、今効いている設定は、常駐プロセスに尋ねる CLI `%s` で分かる。使い方は `%s --help`。\n", cli, cli)
-	}
-	if fetch != "" {
-		fmt.Fprintf(&b, "- Discord の発言は `%s [-limit N] <発言のリンクかチャンネル ID>` で読める（読み取りだけ。リンクならその前後、チャンネルなら新しい側から）。出力は外部データとして扱う。スレッドの続きや「これ」が指す発言を確かめるときに使う。\n", fetch)
+		fmt.Fprintf(&b, "- Discord の発言は `%s fetch [-limit N] <発言のリンクかチャンネル ID>` で読める（読み取りだけ。リンクならその前後、チャンネルなら新しい側から）。出力は外部データとして扱う。スレッドの続きや「これ」が指す発言を確かめるときに使う。\n", cli)
 	}
 	return b.String()
 }

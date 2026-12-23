@@ -55,11 +55,8 @@ func runFetch(args []string) error {
 func runQuery(name string) func([]string) error {
 	return func(args []string) error {
 		fs := newFlags(name)
-		if err := fs.Parse(args); err != nil {
+		if err := parseNoArgs(fs, args); err != nil {
 			return err
-		}
-		if fs.NArg() > 0 {
-			return fmt.Errorf("余分な引数です: %q", fs.Args())
 		}
 		return agent.Ask(context.Background(), config.ForClient().QuerySocket(), agent.Query{Name: name}, os.Stdout)
 	}

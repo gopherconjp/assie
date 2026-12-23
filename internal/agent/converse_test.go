@@ -83,7 +83,7 @@ func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
 func TestMissingDestIsRefused(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
-	for _, text := range []string{"!help", "!reflect", "!reset", "調べて"} {
+	for _, text := range []string{"!help", "!model", "!board", "!reflect", "!reset", "調べて"} {
 		if err := a.Converse(t.Context(), Msg{Dest: ChannelDest(""), ID: "m", Text: text}); !errors.Is(err, ErrNoDest) || !strings.Contains(err.Error(), "message m") {
 			t.Errorf("%s: err=%v", text, err)
 		}
@@ -101,9 +101,9 @@ func TestReplyThatCannotBeSentIsLogged(t *testing.T) {
 	a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
 	var log bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&log, nil))
-	chat.SendFunc = func(context.Context, Dest, string, string) error { return ErrNoDest }
+	chat.SendFunc = func(context.Context, Dest, string, string) error { return errors.New("refused") }
 	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "調べて"})
-	if got := log.String(); !strings.Contains(got, "level=ERROR msg=send") || !strings.Contains(got, ErrNoDest.Error()) {
+	if got := log.String(); !strings.Contains(got, "level=ERROR msg=send") || !strings.Contains(got, "refused") {
 		t.Errorf("log=%s", got)
 	}
 }
@@ -112,20 +112,10 @@ func TestSavedConversationsContinue(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 		return claude.Result{Text: "ok", SessionID: req.Resume + "+"}, nil
 	}}
-	a, _, _ := newAgent(t, llm)
+	a, _, chat := newAgent(t, llm)
 	path := filepath.Join(a.cfg.StateDir, store.FileName)
 	writeFile(t, path, `{"sessions":{"":"dm","c9":"ch"},"handoffs":{"c8":"チャンネルの引き継ぎ"}}`)
-	saved := func() store.State {
-		st, err := store.Open(a.cfg.StateDir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.st = st
-		var s store.State
-		st.View(func(v store.State) { s = v })
-		return s
-	}
-	saved()
+	a, _ = restart(t, a, chat)
 	for _, to := range []Dest{OwnerDM, ChannelDest("c9"), ChannelDest("c8")} {
 		talk(t, a, Msg{Dest: to, ID: "m", Text: "続けて"})
 	}
@@ -135,11 +125,11 @@ func TestSavedConversationsContinue(t *testing.T) {
 	if p := reqs(llm)[2].Prompt; !strings.Contains(p, "チャンネルの引き継ぎ") {
 		t.Errorf("prompt=%q", p)
 	}
-	if s := saved(); !maps.Equal(s.Sessions, map[string]string{"": "dm+", "c9": "ch+", "c8": "+"}) || len(s.Handoffs) != 0 {
+	if s := savedState(t, a); !maps.Equal(s.Sessions, map[string]string{"": "dm+", "c9": "ch+", "c8": "+"}) || len(s.Handoffs) != 0 {
 		t.Errorf("sessions=%q handoffs=%q", s.Sessions, s.Handoffs)
 	}
 	writeFile(t, path, `{"sessions":{},"handoffs":{"":"DM の引き継ぎ"}}`)
-	saved()
+	a, _ = restart(t, a, chat)
 	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "続けて"})
 	if p := reqs(llm)[3].Prompt; !strings.Contains(p, "DM の引き継ぎ") {
 		t.Errorf("prompt=%q", p)

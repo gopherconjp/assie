@@ -481,28 +481,17 @@ func TestOnMessageRoutes(t *testing.T) {
 }
 
 func TestCallWithoutChannelIsLoggedAndNotAnsweredInDM(t *testing.T) {
-	for _, text := range []string{"!help", "!model", "!board", "!reflect", "!reset", "調べて"} {
-		synctest.Test(t, func(t *testing.T) {
-			b, api, _ := newBot(t)
-			var log bytes.Buffer
-			b.log = slog.New(slog.NewTextHandler(&log, nil))
-			ctx, cancel := context.WithCancel(t.Context())
-			defer synctest.Wait()
-			defer cancel()
-			go b.owner.(*agent.Agent).Run(ctx)
-			m := message("900", "", "owner")
-			m.Content, m.Mentions = "<@bot> "+text, []*discordgo.User{{ID: "bot"}}
-			b.onMessage(ctx, b.s, &discordgo.MessageCreate{Message: m})
-			synctest.Wait()
-			for _, route := range routes(api.take()) {
-				if strings.Contains(route, "/channels/dm/") {
-					t.Errorf("%s: %s", text, route)
-				}
-			}
-			if got := log.String(); !strings.Contains(got, "level=ERROR msg=converse") || !strings.Contains(got, "900") {
-				t.Errorf("%s: log=%s", text, got)
-			}
-		})
+	b, api, _ := newBot(t)
+	var log bytes.Buffer
+	b.log = slog.New(slog.NewTextHandler(&log, nil))
+	m := with(message("900", "", "owner"), "<@bot> !help")
+	m.Mentions = []*discordgo.User{{ID: "bot"}}
+	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
+	if calls := api.take(); called(calls, postDM) {
+		t.Errorf("calls=%q", calls)
+	}
+	if got := log.String(); !strings.Contains(got, "level=ERROR msg=converse") || !strings.Contains(got, "900") {
+		t.Errorf("log=%s", got)
 	}
 }
 

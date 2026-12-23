@@ -1,7 +1,8 @@
 version: 2
 
 builds:
-  - main: ./cmd/discord-agent
+  - main: ./cmd/assie
+    binary: assie
     env:
       - CGO_ENABLED=0
     goos:

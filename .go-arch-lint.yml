@@ -6,7 +6,7 @@ allow:
   depOnAnyVendor: false
   deepScan: false
 components:
-  main: { in: cmd/discord-agent }
+  main: { in: cmd/assie }
   agent: { in: internal/agent }
   claude: { in: internal/claude }
   config: { in: internal/config }

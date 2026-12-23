@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -49,7 +48,7 @@ func runFetch(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("発言のリンクかチャンネル ID を 1 つ渡してください（使い方: discord-agent fetch --help）")
+		return fmt.Errorf("発言のリンクかチャンネル ID を 1 つ渡してください（使い方: %s fetch --help）", cliName)
 	}
 	return discordbot.Fetch(context.Background(), config.ForClient().FetchSocket(), fs.Arg(0), *limit, os.Stdout)
 }
@@ -82,7 +81,7 @@ func parseClose(args []string) (int, string, error) {
 			return id, args[1], nil
 		}
 	}
-	return 0, "", errors.New("項目の番号 1 つと、何をして済んだかを引用符で囲んで渡してください（使い方: discord-agent close --help）")
+	return 0, "", fmt.Errorf("項目の番号 1 つと、何をして済んだかを引用符で囲んで渡してください（使い方: %s close --help）", cliName)
 }
 
 func runPermissionMCP(args []string) error {

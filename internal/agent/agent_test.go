@@ -549,12 +549,12 @@ func TestExpireOpenItems(t *testing.T) {
 func TestRunAgentAddsFetchAndPermissionTool(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 	a, _, _ := newAgent(t, llm)
-	a.self = "/opt/discord-agent"
+	a.self = "/opt/assie"
 	if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
 		t.Fatal(err)
 	}
 	req := reqs(llm)[0]
-	fetch := "/opt/discord-agent fetch"
+	fetch := "/opt/assie fetch"
 	if !slices.Contains(req.AllowedTools, "Bash("+fetch+" *)") || !strings.Contains(req.AppendSystem, fetch) {
 		t.Errorf("fetch tool: %v", req.AllowedTools)
 	}

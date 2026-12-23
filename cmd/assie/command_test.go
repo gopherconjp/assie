@@ -75,6 +75,9 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 		{"ask", "どれにしますか", "A=早い", "B=x=y"},
 		{"ask", "--recommend", "1", "どれにしますか", "A=早い", "B=安い"},
 		{"ask", "--then", "はいなら進める", "進めますか", "はい=進める", "いいえ=やめる"},
+		{"ask", "--replace", "1,2", "どれにしますか", "A=早い", "B=安い"},
+		{"ask", "--list"},
+		{"ask", "--withdraw", "1", "#2"},
 	} {
 		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "常駐プロセスに頼めません") {
 			t.Errorf("%q: err=%v", args, err)
@@ -108,6 +111,12 @@ func TestInvalidArguments(t *testing.T) {
 		{"引用符で囲んで", []string{"close", "x", "送った"}},
 		{"引用符で囲んで", []string{"ask"}},
 		{"ラベル=説明", []string{"ask", "どれにしますか", "A=早い", "B"}},
+		{"--list は単独", []string{"ask", "--list", "1"}},
+		{"--list は単独", []string{"ask", "--list", "--withdraw", "1"}},
+		{"--list は単独", []string{"ask", "--withdraw"}},
+		{"--list は単独", []string{"ask", "--withdraw", "1", "--replace", "2"}},
+		{"質問の番号を渡して", []string{"ask", "--withdraw", "x"}},
+		{"フラグを読めません", []string{"ask", "--replace", "x", "どれにしますか"}},
 		{"フラグを読めません", []string{"ask", "--recommend", "A", "どれにしますか"}},
 	} {
 		out, err := execute(t, c.args...)

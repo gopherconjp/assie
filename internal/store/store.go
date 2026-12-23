@@ -88,28 +88,41 @@ type Question struct {
 	Chosen      *int      `json:"chosen,omitempty"`
 	Reply       string    `json:"reply,omitempty"`
 	AnsweredAt  time.Time `json:"answered_at,omitzero"`
+	WithdrawnAt time.Time `json:"withdrawn_at,omitzero"`
 	Expired     bool      `json:"expired,omitempty"`
 	Delivered   bool      `json:"delivered,omitempty"`
 	Synced      bool      `json:"synced,omitempty"`
+	Deleted     bool      `json:"deleted,omitempty"`
 }
 
 func (q Question) Closed() bool {
-	return q.Answered() || q.Expired
+	return q.Answered() || q.Withdrawn() || q.Expired
 }
 
 func (q Question) Answered() bool {
 	return !q.AnsweredAt.IsZero()
 }
 
+func (q Question) Withdrawn() bool {
+	return !q.WithdrawnAt.IsZero()
+}
+
+func (q Question) Done() bool {
+	return q.Closed() && (q.Delivered || !q.Answered())
+}
+
 func (q Question) UpdatedAt() time.Time {
-	if q.Answered() {
+	switch {
+	case q.Answered():
 		return q.AnsweredAt
+	case q.Withdrawn():
+		return q.WithdrawnAt
 	}
 	return q.AskedAt
 }
 
 func (q Question) finished() bool {
-	return (q.Delivered || q.Expired) && (q.Synced || q.MessageID == "")
+	return q.Done() && (q.Deleted || q.MessageID == "")
 }
 
 type Outage struct {

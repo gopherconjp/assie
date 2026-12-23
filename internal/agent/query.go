@@ -23,15 +23,19 @@ type Query struct {
 	Options   []store.Option `json:"options,omitempty"`
 	Recommend int            `json:"recommend,omitempty"`
 	Then      string         `json:"then,omitempty"`
+
+	QuestionIDs []int `json:"question_ids,omitempty"`
 }
 
 const (
-	QueryRoutines = "routines"
-	QueryStatus   = "status"
-	QueryBoard    = "board"
-	QueryResend   = "resend"
-	QueryClose    = "close"
-	QueryAsk      = "ask"
+	QueryRoutines  = "routines"
+	QueryStatus    = "status"
+	QueryBoard     = "board"
+	QueryResend    = "resend"
+	QueryClose     = "close"
+	QueryAsk       = "ask"
+	QueryQuestions = "questions"
+	QueryWithdraw  = "withdraw"
 )
 
 func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
@@ -56,6 +60,10 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 		return a.closeFromDM(q.ItemID, q.Reason)
 	case QueryAsk:
 		return a.askOwner(ctx, q)
+	case QueryQuestions:
+		return a.waitingQuestions()
+	case QueryWithdraw:
+		return a.withdraw(ctx, q.QuestionIDs)
 	}
 	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 }

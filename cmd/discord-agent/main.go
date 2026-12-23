@@ -42,7 +42,6 @@ func takeToken(name string) (string, error) {
 
 func runFetch(args []string) error {
 	fs := newFlags("fetch")
-	path := fs.String("socket", config.ClientFetchSocket(), "常駐プロセスの fetch の socket")
 	limit := fs.Int("limit", 30, "読む件数（100 まで）")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -50,7 +49,7 @@ func runFetch(args []string) error {
 	if fs.NArg() != 1 {
 		return errors.New("発言のリンクかチャンネル ID を 1 つ渡してください（使い方: discord-agent fetch --help）")
 	}
-	return discordbot.Fetch(context.Background(), *path, fs.Arg(0), *limit, os.Stdout)
+	return discordbot.Fetch(context.Background(), config.ForClient().FetchSocket(), fs.Arg(0), *limit, os.Stdout)
 }
 
 func runPermissionMCP(args []string) error {
@@ -62,11 +61,7 @@ func runPermissionMCP(args []string) error {
 	return permission.ServeMCP(context.Background(), os.Stdin, os.Stdout, *socket)
 }
 
-func runDaemon(args []string) error { return daemon(args, false) }
-
-func runLegacyDaemon(args []string) error { return daemon(args, true) }
-
-func daemon(args []string, legacy bool) error {
+func runDaemon(args []string) error {
 	fs := newFlags("daemon")
 	path := fs.String("config", defaultConfigPath(), "設定ファイル")
 	debug := fs.Bool("debug", false, "詳しいログを出す")
@@ -82,9 +77,6 @@ func daemon(args []string, legacy bool) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-	if legacy {
-		log.Warn("コマンドなしの起動は今後やめる予定です。launchd の plist などの起動を `discord-agent daemon` に変えてください")
-	}
 
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(*path), "env")); err != nil {
 		return err

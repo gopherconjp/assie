@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
 type Chat interface {
@@ -56,6 +58,9 @@ type Agent struct {
 	materials      materialCommands
 	pickers        pickers
 	permissions    permissionFile
+	load           load
+	link           *supervisor.Link
+	copied         string
 	keepCheckouts  func(ctx context.Context, dir string) ([]string, error)
 }
 
@@ -82,6 +87,8 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 	return a
 }
 
+func (a *Agent) RunUnder(link *supervisor.Link, copied string) { a.link, a.copied = link, copied }
+
 func (a *Agent) Recover() error {
 	if err := a.recoverRunning(); err != nil {
 		return err
@@ -91,13 +98,18 @@ func (a *Agent) Recover() error {
 }
 
 func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || !a.load.enter() {
 		return false
 	}
+	counted := func(ctx context.Context) {
+		defer a.load.exit()
+		job(ctx)
+	}
 	select {
-	case a.jobs <- job:
+	case a.jobs <- counted:
 		return true
 	case <-ctx.Done():
+		a.load.exit()
 		return false
 	}
 }
@@ -130,6 +142,30 @@ func (a *Agent) LastSeen() string {
 		}
 	})
 	return last
+}
+
+func (a *Agent) StartDMs(latest string) error {
+	return a.st.Update(func(s *store.State) bool {
+		if s.DMCursor != "" {
+			return false
+		}
+		s.DMCursor = latest
+		return true
+	})
+}
+
+func (a *Agent) TakeDM(messageID string) bool {
+	taken := false
+	err := a.st.Update(func(s *store.State) bool {
+		if store.CompareMessageIDs(s.DMCursor, messageID) < 0 {
+			s.DMCursor, taken = messageID, true
+		}
+		return taken
+	})
+	if err != nil {
+		a.log.Error("save dm cursor", "err", err)
+	}
+	return taken
 }
 
 func (a *Agent) SetCursor(channelID, messageID string) error {
@@ -197,7 +233,7 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, prompt, resume string) (cl
 		Env:             []string{TurnEnv + "=" + t.key},
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
-		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket(), t.name())
+		req.MCPConfig = permission.MCPConfig(cmp.Or(a.copied, a.self), a.cfg.PermissionSocket(), t.name())
 		req.PermissionTool = permission.PromptTool
 	}
 	if _, routine := t.now(); routine != "" {

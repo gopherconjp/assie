@@ -1,0 +1,250 @@
+package supervisor
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeWorkers struct {
+	t      *testing.T
+	dir    string
+	stop   context.CancelFunc
+	result chan error
+}
+
+const (
+	ready   = `echo '{"type":"ready","version":"'$name'"}'`
+	serving = `echo '{"type":"serving"}'`
+	reload  = `mv next source; echo '{"type":"reload"}'`
+	hang    = `exec sleep 60`
+)
+
+type script struct {
+	begin, start, leave, stop string
+}
+
+func (f *fakeWorkers) write(file, name string, s script) {
+	f.t.Helper()
+	if s.begin == "" {
+		s.begin = ready
+	}
+	if s.start == "" {
+		s.start = serving
+	}
+	if s.leave == "" {
+		s.leave = "exit 0"
+	}
+	if s.stop == "" {
+		s.stop = "exit 0"
+	}
+	body := "#!/bin/sh\nname=" + name + "\necho $name begin >> log\n" + s.begin + `
+while read -r line; do
+  case "$line" in
+  *'"start"'*) echo $name start >> log
+    ` + s.start + ` ;;
+  *'"leave"'*) echo $name leave >> log
+    ` + s.leave + ` ;;
+  *) echo "$name $line" >> status ;;
+  esac
+done
+echo $name stop >> log
+` + s.stop + "\n"
+	if err := os.WriteFile(filepath.Join(f.dir, file), []byte(body), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fakeWorkers) read(file string) string {
+	b, _ := os.ReadFile(filepath.Join(f.dir, file))
+	return string(b)
+}
+
+func (f *fakeWorkers) wait(file, want string) {
+	f.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(f.read(file), want); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			f.t.Fatalf("no %q in %s:\n%s\nlog:\n%s", want, file, f.read(file), f.read("log"))
+		}
+	}
+}
+
+func (f *fakeWorkers) ended() error {
+	f.t.Helper()
+	select {
+	case err := <-f.result:
+		return err
+	case <-time.After(10 * time.Second):
+		f.t.Fatalf("the supervisor did not end:\n%s", f.read("log"))
+		return nil
+	}
+}
+
+func (f *fakeWorkers) finish(want ...string) {
+	f.t.Helper()
+	f.stop()
+	if err := f.ended(); err != nil {
+		f.t.Errorf("err=%v", err)
+	}
+	if got := strings.Split(strings.TrimSpace(f.read("log")), "\n"); !slices.Equal(got, want) {
+		f.t.Errorf("log=%q\nwant %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "copies")); !os.IsNotExist(err) {
+		f.t.Errorf("copies are left behind: %v", err)
+	}
+}
+
+func supervise(t *testing.T, limits Limits, scripts ...script) *fakeWorkers {
+	t.Helper()
+	f := &fakeWorkers{t: t, dir: t.TempDir(), result: make(chan error, 1)}
+	for i, s := range scripts {
+		f.write([]string{"source", "next", "later"}[i], []string{"v1", "v2", "v3"}[i], s)
+	}
+	def := func(d *time.Duration) {
+		if *d == 0 {
+			*d = 10 * time.Second
+		}
+	}
+	def(&limits.Prepare)
+	def(&limits.Start)
+	def(&limits.Leave)
+	def(&limits.Settle)
+	s := Supervisor{
+		Source: filepath.Join(f.dir, "source"), Dir: filepath.Join(f.dir, "copies"), Log: slog.New(slog.DiscardHandler), Limits: limits,
+		Command: func(bin string) *exec.Cmd {
+			cmd := exec.Command(bin)
+			cmd.Dir = f.dir
+			return cmd
+		},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	f.stop = cancel
+	go func() { f.result <- s.Run(ctx) }()
+	return f
+}
+
+var asksReload = script{start: serving + "\n" + reload}
+
+const failedStatus = `"state":"failed"`
+
+func TestStopsTheWorker(t *testing.T) {
+	f := supervise(t, Limits{}, script{})
+	f.wait("log", "v1 start")
+	f.finish("v1 begin", "v1 start", "v1 stop")
+}
+
+func TestSwapsAfterTheOldWorkerLeaves(t *testing.T) {
+	f := supervise(t, Limits{}, script{start: asksReload.start, leave: "while [ ! -e go ]; do sleep 0.02; done; exit 0"}, script{})
+	f.wait("log", "v1 leave")
+	time.Sleep(100 * time.Millisecond)
+	if strings.Contains(f.read("log"), "v2 start") {
+		t.Fatal("the new worker started before the old one left")
+	}
+	if err := os.WriteFile(filepath.Join(f.dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.wait("status", `v2 {"type":"reload"}`)
+	status := f.read("status")
+	for _, want := range []string{`v1 {"type":"reload","reload":{"state":"preparing"`, `v2 {"type":"reload","reload":{"state":"waiting","version":"v2"`} {
+		if !strings.Contains(status, want) {
+			t.Errorf("missing %s in %s", want, status)
+		}
+	}
+	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
+}
+
+func TestKeepsTheOldWorkerWhenPreparationFails(t *testing.T) {
+	for name, c := range map[string]struct {
+		next   script
+		reason string
+	}{
+		"reported": {script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`}, "broken config"},
+		"silent":   {script{begin: "exit 3"}, "exit status 3"},
+		"clean":    {script{begin: "exit 0"}, "途中で終わりました"},
+		"hanging":  {script{begin: hang}, "時間内に終わりませんでした"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := supervise(t, Limits{Prepare: time.Second}, asksReload, c.next)
+			f.wait("status", c.reason)
+			if got := f.read("status"); !strings.Contains(got, "v1 ") || !strings.Contains(got, failedStatus) {
+				t.Errorf("status=%s", got)
+			}
+			f.finish("v1 begin", "v1 start", "v2 begin", "v1 stop")
+		})
+	}
+}
+
+func TestKeepsTheOldWorkerWhenTheExecutableIsMissing(t *testing.T) {
+	f := supervise(t, Limits{}, script{start: serving + "\nrm source; echo '{\"type\":\"reload\"}'"})
+	f.wait("status", failedStatus)
+	f.finish("v1 begin", "v1 start", "v1 stop")
+}
+
+func TestGoesBackWhenTheNewWorkerFails(t *testing.T) {
+	for name, next := range map[string]script{
+		"at start":      {start: "exit 1"},
+		"hanging":       {start: hang},
+		"after serving": {start: serving + "\nsleep 0.1; exit 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := script{start: serving + "\nif [ -e next ]; then " + reload + "; fi"}
+			f := supervise(t, Limits{Start: time.Second}, first, next)
+			f.wait("status", failedStatus)
+			f.wait("log", "v2 start\nv1 begin\nv1 start")
+			f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v1 begin", "v1 start", "v1 stop")
+		})
+	}
+}
+
+func TestEndsWithTheWorkerWhenThereIsNothingToGoBackTo(t *testing.T) {
+	f := supervise(t, Limits{}, script{start: "exit 1"})
+	if err := f.ended(); err == nil {
+		t.Error("the failure must be reported")
+	}
+	f = supervise(t, Limits{Settle: 50 * time.Millisecond}, asksReload, script{start: serving + "\nsleep 0.5; exit 1"})
+	if err := f.ended(); err == nil {
+		t.Error("the failure after settling must be reported")
+	}
+}
+
+func TestReloadAgainReplacesTheWaitingWorker(t *testing.T) {
+	again := `if [ -e later ]; then mv later source; echo '{"type":"reload"}'; else exit 0; fi`
+	f := supervise(t, Limits{}, script{start: asksReload.start, leave: again}, script{}, script{})
+	f.wait("log", "v3 start")
+	f.stop()
+	if err := f.ended(); err != nil {
+		t.Error(err)
+	}
+	if got := f.read("log"); strings.Contains(got, "v2 start") {
+		t.Errorf("the replaced worker started: %s", got)
+	}
+}
+
+func TestOldWorkerComesBackWhenTheWaitingOneDies(t *testing.T) {
+	leave := "while ! grep -q failed status; do read -r line; echo \"$line\" >> status; done; exit 0"
+	first := script{start: serving + "\nif [ -e next ]; then " + reload + "; fi", leave: leave}
+	f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"})
+	f.wait("log", "v1 leave\nv1 begin\nv1 start")
+	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 begin", "v1 start", "v1 stop")
+}
+
+func TestSwapsEvenIfTheOldWorkerHangsWhileLeaving(t *testing.T) {
+	f := supervise(t, Limits{Leave: 100 * time.Millisecond}, script{start: asksReload.start, leave: `echo '{"type":"leaving"}'; ` + hang}, script{})
+	f.wait("log", "v2 start")
+	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
+}
+
+func TestStopReportsTheWorkerFailure(t *testing.T) {
+	f := supervise(t, Limits{}, script{stop: "exit 1"})
+	f.wait("log", "v1 start")
+	f.stop()
+	if err := f.ended(); err == nil {
+		t.Error("the failure must be reported")
+	}
+}

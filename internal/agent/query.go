@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"runtime/debug"
@@ -11,6 +12,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
 type Query struct {
@@ -38,6 +40,7 @@ type Query struct {
 const (
 	QueryRoutines  = "routines"
 	QueryStatus    = "status"
+	QueryReload    = "reload"
 	QueryBoard     = "board"
 	QueryResend    = "resend"
 	QueryClose     = "close"
@@ -69,6 +72,8 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 		return indented(a.routineList())
 	case QueryStatus:
 		return indented(a.status())
+	case QueryReload:
+		return a.requestReload()
 	case QueryBoard:
 		return a.openBoard(t)
 	case QueryResend:
@@ -138,6 +143,8 @@ type statusView struct {
 	AllowedTools    []string  `json:"allowed_tools"`
 	ContextCommands []string  `json:"context_commands"`
 	Watch           watchView `json:"watch"`
+
+	Reload *supervisor.Reload `json:"reload,omitempty"`
 }
 
 type watchView struct {
@@ -147,13 +154,38 @@ type watchView struct {
 	IgnoreAuthors  []string `json:"ignore_authors"`
 }
 
+const reloadAccepted = "入れ替えを受け付けました。新しい版の準備ができて、動いている作業と待っている依頼がなくなったら切り替わります。待たずに続けてかまいません。進み具合と失敗の理由は assie status の reload に出ます。"
+
+func (a *Agent) requestReload() (string, error) {
+	if a.link == nil {
+		return "", errors.New("入れ替えを受け付けられません。launchd から再起動してください")
+	}
+	if err := a.link.RequestReload(); err != nil {
+		return "", fmt.Errorf("入れ替えを受け付けられません: %w", err)
+	}
+	return reloadAccepted, nil
+}
+
+func (a *Agent) reload() *supervisor.Reload {
+	if a.link == nil {
+		return nil
+	}
+	r := a.link.Reload()
+	if r == nil {
+		return nil
+	}
+	shown := *r
+	shown.At = localSecond(r.At)
+	return &shown
+}
+
 func (a *Agent) status() statusView {
 	allowed, mode := a.permissions.last()
 	d := a.cfg.Discord
 	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
 	mode, modeSwitched := a.effective(settingMode, mode)
 	return statusView{
-		Version:         version(),
+		Version:         Version(),
 		StartedAt:       localSecond(a.startedAt),
 		AgentModel:      model,
 		ModelSwitched:   modelSwitched,
@@ -162,6 +194,7 @@ func (a *Agent) status() statusView {
 		AllowedTools:    a.agentTools(allowed),
 		ContextCommands: contextCommandNames(a.cfg.ContextCommands),
 		Watch:           watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},
+		Reload:          a.reload(),
 	}
 }
 
@@ -182,7 +215,7 @@ func localSecond(t time.Time) time.Time {
 	return t.Local().Truncate(queryPrecision)
 }
 
-func version() string {
+func Version() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		return info.Main.Version
 	}

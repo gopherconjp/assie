@@ -1,0 +1,374 @@
+package supervisor
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+)
+
+type Supervisor struct {
+	Source  string
+	Dir     string
+	Command func(bin string) *exec.Cmd
+	Log     *slog.Logger
+	Limits  Limits
+}
+
+type Limits struct {
+	Prepare time.Duration
+	Start   time.Duration
+	Leave   time.Duration
+	Settle  time.Duration
+}
+
+var DefaultLimits = Limits{Prepare: time.Minute, Start: 2 * time.Minute, Leave: time.Minute, Settle: time.Minute}
+
+type worker struct {
+	bin     string
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	version string
+	reason  string
+	serving bool
+	leave   bool
+	limit   *time.Timer
+}
+
+type event struct {
+	from    *worker
+	said    message
+	expired *time.Timer
+	exited  bool
+	err     error
+}
+
+type run struct {
+	*Supervisor
+	events    chan event
+	done      chan struct{}
+	settled   <-chan time.Time
+	stopping  bool
+	current   *worker
+	next      *worker
+	preparing *worker
+	previous  string
+	reload    *Reload
+}
+
+func (s *Supervisor) Run(ctx context.Context) error {
+	if err := os.RemoveAll(s.Dir); err != nil {
+		return fmt.Errorf("clean %s: %w", s.Dir, err)
+	}
+	r := &run{Supervisor: s, events: make(chan event), done: make(chan struct{})}
+	defer r.close()
+	var err error
+	if r.current, err = r.launchCopy(); err != nil {
+		return err
+	}
+	stop := ctx.Done()
+	for {
+		select {
+		case <-stop:
+			stop = nil
+			r.stop()
+		case <-r.settled:
+			r.forgetPrevious()
+		case e := <-r.events:
+			switch {
+			case e.exited:
+				if ended, err := r.exited(e.from, e.err); ended {
+					return err
+				}
+			case e.expired != nil:
+				if e.from.limit == e.expired {
+					e.from.reason = "時間内に終わりませんでした"
+					r.kill(e.from)
+				}
+			default:
+				r.heard(e.from, e.said)
+			}
+		}
+	}
+}
+
+func (r *run) close() {
+	close(r.done)
+	r.kill(r.next)
+	r.kill(r.preparing)
+	if err := os.RemoveAll(r.Dir); err != nil {
+		r.Log.Warn("clean worker copies", "err", err)
+	}
+}
+
+func (r *run) stop() {
+	r.stopping = true
+	_ = r.current.stdin.Close()
+	r.kill(r.next)
+	r.kill(r.preparing)
+}
+
+func (r *run) kill(w *worker) {
+	if w != nil {
+		_ = w.cmd.Process.Kill()
+	}
+}
+
+func (r *run) launchCopy() (*worker, error) {
+	bin, err := copyInto(r.Dir, r.Source)
+	if err != nil {
+		return nil, err
+	}
+	w, err := r.launch(bin)
+	if err != nil {
+		r.remove(bin)
+		return nil, err
+	}
+	return w, nil
+}
+
+func copyInto(dir, source string) (bin string, err error) {
+	src, err := os.Open(source)
+	if err != nil {
+		return "", fmt.Errorf("copy the executable: %w", err)
+	}
+	defer func() { _ = src.Close() }()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("copy the executable: %w", err)
+	}
+	sub, err := os.MkdirTemp(dir, "")
+	if err != nil {
+		return "", fmt.Errorf("copy the executable: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(sub)
+		}
+	}()
+	bin = filepath.Join(sub, filepath.Base(source))
+	dst, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o700)
+	if err != nil {
+		return "", fmt.Errorf("copy the executable: %w", err)
+	}
+	_, err = io.Copy(dst, src)
+	if err := errors.Join(err, dst.Close()); err != nil {
+		return "", fmt.Errorf("copy the executable: %w", err)
+	}
+	return bin, nil
+}
+
+func (r *run) remove(bin string) {
+	if err := os.RemoveAll(filepath.Dir(bin)); err != nil {
+		r.Log.Warn("remove a worker copy", "err", err)
+	}
+}
+
+func (r *run) launch(bin string) (*worker, error) {
+	w := &worker{bin: bin, cmd: r.Command(bin)}
+	var err error
+	if w.stdin, err = w.cmd.StdinPipe(); err != nil {
+		return nil, fmt.Errorf("start the worker: %w", err)
+	}
+	stdout, err := w.cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("start the worker: %w", err)
+	}
+	if err := w.cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start the worker: %w", err)
+	}
+	go func() {
+		receive(stdout, func(m message) { r.post(event{from: w, said: m}) })
+		r.post(event{from: w, exited: true, err: w.cmd.Wait()})
+	}()
+	return w, nil
+}
+
+func (r *run) post(e event) {
+	select {
+	case r.events <- e:
+	case <-r.done:
+	}
+}
+
+func (r *run) within(w *worker, d time.Duration) {
+	w.unlimited()
+	var timer *time.Timer
+	armed := make(chan struct{})
+	timer = time.AfterFunc(d, func() {
+		<-armed
+		r.post(event{from: w, expired: timer})
+	})
+	close(armed)
+	w.limit = timer
+}
+
+func (w *worker) unlimited() {
+	if w.limit != nil {
+		w.limit.Stop()
+		w.limit = nil
+	}
+}
+
+func (r *run) tell(w *worker, m message) {
+	if err := send(w.stdin, m); err != nil {
+		r.Log.Debug("tell the worker", "type", m.Type, "err", err)
+	}
+}
+
+func (r *run) show(reload *Reload) {
+	r.reload = reload
+	r.tell(r.current, message{Type: tellReload, Reload: reload})
+}
+
+func (r *run) fail(w *worker, err error) {
+	reason := w.reason
+	if reason == "" && err != nil {
+		reason = err.Error()
+	}
+	r.refuse(w.version, cmp.Or(reason, "途中で終わりました"))
+}
+
+func (r *run) refuse(version, reason string) {
+	r.Log.Error("reload failed", "version", version, "reason", reason)
+	r.show(&Reload{State: Failed, Version: version, At: time.Now(), Error: reason})
+}
+
+func (r *run) heard(w *worker, m message) {
+	switch m.Type {
+	case saidReady:
+		w.version = m.Version
+		w.unlimited()
+		switch w {
+		case r.current:
+			r.start()
+		case r.preparing:
+			r.offer()
+		}
+	case saidServing:
+		if w == r.current {
+			r.served()
+		}
+	case saidReload:
+		if w == r.current {
+			r.prepare()
+		}
+	case saidLeaving:
+		r.within(w, r.Limits.Leave)
+	case saidFailed:
+		w.reason = m.Error
+	}
+}
+
+func (r *run) prepare() {
+	if r.stopping || r.preparing != nil {
+		return
+	}
+	w, err := r.launchCopy()
+	if err != nil {
+		r.refuse("", err.Error())
+		return
+	}
+	r.preparing = w
+	r.within(w, r.Limits.Prepare)
+	r.show(&Reload{State: Preparing, At: time.Now()})
+}
+
+func (r *run) offer() {
+	if r.next != nil {
+		r.kill(r.next)
+		r.remove(r.next.bin)
+	}
+	r.next, r.preparing = r.preparing, nil
+	r.Log.Info("reload waits for the running work", "version", r.next.version)
+	r.show(&Reload{State: Waiting, Version: r.next.version, At: time.Now()})
+	r.current.leave = true
+	r.tell(r.current, message{Type: tellLeave})
+}
+
+func (r *run) start() {
+	if r.previous != "" {
+		r.within(r.current, r.Limits.Start)
+	}
+	r.show(r.reload)
+	r.tell(r.current, message{Type: tellStart})
+}
+
+func (r *run) served() {
+	r.current.serving = true
+	r.current.unlimited()
+	r.Log.Info("worker is serving", "version", r.current.version)
+	if r.previous != "" {
+		r.settled = time.After(r.Limits.Settle)
+	}
+	if r.reload != nil && r.reload.State == Waiting && r.next == nil {
+		r.show(nil)
+	}
+}
+
+func (r *run) forgetPrevious() {
+	r.settled = nil
+	if r.previous != "" {
+		r.remove(r.previous)
+		r.previous = ""
+	}
+}
+
+func (r *run) exited(w *worker, err error) (ended bool, _ error) {
+	w.unlimited()
+	switch w {
+	case r.current:
+	case r.preparing:
+		r.preparing = nil
+		r.dropped(w, err)
+		return false, nil
+	case r.next:
+		r.next = nil
+		r.dropped(w, err)
+		return false, nil
+	default:
+		return false, nil
+	}
+	if r.stopping {
+		return true, err
+	}
+	if err != nil {
+		r.Log.Error("worker exited", "version", w.version, "err", err)
+	}
+	switch {
+	case r.next != nil:
+		if w.serving {
+			r.forgetPrevious()
+			r.previous = w.bin
+		} else {
+			r.remove(w.bin)
+		}
+		r.settled = nil
+		r.current, r.next = r.next, nil
+		r.start()
+		return false, nil
+	case w.leave:
+		r.current, err = r.launch(w.bin)
+		return err != nil, err
+	case r.previous != "":
+		bin := r.previous
+		r.previous, r.settled = "", nil
+		r.fail(w, err)
+		r.remove(w.bin)
+		r.current, err = r.launch(bin)
+		return err != nil, err
+	}
+	return true, err
+}
+
+func (r *run) dropped(w *worker, err error) {
+	r.remove(w.bin)
+	if !r.stopping {
+		r.fail(w, err)
+	}
+}

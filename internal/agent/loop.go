@@ -90,18 +90,28 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-sweepTimer.C:
-			a.sweep(context.WithoutCancel(ctx))
+			if a.load.enter() {
+				a.sweep(context.WithoutCancel(ctx))
+				a.load.exit()
+			}
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			if !a.shouldReflect() {
-				continue
+			if a.load.enter() {
+				a.reflectIfDue(ctx)
+				a.load.exit()
 			}
-			if err := a.Reflect(ctx); err != nil {
-				a.log.Error("reflect", "err", err)
-				if !errors.Is(err, errEvents) || a.freshFails >= maxFreshFails {
-					a.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
-				}
-			}
+		}
+	}
+}
+
+func (a *Agent) reflectIfDue(ctx context.Context) {
+	if !a.shouldReflect() {
+		return
+	}
+	if err := a.Reflect(ctx); err != nil {
+		a.log.Error("reflect", "err", err)
+		if !errors.Is(err, errEvents) || a.freshFails >= maxFreshFails {
+			a.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
 		}
 	}
 }

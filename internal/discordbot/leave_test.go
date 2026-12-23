@@ -1,0 +1,115 @@
+package discordbot
+
+import (
+	"slices"
+	"testing"
+	"testing/synctest"
+
+	"github.com/bwmarrin/discordgo"
+
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/store"
+)
+
+const (
+	dmHistory = "GET /channels/dm/messages"
+	ackNew    = "PUT /channels/dm/messages/30/reactions/👀/@me"
+	ackNewer  = "PUT /channels/dm/messages/31/reactions/👀/@me"
+)
+
+func cursorOf(st *store.Store) string {
+	var c string
+	st.View(func(s store.State) { c = s.DMCursor })
+	return c
+}
+
+func TestCatchUpTakesOnlyNewDMsOfTheOwnerInOrder(t *testing.T) {
+	b, api, st := newBot(t)
+	if err := b.owner.StartDMs("20"); err != nil {
+		t.Fatal(err)
+	}
+	api.replies[dmHistory] = `[{"id":"32","content":"","author":{"id":"owner"}},{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}},{"id":"25","content":"x","author":{"id":"bot"}},{"id":"20","content":"old","author":{"id":"owner"}}]`
+	b.catchUpDMs(t.Context())
+	if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
+		t.Errorf("calls=%q", got)
+	}
+	b.catchUpDMs(t.Context())
+	again := dmFrom("owner", "b")
+	again.ID = "31"
+	b.onMessage(t.Context(), b.s, again)
+	if got := routes(api.take()); !slices.Equal(got, []string{dmHistory}) {
+		t.Errorf("a DM was taken twice: %q", got)
+	}
+	if got := cursorOf(st); got != "31" {
+		t.Errorf("cursor=%s", got)
+	}
+}
+
+func TestFailedCatchUpIsRetriedBeforeTheNextDM(t *testing.T) {
+	b, api, _ := newBot(t)
+	api.refused[dmHistory] = true
+	b.catchUpDMs(t.Context())
+	api.take()
+	api.refused[dmHistory] = false
+	api.replies[dmHistory] = `[{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}}]`
+	live := dmFrom("owner", "b")
+	live.ID = "31"
+	b.onMessage(t.Context(), b.s, live)
+	if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
+		t.Errorf("calls=%q", got)
+	}
+}
+
+func TestNothingIsTakenAfterLeaving(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addItem(t, st)
+		addQuestion(t, st)
+		left := false
+		b.owner.(*agent.Agent).LeaveWhenIdle(func() { left = true })
+		if !left {
+			t.Fatal("the agent must be idle")
+		}
+		b.onMessage(t.Context(), b.s, dmFrom("owner", "進めて"))
+		if calls := api.take(); len(calls) != 0 || cursorOf(st) != "" {
+			t.Errorf("calls=%q cursor=%s", calls, cursorOf(st))
+		}
+		for _, id := range []string{"item:1:approve", "item:1:reject", "ask:1:1"} {
+			b.onInteraction(t.Context(), nil, press("owner", id))
+			synctest.Wait()
+			only(t, api, respond, `"flags":64`, "入れ替えています")
+		}
+		if it := firstItem(st); it.Status != store.StatusOpen {
+			t.Errorf("item=%+v", it)
+		}
+		m := message("40", "500", "owner")
+		m.Mentions = append(m.Mentions, b.s.State.User)
+		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
+		if len(b.ingest) != 1 {
+			t.Error("a mention must stay as a notification")
+		}
+	})
+}
+
+func TestItemPressedWhileLeavingIsFinished(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, _, st := newBot(t)
+		addItem(t, st)
+		if !b.owner.Accept() {
+			t.Fatal("must accept")
+		}
+		left := false
+		b.owner.(*agent.Agent).LeaveWhenIdle(func() {
+			left = true
+			if it := firstItem(st); it.Status != store.StatusDone {
+				t.Errorf("left before the decision was saved: %+v", it)
+			}
+		})
+		b.onInteraction(t.Context(), nil, press("owner", "item:1:ack"))
+		b.owner.Release()
+		synctest.Wait()
+		if !left {
+			t.Error("did not leave")
+		}
+	})
+}

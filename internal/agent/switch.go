@@ -180,7 +180,7 @@ func (a *Agent) Pick(ctx context.Context, messageID, key string, n int) error {
 		return ErrPickerClosed
 	}
 	c := p.Choices[n]
-	go func() {
+	a.Go(func() {
 		if p.setting == settingModel && c.value != "" {
 			p.Result = c.Label + " を動かせるか確かめています。終わるまで元の値のままです。"
 			if err := a.chat.UpdatePicker(ctx, messageID, p); err != nil {
@@ -192,7 +192,7 @@ func (a *Agent) Pick(ctx context.Context, messageID, key string, n int) error {
 			a.log.Error("update picker", "err", err)
 			a.send(ctx, OwnerDM, "", p.Result)
 		}
-	}()
+	})
 	return nil
 }
 

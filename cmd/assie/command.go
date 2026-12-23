@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	cliName       = "assie"
-	internalGroup = "internal"
+	cliName           = "assie"
+	internalGroup     = "internal"
+	workerCommandName = "worker"
 )
 
 func newRoot() *cobra.Command {
@@ -47,6 +48,8 @@ func newRoot() *cobra.Command {
 	root.SetHelpCommand(helpCommand())
 	root.AddCommand(
 		daemonCommand(),
+		queryCommand(agent.QueryReload, "動いている作業を切らずに、常駐プロセスを新しい版と設定に入れ替える",
+			"実行ファイルを入れ直すか、設定ファイルを直したあとに打つ。受け付けたらすぐ終わる。新しい版の準備ができ、動いている作業と待っている依頼がなくなったら切り替わる。待つ間も、今の版が依頼を受ける。準備や起動に失敗したら、今の版を使い続ける。\n進み具合は status の reload に出る。state は preparing（準備中）、waiting（作業の終わりを待っている）、failed（失敗。理由は error）。切り替わると reload は消え、version と started_at が変わる。"),
 		fetchCommand(),
 		routinesCommand(),
 		notesCommand(),
@@ -58,6 +61,7 @@ func newRoot() *cobra.Command {
 		closeCommand(),
 		askCommand(),
 		permissionMCPCommand(),
+		workerCommand(),
 	)
 	return root
 }
@@ -86,7 +90,7 @@ func daemonCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "daemon [--config PATH] [--debug]",
 		Short: "常駐して Discord を見張る",
-		Long:  "設定ファイルと同じディレクトリの env から bot トークンを読む。ほかのコマンドは、動いている daemon に尋ねる。",
+		Long:  "設定ファイルと同じディレクトリの env から bot トークンを読む。仕事は子プロセスがし、reload で入れ替えられる。ほかのコマンドは、動いている daemon に尋ねる。",
 		Args:  noArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return runDaemon(cmd.Context(), path, debug) },
 	}
@@ -338,6 +342,22 @@ func permissionMCPCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&socket, permission.SocketFlag, "", "常駐プロセスの権限の確認の socket の `PATH`")
 	cmd.Flags().StringVar(&from, permission.FromFlag, "", "許可を尋ねる DM に出す、どの作業からかの `TEXT`")
+	return cmd
+}
+
+func workerCommand() *cobra.Command {
+	var opts workerOptions
+	cmd := &cobra.Command{
+		Use:     workerCommandName + " --config PATH --state-dir PATH --self PATH [--debug]",
+		Short:   "常駐の仕事をする子プロセス（daemon が起動する）",
+		GroupID: internalGroup,
+		Args:    noArgs,
+		RunE:    func(cmd *cobra.Command, _ []string) error { return runWorker(cmd.Context(), opts) },
+	}
+	cmd.Flags().StringVar(&opts.config, "config", "", "設定ファイルの `PATH`")
+	cmd.Flags().StringVar(&opts.stateDir, "state-dir", "", "daemon が使っている state_dir の `PATH`")
+	cmd.Flags().StringVar(&opts.self, "self", "", "本体に案内する assie の `PATH`")
+	cmd.Flags().BoolVar(&opts.debug, "debug", false, "詳しいログを出す")
 	return cmd
 }
 

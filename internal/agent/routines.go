@@ -27,8 +27,9 @@ func (a *Agent) workRoutines(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if !a.routinesChanging() {
+			if !a.routinesChanging() && a.load.enter() {
 				a.runRoutines(jctx)
+				a.load.exit()
 			}
 		}
 	}

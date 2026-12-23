@@ -7,6 +7,7 @@
      sh を挟まず直接起動するので、システム設定の「ログイン項目」にも assie と出る。
      ExitTimeOut は、止めるときに動いている作業の終わりを待つ秒数。過ぎると強制終了する。
      macOS は 60 秒までしか待たず、これより大きくしても延びない。
+     版の更新と設定の変更は、再起動せずに assie reload で入れ替えられる。
      このファイルを変えても kickstart では読み直されない。launchctl bootout gui/$(id -u)/jp.gophercon.assie で外し、
      止まりきってから bootstrap し直す（その前だと失敗する）。 -->
 <plist version="1.0">

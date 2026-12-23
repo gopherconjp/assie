@@ -39,15 +39,18 @@ func runAgainstFakeDiscord(url string) {
 }
 
 type fakeDiscord struct {
-	url      string
-	requests atomic.Int64
-	events   chan string
-	posts    chan string
+	url         string
+	requests    atomic.Int64
+	connections atomic.Int64
+	history     atomic.Value
+	events      chan string
+	posts       chan string
 }
 
 func newFakeDiscord(t *testing.T) *fakeDiscord {
 	t.Helper()
 	f := &fakeDiscord{events: make(chan string, 10), posts: make(chan string, 100)}
+	f.history.Store(`[]`)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users/@me/channels", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"1"}`)
@@ -57,6 +60,9 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 	})
 	mux.HandleFunc("GET /channels/9/messages", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `[]`)
+	})
+	mux.HandleFunc("GET /channels/1/messages", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, f.history.Load().(string))
 	})
 	mux.HandleFunc("POST /channels/1/messages", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -73,6 +79,7 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 			return
 		}
 		defer func() { _ = conn.Close() }()
+		f.connections.Add(1)
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":10,"d":{"heartbeat_interval":60000}}`))
 		_, _, _ = conn.ReadMessage()
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":0,"s":1,"t":"READY","d":{"session_id":"s","user":{"id":"2","username":"bot"}}}`))
@@ -108,6 +115,7 @@ type daemonEnv struct {
 	state  string
 	config string
 	claude string
+	bin    string
 }
 
 func newDaemonEnv(t *testing.T) *daemonEnv {
@@ -117,7 +125,7 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
-	e := &daemonEnv{home: home, state: filepath.Join(home, "state"), config: filepath.Join(home, "config.yaml"), claude: filepath.Join(home, "claude")}
+	e := &daemonEnv{home: home, state: filepath.Join(home, "state"), config: filepath.Join(home, "config.yaml"), claude: filepath.Join(home, "claude"), bin: os.Args[0]}
 	yaml := "discord: {guild_id: '3', owner_id: '4'}\nclaude: {bin: '" + e.claude + "', workdir: '" + home + "'}\nstate_dir: '" + e.state + "'\n"
 	if err := os.WriteFile(e.config, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
@@ -133,7 +141,7 @@ type daemon struct {
 
 func (e *daemonEnv) launch(t *testing.T, discord *fakeDiscord) *daemon {
 	t.Helper()
-	d := &daemon{cmd: exec.CommandContext(t.Context(), os.Args[0], "daemon", "--config", e.config), done: make(chan error, 1)}
+	d := &daemon{cmd: exec.CommandContext(t.Context(), e.bin, "daemon", "--config", e.config), done: make(chan error, 1)}
 	d.cmd.Env = append(os.Environ(),
 		"HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
 		"DISCORD_TOKEN=dummy", fakeDiscordEnv+"="+discord.url)

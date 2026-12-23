@@ -142,6 +142,7 @@ type State struct {
 	NextItemID  int                  `json:"next_item_id"`
 	Questions   []Question           `json:"questions,omitempty"`
 	Cursors     map[string]string    `json:"cursors"`
+	DMCursor    string               `json:"dm_cursor,omitempty"`
 	Sessions    map[string]string    `json:"sessions"`
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`
 	RoutineLast map[string]time.Time `json:"routine_last"`

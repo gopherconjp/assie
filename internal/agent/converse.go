@@ -64,18 +64,18 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		if command == CommandMode {
 			k = settingMode
 		}
-		go func() {
+		a.Go(func() {
 			if err := a.offer(untilStop, k); err != nil {
 				a.log.Error("offer", "setting", k, "err", err)
 			}
-		}()
+		})
 		return nil
 	case CommandBoard:
-		go func() {
+		a.Go(func() {
 			if err := a.showBoard(ctx, m); err != nil {
 				a.log.Error("board", "err", err)
 			}
-		}()
+		})
 		return nil
 	case CommandReflect:
 		a.RequestReflect()
@@ -100,7 +100,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	if q, ok := a.answerByReply(m); ok {
 		answer := answerMsg(q)
 		m.Text, m.ReplyTo, m.answered = answer.Text, nil, q
-		go a.SyncQuestions(ctx)
+		a.Go(func() { a.SyncQuestions(ctx) })
 	}
 	a.enqueueMsg(untilStop, m)
 	return nil

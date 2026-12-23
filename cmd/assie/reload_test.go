@@ -1,0 +1,178 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/config"
+)
+
+func writeExecutable(t *testing.T, path string, body []byte) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, body, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newInstalledEnv(t *testing.T) *daemonEnv {
+	t.Helper()
+	e := newDaemonEnv(t)
+	body, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.bin = filepath.Join(e.home, "assie")
+	writeExecutable(t, e.bin, body)
+	return e
+}
+
+func (e *daemonEnv) ask(t *testing.T, name string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := agent.Ask(t.Context(), config.Paths{StateDir: e.state}.QuerySocket(), agent.Query{Name: name}, &out); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return out.String()
+}
+
+type reloadStatus struct {
+	State string `json:"state"`
+	Error string `json:"error"`
+}
+
+func (e *daemonEnv) reloadStatus() (reloadStatus, bool) {
+	var out bytes.Buffer
+	if err := agent.Ask(context.Background(), config.Paths{StateDir: e.state}.QuerySocket(), agent.Query{Name: agent.QueryStatus}, &out); err != nil {
+		return reloadStatus{}, false
+	}
+	var s struct {
+		Reload reloadStatus `json:"reload"`
+	}
+	return s.Reload, json.Unmarshal(out.Bytes(), &s) == nil
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out: %s", what)
+		}
+	}
+}
+
+func dm(id, text string) string {
+	return `{"id":"` + id + `","channel_id":"1","content":"` + text + `","author":{"id":"4"}}`
+}
+
+func (f *fakeDiscord) say(id, text string) {
+	f.events <- `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":` + dm(id, text) + `}`
+}
+
+func (e *daemonEnv) blockingClaude(t *testing.T) (prompts func() string, finish func()) {
+	t.Helper()
+	log, done := filepath.Join(e.home, "prompts"), filepath.Join(e.home, "finish")
+	writeExecutable(t, e.claude, []byte("#!/bin/sh\ncat >> '"+log+"'\necho >> '"+log+"'\nwhile [ ! -e '"+done+"' ]; do sleep 0.05; done\necho '{\"result\":\"job done\"}'\n"))
+	finish = func() { _ = os.WriteFile(done, nil, 0o600) }
+	t.Cleanup(finish)
+	return func() string {
+		b, _ := os.ReadFile(log)
+		return string(b)
+	}, finish
+}
+
+func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
+	t.Parallel()
+	e := newInstalledEnv(t)
+	prompts, finish := e.blockingClaude(t)
+	discord := newFakeDiscord(t)
+	d := e.startReady(t, discord)
+	discord.say("50", "first")
+	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+
+	e.ask(t, agent.QueryReload)
+	eventually(t, "the new version waits", func() bool {
+		s, ok := e.reloadStatus()
+		return ok && s.State == "waiting"
+	})
+	discord.say("51", "second")
+	time.Sleep(300 * time.Millisecond)
+	if got := discord.connections.Load(); got != 1 {
+		t.Fatalf("switched while a job was running: %d connections", got)
+	}
+
+	discord.history.Store("[" + dm("60", "third") + "," + dm("51", "second") + "," + dm("50", "first") + "]")
+	finish()
+	eventually(t, "every request runs", func() bool { return strings.Contains(prompts(), "third") })
+	if got := strings.Fields(prompts()); strings.Join(got, " ") != "first second third" {
+		t.Errorf("prompts=%q", got)
+	}
+	if got := discord.connections.Load(); got != 2 {
+		t.Errorf("connections=%d", got)
+	}
+	eventually(t, "the reload is over", func() bool {
+		s, ok := e.reloadStatus()
+		return ok && s == reloadStatus{}
+	})
+	d.stop(t, syscall.SIGTERM)
+}
+
+func TestReloadKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
+	t.Parallel()
+	e := newInstalledEnv(t)
+	discord := newFakeDiscord(t)
+	d := e.startReady(t, discord)
+	if err := os.WriteFile(e.config, []byte("discord: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.ask(t, agent.QueryReload)
+	eventually(t, "the failure is shown", func() bool {
+		s, ok := e.reloadStatus()
+		return ok && s.State == "failed" && strings.Contains(s.Error, "guild_id")
+	})
+	if got := discord.connections.Load(); got != 1 {
+		t.Errorf("connections=%d", got)
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
+func TestReloadRestartsTheOldVersionWhenTheNewOneFailsAtStart(t *testing.T) {
+	t.Parallel()
+	e := newInstalledEnv(t)
+	discord := newFakeDiscord(t)
+	d := e.startReady(t, discord)
+	writeExecutable(t, e.bin, []byte("#!/bin/sh\necho '{\"type\":\"ready\"}'\nread line\necho '{\"type\":\"failed\",\"error\":\"broken\"}'\nexit 1\n"))
+	e.ask(t, agent.QueryReload)
+	eventually(t, "the old version is back", func() bool {
+		s, ok := e.reloadStatus()
+		return ok && s.State == "failed" && strings.Contains(s.Error, "broken")
+	})
+	if got := discord.connections.Load(); got != 2 {
+		t.Errorf("connections=%d", got)
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
+func TestWorkerDoesNotOutliveItsParent(t *testing.T) {
+	t.Parallel()
+	e := newInstalledEnv(t)
+	d := e.startReady(t, newFakeDiscord(t))
+	d.stop(t, syscall.SIGKILL)
+	eventually(t, "the worker stops", func() bool {
+		_, serving := e.reloadStatus()
+		return !serving
+	})
+}

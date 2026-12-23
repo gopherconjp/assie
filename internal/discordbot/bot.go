@@ -26,6 +26,11 @@ type Inbox interface {
 }
 
 type OwnerActions interface {
+	Accept() bool
+	Release()
+	Go(fn func())
+	StartDMs(latest string) error
+	TakeDM(messageID string) bool
 	Converse(ctx context.Context, m agent.Msg) error
 	Decide(ctx context.Context, id int, act agent.Action, reason string) error
 	Superseded(id int, messageID string) bool
@@ -42,6 +47,7 @@ type Bot struct {
 	log   *slog.Logger
 
 	dm     string
+	behind bool
 	ingest chan *discordgo.Message
 	roles  []string
 
@@ -76,7 +82,11 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 		return fmt.Errorf("open DM with owner: %w", err)
 	}
 	b.dm = dm.ID
+	if err := b.owner.StartDMs(cmp.Or(dm.LastMessageID, dm.ID)); err != nil {
+		return fmt.Errorf("save dm cursor: %w", err)
+	}
 	b.s.AddHandler(b.onReady)
+	b.s.AddHandler(func(*discordgo.Session, *discordgo.Ready) { b.catchUpDMs(ctx) })
 	b.s.AddHandler(func(s *discordgo.Session, m *discordgo.MessageCreate) { b.onMessage(ctx, s, m) })
 	b.s.AddHandler(func(s *discordgo.Session, i *discordgo.InteractionCreate) { b.onInteraction(ctx, s, i) })
 	if err := b.s.Open(); err != nil {
@@ -219,15 +229,17 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		if m.Author.ID != b.cfg.OwnerID {
 			return
 		}
-		if msg := b.dmMsg(m.Message); msg.Text != "" || len(msg.Files) > 0 || msg.ReplyTo != nil {
-			b.converse(ctx, msg)
+		if b.behind {
+			b.catchUpDMs(ctx)
 		}
+		b.takeDM(ctx, m.Message)
 		return
 	}
 	if m.GuildID != b.cfg.GuildID {
 		return
 	}
-	if m.Author.ID == b.cfg.OwnerID && b.mentioned(m.Message) {
+	if m.Author.ID == b.cfg.OwnerID && b.mentioned(m.Message) && b.owner.Accept() {
+		defer b.owner.Release()
 		b.converse(ctx, b.channelMsg(ctx, m.Message))
 		if m.ID == m.ChannelID {
 			b.ingest <- &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}
@@ -235,6 +247,35 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		return
 	}
 	b.ingest <- m.Message
+}
+
+func (b *Bot) catchUpDMs(ctx context.Context) {
+	msgs, err := b.s.ChannelMessages(b.dm, backfillLimit, "", "", "", discordgo.WithContext(b.ingestCtx))
+	b.behind = err != nil
+	if err != nil {
+		b.log.Error("catch up on DMs", "err", err)
+		return
+	}
+	for _, m := range slices.Backward(msgs) {
+		if m.Author != nil && m.Author.ID == b.cfg.OwnerID {
+			b.takeDM(ctx, m)
+		}
+	}
+}
+
+func (b *Bot) takeDM(ctx context.Context, m *discordgo.Message) {
+	if !b.owner.Accept() {
+		b.log.Info("left a DM for the next version")
+		return
+	}
+	defer b.owner.Release()
+	msg := b.dmMsg(m)
+	if msg.Text == "" && len(msg.Files) == 0 && msg.ReplyTo == nil {
+		return
+	}
+	if b.owner.TakeDM(m.ID) {
+		b.converse(ctx, msg)
+	}
 }
 
 func (b *Bot) converse(ctx context.Context, m agent.Msg) {

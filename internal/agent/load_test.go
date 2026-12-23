@@ -1,0 +1,168 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
+)
+
+func leaving(a *Agent) func() bool {
+	left := false
+	a.LeaveWhenIdle(func() { left = true })
+	return func() bool { return left }
+}
+
+func TestLeavesAtOnceWhenIdle(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	if !leaving(a)() {
+		t.Error("an idle agent must leave at once")
+	}
+	if a.Accept() {
+		t.Error("nothing may be accepted after leaving")
+	}
+	if a.submit(t.Context(), func(context.Context) {}) || len(a.jobs) != 0 {
+		t.Error("nothing may be queued after leaving")
+	}
+	a.Go(func() { t.Error("nothing may start after leaving") })
+	time.Sleep(10 * time.Millisecond)
+}
+
+func TestLeavesAfterEverythingAccepted(t *testing.T) {
+	a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+	if err := a.Converse(t.Context(), Msg{Dest: OwnerDM, ID: "1", Text: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	left := leaving(a)
+	if left() || !a.Accept() {
+		t.Fatal("a queued request must keep the agent, and requests must still be accepted")
+	}
+	if err := a.Converse(t.Context(), Msg{Dest: ChannelDest("c"), ID: "2", Text: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	a.Release()
+	runJobs(a)
+	if !left() || len(sent(chat)) != 2 {
+		t.Errorf("left=%v sent=%q", left(), sent(chat))
+	}
+}
+
+func TestRunningWorkKeepsTheAgent(t *testing.T) {
+	for name, setup := range map[string]func(*testing.T, *Agent){
+		"routine": func(_ *testing.T, a *Agent) {
+			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
+		},
+		"reflect": func(t *testing.T, a *Agent) { enqueue(t, a, event("1", "x")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var runErr error
+				llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+					time.Sleep(30 * time.Second)
+					runErr = errors.Join(runErr, ctx.Err())
+					if req.NoTools {
+						return structured(t, readerOutput{}), nil
+					}
+					return claude.Result{Text: "見ました"}, nil
+				}}
+				a, _, _ := newAgent(t, llm)
+				setup(t, a)
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+				done := make(chan struct{})
+				go func() { a.Run(ctx); close(done) }()
+				for len(llm.RunCalls()) == 0 {
+					time.Sleep(time.Second)
+				}
+				a.LeaveWhenIdle(stop)
+				synctest.Wait()
+				if ctx.Err() != nil {
+					t.Error("left while the work was running")
+				}
+				<-done
+				if runErr != nil {
+					t.Errorf("the work was cut: %v", runErr)
+				}
+			})
+		})
+	}
+}
+
+func TestEachDMIsTakenOnce(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	for _, latest := range []string{"100", "300"} {
+		if err := a.StartDMs(latest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		id   string
+		want bool
+	}{{"99", false}, {"100", false}, {"200", true}, {"200", false}, {"1000", true}} {
+		if got := a.TakeDM(c.id); got != c.want {
+			t.Errorf("TakeDM(%s)=%v", c.id, got)
+		}
+	}
+	reopened, err := store.Open(a.cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*store.Store{st, reopened} {
+		s.View(func(s store.State) {
+			if s.DMCursor != "1000" {
+				t.Errorf("cursor=%s", s.DMCursor)
+			}
+		})
+	}
+	if a.LastSeen() != "" {
+		t.Error("the DM cursor must not move the start of channels")
+	}
+}
+
+func TestReloadGoesToTheSupervisor(t *testing.T) {
+	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
+	if _, err := a.answer(t.Context(), Query{Name: QueryReload}); err == nil {
+		t.Error("without a supervisor the request must fail")
+	}
+	in, parent := io.Pipe()
+	var out bytes.Buffer
+	link, _ := supervisor.Connect(t.Context(), in, &out)
+	a.RunUnder(link, "/copy/assie")
+	if got := ask(t, a, Query{Name: QueryReload}); got != reloadAccepted || out.String() != "{\"type\":\"reload\"}\n" {
+		t.Errorf("answered %q, said %q", got, out.String())
+	}
+	if got := ask(t, a, Query{Name: QueryStatus}); strings.Contains(got, `"reload"`) {
+		t.Errorf("status=%s", got)
+	}
+	if _, err := io.WriteString(parent, `{"type":"reload","reload":{"state":"waiting","version":"v2","at":"2026-12-23T00:00:00.5Z"}}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); link.Reload() == nil && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	var status struct{ Reload supervisor.Reload }
+	if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &status); err != nil {
+		t.Fatal(err)
+	}
+	if r := status.Reload; r.State != supervisor.Waiting || r.Version != "v2" || r.At.Nanosecond() != 0 {
+		t.Errorf("reload=%+v", r)
+	}
+	_ = parent.Close()
+	if _, err := a.runAgent(t.Context(), "p", ""); err != nil {
+		t.Fatal(err)
+	}
+	req := reqs(a.llm.(*RunnerMock))[0]
+	if !strings.Contains(req.MCPConfig, "/copy/assie") || strings.Contains(req.AppendSystem, "/copy/assie") {
+		t.Errorf("the permission prompt runs from the copy, and the commands do not: %s", req.MCPConfig)
+	}
+}

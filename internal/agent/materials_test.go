@@ -34,7 +34,7 @@ func TestReflectorGetsConfiguredMaterials(t *testing.T) {
 	cfg.Claude.Workdir = t.TempDir()
 	cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"cat", "f"}}}
 	writeFile(t, filepath.Join(cfg.Claude.Workdir, "f"), "課題の一覧")
-	a := New(&cfg, st, llm, chat, base.log)
+	a := New(&cfg, st, llm, chat, "/bin/assie", base.log)
 	if _, err := a.reflect(t.Context(), "", nil, nil); err != nil {
 		t.Fatal(err)
 	}

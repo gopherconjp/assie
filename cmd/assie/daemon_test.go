@@ -24,6 +24,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/discordbot"
 	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 const fakeDiscordEnv = "ASSIE_TEST_DISCORD"
@@ -289,6 +290,60 @@ func TestDaemonFailsWhenDiscordIsUnreachable(t *testing.T) {
 		if _, err := os.Stat(path); err == nil {
 			t.Errorf("%s socket is left behind", name)
 		}
+	}
+}
+
+func (e *daemonEnv) writeState(t *testing.T, body string) string {
+	t.Helper()
+	if err := os.MkdirAll(e.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(e.state, store.FileName)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+const runningItem = `{"items":[{"id":1,"status":"running","message_id":"100"}]}`
+
+func TestDaemonFailsWhenRecoveryCannotBeSaved(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	blocker := e.writeState(t, runningItem) + ".tmp"
+	if err := os.Mkdir(blocker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	discord := newFakeDiscord(t)
+	d := e.launch(t, discord)
+	d.waitFailed(t)
+	if out := d.stderr.String(); !strings.Contains(out, "復旧できませんでした") || !strings.Contains(out, blocker) {
+		t.Errorf("daemon said %q", out)
+	}
+	if got := discord.requests.Load(); got != 0 {
+		t.Errorf("daemon sent %d requests to Discord", got)
+	}
+}
+
+func TestDaemonRecoversBeforeItReachesDiscord(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	path := e.writeState(t, runningItem)
+	seen := make(chan string, 100)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		b, _ := os.ReadFile(path)
+		seen <- string(b)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(srv.Close)
+	e.launch(t, &fakeDiscord{url: srv.URL}).waitFailed(t)
+	select {
+	case state := <-seen:
+		if !strings.Contains(state, `"status": "failed"`) {
+			t.Errorf("state at the first request: %s", state)
+		}
+	default:
+		t.Error("daemon did not reach Discord")
 	}
 }
 

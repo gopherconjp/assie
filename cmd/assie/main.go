@@ -77,7 +77,14 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	if err != nil {
 		return err
 	}
-	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, log)
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
+	}
+	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, self, log)
+	if err := a.Recover(); err != nil {
+		return fmt.Errorf("前回の途中で止まった作業を復旧できませんでした: %w", err)
+	}
 	endpoints := []endpoint{
 		{"fetch", cfg.FetchSocket(), bot.ServeFetch},
 		{"query", cfg.QuerySocket(), a.ServeQueries},

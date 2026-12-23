@@ -207,7 +207,11 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		st = reopened
-		return New(a.cfg, st, llm, chat, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		b := New(a.cfg, st, llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err := b.Recover(); err != nil {
+			t.Fatal(err)
+		}
+		return b
 	}
 	b := restart()
 	runJobs(b)
@@ -515,7 +519,10 @@ func TestUndeliveredReplySurvivesRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		b := New(a.cfg, st, llm, chat, a.log)
+		b := New(a.cfg, st, llm, chat, "/bin/assie", a.log)
+		if err := b.Recover(); err != nil {
+			t.Fatal(err)
+		}
 		runJobs(b)
 		if got := prompts(llm); len(got) != 1 || !strings.HasPrefix(got[0], "まだ決めない\n") || !strings.Contains(got[0], "どのバージョン") {
 			t.Errorf("prompts=%q", got)

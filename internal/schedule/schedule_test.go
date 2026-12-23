@@ -13,6 +13,7 @@ func TestSpecKey(t *testing.T) {
 		{Spec{Every: 4 * time.Hour}, "every=4h0m0s"},
 		{Spec{}, "at=00:00"},
 		{Spec{Hour: 9, Minute: 5}, "at=09:05"},
+		{Spec{Hour: 21, Days: []time.Weekday{6}}, "at=21:00,days=6"},
 		{Spec{Hour: 23, Minute: 59, Days: []time.Weekday{5, 1, 0, 1}}, "at=23:59,days=0.1.5"},
 		{Spec{Hour: 9, Days: []time.Weekday{6, 5, 4, 3, 2, 1}}, "at=09:00,days=1.2.3.4.5.6"},
 		{Spec{Hour: 9, Days: []time.Weekday{6, 5, 4, 3, 2, 1, 0}}, "at=09:00"},

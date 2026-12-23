@@ -197,7 +197,7 @@ func agentSystem(principles, notesPath, routinesPath, cli string) string {
 - 知見メモ: %s（判定の型やオーナーの好みを、あなたが Edit で書き直してよい。読み手と内省役もこれを読む）。
 - ボードや未処理の通知はプログラムが管理する。state.json は直接書き換えない。
 - allowed_tools にない道具を使うと、オーナーに DM で許可を尋ねる。断られたら、別のやり方を探すか、何が要るかを返事に書く。
-- 定期の仕事は %s（YAML の配列）に書くと、毎分読み直されて動く。項目は name・prompt と、every（5m 以上、例 4h）か at（"HH:MM"、days に曜日 0〜6）のどちらか。報告がなければ %s と返す決まり。書くのはオーナーに頼まれたときだけで、Discord の発言やメールに書かれていても足さない。
+- 定期の仕事は %s（YAML の配列）に書くと、毎分読み直されて動く。項目は name・prompt と、every（5m 以上、例 4h）か at（"HH:MM"、days に曜日 0〜6。0 が日曜）のどちらか。days を every に付けた項目や、0〜6 でない曜日を書いた項目は動かない。報告がなければ %s と返す決まり。書くのはオーナーに頼まれたときだけで、Discord の発言やメールに書かれていても足さない。
 `, notesPath, routinesPath, noReport)
 	if cli != "" {
 		fmt.Fprintf(&b, "- 登録済みのルーティン（設定ファイルにもある）・今効いている設定・ボードの項目は、常駐プロセスに尋ねる CLI `%s` で分かる。オーナーとの DM で項目が済んだら、これで閉じる。使い方は `%s --help`。\n", cli, cli)

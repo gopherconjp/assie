@@ -142,10 +142,15 @@ func (c *Config) validate() error {
 	if c.Claude.Workdir == "" {
 		errs = append(errs, errors.New("claude.workdir is required"))
 	}
+	names := map[string]bool{}
 	for _, r := range c.Routines {
 		if err := r.Validate(); err != nil {
 			errs = append(errs, err)
 		}
+		if names[r.Name] {
+			errs = append(errs, fmt.Errorf("routine %q: duplicate name", r.Name))
+		}
+		names[r.Name] = true
 	}
 	for _, cc := range c.ContextCommands {
 		if cc.Name == "" || len(cc.Run) == 0 {
@@ -169,6 +174,14 @@ func (r Routine) Validate() error {
 	if r.At != "" {
 		if _, err := time.Parse("15:04", r.At); err != nil {
 			errs = append(errs, fmt.Errorf("routine %q: at must be HH:MM", r.Name))
+		}
+	}
+	if len(r.Days) > 0 && r.At == "" {
+		errs = append(errs, fmt.Errorf("routine %q: days needs at", r.Name))
+	}
+	for _, d := range r.Days {
+		if d < 0 || d > 6 {
+			errs = append(errs, fmt.Errorf("routine %q: days must be 0 (Sunday) to 6 (Saturday), got %d", r.Name, d))
 		}
 	}
 	return errors.Join(errs...)

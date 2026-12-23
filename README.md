@@ -7,6 +7,7 @@
 | DM に届く項目をボタンで答える（する／しない／既読／不要） | Discord を見張る・Issue と見比べる・承認された作業を実行する |
 | DM で頼む・チャンネルで bot をメンションして頼む | 調べる・書く・直す・定期の見回り |
 | 道具の許可を DM のボタンで答える | 許されていない道具を使う前に尋ねる |
+| 質問に DM のボタンで答える | 決めてほしいことを、選択肢を付けて尋ねる |
 
 ## しくみ
 
@@ -85,6 +86,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | `assie status` | 版・起動時刻と、今効いている `allowed_tools`・`permission_mode`・`context_commands` の名前・見張る対象 |
 | `assie board` | ボードの開いている項目 |
 | `assie close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
+| `assie ask` | 質問と 2〜5 個の選択肢を、ボタン付きでオーナーの DM に出す。オーナーとの DM の会話中だけ使える |
 
 本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
 
@@ -94,6 +96,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
     - Bash(/Users/you/go/bin/assie status)
     - Bash(/Users/you/go/bin/assie board)
     - Bash(/Users/you/go/bin/assie close *)
+    - Bash(/Users/you/go/bin/assie ask *)
 ```
 
 ## 使い方
@@ -105,13 +108,14 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 | 項目を会話で済ませたとき | DM で頼んで済んだ項目は、本体が閉じる。閉じた項目は返事に出る |
 | チャンネルで頼みたいとき | bot（か bot のロール）をメンションして書く。そのチャンネルの直近の発言を添えて本体に渡り、返事はそこに返る |
 | 許可を聞かれたら | 「許可」か「断る」。答えないまま本体の時間切れになると断ったことになる |
+| 選択肢で聞かれたら | ボタンで選ぶ。選択肢にない答えは DM に書く。答えると本体が続きを進める。何時間たってからでも、常駐を再起動したあとでも押せる |
 | 一覧を見たい | `!board`（開いている項目）・`!reflect`（今すぐ消化）・`!skip`（消化が止まっている発言を飛ばす）・`!reset`（会話をやり直す）・`!help` |
 
 ボタンはオーナー（`owner_id`）だけが押せます。実行に失敗した項目には「もう一度」が出ます。
 
 本体（依頼・承認後の実行・ルーティン）は1本の列で1つずつ動きます。前の作業が終わるまで、次の依頼は待ちます。待つ間に同じ場所へ続けて送った依頼は、まとめて1通で返ります。
 
-会話は DM とチャンネルごとに続きます。会話が長くなったら（`rotate_at`）、本体が引き継ぎを書いて新しい会話に移ります。反応のない項目は 3 日（`board.expire_after`）で「反応なし」として閉じます。
+会話は DM とチャンネルごとに続きます。会話が長くなったら（`rotate_at`）、本体が引き継ぎを書いて新しい会話に移ります。反応のない項目は 3 日（`board.expire_after`）で「反応なし」として閉じます。答えのない質問も、同じ期間で「時間切れ」になり、押せなくなります。
 
 ## 設定
 
@@ -131,10 +135,10 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.discord-agent
 
 | ファイル | 中身 |
 | --- | --- |
-| `state.json` | ボード・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
+| `state.json` | ボード・答えを待っている質問・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ |
 | `daemon.lock` | 同じ `state_dir` で `assie daemon` を2つ動かさないためのロック。残っていても次の起動は妨げない |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `assie routines`・`status`・`board`・`close` の問い合わせを受ける unix socket |
+| `query.sock` | `assie routines`・`status`・`board`・`close`・`ask` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

@@ -14,9 +14,12 @@ import (
 )
 
 type Query struct {
-	Name   string `json:"name"`
-	ItemID int    `json:"item_id,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	Name      string         `json:"name"`
+	ItemID    int            `json:"item_id,omitempty"`
+	Reason    string         `json:"reason,omitempty"`
+	Text      string         `json:"text,omitempty"`
+	Options   []store.Option `json:"options,omitempty"`
+	Recommend int            `json:"recommend,omitempty"`
 }
 
 const (
@@ -24,6 +27,7 @@ const (
 	QueryStatus   = "status"
 	QueryBoard    = "board"
 	QueryClose    = "close"
+	QueryAsk      = "ask"
 )
 
 func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
@@ -34,7 +38,7 @@ func (a *Agent) ServeQueries(ctx context.Context, path string) error {
 	return socket.ServeText(ctx, path, a.answer, a.log)
 }
 
-func (a *Agent) answer(_ context.Context, q Query) (string, error) {
+func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 	switch q.Name {
 	case QueryRoutines:
 		return indented(a.routineList())
@@ -44,6 +48,8 @@ func (a *Agent) answer(_ context.Context, q Query) (string, error) {
 		return a.openBoard()
 	case QueryClose:
 		return a.closeFromDM(q.ItemID, q.Reason)
+	case QueryAsk:
+		return a.askOwner(ctx, q)
 	}
 	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 }

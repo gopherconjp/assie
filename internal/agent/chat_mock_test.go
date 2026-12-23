@@ -12,20 +12,24 @@ import (
 
 // ChatMock is a mock of agent.Chat.
 type ChatMock struct {
-	AckFunc        func(ctx context.Context, channelID string, messageID string) error
-	BeforeFunc     func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
-	PostItemFunc   func(ctx context.Context, it store.Item) (string, error)
-	SendFunc       func(ctx context.Context, channelID string, replyTo string, text string) error
-	TypingFunc     func(ctx context.Context, channelID string) error
-	UpdateItemFunc func(ctx context.Context, it store.Item) error
+	AckFunc            func(ctx context.Context, channelID string, messageID string) error
+	BeforeFunc         func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
+	ExpireQuestionFunc func(ctx context.Context, q store.Question) error
+	PostItemFunc       func(ctx context.Context, it store.Item) (string, error)
+	PostQuestionFunc   func(ctx context.Context, q store.Question) (string, error)
+	SendFunc           func(ctx context.Context, channelID string, replyTo string, text string) error
+	TypingFunc         func(ctx context.Context, channelID string) error
+	UpdateItemFunc     func(ctx context.Context, it store.Item) error
 
-	mu              sync.Mutex
-	callsAck        []ChatMockAckCall
-	callsBefore     []ChatMockBeforeCall
-	callsPostItem   []ChatMockPostItemCall
-	callsSend       []ChatMockSendCall
-	callsTyping     []ChatMockTypingCall
-	callsUpdateItem []ChatMockUpdateItemCall
+	mu                  sync.Mutex
+	callsAck            []ChatMockAckCall
+	callsBefore         []ChatMockBeforeCall
+	callsExpireQuestion []ChatMockExpireQuestionCall
+	callsPostItem       []ChatMockPostItemCall
+	callsPostQuestion   []ChatMockPostQuestionCall
+	callsSend           []ChatMockSendCall
+	callsTyping         []ChatMockTypingCall
+	callsUpdateItem     []ChatMockUpdateItemCall
 }
 
 // ChatMockAckCall is one call of Chat.Ack.
@@ -83,6 +87,32 @@ func (mock *ChatMock) BeforeCalls() []ChatMockBeforeCall {
 	return calls
 }
 
+// ChatMockExpireQuestionCall is one call of Chat.ExpireQuestion.
+type ChatMockExpireQuestionCall = struct {
+	Ctx context.Context
+	Q   store.Question
+}
+
+func (mock *ChatMock) ExpireQuestion(ctx context.Context, q store.Question) error {
+	if mock.ExpireQuestionFunc == nil {
+		panic("mimic: ChatMock.ExpireQuestion called, but ExpireQuestionFunc is nil")
+	}
+	callInfo := ChatMockExpireQuestionCall{Ctx: ctx, Q: q}
+	mock.mu.Lock()
+	mock.callsExpireQuestion = append(mock.callsExpireQuestion, callInfo)
+	mock.mu.Unlock()
+	return mock.ExpireQuestionFunc(ctx, q)
+}
+
+// ExpireQuestionCalls returns the calls made to ExpireQuestion so far.
+func (mock *ChatMock) ExpireQuestionCalls() []ChatMockExpireQuestionCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockExpireQuestionCall(nil), mock.callsExpireQuestion...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
 // ChatMockPostItemCall is one call of Chat.PostItem.
 type ChatMockPostItemCall = struct {
 	Ctx context.Context
@@ -104,6 +134,32 @@ func (mock *ChatMock) PostItem(ctx context.Context, it store.Item) (string, erro
 func (mock *ChatMock) PostItemCalls() []ChatMockPostItemCall {
 	mock.mu.Lock()
 	calls := append([]ChatMockPostItemCall(nil), mock.callsPostItem...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// ChatMockPostQuestionCall is one call of Chat.PostQuestion.
+type ChatMockPostQuestionCall = struct {
+	Ctx context.Context
+	Q   store.Question
+}
+
+func (mock *ChatMock) PostQuestion(ctx context.Context, q store.Question) (string, error) {
+	if mock.PostQuestionFunc == nil {
+		panic("mimic: ChatMock.PostQuestion called, but PostQuestionFunc is nil")
+	}
+	callInfo := ChatMockPostQuestionCall{Ctx: ctx, Q: q}
+	mock.mu.Lock()
+	mock.callsPostQuestion = append(mock.callsPostQuestion, callInfo)
+	mock.mu.Unlock()
+	return mock.PostQuestionFunc(ctx, q)
+}
+
+// PostQuestionCalls returns the calls made to PostQuestion so far.
+func (mock *ChatMock) PostQuestionCalls() []ChatMockPostQuestionCall {
+	mock.mu.Lock()
+	calls := append([]ChatMockPostQuestionCall(nil), mock.callsPostQuestion...)
 	mock.mu.Unlock()
 
 	return calls

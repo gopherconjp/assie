@@ -66,10 +66,25 @@ func (i Item) Actionable() bool {
 	return i.Status == StatusOpen || i.Status == StatusFailed
 }
 
+type Option struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+type Question struct {
+	MessageID   string    `json:"message_id"`
+	Text        string    `json:"text"`
+	Options     []Option  `json:"options"`
+	Recommended bool      `json:"recommended,omitempty"`
+	AskedAt     time.Time `json:"asked_at"`
+	Chosen      *int      `json:"chosen,omitempty"`
+}
+
 type State struct {
 	Inbox       []Event              `json:"inbox"`
 	Items       []Item               `json:"items"`
 	NextItemID  int                  `json:"next_item_id"`
+	Questions   []Question           `json:"questions,omitempty"`
 	Cursors     map[string]string    `json:"cursors"`
 	Sessions    map[string]string    `json:"sessions"`
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`

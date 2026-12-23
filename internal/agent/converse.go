@@ -16,6 +16,8 @@ type Msg struct {
 	Text      string
 	ReplyTo   *store.Event
 	Recent    []store.Event
+
+	isAnswer bool
 }
 
 const help = "使えるコマンド:\n- `!board` 開いている項目の一覧\n- `!reflect` 未処理の通知を今すぐ消化\n- `!skip` 消化が止まっている発言を飛ばす\n- `!reset` 会話を新しく始める\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）"
@@ -52,6 +54,11 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	if err := a.chat.Ack(ctx, m.ChannelID, m.ID); err != nil {
 		a.log.Warn("ack", "err", err)
 	}
+	a.enqueueMsg(ctx, m)
+	return nil
+}
+
+func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
 	a.convMu.Lock()
 	queued := len(a.conv[m.ChannelID]) > 0
 	a.conv[m.ChannelID] = append(a.conv[m.ChannelID], m)
@@ -59,7 +66,6 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	if !queued {
 		a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, m.ChannelID) })
 	}
-	return nil
 }
 
 func (a *Agent) converse(ctx context.Context, where string) {
@@ -70,6 +76,7 @@ func (a *Agent) converse(ctx context.Context, where string) {
 	if len(msgs) == 0 {
 		return
 	}
+	a.forgetAnswered(msgs)
 	last := msgs[len(msgs)-1]
 	var session, handoff string
 	a.st.View(func(s store.State) { session, handoff = s.Sessions[where], s.Handoffs[where] })

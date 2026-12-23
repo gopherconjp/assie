@@ -359,6 +359,10 @@ func (b *Bot) onInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate
 			b.deferUpdate(i)
 			return
 		}
+		if choice, ok := parseQuestionID(i.MessageComponentData().CustomID); ok {
+			b.answerQuestion(i, choice)
+			return
+		}
 		id, act, ok := parseCustomID(i.MessageComponentData().CustomID)
 		if !ok {
 			return
@@ -468,6 +472,44 @@ func (b *Bot) UpdateItem(_ context.Context, it store.Item) error {
 		return fmt.Errorf("edit item: %w", err)
 	}
 	return nil
+}
+
+func (b *Bot) PostQuestion(_ context.Context, q store.Question) (string, error) {
+	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
+		Embeds:          []*discordgo.MessageEmbed{questionEmbed(q, "ボタンで選ぶか、DM に書いて答えてください")},
+		Components:      questionComponents(q),
+		AllowedMentions: noMentions,
+	})
+	if err != nil {
+		return "", fmt.Errorf("post question: %w", err)
+	}
+	return msg.ID, nil
+}
+
+func (b *Bot) ExpireQuestion(_ context.Context, q store.Question) error {
+	embeds := []*discordgo.MessageEmbed{questionEmbed(q, "時間切れ（答えは DM に書いてください）")}
+	comps := []discordgo.MessageComponent{}
+	if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: q.MessageID, Channel: b.dm, Embeds: &embeds, Components: &comps}); err != nil {
+		return fmt.Errorf("edit question: %w", err)
+	}
+	return nil
+}
+
+func (b *Bot) answerQuestion(i *discordgo.InteractionCreate, choice int) {
+	q, err := b.agent.Answer(b.ctx, i.Message.ID, choice)
+	if err != nil {
+		b.respondEphemeral(i, err.Error())
+		return
+	}
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseUpdateMessage,
+		Data: &discordgo.InteractionResponseData{
+			Embeds:     []*discordgo.MessageEmbed{questionEmbed(q, "答えました")},
+			Components: []discordgo.MessageComponent{},
+		},
+	}); err != nil {
+		b.log.Warn("interaction respond", "err", err)
+	}
 }
 
 func (b *Bot) Send(_ context.Context, channelID, replyTo, text string) error {

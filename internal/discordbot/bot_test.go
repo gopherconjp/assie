@@ -538,6 +538,57 @@ func TestItemButtons(t *testing.T) {
 	}
 }
 
+func pressOn(messageID, user, customID string) *discordgo.InteractionCreate {
+	i := press(user, customID)
+	i.Message = &discordgo.Message{ID: messageID, ChannelID: "dm"}
+	return i
+}
+
+func TestQuestionButtons(t *testing.T) {
+	b, api, st := newBot(t)
+	q := store.Question{Text: "どのバージョンにしますか", Recommended: true, Options: []store.Option{{Label: "v0.2.2", Description: "修正だけ"}, {Label: "v0.3.0", Description: "機能も"}}}
+	id, err := b.PostQuestion(t.Context(), q)
+	if err != nil || id != "sent" {
+		t.Fatalf("id=%q err=%v", id, err)
+	}
+	only(t, api, "POST /channels/dm/messages", `"description":"どのバージョンにしますか"`, `"name":"v0.2.2（推奨）","value":"修正だけ"`,
+		`"label":"v0.2.2（推奨）","style":1`, `"custom_id":"ask:0"`, `"label":"v0.3.0","style":2`, `"custom_id":"ask:1"`, `"allowed_mentions":{"parse":[]`)
+	q.MessageID = id
+	if err := st.Update(func(s *store.State) error { s.Questions = []store.Question{q}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	b.onInteraction(nil, pressOn(id, "alice", "ask:1"))
+	only(t, api, respond, `"type":4`, "オーナーだけ")
+	b.onInteraction(nil, pressOn(id, "owner", "ask:x"))
+	if calls := api.take(); len(calls) != 0 {
+		t.Errorf("calls=%q", calls)
+	}
+	b.onInteraction(nil, pressOn(id, "owner", "ask:1"))
+	if c := only(t, api, respond, `"type":7`, `"name":"✅ v0.3.0"`, `"text":"答えました"`, `"components":[]`); strings.Contains(c.body, "✅ v0.2.2") {
+		t.Errorf("only the chosen one is marked: %s", c.body)
+	}
+	b.onInteraction(nil, pressOn(id, "owner", "ask:0"))
+	only(t, api, respond, `"type":4`, `"flags":64`, "もう終わっています")
+}
+
+func TestExpireQuestion(t *testing.T) {
+	b, api, _ := newBot(t)
+	q := store.Question{MessageID: "board", Text: "q", Options: []store.Option{{Label: "a", Description: "x"}, {Label: "b", Description: "y"}}}
+	if err := b.ExpireQuestion(t.Context(), q); err != nil {
+		t.Error(err)
+	}
+	if c := only(t, api, editBoard, "時間切れ", `"components":[]`); strings.Contains(c.body, "✅") || strings.Contains(c.body, "推奨") {
+		t.Errorf("body=%s", c.body)
+	}
+	api.refused["POST /channels/dm/messages"], api.refused[editBoard] = true, true
+	if err := b.ExpireQuestion(t.Context(), q); err == nil || !strings.Contains(err.Error(), "edit question") {
+		t.Errorf("err=%v", err)
+	}
+	if id, err := b.PostQuestion(t.Context(), q); err == nil || id != "" || !strings.Contains(err.Error(), "post question") {
+		t.Errorf("id=%q err=%v", id, err)
+	}
+}
+
 func TestBoardMessages(t *testing.T) {
 	b, api, _ := newBot(t)
 	it := store.Item{ID: 7, MessageID: "board", Kind: store.KindTask, Status: store.StatusOpen, Title: "題"}

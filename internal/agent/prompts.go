@@ -2,7 +2,6 @@ package agent
 
 import (
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -38,13 +37,18 @@ const reflectorSystem = `あなたは「内省役」です。読み手が Discor
 - title は40字まで、detail は400字までで、その項目だけで分かる要点と根拠の発言を書く。links には根拠の発言のリンクを入れる。
 - 何もしなくてよければ ops を空にする。`
 
-func readerSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"events":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"relevant":{"type":"boolean"},"summary":{"type":"string"},"suggestion":{"type":"string"}},"required":["id","relevant","summary","suggestion"]}}},"required":["events"]}`)
-}
+type opType string
 
-func reflectorSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["add","update","close"]},"item_id":{"type":"integer"},"kind":{"type":"string","enum":["task","decide","info"]},"title":{"type":"string"},"detail":{"type":"string"},"action":{"type":"string"},"links":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"}},"required":["op"]}}},"required":["ops"]}`)
-}
+const (
+	opAdd    opType = "add"
+	opUpdate opType = "update"
+	opClose  opType = "close"
+)
+
+var (
+	opTypes   = []opType{opAdd, opUpdate, opClose}
+	itemKinds = []store.Kind{store.KindTask, store.KindDecide, store.KindInfo}
+)
 
 type readEvent struct {
 	ID         string `json:"id"`
@@ -58,14 +62,14 @@ type readerOutput struct {
 }
 
 type op struct {
-	Op     string   `json:"op"`
-	ItemID int      `json:"item_id"`
-	Kind   string   `json:"kind"`
-	Title  string   `json:"title"`
-	Detail string   `json:"detail"`
-	Action string   `json:"action"`
-	Links  []string `json:"links"`
-	Reason string   `json:"reason"`
+	Op     opType     `json:"op"`
+	ItemID int        `json:"item_id"`
+	Kind   store.Kind `json:"kind"`
+	Title  string     `json:"title"`
+	Detail string     `json:"detail"`
+	Action string     `json:"action"`
+	Links  []string   `json:"links"`
+	Reason string     `json:"reason"`
 }
 
 type reflectorOutput struct {

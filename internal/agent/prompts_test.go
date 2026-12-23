@@ -25,3 +25,64 @@ func TestPromptsShowLocalTime(t *testing.T) {
 		}
 	}
 }
+
+func TestExecutePromptShowsWhatWasApproved(t *testing.T) {
+	full := executePrompt(store.Item{Title: "題", Detail: "詳細", Action: "作る", Links: []string{"l1", "l2"}})
+	if !strings.HasSuffix(full, "タイトル: 題\n内容: 詳細\n実行すること: 作る\n根拠: l1 l2\n") {
+		t.Errorf("prompt=%s", full)
+	}
+	if bare := executePrompt(store.Item{Title: "題", Detail: "詳細"}); !strings.HasSuffix(bare, "タイトル: 題\n内容: 詳細\n") {
+		t.Errorf("prompt=%s", bare)
+	}
+}
+
+func TestReaderPromptOmitsEmptyContext(t *testing.T) {
+	ev := event("1", "本文")
+	ev.ParentName = "親"
+	p := readerPrompt("目的の文", "", nil, nil, []store.Event{ev})
+	if strings.Contains(p, "直前の発言") {
+		t.Errorf("prompt=%s", p)
+	}
+	for _, want := range []string{"## 目的\n\n目的の文\n", `"where": "#親 \u003e core"`, `"content": "本文"`} {
+		if !strings.Contains(p, want) {
+			t.Errorf("missing %q in %s", want, p)
+		}
+	}
+}
+
+func TestReflectorPromptShowsBoardMaterialsAndSummaries(t *testing.T) {
+	board := []store.Item{{ID: 7, Kind: store.KindTask, Status: store.StatusDone, Title: "題", Detail: "一\n二", Result: "済\nみ"}}
+	p := reflectorPrompt(" ", "知見", board, map[string]string{"issues": "一覧"}, []summarized{{Event: event("1", "本文"), Summary: "要旨", Suggestion: "案"}})
+	for _, want := range []string{
+		"## 目的\n\n（なし）\n", `"id": 7`, `"kind": "task"`, `"status": "done"`, `"detail": "一 二"`, `"result": "済 み"`,
+		`"issues": "一覧"`, `"where": "#core"`, `"author": "alice"`, `"summary": "要旨"`, `"suggestion": "案"`, event("1", "").Link,
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("missing %q in %s", want, p)
+		}
+	}
+	if strings.Contains(p, "本文") {
+		t.Error("reflector must not see bodies")
+	}
+}
+
+func TestOneLine(t *testing.T) {
+	limit := strings.Repeat("あ", 200)
+	for _, c := range []struct{ in, want string }{{" a\n\tb ", "a b"}, {limit, limit}, {limit + "い", limit + "…"}} {
+		if got := oneLine(c.in); got != c.want {
+			t.Errorf("oneLine(%q)=%q", c.in, got)
+		}
+	}
+}
+
+func TestAgentSystemMentionsCLIOnlyWhenKnown(t *testing.T) {
+	with, without := agentSystem("原則", "/n.md", "/r.yaml", "/bin/assie"), agentSystem("原則", "/n.md", "/r.yaml", "")
+	for _, want := range []string{"原則", "/n.md", "/r.yaml", noReport} {
+		if !strings.Contains(without, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if !strings.Contains(with, "`/bin/assie --help`") || strings.Contains(without, "--help") {
+		t.Error("CLI usage must follow the binary")
+	}
+}

@@ -132,3 +132,13 @@ func TestParseTellsWhichModelsRan(t *testing.T) {
 		t.Errorf("models=%q err=%v", res.Models, err)
 	}
 }
+
+func TestRunAddsEnv(t *testing.T) {
+	t.Setenv("ASSIE_TEST_KEPT", "kept")
+	t.Setenv("ASSIE_TEST_REPLACED", "old")
+	cli := stub(t, `cat > /dev/null; echo "{\"result\":\"$ASSIE_TEST_KEPT $ASSIE_TEST_REPLACED\"}"`)
+	res, err := cli.Run(t.Context(), Request{Dir: t.TempDir(), Env: []string{"ASSIE_TEST_REPLACED=new"}})
+	if err != nil || res.Text != "kept new" {
+		t.Errorf("res=%+v err=%v", res, err)
+	}
+}

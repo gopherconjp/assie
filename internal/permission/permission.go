@@ -18,6 +18,7 @@ const (
 	ToolName   = "approve"
 	MCPCommand = "permission-mcp"
 	SocketFlag = "socket"
+	FromFlag   = "from"
 )
 
 const PromptTool = "mcp__" + ServerName + "__" + ToolName
@@ -25,6 +26,7 @@ const PromptTool = "mcp__" + ServerName + "__" + ToolName
 type Request struct {
 	ToolName string          `json:"tool_name"`
 	Input    json.RawMessage `json:"input"`
+	From     string          `json:"from,omitempty"`
 }
 
 type Decision struct {
@@ -53,9 +55,9 @@ func responseFor(req Request, d Decision) response {
 	return response{Behavior: "deny", Message: msg}
 }
 
-func MCPConfig(bin, path string) string {
+func MCPConfig(bin, path, from string) string {
 	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		ServerName: map[string]any{"command": bin, "args": []string{MCPCommand, "--" + SocketFlag, path}},
+		ServerName: map[string]any{"command": bin, "args": []string{MCPCommand, "--" + SocketFlag, path, "--" + FromFlag, from}},
 	}})
 	return string(b)
 }
@@ -97,7 +99,7 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path string) error {
+func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from string) error {
 	enc := json.NewEncoder(out)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
@@ -137,7 +139,7 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path string) err
 				},
 			}}}
 		case "tools/call":
-			res.Result = callTool(ctx, path, m.Params)
+			res.Result = callTool(ctx, path, from, m.Params)
 		default:
 			res.Error = &rpcError{Code: -32601, Message: "method not found: " + m.Method}
 		}
@@ -151,12 +153,13 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path string) err
 	return nil
 }
 
-func callTool(ctx context.Context, path string, params json.RawMessage) map[string]any {
+func callTool(ctx context.Context, path, from string, params json.RawMessage) map[string]any {
 	var p struct {
 		Arguments Request `json:"arguments"`
 	}
 	res := response{Behavior: "deny", Message: "権限の確認を読めませんでした"}
 	if err := json.Unmarshal(params, &p); err == nil {
+		p.Arguments.From = from
 		if r, err := socket.Call[Request, response](ctx, path, p.Arguments); err != nil {
 			res.Message = "オーナーに確認できませんでした: " + err.Error()
 		} else {

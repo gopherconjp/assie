@@ -299,7 +299,7 @@ func TestAgentCannotSwitch(t *testing.T) {
 		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 			if req.Prompt == "聞いて" {
 				q := Query{Name: QueryAsk, Text: "どれ", Options: []store.Option{{Label: "!mode", Description: "auto"}, {Label: "!model", Description: "haiku"}}}
-				if _, err := a.answer(ctx, q); err != nil {
+				if _, err := a.answer(ctx, from(req, q)); err != nil {
 					return claude.Result{}, err
 				}
 			}

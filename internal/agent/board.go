@@ -8,12 +8,11 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
-func (a *Agent) openBoard() (string, error) {
-	open, ok := a.talking.unlessInChannel(a.openItems)
-	if !ok {
+func (a *Agent) openBoard(t *turn) (string, error) {
+	if t.readByOthers() {
 		return "", errors.New("チャンネルの会話ではボードを見られません（返事をほかの人も読むため）")
 	}
-	return wrapExternal(boardViews(open)), nil
+	return wrapExternal(boardViews(a.openItems())), nil
 }
 
 func (a *Agent) openItems() []store.Item {
@@ -22,8 +21,8 @@ func (a *Agent) openItems() []store.Item {
 	return open
 }
 
-func (a *Agent) closeFromDM(id int, reason string) (string, error) {
-	isDM, closed, err := a.talking.closeInDM(func() (store.Item, bool, error) {
+func (a *Agent) closeFromDM(t *turn, id int, reason string) (string, error) {
+	isDM, closed, err := t.closeInDM(func() (store.Item, bool, error) {
 		return a.updateItem(id, func(it *store.Item) bool {
 			if !it.Actionable() {
 				return false

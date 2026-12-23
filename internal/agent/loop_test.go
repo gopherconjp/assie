@@ -814,7 +814,7 @@ func TestRoutinesContinuePastSkipped(t *testing.T) {
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 	a.runRoutines(t.Context())
 	yaml := "- {name: broken, every: 1m, prompt: x}\n- {name: mail, every: 1h, prompt: dup}\n- {name: a, every: 1h, prompt: first}\n- {name: z, every: 1h, prompt: last}\n"
-	writeFile(t, a.cfg.RoutinesPath(), yaml)
+	writeRoutines(t, a, yaml, time.Now().Add(-time.Hour))
 	if _, skipped := a.routines(); len(skipped) != 2 {
 		t.Errorf("skipped=%v", skipped)
 	}

@@ -100,8 +100,8 @@ func boardNotice(done int, left []store.Item) string {
 	return b.String()
 }
 
-func (a *Agent) resendFromAgent(ctx context.Context, ids []int, all bool) (string, error) {
-	if place, routine := a.talking.now(); place != inDM && routine == "" {
+func (a *Agent) resendFromAgent(ctx context.Context, turnKey string, ids []int, all bool) (string, error) {
+	if place, routine := a.turns.of(turnKey).now(); place != inDM && routine == "" {
 		return "", errors.New("項目を出し直せるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
 	if len(ids) == 0 && !all {

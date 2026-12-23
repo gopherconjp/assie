@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -211,6 +212,7 @@ func permissionMCPCommand() *cobra.Command {
 }
 
 func ask(cmd *cobra.Command, q agent.Query) error {
+	q.Turn = os.Getenv(agent.TurnEnv)
 	return agent.Ask(cmd.Context(), config.ForClient().QuerySocket(), q, cmd.OutOrStdout())
 }
 

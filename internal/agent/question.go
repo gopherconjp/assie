@@ -59,7 +59,7 @@ func checkLength(name, s string, limit int) error {
 }
 
 func (a *Agent) askOwner(ctx context.Context, query Query) (string, error) {
-	place, routine := a.talking.now()
+	place, routine := a.turns.of(query.Turn).now()
 	if place != inDM && routine == "" {
 		return "", errors.New("選択肢で尋ねられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}

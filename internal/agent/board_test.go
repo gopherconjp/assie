@@ -12,9 +12,9 @@ import (
 
 func closeDuringRun(a *Agent, llm *RunnerMock, result error, ids ...int) *[]error {
 	var errs []error
-	llm.RunFunc = func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+	llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 		for _, id := range ids {
-			_, err := a.answer(ctx, Query{Name: QueryClose, ItemID: id, Reason: "送った"})
+			_, err := a.answer(ctx, from(req, Query{Name: QueryClose, ItemID: id, Reason: "送った"}))
 			errs = append(errs, err)
 		}
 		return claude.Result{Text: "済みました。", SessionID: "s"}, result
@@ -100,8 +100,7 @@ func TestCloseOutsideDMIsRefused(t *testing.T) {
 			runJobs(a)
 		},
 		"DM のあと": func(t *testing.T, a *Agent, _ *store.Store) {
-			a.talking.begin(inDM)
-			a.talking.end()
+			a.turns.end(a.turns.begin(inDM, ""))
 			_, _ = a.runAgent(t.Context(), "x", "")
 		},
 	} {
@@ -135,8 +134,8 @@ func TestBoardIsRefusedInChannel(t *testing.T) {
 	var errs []error
 	llm := &RunnerMock{}
 	a, st, _ := newAgent(t, llm)
-	llm.RunFunc = func(ctx context.Context, _ claude.Request) (claude.Result, error) {
-		_, err := a.answer(ctx, Query{Name: QueryBoard})
+	llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+		_, err := a.answer(ctx, from(req, Query{Name: QueryBoard}))
 		errs = append(errs, err)
 		return claude.Result{Text: "ok", SessionID: "s"}, nil
 	}
@@ -151,13 +150,13 @@ func TestBoardIsRefusedInChannel(t *testing.T) {
 func TestCloseReportsSaveFailure(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
-	a.talking.begin(inDM)
+	dm := a.turns.begin(inDM, "")
 	unblock := blockSaves(t, a)
-	_, err := a.answer(t.Context(), Query{Name: QueryClose, ItemID: 1, Reason: "送った"})
+	_, err := a.answer(t.Context(), in(dm, Query{Name: QueryClose, ItemID: 1, Reason: "送った"}))
 	if err == nil || !strings.Contains(err.Error(), "まだ保存できていません") {
 		t.Errorf("err=%v", err)
 	}
-	if closed := a.talking.end(); len(closed) != 1 {
+	if closed := a.turns.end(dm); len(closed) != 1 {
 		t.Errorf("the owner must hear about the closed item: %+v", closed)
 	}
 	unblock()
@@ -170,8 +169,8 @@ func TestCloseReportsSaveFailure(t *testing.T) {
 func TestCloseDoesNotReturnExternalTitle(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
-	a.talking.begin(inDM)
-	if out := ask(t, a, Query{Name: QueryClose, ItemID: 1, Reason: "送った"}); strings.Contains(out, "外部の題名") {
+	dm := a.turns.begin(inDM, "")
+	if out := ask(t, a, in(dm, Query{Name: QueryClose, ItemID: 1, Reason: "送った"})); strings.Contains(out, "外部の題名") {
 		t.Errorf("out=%s", out)
 	}
 }

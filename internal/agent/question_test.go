@@ -38,9 +38,9 @@ func postedQuestions(c *ChatMock) []store.Question {
 
 func askInDM(t *testing.T, a *Agent) {
 	t.Helper()
-	a.talking.begin(inDM)
-	defer a.talking.end()
-	ask(t, a, releaseQuery())
+	dm := a.turns.begin(inDM, "")
+	defer a.turns.end(dm)
+	ask(t, a, in(dm, releaseQuery()))
 }
 
 func prompts(m *RunnerMock) []string {
@@ -66,14 +66,13 @@ func TestAskPutsRecommendedFirst(t *testing.T) {
 func TestAskOnlyInDMAndRoutines(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	for _, p := range []place{notTalking, inChannel} {
-		a.talking.begin(p)
-		if out, err := a.answer(t.Context(), releaseQuery()); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") || out != "" {
+		if out, err := a.answer(t.Context(), in(a.turns.begin(p, ""), releaseQuery())); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") || out != "" {
 			t.Errorf("place=%v out=%q err=%v", p, out, err)
 		}
 	}
-	a.talking.begin(inDM)
+	dm := a.turns.begin(inDM, "")
 	chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", errors.New("DM closed") }
-	if _, err := a.answer(t.Context(), releaseQuery()); err == nil || !strings.Contains(err.Error(), "DM closed") {
+	if _, err := a.answer(t.Context(), in(dm, releaseQuery())); err == nil || !strings.Contains(err.Error(), "DM closed") {
 		t.Errorf("err=%v", err)
 	}
 	if n := len(chat.PostQuestionCalls()); n != 1 {
@@ -304,11 +303,11 @@ func mergeQuery(then string) Query {
 	}}
 }
 
-func runMonitor(t *testing.T, a *Agent, llm *RunnerMock, during func()) string {
+func runMonitor(t *testing.T, a *Agent, llm *RunnerMock, during func(from func(Query) Query)) string {
 	t.Helper()
 	before := llm.RunFunc
-	llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
-		during()
+	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+		during(func(q Query) Query { return from(req, q) })
 		return claude.Result{Text: noReport}, nil
 	}
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "PR を見る"})
@@ -322,16 +321,16 @@ func TestRoutineAsksAndDMContinues(t *testing.T) {
 	llm := replies(claude.Result{Text: "マージしました", SessionID: "s"}, nil)
 	a, st, chat := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
-	first := runMonitor(t, a, llm, func() {
-		if out := ask(t, a, mergeQuery(" "+then+"\n")); !strings.Contains(out, noReport) {
+	first := runMonitor(t, a, llm, func(from func(Query) Query) {
+		if out := ask(t, a, from(mergeQuery(" "+then+"\n"))); !strings.Contains(out, noReport) {
 			t.Errorf("out=%q", out)
 		}
 	})
 	if strings.Contains(first, "前に出した質問") {
 		t.Errorf("prompt=%s", first)
 	}
-	if place, routine := a.talking.now(); place != notTalking || routine != "" {
-		t.Errorf("place=%v routine=%q", place, routine)
+	if n := len(a.turns.running); n != 0 {
+		t.Errorf("turns=%d", n)
 	}
 	posted := postedQuestions(chat)
 	if len(posted) != 1 || posted[0].Routine != "monitor" || posted[0].Then != then || len(sent(chat)) != 0 {
@@ -376,11 +375,11 @@ func TestThenLimits(t *testing.T) {
 		{"DM with too long then", long + "あ", false, false},
 	} {
 		a, _, chat := newAgent(t, &RunnerMock{})
-		a.talking.begin(inDM)
+		r := a.turns.begin(inDM, "")
 		if c.routine {
-			a.talking.beginRoutine("monitor")
+			r = a.turns.begin(notTalking, "monitor")
 		}
-		_, err := a.answer(t.Context(), mergeQuery(c.then))
+		_, err := a.answer(t.Context(), in(r, mergeQuery(c.then)))
 		if (err == nil) != c.ok || (len(postedQuestions(chat)) == 1) != c.ok || (err != nil && !strings.Contains(err.Error(), "--then")) {
 			t.Errorf("%s: err=%v posted=%d", c.name, err, len(postedQuestions(chat)))
 		}
@@ -393,21 +392,19 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	askInDM(t, a)
 	now := time.Now()
 	a.now = func() time.Time { return now }
-	runMonitor(t, a, llm, func() {
-		ask(t, a, mergeQuery("x"))
-		ask(t, a, mergeQuery("#13"))
+	runMonitor(t, a, llm, func(from func(Query) Query) {
+		ask(t, a, from(mergeQuery("x")))
+		ask(t, a, from(mergeQuery("#13")))
 		other := mergeQuery("x")
 		other.Options[1].Label = "あとで"
-		ask(t, a, other)
-		if _, err := a.answer(t.Context(), mergeQuery("x")); err == nil || !strings.Contains(err.Error(), "同じ質問") {
+		ask(t, a, from(other))
+		if _, err := a.answer(t.Context(), from(mergeQuery("x"))); err == nil || !strings.Contains(err.Error(), "同じ質問") {
 			t.Errorf("err=%v", err)
 		}
 	})
-	a.talking.beginRoutine("other")
 	now = now.Add(time.Second)
-	ask(t, a, mergeQuery("x"))
-	a.talking.end()
-	idle := func() {}
+	ask(t, a, in(a.turns.begin(notTalking, "other"), mergeQuery("x")))
+	idle := func(func(Query) Query) {}
 	if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 3 || !strings.Contains(p, `"then": "#13"`) || !strings.Contains(p, `"answer": ""`) {
 		t.Errorf("only its own waiting questions: %s", p)
 	}
@@ -415,11 +412,9 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	if err := a.Answer(t.Context(), questions(st)[1].ID, "question", 1); err != nil {
 		t.Fatal(err)
 	}
-	a.talking.beginRoutine("monitor")
-	if _, err := a.answer(t.Context(), mergeQuery("x")); err == nil {
+	if _, err := a.answer(t.Context(), in(a.turns.begin(notTalking, "monitor"), mergeQuery("x"))); err == nil {
 		t.Error("an answer not yet handed over must still block the same question")
 	}
-	a.talking.end()
 	runJobs(a)
 	now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
 	a.expireQuestions()
@@ -445,13 +440,13 @@ func TestRoutineCanAskAgainAfterFailedPost(t *testing.T) {
 	llm := &RunnerMock{}
 	a, _, chat := newAgent(t, llm)
 	post := chat.PostQuestionFunc
-	runMonitor(t, a, llm, func() {
+	runMonitor(t, a, llm, func(from func(Query) Query) {
 		chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", errors.New("DM closed") }
-		if _, err := a.answer(t.Context(), mergeQuery("x")); err == nil {
+		if _, err := a.answer(t.Context(), from(mergeQuery("x"))); err == nil {
 			t.Error("want error")
 		}
 		chat.PostQuestionFunc = post
-		ask(t, a, mergeQuery("x"))
+		ask(t, a, from(mergeQuery("x")))
 	})
 }
 

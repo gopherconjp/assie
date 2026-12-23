@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ type Request struct {
 	Dir             string
 	MCPConfig       string
 	PermissionTool  string
+	Env             []string
 }
 
 type Result struct {
@@ -134,7 +136,7 @@ func (o output) contextUsed() float64 {
 }
 
 func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
-	stdout, exit := c.exec(ctx, req.Dir, req.Prompt, Args(req))
+	stdout, exit := c.exec(ctx, req.Dir, req.Env, req.Prompt, Args(req))
 	res, parseErr := Parse(stdout)
 	if exit != nil && parseErr != nil {
 		if errors.Is(parseErr, errUnparsed) {
@@ -148,9 +150,10 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
-func (c CLI) exec(ctx context.Context, dir, stdin string, args []string) ([]byte, error) {
+func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, args []string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, c.Bin, args...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = 10 * time.Second
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
@@ -166,7 +169,7 @@ const initializeRequest = `{"type":"control_request","request_id":"models","requ
 
 func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
 	args := append([]string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"}, noTools...)
-	stdout, err := c.exec(ctx, dir, initializeRequest, args)
+	stdout, err := c.exec(ctx, dir, nil, initializeRequest, args)
 	if err != nil {
 		return nil, err
 	}

@@ -38,8 +38,8 @@ func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
 	return socket.CallText(ctx, path, q, w)
 }
 
-func (a *Agent) ServeQueries(ctx context.Context, path string) error {
-	return socket.ServeText(ctx, path, a.answer, a.log)
+func (a *Agent) ServeQueries(ctx context.Context, l *socket.Listener) error {
+	return socket.ServeText(ctx, l, a.answer, a.log)
 }
 
 func (a *Agent) answer(ctx context.Context, q Query) (string, error) {

@@ -24,7 +24,7 @@ vendors:
   yaml: { in: gopkg.in/yaml.v3 }
 deps:
   main:
-    mayDependOn: [agent, claude, config, discordbot, permission, store]
+    mayDependOn: [agent, claude, config, discordbot, permission, socket, store]
     canUse: [cobra]
   discordbot:
     mayDependOn: [agent, clip, config, permission, socket, store]

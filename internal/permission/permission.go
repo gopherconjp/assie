@@ -60,8 +60,8 @@ func MCPConfig(bin, path string) string {
 	return string(b)
 }
 
-func Listen(ctx context.Context, path string, asker Asker, log *slog.Logger) error {
-	return socket.Serve(ctx, path, func(conn net.Conn) error { return handle(ctx, conn, asker) }, log)
+func Serve(ctx context.Context, l *socket.Listener, asker Asker, log *slog.Logger) error {
+	return socket.Serve(ctx, l, func(conn net.Conn) error { return handle(ctx, conn, asker) }, log)
 }
 
 func handle(ctx context.Context, conn net.Conn, asker Asker) error {

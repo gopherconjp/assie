@@ -31,7 +31,7 @@ type fetchRequest struct {
 	Limit  int    `json:"limit"`
 }
 
-func (b *Bot) fetch(target string, limit int) (string, error) {
+func (b *Bot) fetch(ctx context.Context, target string, limit int) (string, error) {
 	channelID, around, err := parseTarget(target)
 	if err != nil {
 		return "", err
@@ -43,16 +43,16 @@ func (b *Bot) fetch(target string, limit int) (string, error) {
 	if ch.GuildID != b.cfg.GuildID || !b.watched(ch) {
 		return "", errors.New("見張る対象のチャンネルではないので読めません")
 	}
-	evs, err := b.messages(b.ctx, ch, min(max(limit, 1), 100), "", around)
+	evs, err := b.messages(ctx, ch, min(max(limit, 1), 100), "", around)
 	if err != nil {
 		return "", err
 	}
 	return agent.FormatEvents(evs), nil
 }
 
-func (b *Bot) ServeFetch(ctx context.Context, path string) error {
-	return socket.ServeText(ctx, path, func(_ context.Context, req fetchRequest) (string, error) {
-		return b.fetch(req.Target, req.Limit)
+func (b *Bot) ServeFetch(ctx context.Context, l *socket.Listener) error {
+	return socket.ServeText(ctx, l, func(ctx context.Context, req fetchRequest) (string, error) {
+		return b.fetch(ctx, req.Target, req.Limit)
 	}, b.log)
 }
 

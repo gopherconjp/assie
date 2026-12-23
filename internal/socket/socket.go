@@ -9,38 +9,62 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"sync"
+	"time"
 )
 
-func Serve(ctx context.Context, path string, handle func(net.Conn) error, log *slog.Logger) error {
+const replyGrace = 5 * time.Second
+
+type Listener struct {
+	ln       net.Listener
+	grace    time.Duration
+	handling sync.WaitGroup
+}
+
+func Listen(ctx context.Context, path string) (*Listener, error) {
 	_ = os.Remove(path)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "unix", path)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", path, err)
+		return nil, fmt.Errorf("listen %s: %w", path, err)
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		_ = ln.Close()
-		return fmt.Errorf("chmod %s: %w", path, err)
+		return nil, fmt.Errorf("chmod %s: %w", path, err)
 	}
-	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
-	}()
+	return &Listener{ln: ln, grace: replyGrace}, nil
+}
+
+func (l *Listener) Close() {
+	_ = l.ln.Close()
+	l.handling.Wait()
+}
+
+func Serve(ctx context.Context, l *Listener, handle func(net.Conn) error, log *slog.Logger) error {
+	defer func() { _ = l.ln.Close() }()
+	defer context.AfterFunc(ctx, func() { _ = l.ln.Close() })()
 	for {
-		conn, err := ln.Accept()
+		conn, err := l.ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
 			return fmt.Errorf("accept: %w", err)
 		}
-		go func() {
+		l.handling.Go(func() {
 			defer func() { _ = conn.Close() }()
+			defer context.AfterFunc(ctx, func() { hangUp(conn, l.grace) })()
 			if err := handle(conn); err != nil {
-				log.Warn("socket request", "path", path, "err", err)
+				log.Warn("socket request", "path", l.ln.Addr().String(), "err", err)
 			}
-		}()
+		})
 	}
+}
+
+func hangUp(conn net.Conn, grace time.Duration) {
+	now := time.Now()
+	_ = conn.SetReadDeadline(now)
+	_ = conn.SetWriteDeadline(now.Add(grace))
 }
 
 func Call[Req, Res any](ctx context.Context, path string, req Req) (Res, error) {
@@ -65,8 +89,8 @@ type textReply struct {
 	Error  string `json:"error,omitempty"`
 }
 
-func ServeText[Req any](ctx context.Context, path string, answer func(context.Context, Req) (string, error), log *slog.Logger) error {
-	return Serve(ctx, path, func(conn net.Conn) error {
+func ServeText[Req any](ctx context.Context, l *Listener, answer func(context.Context, Req) (string, error), log *slog.Logger) error {
+	return Serve(ctx, l, func(conn net.Conn) error {
 		var req Req
 		if err := json.NewDecoder(conn).Decode(&req); err != nil {
 			return fmt.Errorf("decode: %w", err)

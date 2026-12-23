@@ -88,6 +88,9 @@ func TestRunFailures(t *testing.T) {
 		name, script, want string
 	}{
 		{"crash shows stderr", `cat >/dev/null; echo "not logged in" >&2; exit 3`, "exit status 3: not logged in"},
+		{"reported error wins over exit status", `cat >/dev/null; echo '{"is_error":true,"subtype":"success","result":"Not logged in · Please run /login"}'; exit 1`, "claude: success: Not logged in · Please run /login"},
+		{"reported errors without a result", `cat >/dev/null; echo '{"is_error":true,"subtype":"error_during_execution","errors":["a","b"]}'; exit 1`, "claude: error_during_execution: a; b"},
+		{"stderr is kept next to a reported error", `cat >/dev/null; echo '{"is_error":true,"subtype":"error_during_execution"}'; echo "the reason" >&2; exit 1`, "exit status 1: the reason"},
 		{"reported error wins over silence", `cat >/dev/null; echo '{"is_error":true,"subtype":"limit","result":"wait"}'`, "claude: limit: wait"},
 		{"empty output", `cat >/dev/null`, "parse output"},
 	}

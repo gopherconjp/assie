@@ -255,6 +255,7 @@ func (a *Agent) Run(ctx context.Context) {
 				a.expireQuestions()
 				a.SyncQuestions(ctx)
 				a.syncItems(ctx)
+				a.notifyRecovery(ctx)
 			}
 			if !a.shouldReflect() {
 				continue
@@ -405,10 +406,14 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	notes := a.notes()
 	read, err := a.readInContext(ctx, notes, open, bad, batch)
 	if err != nil {
-		return a.failed(ctx, err, batch, func(ctx context.Context) error {
+		return a.failed(ctx, err, batch, false, func(ctx context.Context) error {
 			_, err := a.read(ctx, notes, open, nil, []store.Event{probe})
 			return err
 		})
+	}
+	tryReflector := func(ctx context.Context) error {
+		_, err := a.reflect(ctx, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
+		return err
 	}
 	var sums []summarized
 	for _, ev := range batch {
@@ -419,22 +424,25 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if len(sums) > 0 {
 		ops, err := a.reflect(ctx, notes, recent, sums)
 		if err != nil {
-			return a.failed(ctx, err, batch, func(ctx context.Context) error {
-				_, err := a.reflect(ctx, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
-				return err
-			})
+			return a.failed(ctx, err, batch, true, tryReflector)
 		}
 		a.apply(ctx, ops)
 		a.syncItems(ctx)
 	}
 	a.limit, a.freshFails = min(a.limit*2, maxBatch), 0
-	return a.resolve(batch, func(s *store.State) {
+	if err := a.resolve(batch, func(s *store.State) {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.Attempts > 0 && len(sums) > 0 {
 				e.OthersPassed = true
 			}
 		}
-	})
+	}); err != nil {
+		return err
+	}
+	if len(sums) > 0 || a.reflectorPasses(ctx, tryReflector) {
+		a.outageOver(ctx)
+	}
+	return nil
 }
 
 func (a *Agent) readInContext(ctx context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]readEvent, error) {
@@ -670,8 +678,11 @@ func (a *Agent) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool,
 	return it, changed, err
 }
 
-func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, try func(context.Context) error) error {
+func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, reflector bool, try func(context.Context) error) error {
 	if perr := try(ctx); perr != nil {
+		if ctx.Err() == nil {
+			a.outageFailed(ctx, perr, reflector)
+		}
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
 	}
 	err = errors.Join(errEvents, err)

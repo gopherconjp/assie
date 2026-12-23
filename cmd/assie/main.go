@@ -88,7 +88,7 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 			log.Error("query socket", "err", err)
 		}
 	}()
-	if *cfg.Claude.AskPermission {
+	if cfg.Claude.AsksPermission() {
 		go func() {
 			if err := permission.Listen(ctx, cfg.PermissionSocket(), bot, log); err != nil {
 				log.Error("permission socket", "err", err)

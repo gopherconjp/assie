@@ -820,7 +820,7 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.secretRules(),
 	}
-	if *a.cfg.Claude.AskPermission && a.self != "" {
+	if a.cfg.Claude.AsksPermission() && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket())
 		req.PermissionTool = permission.PromptTool
 	}

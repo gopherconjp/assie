@@ -413,6 +413,45 @@ func pressFirst(t *testing.T, a *Agent) {
 	}
 }
 
+func TestQuotedMarkStaysInTheAnswer(t *testing.T) {
+	const quoted = `<reply dm="98">引用</reply> と書きます。`
+	a, _, chat, _ := working(t, func(_ *Agent, l *claude.Live) (string, error) {
+		return finish(l, quoted)
+	})
+	talk(t, a, dm("1", "書き方は？"))
+	if got := replied(chat); !slices.Equal(got, []string{"1: " + quoted}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestRestOfTheNextAnswerGoesToItsOwnDM(t *testing.T) {
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("2", "もう1つ"))
+		if _, err := finishWith(l, "直しました。", true); err != nil {
+			return "", err
+		}
+		l.OnTaken("2")
+		l.OnText(`<reply dm="2">はい。</reply>`)
+		return finish(l, `<reply dm="2">はい。</reply>済みました。`)
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: はい。", "2: 済みました。"}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestChannelResetLetsDMsJoin(t *testing.T) {
+	a, _, _, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "!reset"}, dm("3", "質問"))
+		if pushed := pushedTo(l); !strings.Contains(pushed, "質問") {
+			t.Errorf("pushed=%q", pushed)
+		}
+		l.OnTaken("3")
+		return finish(l, "直しました。")
+	})
+	talk(t, a, dm("1", "直して"))
+}
+
 func TestE2EDMDuringWorkIsAnswered(t *testing.T) {
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")

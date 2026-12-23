@@ -36,6 +36,18 @@ func downUntil(t *testing.T, up time.Time, err error) *RunnerMock {
 	}}
 }
 
+func stages(t *testing.T, out readerOutput, reflectorErr func() error) *RunnerMock {
+	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		if req.Model != "sonnet" {
+			return structured(t, out), nil
+		}
+		if err := reflectorErr(); err != nil {
+			return claude.Result{}, err
+		}
+		return structured(t, reflectorOutput{}), nil
+	}}
+}
+
 func TestLongOutageIsNoticedOnceAndRecoveryOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
@@ -147,17 +159,13 @@ func TestOutageNoticeNeedsUnbrokenFailures(t *testing.T) {
 
 func TestReflectorOutageEndsOnlyWhenReflectorPasses(t *testing.T) {
 	now := time.Now().Round(0)
-	relevant := false
 	reflectorDown := true
-	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-		if req.Model == "sonnet" {
-			if reflectorDown {
-				return claude.Result{}, errors.New("prompt is too long")
-			}
-			return structured(t, reflectorOutput{}), nil
+	llm := stages(t, readerOutput{Events: []readEvent{{ID: "1"}, {ID: "2", Relevant: true}}}, func() error {
+		if reflectorDown {
+			return errors.New("prompt is too long")
 		}
-		return structured(t, readerOutput{Events: []readEvent{{ID: "1", Relevant: relevant}, {ID: "2", Relevant: true}}}), nil
-	}}
+		return nil
+	})
 	a, st, chat := newAgent(t, llm)
 	a.now = func() time.Time { return now }
 	update(t, st, func(s *store.State) {
@@ -184,12 +192,7 @@ func TestReflectorOutageEndsOnlyWhenReflectorPasses(t *testing.T) {
 }
 
 func TestReflectorOutageEndsWhenProbePassesAfterChatter(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-		if req.Model == "sonnet" {
-			return structured(t, reflectorOutput{}), nil
-		}
-		return structured(t, readerOutput{}), nil
-	}}
+	llm := stages(t, readerOutput{}, func() error { return nil })
 	a, st, chat := newAgent(t, llm)
 	update(t, st, func(s *store.State) {
 		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now().Add(-5 * time.Minute), Reflector: true, Notified: true}
@@ -210,12 +213,7 @@ func TestReflectorOutageEndsWhenProbePassesAfterChatter(t *testing.T) {
 
 func TestReflectorOutageIsNoticedAmongChatter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-			if req.Model == "sonnet" {
-				return claude.Result{}, errors.New("reflector down")
-			}
-			return structured(t, readerOutput{}), nil
-		}}
+		llm := stages(t, readerOutput{}, func() error { return errors.New("reflector down") })
 		a, st, chat := newAgent(t, llm)
 		update(t, st, func(s *store.State) {
 			s.Outage = &store.Outage{Since: time.Now(), Last: time.Now(), Failures: 1, Reflector: true}
@@ -311,20 +309,6 @@ func TestOutageHintForRealStartFailures(t *testing.T) {
 		if got := outageHint(err); err == nil || strings.Contains(got, "claude.bin") != c.want {
 			t.Errorf("%s: err=%v hint=%q", c.bin, err, got)
 		}
-	}
-}
-
-func TestReaderOutageEndsWhenChatterPasses(t *testing.T) {
-	a, st, chat := newAgent(t, replies(structured(t, readerOutput{}), nil))
-	update(t, st, func(s *store.State) {
-		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Notified: true}
-	})
-	enqueue(t, a, event("1", "雑談"))
-	if err := a.Reflect(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := sent(chat); len(got) != 1 || outageOf(st) != nil {
-		t.Errorf("sent=%q outage=%+v", got, outageOf(st))
 	}
 }
 

@@ -276,10 +276,7 @@ func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat := newChat()
-	b := New(a.cfg, st, a.llm, chat, "/bin/assie", a.log)
-	if err := b.Recover(); err != nil {
-		t.Fatal(err)
-	}
+	b, st := restart(t, a, chat)
 	st.View(func(s store.State) {
 		if s.Item(id).Status != store.StatusFailed {
 			t.Errorf("status=%s", s.Item(id).Status)
@@ -292,13 +289,19 @@ func TestRecoverRunningMarksFailedBeforeStart(t *testing.T) {
 	}
 }
 
-func TestNewTouchesNothing(t *testing.T) {
-	a, st, chat := newAgent(t, &RunnerMock{})
+func stopMidway(t *testing.T, st *store.Store) int {
+	t.Helper()
 	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	setStatus(t, st, id, store.StatusRunning)
 	update(t, st, func(s *store.State) {
 		s.Questions = []store.Question{{ID: 1, Text: "q", Reply: "r", AnsweredAt: time.Now()}}
 	})
+	return id
+}
+
+func TestNewTouchesNothing(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	id := stopMidway(t, st)
 	path := filepath.Join(a.cfg.StateDir, store.FileName)
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -317,13 +320,8 @@ func TestNewTouchesNothing(t *testing.T) {
 
 func TestRecoverHandsOverNothingWhenItCannotSave(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
-	setStatus(t, st, addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"}), store.StatusRunning)
-	update(t, st, func(s *store.State) {
-		s.Questions = []store.Question{{ID: 1, Text: "q", Reply: "r", AnsweredAt: time.Now()}}
-	})
-	if err := os.Mkdir(filepath.Join(a.cfg.StateDir, store.FileName+".tmp"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	stopMidway(t, st)
+	blockSaves(t, a)
 	if err := a.Recover(); err == nil {
 		t.Error("want the save error")
 	}

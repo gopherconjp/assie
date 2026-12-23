@@ -3,8 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -200,20 +198,13 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 	a, st, chat := newAgent(t, llm)
 	askInDM(t, a)
 	id := questions(st)[0].ID
-	restart := func() *Agent {
+	reopen := func() *Agent {
 		t.Helper()
-		reopened, err := store.Open(a.cfg.StateDir)
-		if err != nil {
-			t.Fatal(err)
-		}
+		b, reopened := restart(t, a, chat)
 		st = reopened
-		b := New(a.cfg, st, llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil)))
-		if err := b.Recover(); err != nil {
-			t.Fatal(err)
-		}
 		return b
 	}
-	b := restart()
+	b := reopen()
 	runJobs(b)
 	if n := len(llm.RunCalls()); n != 0 {
 		t.Fatalf("an open question must wait: %d", n)
@@ -221,7 +212,7 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 	if err := b.Answer(t.Context(), id, "question", 0); err != nil {
 		t.Fatal(err)
 	}
-	c := restart()
+	c := reopen()
 	if err := c.Answer(t.Context(), id, "question", 1); !errors.Is(err, ErrQuestionClosed) {
 		t.Errorf("err=%v", err)
 	}
@@ -229,7 +220,7 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], `"answer": "v0.2.2"`) {
 		t.Errorf("an undelivered answer must be delivered: %q", got)
 	}
-	d := restart()
+	d := reopen()
 	runJobs(d)
 	if n := len(llm.RunCalls()); n != 1 {
 		t.Errorf("a delivered answer must not come back: %d", n)
@@ -512,17 +503,14 @@ func TestReplyAnswersTheQuestion(t *testing.T) {
 func TestUndeliveredReplySurvivesRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
-		a, st, chat := newAgent(t, llm)
+		a, _, chat := newAgent(t, llm)
 		askInDM(t, a)
 		reply := event("question", "")
 		if err := a.Converse(t.Context(), Msg{ID: "m", Text: "まだ決めない", ReplyTo: &reply}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		b := New(a.cfg, st, llm, chat, "/bin/assie", a.log)
-		if err := b.Recover(); err != nil {
-			t.Fatal(err)
-		}
+		b, _ := restart(t, a, chat)
 		runJobs(b)
 		if got := prompts(llm); len(got) != 1 || !strings.HasPrefix(got[0], "まだ決めない\n") || !strings.Contains(got[0], "どのバージョン") {
 			t.Errorf("prompts=%q", got)

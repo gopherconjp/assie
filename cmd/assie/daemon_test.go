@@ -364,15 +364,19 @@ func TestDaemonStopsWithIdleConnections(t *testing.T) {
 func TestDaemonSavesUnsavedStateBeforeItStops(t *testing.T) {
 	t.Parallel()
 	e := newDaemonEnv(t)
-	path := filepath.Join(e.state, store.FileName)
-	blocker := path + ".tmp"
-	if err := os.MkdirAll(blocker, 0o700); err != nil {
+	blocker := filepath.Join(e.state, store.FileName+".tmp")
+	script := "#!/bin/sh\nmkdir '" + blocker + "'\necho '{\"result\":\"job done\",\"session_id\":\"s1\"}'\n"
+	if err := os.WriteFile(e.claude, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`{"items":[{"id":1,"status":"running","message_id":"100"}]}`), 0o600); err != nil {
-		t.Fatal(err)
+	discord := newFakeDiscord(t)
+	d := e.startReady(t, discord)
+	discord.events <- `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":{"id":"50","channel_id":"1","content":"go","author":{"id":"4"}}}`
+	select {
+	case <-discord.posts:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the job did not end")
 	}
-	d := e.startReady(t, newFakeDiscord(t))
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)
 	}
@@ -382,8 +386,8 @@ func TestDaemonSavesUnsavedStateBeforeItStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.View(func(s store.State) {
-		if got := s.Item(1).Status; got != store.StatusFailed {
-			t.Errorf("status=%s", got)
+		if got := s.Sessions[""]; got != "s1" {
+			t.Errorf("session=%q", got)
 		}
 	})
 }

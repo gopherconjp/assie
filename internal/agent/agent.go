@@ -117,7 +117,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 
 func (a *Agent) Recover() error {
 	if err := a.recoverRunning(); err != nil {
-		return fmt.Errorf("recover running items: %w", err)
+		return err
 	}
 	a.recoverAnswers()
 	return nil

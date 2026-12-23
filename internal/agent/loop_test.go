@@ -94,6 +94,27 @@ func TestRunKeepsBoardInSyncAndExpires(t *testing.T) {
 	})
 }
 
+func TestSlowSweepsAreSpacedApart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const slow = sweepEvery + 20*time.Second
+		a, _, chat := newAgent(t, &RunnerMock{})
+		start := time.Now()
+		var began []time.Duration
+		chat.PostItemFunc = func(context.Context, store.Item) (string, error) {
+			began = append(began, time.Since(start))
+			time.Sleep(slow)
+			return "", errors.New("timeout")
+		}
+		a.addItem(op{Kind: "task", Title: "x"})
+		stop := running(t.Context(), a)
+		time.Sleep(2*(slow+sweepEvery) + time.Second)
+		stop()
+		if want := []time.Duration{0, slow + sweepEvery, 2 * (slow + sweepEvery)}; !slices.Equal(began, want) {
+			t.Errorf("began=%v want %v", began, want)
+		}
+	})
+}
+
 func TestRunWorksThroughJobsAndRoutines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)

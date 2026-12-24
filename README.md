@@ -128,6 +128,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.plist
 | `assie ask` | 質問と 2〜5 個の選択肢を、ボタン付きで出す。DM の会話とルーティンではオーナーの DM に、チャンネルの依頼ではその依頼への返信に出る。それ以外では使えない。ルーティンでは、答えのあとにすること（`--then`）も付ける。`--replace <番号>` を付けて尋ねると、新しい質問を出せてから、同じ場所に出した前の質問を取り下げる |
 | `assie ask list` | 答えを待っている質問を番号と選択肢付きで出す。同じ場所に出した質問だけ |
 | `assie ask withdraw` | 番号を渡した質問を取り下げて消す。同じ場所に出した質問だけ |
+| `assie reply` | 作業の途中で届いた DM に、作業を続けたまま返事を送る。オーナーとの DM の会話中に、その作業へ途中で渡った DM にだけ使える |
 | `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
 | `assie routines file` | `routines.yaml` の版と、番号を付けた項目を `prompt` も含めて出す |
 | `assie routines add`・`change`・`remove` | 読んだ版を `--version` に渡して、`routines.yaml` の項目を足す・変える・消す。`change` と `remove` には、番号と今の名前（`--current`）も渡す |
@@ -137,7 +138,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.plist
 
 `notes` と `notes edit`、`routines` の `file`・`add`・`change`・`remove` は、チャンネルの会話では使えません。読んだあとにファイルが変わっていたら書かずに断るので、読み直してやり直します。
 
-本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
+本体はこれらを自分で打って確かめます。`fetch` と `reply` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
 
 ```yaml
     - Bash(/Users/you/go/bin/assie --help)
@@ -206,7 +207,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.plist
 
 依頼と承認後の実行は、1本の列で1つずつ動きます。前の作業が終わるまで、次の依頼は待ちます。待つ間に同じ場所へ続けて送った依頼は、まとめて1通で返ります。
 
-DM で頼んだ作業の間に送った DM は、終わりを待たずに本体へ渡り、その DM への返信で答えが届きます。渡るのは、動いているコマンドなどが1つ終わったときです。承認後の実行とチャンネルの依頼の後ろや、質問のボタンで答えたとき、モデル・権限モードの切り替えのあとに送ったときは、順番を待ちます。
+DM で頼んだ作業の間に送った DM は、終わりを待たずに本体へ渡り、その DM への返信で答えが届きます。答えのないまま作業が終わったら、そのことがその DM への返信で届くので、作業の返事にも答えがなければ送り直してください。渡るのは、動いているコマンドなどが1つ終わったときです。承認後の実行とチャンネルの依頼の後ろや、質問のボタンで答えたとき、モデル・権限モードの切り替えのあとに送ったときは、順番を待ちます。
 
 ルーティンは別の列で1つずつ動くので、長いルーティンの間も依頼に返事ができます。
 
@@ -237,7 +238,7 @@ macOS では、ルーティンは `claude.workdir` とその下にある git の
 | `worker/` | 動いている版の実行ファイルの写し。入れ替えに失敗したときに戻すために使う |
 | `state.json.previous` | 入れ替えの直前の `state.json` の控え。新しい版が落ち着いたら消える。戻した古い版が `state.json` を読めないときだけ使う |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `assie board`・`ask`・`routines`・`notes`（それぞれの操作も）・`status`・`deploy` の問い合わせを受ける unix socket |
+| `query.sock` | `assie board`・`ask`・`reply`・`routines`・`notes`（それぞれの操作も）・`status`・`deploy` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

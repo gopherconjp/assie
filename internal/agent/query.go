@@ -18,52 +18,9 @@ import (
 )
 
 type Query struct {
-	Name string
-	Turn string
-	Args json.RawMessage
-}
-
-const (
-	nameField = "name"
-	turnField = "turn"
-)
-
-func (q Query) MarshalJSON() ([]byte, error) {
-	fields := map[string]any{}
-	if len(q.Args) > 0 {
-		var args map[string]json.RawMessage
-		if err := json.Unmarshal(q.Args, &args); err != nil {
-			return nil, err
-		}
-		for k, v := range args {
-			fields[k] = v
-		}
-	}
-	fields[nameField] = q.Name
-	if q.Turn != "" {
-		fields[turnField] = q.Turn
-	}
-	return json.Marshal(fields)
-}
-
-func (q *Query) UnmarshalJSON(b []byte) error {
-	var head struct {
-		Name string `json:"name"`
-		Turn string `json:"turn"`
-	}
-	var args map[string]json.RawMessage
-	if err := errors.Join(json.Unmarshal(b, &head), json.Unmarshal(b, &args)); err != nil {
-		return err
-	}
-	delete(args, nameField)
-	delete(args, turnField)
-	*q = Query{Name: head.Name, Turn: head.Turn}
-	if len(args) == 0 {
-		return nil
-	}
-	var err error
-	q.Args, err = json.Marshal(args)
-	return err
+	Name string          `json:"name"`
+	Turn string          `json:"turn,omitempty"`
+	Args json.RawMessage `json:",embed"`
 }
 
 type ResendArgs struct {

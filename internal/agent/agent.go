@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,13 +46,10 @@ type Agent struct {
 	routineFile    sharedFile
 	principlesPath string
 	jobs           chan func(context.Context)
+	queue          msgQueue
 	guestJobs      chan func(context.Context)
 	guests         guestLimit
 	accountEmail   func() (string, error)
-	convMu         sync.Mutex
-	conv           map[Dest][]Msg
-	talking        *exchange
-	resets         int
 	self           string
 	startedAt      time.Time
 	caughtUp       atomic.Bool
@@ -85,7 +81,6 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		jobs:           make(chan func(context.Context), 100),
 		guestJobs:      make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
 		accountEmail:   claude.AccountEmail,
-		conv:           map[Dest][]Msg{},
 		self:           self,
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},

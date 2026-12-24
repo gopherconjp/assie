@@ -330,8 +330,8 @@ func TestNewTouchesNothing(t *testing.T) {
 	if got := itemOf(st, id).Status; got != store.StatusRunning {
 		t.Errorf("status=%s", got)
 	}
-	if len(b.jobs) != 0 || len(b.conv) != 0 {
-		t.Errorf("jobs=%d conv=%v", len(b.jobs), b.conv)
+	if len(b.jobs) != 0 || len(b.queue.waiting) != 0 {
+		t.Errorf("jobs=%d waiting=%v", len(b.jobs), b.queue.waiting)
 	}
 }
 

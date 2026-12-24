@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,11 +13,12 @@ import (
 )
 
 type exchange struct {
-	a     *Agent
-	ctx   context.Context
-	where Dest
-	live  *claude.Live
-	left  []Msg
+	where      Dest
+	log        *slog.Logger
+	send       func(replyTo, text string) error
+	save       func(session string)
+	forget     func()
+	unanswered func(messageID string, reason error)
 
 	first   string
 	origin  string
@@ -36,59 +38,28 @@ type outcome struct {
 
 func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchange {
 	last := msgs[len(msgs)-1].ID
-	x := &exchange{a: a, ctx: ctx, where: where, first: last, origin: last, notice: answerNotice(msgs), targets: map[string]string{}, replies: map[string]string{}}
-	if where != OwnerDM {
-		return x
+	return &exchange{
+		where: where,
+		log:   a.log,
+		send: func(replyTo, text string) error {
+			err := a.chat.Send(ctx, where, replyTo, a.accountHider(where)(text))
+			if err != nil {
+				a.log.Error("send", "err", err)
+			}
+			return err
+		},
+		save:       func(session string) { a.saveSession(where, session) },
+		forget:     func() { a.forgetSession(where) },
+		unanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
+		first:      last,
+		origin:     last,
+		notice:     answerNotice(msgs),
+		targets:    map[string]string{},
+		replies:    map[string]string{},
 	}
-	x.live = claude.NewLive(a.cfg.Claude.Timeout)
-	x.live.OnTaken, x.live.OnText, x.live.OnResult = x.taken, x.said, x.finished
-	a.talking = x
-	return x
-}
-
-func (a *Agent) handOver(ctx context.Context, m Msg) (takeLeft func() []Msg, first bool) {
-	x := a.talking
-	if x == nil || m.Dest != OwnerDM || m.answered.Answered() || ctx.Err() != nil || a.resets > 0 || len(a.conv[OwnerDM]) > 0 {
-		return nil, false
-	}
-	if !x.live.Push(m.ID, midwayPrompt(m)) {
-		return nil, false
-	}
-	first = len(x.left) == 0
-	x.left = append(x.left, m)
-	return x.takeLeft, first
-}
-
-func (x *exchange) takeLeft() []Msg {
-	left := x.left
-	x.left = nil
-	return left
-}
-
-func (x *exchange) close() {
-	if x.live != nil {
-		x.live.Close()
-	}
-}
-
-func (a *Agent) stopJoining() {
-	a.convMu.Lock()
-	defer a.convMu.Unlock()
-	if a.talking != nil {
-		a.talking.close()
-	}
-}
-
-func (a *Agent) waitForReset(n int) {
-	a.convMu.Lock()
-	defer a.convMu.Unlock()
-	a.resets += n
 }
 
 func (x *exchange) taken(id string) {
-	x.a.convMu.Lock()
-	x.left = slices.DeleteFunc(x.left, func(m Msg) bool { return m.ID == id })
-	x.a.convMu.Unlock()
 	x.targets[id] = id
 	x.waiting = append(x.waiting, id)
 	if x.next {
@@ -109,7 +80,7 @@ func (x *exchange) said(text string) {
 		}
 		x.replies[id] = reply
 		x.waiting = slices.DeleteFunc(x.waiting, func(w string) bool { return w == id })
-		x.a.send(x.ctx, x.where, id, reply)
+		_ = x.send(id, reply)
 	}
 }
 
@@ -137,7 +108,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) {
 	switch {
 	case x.next:
 		if err != nil {
-			x.a.log.Error("converse", "err", err)
+			x.log.Error("converse", "err", err)
 		}
 		x.held = &outcome{to: x.origin}
 	case x.held == nil:
@@ -152,7 +123,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) {
 
 func (x *exchange) hold(res claude.Result, err error) {
 	if err == nil {
-		x.a.saveSession(x.where, res.SessionID)
+		x.save(res.SessionID)
 	}
 	o := &outcome{to: x.origin, text: x.unmarked(res.Text), err: err}
 	if n := len(x.waiting); n > 0 {
@@ -160,7 +131,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 	}
 	switch {
 	case err != nil:
-		x.a.log.Error("converse", "err", err)
+		x.log.Error("converse", "err", err)
 		detail := ": " + err.Error()
 		if x.where != OwnerDM {
 			detail = "。詳しくは Bot のログにあります。"
@@ -168,7 +139,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 		reset := "`!reset` で会話を新しく始められます"
 		if x.where.member != "" {
 			reset = "もう一度頼むと、新しい会話で始めます"
-			x.a.forgetSession(x.where)
+			x.forget()
 		}
 		o.text = "うまく動きませんでした（" + reset + "）" + detail + x.notice
 	case strings.TrimSpace(res.Text) == "":
@@ -180,16 +151,13 @@ func (x *exchange) hold(res claude.Result, err error) {
 func (x *exchange) sendHeld() {
 	o := x.held
 	x.held = nil
-	text := x.a.accountHider(x.where)(strings.TrimSpace(o.text))
+	text := strings.TrimSpace(o.text)
 	if text == "" {
 		return
 	}
-	err := x.a.chat.Send(x.ctx, x.where, o.to, text)
-	if err != nil {
-		x.a.log.Error("send", "err", err)
-	}
+	err := x.send(o.to, text)
 	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
-		x.a.tellOwnerUnanswered(x.ctx, x.where, o.to, failed)
+		x.unanswered(o.to, failed)
 	}
 }
 

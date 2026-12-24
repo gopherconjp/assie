@@ -241,6 +241,6 @@ func (a *Agent) saveSetting(k setting, value string) error {
 		_ = set(old)
 		return fmt.Errorf("保存できませんでした: %w", err)
 	}
-	a.stopJoining()
+	a.queue.stopJoining()
 	return nil
 }

@@ -12,12 +12,12 @@
 - 許す依存は次のとおり。標準ライブラリはどこからでも使える。
   - `cmd/assie` → agent・claude・config・discordbot・permission・socket・store・supervisor、外部は cobra だけ
   - `discordbot` → agent・clip・config・permission・prompt・socket・store、外部は discordgo だけ
-  - `agent` → claude・clip・config・permission・prompt・schedule・socket・store・supervisor（入れ替えの依頼と進み具合を親とやり取りする）
+  - `agent` → claude・clip・config・permission・prompt・schedule・sharedfile・socket・store・supervisor（入れ替えの依頼と進み具合を親とやり取りする）
   - `claude` → clip（文字数で切る処理を、agent・discordbot と共有する）
   - `config` → schedule（読み込んだルーティンの時刻の指定を、判定に使う型に直す）、外部は yaml.v3 だけ
   - `permission` → socket（常駐プロセスの unix socket の開き方と呼び方を、fetch・agent への問い合わせと共有する）
   - `prompt` → clip・store（発言と項目を、モデルに渡す文に直す）
-  - `clip`・`schedule`・`socket`・`store`・`supervisor` → 内部のパッケージに依存しない
+  - `clip`・`schedule`・`sharedfile`・`socket`・`store`・`supervisor` → 内部のパッケージに依存しない
 - Discord（discordgo）を知るのは discordbot だけ。agent は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Serve` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。
 

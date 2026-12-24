@@ -39,6 +39,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 | `internal/store` | `state.json` の読み書きと、発言の順序・項目の種類と状態の表示名 |
 | `internal/supervisor` | 常駐の親プロセス（子の起動・入れ替え・巻き戻し）と、子とのやり取り |
 | `internal/schedule` | ルーティンの時刻判定 |
+| `internal/sharedfile` | 会話とルーティンが同時に書く `notes.md` と `routines.yaml` の読み書き（版を確かめてから置き換える） |
 | `internal/clip` | 文字数で切る処理。`Fit` は印も含めて n 字に収め、`CutAndMark` は n 字で切ったあとに印を足す |
 
 依存の向きは `.go-arch-lint.yml` で固定している（[ADR 20261222210631](docs/adr/20261222210631-package-dependencies.md)）。

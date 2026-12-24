@@ -20,7 +20,7 @@ import (
 
 func readNotes(t *testing.T, a *Agent) string {
 	t.Helper()
-	b, err := os.ReadFile(a.notes.path)
+	b, err := os.ReadFile(a.notes.Path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}

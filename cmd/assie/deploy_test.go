@@ -256,6 +256,7 @@ func TestOldVersionStaysWhenTheWaitingOneDies(t *testing.T) {
 		s, ok := e.deployStatus()
 		return ok && s.State == supervisor.Waiting
 	})
+	discord.history.Store("[" + dm("51", "missed") + "," + dm("50", "first") + "]")
 	if err := os.WriteFile(die, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -263,10 +264,10 @@ func TestOldVersionStaysWhenTheWaitingOneDies(t *testing.T) {
 		s, ok := e.deployStatus()
 		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, "broken")
 	})
-	time.Sleep(300 * time.Millisecond)
+	eventually(t, "the old version takes what only the new one received", func() bool { return strings.Contains(prompts(), "missed") })
 	finish()
 	time.Sleep(time.Second)
-	discord.say("51", "second")
+	discord.say("52", "second")
 	eventually(t, "the old version takes another request", func() bool { return strings.Contains(prompts(), "second") })
 	if got := discord.connections.Load(); got != 1 {
 		t.Errorf("the old version restarted: connections=%d", got)

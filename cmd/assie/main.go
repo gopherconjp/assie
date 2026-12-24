@@ -224,14 +224,14 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	if err := link.Serving(); err != nil {
 		log.Warn("report the start", "err", err)
 	}
-	go leaveWhenAsked(ctx, link, a, cancel, log)
+	go leaveWhenAsked(ctx, link, a, bot, cancel, log)
 	a.Run(ctx)
 	err = socks.close()
 	closeBot()
 	return errors.Join(err, st.Flush())
 }
 
-func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, stop func(), log *slog.Logger) {
+func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, bot *discordbot.Bot, stop func(), log *slog.Logger) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -239,6 +239,7 @@ func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, 
 		case leave := <-link.LeaveAsked():
 			if !leave {
 				a.Stay()
+				bot.CatchUp(ctx)
 				continue
 			}
 			a.LeaveWhenIdle(func() {

@@ -383,11 +383,11 @@ func TestOldWorkerStaysWhenTheWaitingOneDies(t *testing.T) {
 	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v3 begin", "v1 leave", "v3 start", "v3 stop")
 }
 
-func TestCrashAfterStayingEndsTheSupervisor(t *testing.T) {
-	f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: "true", stay: "exit 1"}, script{begin: ready + "; exit 1"})
-	if err := f.ended(); err == nil {
-		t.Error("the failure must be reported")
-	}
+func TestCrashAfterStayingRestartsTheOldWorker(t *testing.T) {
+	first := script{start: serving + "\nif [ -e next ]; then " + deploy + "; fi", leave: "true", stay: "exit 1"}
+	f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"})
+	f.wait("log", "v1 stay\nv1 begin\nv1 start")
+	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v1 begin", "v1 start", "v1 stop")
 }
 
 func TestSwapsEvenIfTheOldWorkerHangsWhileLeaving(t *testing.T) {

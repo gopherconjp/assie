@@ -117,7 +117,7 @@ func TestHeldEventsRunOnceInOrder(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("calls=%q\nwant  %q", got, want)
 		}
-		if len(b.ingest) != 1 || <-b.ingest != nil {
+		if len(b.ingest) != 1 || (<-b.ingest).message != nil {
 			t.Error("a held READY must backfill once")
 		}
 		b.receive(pressed(t, "i4", "item:1:reject"), false)
@@ -247,7 +247,6 @@ func TestPassedMessageDoesNotOvertakeAnEarlierOne(t *testing.T) {
 		api.replies["GET /channels/500"] = coreChannel
 		api.replies["GET /channels/500/messages"] = messagesJSON("42", "41")
 		b.openGate(t)
-		b.ingesting.Go(b.ingestLoop)
 		ev := func(id string) *discordgo.Event {
 			return &discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: message(id, "500", "alice")}}
 		}
@@ -255,6 +254,7 @@ func TestPassedMessageDoesNotOvertakeAnEarlierOne(t *testing.T) {
 		b.receive(ev("41"), false)
 		b.receive(ev("42"), false)
 		b.receive(ev("42"), true)
+		b.ingesting.Go(b.ingestLoop)
 		synctest.Wait()
 		if got := eventIDs(inboxOf(st)); got != "41,42" {
 			t.Errorf("inbox=%s", got)

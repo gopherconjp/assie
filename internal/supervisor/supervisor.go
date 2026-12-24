@@ -375,20 +375,16 @@ func (r *run) exited(w *worker, err error) (ended bool, _ error) {
 	if err != nil {
 		r.Log.Error("worker exited", "version", w.version, "err", err)
 	}
+	if r.next != nil && w.serving {
+		if err := r.keepState(); err != nil {
+			r.abandonNext(err)
+		}
+	}
 	switch {
 	case w.lost && r.previous == "" && r.next == nil && r.restoreState():
-		r.current, err = r.launch(w.bin, false)
-		return err != nil, err
+		return r.relaunch(w.bin)
 	case r.next != nil:
 		if w.serving {
-			if err := r.keepState(); err != nil {
-				version := r.next.version
-				r.discard(r.next)
-				r.next, r.settled = nil, nil
-				r.refuse(version, "state.json の控えを作れないので、今の版を使い続けます: "+err.Error())
-				r.current, err = r.launch(w.bin, false)
-				return err != nil, err
-			}
 			if r.previous != "" {
 				r.remove(r.previous)
 			}
@@ -401,17 +397,27 @@ func (r *run) exited(w *worker, err error) (ended bool, _ error) {
 		r.start()
 		return false, nil
 	case w.leave:
-		r.current, err = r.launch(w.bin, false)
-		return err != nil, err
+		return r.relaunch(w.bin)
 	case r.previous != "":
 		bin := r.previous
 		r.previous, r.settled = "", nil
 		r.fail(w, err)
 		r.remove(w.bin)
-		r.current, err = r.launch(bin, false)
-		return err != nil, err
+		return r.relaunch(bin)
 	}
 	return true, err
+}
+
+func (r *run) abandonNext(err error) {
+	version := r.next.version
+	r.discard(r.next)
+	r.next, r.settled = nil, nil
+	r.refuse(version, "state.json の控えを作れないので、今の版を使い続けます: "+err.Error())
+}
+
+func (r *run) relaunch(bin string) (ended bool, err error) {
+	r.current, err = r.launch(bin, false)
+	return err != nil, err
 }
 
 func (r *run) dropped(w *worker, err error) {

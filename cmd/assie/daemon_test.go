@@ -545,7 +545,7 @@ func askPermission(t *testing.T, path string, discord *fakeDiscord) string {
 		if button == nil {
 			t.Fatalf("no allow button in %s", post)
 		}
-		discord.events <- `{"op":0,"s":3,"t":"INTERACTION_CREATE","d":{"id":"60","token":"t","type":3,"user":{"id":"4"},"message":{"id":"100","channel_id":"1"},"data":{"custom_id":"` + button[1] + `","component_type":2}}}`
+		discord.events <- pressEvent("60", button[1])
 		return <-replied
 	case got := <-replied:
 		return got

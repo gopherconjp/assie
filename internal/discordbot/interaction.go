@@ -18,15 +18,11 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 		b.respondEphemeral(i, "この操作はオーナーだけができます。")
 		return
 	}
-	if i.Type == discordgo.InteractionMessageComponent {
-		if c, ok := parseCustomID(i.MessageComponentData().CustomID).(permissionID); ok {
-			b.answerPermission(i, c)
-			return
-		}
-	}
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
 		switch c := parseCustomID(i.MessageComponentData().CustomID).(type) {
+		case permissionID:
+			b.answerPermission(i, c)
 		case questionID:
 			b.answerQuestion(ctx, i, c.id, c.choice)
 		case pickerID:

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -168,11 +169,12 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 		return err
 	}
 	bot.Share(link.Passed(), link.Pass)
-	defer func() {
+	closeBot := sync.OnceFunc(func() {
 		if err := bot.Close(); err != nil {
 			log.Warn("discord close", "err", err)
 		}
-	}()
+	})
+	defer closeBot()
 	if opts.check {
 		if err := bot.Standby(ctx); err != nil {
 			return err
@@ -225,9 +227,7 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	go leaveWhenAsked(ctx, link, a, cancel, log)
 	a.Run(ctx)
 	err = socks.close()
-	if err := bot.Close(); err != nil {
-		log.Warn("discord close", "err", err)
-	}
+	closeBot()
 	return errors.Join(err, st.Flush())
 }
 

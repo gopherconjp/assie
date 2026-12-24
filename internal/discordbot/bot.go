@@ -42,6 +42,11 @@ type OwnerActions interface {
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
 
+type intake struct {
+	message *discordgo.Message
+	passed  bool
+}
+
 type Bot struct {
 	cfg   config.Discord
 	s     *discordgo.Session
@@ -50,10 +55,10 @@ type Bot struct {
 	log   *slog.Logger
 
 	dm     string
+	opened *discordgo.Channel
 	taking sync.Mutex
 	behind bool
-	ingest chan *discordgo.Message
-	passed chan *discordgo.Message
+	ingest chan intake
 	roles  []string
 
 	ingestCtx  context.Context
@@ -65,10 +70,9 @@ type Bot struct {
 
 	gate     gate
 	pass     func(json.RawMessage) error
-	ready    chan struct{}
-	sawReady func()
+	ready    context.Context
+	sawReady context.CancelFunc
 	requests sync.Map
-	shut     func() error
 }
 
 func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
@@ -80,14 +84,13 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
 	s.SyncEvents = true
 	ingestCtx, stopIngest := context.WithCancel(context.Background())
-	ready := make(chan struct{})
+	ready, sawReady := context.WithCancel(context.Background())
 	b := &Bot{
 		cfg: cfg, s: s, log: log, permissions: newPermissionAsker(s, log),
-		ingest: make(chan *discordgo.Message, 1000), passed: make(chan *discordgo.Message, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
+		ingest: make(chan intake, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
 		pass:  func(json.RawMessage) error { return nil },
-		ready: ready, sawReady: sync.OnceFunc(func() { close(ready) }),
+		ready: ready, sawReady: sawReady,
 	}
-	b.shut = sync.OnceValue(b.disconnect)
 	s.AddHandler(func(_ *discordgo.Session, e *discordgo.Event) { b.receive(e, false) })
 	return b, nil
 }
@@ -104,12 +107,7 @@ func (b *Bot) quiet() bool {
 }
 
 func (b *Bot) refresh() {
-	select {
-	case <-b.ready:
-	default:
-		return
-	}
-	if !b.quiet() {
+	if b.ready.Err() == nil || !b.quiet() {
 		return
 	}
 	b.log.Warn("discord has been quiet, connecting again")
@@ -123,15 +121,27 @@ func (b *Bot) connect(ctx context.Context) error {
 		return fmt.Errorf("discord open: %w", err)
 	}
 	select {
-	case <-b.ready:
+	case <-b.ready.Done():
 	case <-ctx.Done():
 	}
 	return nil
 }
 
+func (b *Bot) openDM() (*discordgo.Channel, error) {
+	if b.opened != nil {
+		return b.opened, nil
+	}
+	dm, err := b.s.UserChannelCreate(b.cfg.OwnerID)
+	if err != nil {
+		return nil, fmt.Errorf("open DM with owner: %w", err)
+	}
+	b.opened = dm
+	return dm, nil
+}
+
 func (b *Bot) Standby(ctx context.Context) error {
-	if _, err := b.s.UserChannelCreate(b.cfg.OwnerID); err != nil {
-		return fmt.Errorf("open DM with owner: %w", err)
+	if _, err := b.openDM(); err != nil {
+		return err
 	}
 	return b.connect(ctx)
 }
@@ -139,9 +149,9 @@ func (b *Bot) Standby(ctx context.Context) error {
 func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error {
 	b.inbox = inbox
 	b.owner = owner
-	dm, err := b.s.UserChannelCreate(b.cfg.OwnerID)
+	dm, err := b.openDM()
 	if err != nil {
-		return fmt.Errorf("open DM with owner: %w", err)
+		return err
 	}
 	b.dm = dm.ID
 	if err := b.owner.StartDMs(dm.ID, cmp.Or(dm.LastMessageID, snowflakeAt(time.Now()))); err != nil {
@@ -162,8 +172,8 @@ func (b *Bot) ingestLoop() {
 		select {
 		case <-b.ingestCtx.Done():
 			return
-		case m := <-b.ingest:
-			if m == nil {
+		case in := <-b.ingest:
+			if in.message == nil {
 				if !b.owner.Accept() {
 					return
 				}
@@ -171,12 +181,12 @@ func (b *Bot) ingestLoop() {
 				b.owner.Release()
 				continue
 			}
-			if err := b.enqueue(m); err != nil {
-				b.log.Error("enqueue", "err", err)
+			take := b.enqueue
+			if in.passed {
+				take = b.catchUpTo
 			}
-		case m := <-b.passed:
-			if err := b.catchUpTo(m); err != nil {
-				b.log.Error("catch up to a passed message", "err", err)
+			if err := take(in.message); err != nil {
+				b.log.Error("enqueue", "err", err)
 			}
 		}
 	}
@@ -185,10 +195,7 @@ func (b *Bot) ingestLoop() {
 func (b *Bot) Close() error {
 	b.stopIngest()
 	b.ingesting.Wait()
-	return b.shut()
-}
 
-func (b *Bot) disconnect() error {
 	closed := make(chan error, 1)
 	go func() { closed <- b.s.Close() }()
 	select {
@@ -212,7 +219,7 @@ func (b *Bot) onReady() {
 	b.taking.Lock()
 	b.behind = true
 	b.taking.Unlock()
-	b.ingest <- nil
+	b.ingest <- intake{}
 }
 
 func (b *Bot) backfill() {
@@ -350,11 +357,11 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		b.requests.Store(m.ID, nil)
 		b.converse(ctx, b.channelMsg(ctx, m.Message))
 		if m.ID == m.ChannelID {
-			b.ingest <- &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}
+			b.ingest <- intake{message: &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}}
 		}
 		return
 	}
-	b.ingest <- m.Message
+	b.ingest <- intake{message: m.Message}
 }
 
 func (b *Bot) onDM(ctx context.Context, m *discordgo.Message) {

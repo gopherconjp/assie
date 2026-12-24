@@ -87,7 +87,7 @@ func (g *gate) open(handle func(arrival)) {
 	for {
 		g.mu.Lock()
 		if len(g.held) == 0 {
-			g.handle = handle
+			g.held, g.handle = nil, handle
 			g.mu.Unlock()
 			return
 		}
@@ -139,7 +139,9 @@ func (b *Bot) receive(e *discordgo.Event, passed bool) {
 		b.gate.turn.Lock()
 		b.learnRoles(ev)
 		b.gate.turn.Unlock()
-		defer b.sawReady()
+		b.gate.arrive(arrival{event: e, passed: passed, at: time.Now()})
+		b.sawReady()
+		return
 	case *discordgo.MessageCreate, *discordgo.InteractionCreate:
 	default:
 		return
@@ -150,9 +152,6 @@ func (b *Bot) receive(e *discordgo.Event, passed bool) {
 }
 
 func (b *Bot) passOn(e *discordgo.Event) {
-	if _, ready := e.Struct.(*discordgo.Ready); ready {
-		return
-	}
 	raw, err := json.Marshal(e)
 	if err == nil {
 		err = b.pass(raw)
@@ -202,6 +201,6 @@ func (b *Bot) takePassed(ctx context.Context, m *discordgo.Message) (done bool) 
 	case m.GuildID != b.cfg.GuildID || b.request(m):
 		return false
 	}
-	b.passed <- m
+	b.ingest <- intake{message: m, passed: true}
 	return true
 }

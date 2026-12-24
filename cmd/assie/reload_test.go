@@ -78,7 +78,19 @@ func dm(id, text string) string {
 }
 
 func (f *fakeDiscord) say(id, text string) {
-	f.events <- `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":` + dm(id, text) + `}`
+	f.events <- dmEvent(id, text)
+}
+
+func dmEvent(id, text string) string {
+	return `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":` + dm(id, text) + `}`
+}
+
+func (e *daemonEnv) startBusy(t *testing.T, discord *fakeDiscord, prompts func() string) *daemon {
+	t.Helper()
+	d := e.startReady(t, discord)
+	discord.say("50", "first")
+	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+	return d
 }
 
 func (e *daemonEnv) blockingClaude(t *testing.T, takes bool) (prompts func() string, finish func()) {
@@ -107,15 +119,9 @@ func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 			e := newInstalledEnv(t)
 			prompts, finish := e.blockingClaude(t, takes)
 			discord := newFakeDiscord(t)
-			d := e.startReady(t, discord)
-			discord.say("50", "first")
-			eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+			d := e.startBusy(t, discord, prompts)
 
-			e.ask(t, agent.QueryReload)
-			eventually(t, "the new version waits", func() bool {
-				s, ok := e.reloadStatus()
-				return ok && s.State == supervisor.Waiting
-			})
+			e.waitForReload(t, discord)
 			discord.say("51", "second")
 			if takes {
 				eventually(t, "the running job takes the DM", func() bool { return strings.Contains(prompts(), "second") })
@@ -237,9 +243,7 @@ func TestWorkerDoesNotOutliveItsParent(t *testing.T) {
 	e := newInstalledEnv(t)
 	prompts, _ := e.blockingClaude(t, true)
 	discord := newFakeDiscord(t)
-	d := e.startReady(t, discord)
-	discord.say("50", "first")
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+	d := e.startBusy(t, discord, prompts)
 	d.stop(t, syscall.SIGKILL)
 	eventually(t, "the worker stops", func() bool {
 		_, serving := e.reloadStatus()
@@ -252,8 +256,8 @@ func waitingItem() string {
 	return `{"dm_channel":"1","dm_cursor":"1","items":[{"id":1,"kind":"task","title":"t","action":"itemwork","status":"open","message_id":"100","created_at":"` + now + `","updated_at":"` + now + `"}],"next_item_id":1}`
 }
 
-func pressEvent(id string) string {
-	return `{"op":0,"s":3,"t":"INTERACTION_CREATE","d":{"id":"` + id + `","token":"t","type":3,"user":{"id":"4"},"message":{"id":"100","channel_id":"1"},"data":{"custom_id":"item:1:approve","component_type":2}}}`
+func pressEvent(id, customID string) string {
+	return `{"op":0,"s":3,"t":"INTERACTION_CREATE","d":{"id":"` + id + `","token":"t","type":3,"user":{"id":"4"},"message":{"id":"100","channel_id":"1"},"data":{"custom_id":"` + customID + `","component_type":2}}}`
 }
 
 func (e *daemonEnv) waitForReload(t *testing.T, discord *fakeDiscord) {
@@ -276,14 +280,12 @@ func TestPressWhileWaitingIsHandledByTheOldVersion(t *testing.T) {
 			e.writeState(t, waitingItem())
 			prompts, finish := e.blockingClaude(t, true)
 			discord := newFakeDiscord(t)
-			d := e.startReady(t, discord)
-			discord.say("50", "first")
-			eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+			d := e.startBusy(t, discord, prompts)
 			e.waitForReload(t, discord)
 
 			for _, n := range to {
-				discord.to(n, `{"op":0,"s":3,"t":"MESSAGE_CREATE","d":`+dm("51", "second")+`}`)
-				discord.to(n, pressEvent("60"))
+				discord.to(n, dmEvent("51", "second"))
+				discord.to(n, pressEvent("60", "item:1:approve"))
 			}
 			eventually(t, "the old version answers", func() bool { return len(discord.answered()) > 0 && strings.Contains(prompts(), "second") })
 			if got := discord.live(); !slices.Equal(got, []int64{1, 2}) {
@@ -316,9 +318,7 @@ func TestPressDuringTheSwitchRunsOnce(t *testing.T) {
 			e.writeState(t, waitingItem())
 			prompts, finish := e.blockingClaude(t, true)
 			discord := newFakeDiscord(t)
-			d := e.startReady(t, discord)
-			discord.say("50", "first")
-			eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+			d := e.startBusy(t, discord, prompts)
 			e.waitForReload(t, discord)
 			next := int64(2)
 			if reconnects {
@@ -332,8 +332,8 @@ func TestPressDuringTheSwitchRunsOnce(t *testing.T) {
 			discord.mu.Lock()
 			discord.onClose = func(n int64) {
 				if n == 1 {
-					discord.to(next, `{"op":0,"s":3,"t":"MESSAGE_CREATE","d":`+dm("51", "second")+`}`)
-					discord.to(next, pressEvent("60"))
+					discord.to(next, dmEvent("51", "second"))
+					discord.to(next, pressEvent("60", "item:1:approve"))
 				}
 			}
 			discord.mu.Unlock()
@@ -358,9 +358,7 @@ func TestStopDisconnectsTheWaitingVersion(t *testing.T) {
 	e := newInstalledEnv(t)
 	prompts, finish := e.blockingClaude(t, true)
 	discord := newFakeDiscord(t)
-	d := e.startReady(t, discord)
-	discord.say("50", "first")
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+	d := e.startBusy(t, discord, prompts)
 	e.waitForReload(t, discord)
 	d.signal(t, syscall.SIGTERM)
 	eventually(t, "the new version leaves Discord", func() bool { return slices.Equal(discord.live(), []int64{1}) })
@@ -395,7 +393,7 @@ func TestDaemonWaitsForReadyBeforeItHandlesMessages(t *testing.T) {
 	prompts, finish := e.blockingClaude(t, false)
 	finish()
 	discord := newFakeDiscord(t)
-	discord.invalid.Store(`{"op":0,"s":1,"t":"MESSAGE_CREATE","d":` + dm("50", "early") + `}`)
+	discord.invalid.Store(dmEvent("50", "early"))
 	d := e.startReady(t, discord)
 	eventually(t, "the early request runs", func() bool { return strings.Contains(prompts(), "early") })
 	d.stop(t, syscall.SIGTERM)

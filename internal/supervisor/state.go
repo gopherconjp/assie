@@ -2,7 +2,6 @@ package supervisor
 
 import (
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"time"
@@ -13,28 +12,22 @@ const (
 	restoredState  = "state.json を読めないので、入れ替える前の控えに戻しました。そのあとに届いた DM を、もう一度動かすことがあります"
 )
 
-func (r *run) keepState() (err error) {
+func (r *run) keepState() error {
 	kept := r.State + previousSuffix
-	tmp := kept + ".tmp"
-	src, err := os.Open(r.State)
+	info, err := os.Stat(r.State)
 	if errors.Is(err, fs.ErrNotExist) {
-		return remove(kept)
+		return os.RemoveAll(kept)
 	}
 	if err != nil {
 		return err
 	}
-	defer func() { _ = src.Close() }()
-	info, err := src.Stat()
+	body, err := os.ReadFile(r.State)
 	if err != nil {
 		return err
 	}
-	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(dst, src)
-	if err := errors.Join(err, dst.Chmod(info.Mode().Perm()), dst.Close()); err != nil {
-		return errors.Join(err, remove(tmp))
+	tmp := kept + ".tmp"
+	if err := errors.Join(os.WriteFile(tmp, body, 0o600), os.Chmod(tmp, info.Mode().Perm())); err != nil {
+		return errors.Join(err, os.RemoveAll(tmp))
 	}
 	return os.Rename(tmp, kept)
 }
@@ -58,15 +51,8 @@ func (r *run) restoreState() bool {
 
 func (r *run) dropState() {
 	for _, path := range []string{r.State + previousSuffix, r.State + previousSuffix + ".tmp"} {
-		if err := remove(path); err != nil {
+		if err := os.RemoveAll(path); err != nil {
 			r.Log.Warn("remove the copy of state.json", "err", err)
 		}
 	}
-}
-
-func remove(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
 }

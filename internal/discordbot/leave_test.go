@@ -91,13 +91,13 @@ func TestLeavingWaitsForTheBackfill(t *testing.T) {
 			return ""
 		}
 		b.ingesting.Go(b.ingestLoop)
-		b.ingest <- nil
+		b.ingest <- intake{}
 		synctest.Wait()
 		if !left {
 			t.Error("did not leave after the backfill")
 		}
-		b.ingest <- nil
-		b.ingest <- message("40", "500", "alice")
+		b.ingest <- intake{}
+		b.ingest <- intake{message: message("40", "500", "alice")}
 		synctest.Wait()
 		if n := len(in.LastSeenCalls()); n != 1 || len(in.EnqueueCalls()) != 0 {
 			t.Errorf("after leaving: %d backfills, enqueued %v", n, enqueued(in))

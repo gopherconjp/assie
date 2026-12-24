@@ -140,7 +140,7 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, query Query) (string,
 	t.learnDone(replaced)
 	posted := fmt.Sprintf("質問を出しました（番号 %d）。", q.ID)
 	if len(query.QuestionIDs) > 0 {
-		a.SyncQuestions(ctx)
+		a.syncQuestions(ctx)
 		if left := without(query.QuestionIDs, replaced); len(left) > 0 {
 			posted += numbers(left) + notWaiting + "。新しい質問が要らなくなったら、取り下げてください。"
 		}
@@ -186,7 +186,7 @@ func (a *Agent) withdraw(ctx context.Context, t *turn, ids []int) (string, error
 	if err != nil && len(done) > 0 {
 		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。1分ごとに保存をやり直し、保存できるまで、メッセージは残ります: %w%s", numbers(done), err, next.String())
 	}
-	a.SyncQuestions(ctx)
+	a.syncQuestions(ctx)
 	out := ""
 	if len(done) > 0 {
 		out = numbers(done) + " を取り下げました。メッセージは消します。" + next.String() + "\n"
@@ -289,7 +289,7 @@ func (a *Agent) changeQuestions(fn func(*store.Question) bool) error {
 	})
 }
 
-func (a *Agent) Answer(ctx context.Context, userID string, id int, messageID string, choice int) error {
+func (a *Agent) Answer(untilStop context.Context, userID string, id int, messageID string, choice int) error {
 	var refused error
 	q, ok := a.settle(messageID, func(q store.Question) bool {
 		if q.ID != id || choice < 0 || choice >= len(q.Options) {
@@ -304,7 +304,7 @@ func (a *Agent) Answer(ctx context.Context, userID string, id int, messageID str
 	if !ok {
 		return ErrQuestionClosed
 	}
-	a.enqueueMsg(ctx, answerMsg(q))
+	a.enqueueMsg(untilStop, answerMsg(q))
 	return nil
 }
 
@@ -451,8 +451,11 @@ func (a *Agent) expireQuestions() {
 	})
 }
 
-func (a *Agent) SyncQuestions(ctx context.Context) {
-	ctx = context.WithoutCancel(ctx)
+func (a *Agent) SyncQuestions(untilStop context.Context) {
+	a.syncQuestions(context.WithoutCancel(untilStop))
+}
+
+func (a *Agent) syncQuestions(ctx context.Context) {
 	a.cards.syncing.Lock()
 	defer a.cards.syncing.Unlock()
 	var todo []store.Question

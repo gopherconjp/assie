@@ -77,12 +77,13 @@ func (a *Agent) shouldReflect() bool {
 	return ready && a.trigger.due(now)
 }
 
-func (a *Agent) Run(ctx context.Context) {
+func (a *Agent) Run(untilStop context.Context) {
+	ctx := context.WithoutCancel(untilStop)
 	defer a.keepAlive(ctx)()
 	var wg sync.WaitGroup
-	wg.Go(func() { a.work(ctx, a.jobs) })
-	wg.Go(func() { a.work(ctx, a.guestJobs) })
-	wg.Go(func() { a.workRoutines(ctx) })
+	wg.Go(func() { a.work(untilStop, ctx, a.jobs) })
+	wg.Go(func() { a.work(untilStop, ctx, a.guestJobs) })
+	wg.Go(func() { a.workRoutines(untilStop, ctx) })
 	defer wg.Wait()
 	tick := time.NewTicker(reflectCheckEvery)
 	defer tick.Stop()
@@ -90,22 +91,22 @@ func (a *Agent) Run(ctx context.Context) {
 	defer sweepTimer.Stop()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-untilStop.Done():
 			return
 		case <-sweepTimer.C:
-			a.load.during(func() { a.sweep(context.WithoutCancel(ctx)) })
+			a.load.during(func() { a.sweep(ctx) })
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			a.load.during(func() { a.reflectIfDue(ctx) })
+			a.load.during(func() { a.reflectIfDue(untilStop) })
 		}
 	}
 }
 
-func (a *Agent) reflectIfDue(ctx context.Context) {
+func (a *Agent) reflectIfDue(untilStop context.Context) {
 	if !a.shouldReflect() {
 		return
 	}
-	if err := a.Reflect(ctx); err != nil {
+	if err := a.Reflect(untilStop); err != nil {
 		a.log.Error("reflect", "err", err)
 		if !errors.Is(err, errEvents) || a.freshFails >= maxFreshFails {
 			a.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
@@ -119,7 +120,7 @@ func (a *Agent) sweep(ctx context.Context) {
 	}
 	a.expireOpen()
 	a.expireQuestions()
-	a.SyncQuestions(ctx)
+	a.syncQuestions(ctx)
 	a.syncItems(ctx)
 	a.notifyRecovery(ctx)
 }
@@ -128,8 +129,8 @@ var errEvents = errors.New("発言のせいで消化に失敗しました")
 
 var probe = store.Event{ID: "1", ChannelName: "probe", AuthorName: "probe", Content: "おはようございます"}
 
-func (a *Agent) Reflect(ctx context.Context) error {
-	untilStop, ctx := ctx, context.WithoutCancel(ctx)
+func (a *Agent) Reflect(untilStop context.Context) error {
+	ctx := context.WithoutCancel(untilStop)
 	var batch []store.Event
 	var bad []string
 	var open, recent []store.Item
@@ -151,13 +152,13 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	notes := a.notes.read()
 	read, err := a.readInContext(untilStop, notes, open, bad, batch)
 	if err != nil {
-		return a.failed(untilStop, err, batch, false, func(ctx context.Context) error {
-			_, err := a.read(ctx, notes, open, nil, []store.Event{probe})
+		return a.failed(untilStop, ctx, err, batch, false, func(untilStop context.Context) error {
+			_, err := a.read(untilStop, notes, open, nil, []store.Event{probe})
 			return err
 		})
 	}
-	tryReflector := func(ctx context.Context) error {
-		_, err := a.reflect(ctx, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
+	tryReflector := func(untilStop context.Context) error {
+		_, err := a.reflect(untilStop, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
 		return err
 	}
 	var sums []summarized
@@ -169,7 +170,7 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	if len(sums) > 0 {
 		ops, err := a.reflect(untilStop, notes, recent, sums)
 		if err != nil {
-			return a.failed(untilStop, err, batch, true, tryReflector)
+			return a.failed(untilStop, ctx, err, batch, true, tryReflector)
 		}
 		a.apply(ctx, ops)
 		a.syncItems(ctx)
@@ -184,15 +185,15 @@ func (a *Agent) Reflect(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if len(sums) > 0 || a.reflectorPasses(untilStop, tryReflector) {
+	if len(sums) > 0 || a.reflectorPasses(untilStop, ctx, tryReflector) {
 		a.outageOver(ctx)
 	}
 	return nil
 }
 
-func (a *Agent) readInContext(ctx context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]readEvent, error) {
-	before := a.contextFor(ctx, batch)
-	read, err := a.read(ctx, notes, open, before, batch)
+func (a *Agent) readInContext(untilStop context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]readEvent, error) {
+	before := a.contextFor(untilStop, batch)
+	read, err := a.read(untilStop, notes, open, before, batch)
 	if err == nil {
 		return read, nil
 	}
@@ -202,13 +203,13 @@ func (a *Agent) readInContext(ctx context.Context, notes string, open []store.It
 	if len(safe) == len(before) {
 		return nil, err
 	}
-	return a.read(ctx, notes, open, safe, batch)
+	return a.read(untilStop, notes, open, safe, batch)
 }
 
-func (a *Agent) read(ctx context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]readEvent, error) {
-	ctx, cancel := context.WithTimeout(ctx, stageTimeout)
+func (a *Agent) read(untilStop context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]readEvent, error) {
+	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
-	res, err := a.llm.Run(ctx, claude.Request{
+	res, err := a.llm.Run(untilStop, claude.Request{
 		Model:   a.cfg.Claude.ReaderModel,
 		System:  readerSystem,
 		Prompt:  readerPrompt(a.purpose(), notes, open, before, batch),
@@ -234,8 +235,8 @@ func (a *Agent) read(ctx context.Context, notes string, open []store.Item, befor
 	return m, nil
 }
 
-func (a *Agent) contextFor(ctx context.Context, batch []store.Event) []store.Event {
-	ctx, cancel := context.WithTimeout(ctx, contextTimeout)
+func (a *Agent) contextFor(untilStop context.Context, batch []store.Event) []store.Event {
+	untilStop, cancel := context.WithTimeout(untilStop, contextTimeout)
 	defer cancel()
 	seen := map[string]bool{}
 	var out []store.Event
@@ -244,7 +245,7 @@ func (a *Agent) contextFor(ctx context.Context, batch []store.Event) []store.Eve
 			continue
 		}
 		seen[ev.ChannelID] = true
-		evs, err := a.chat.Before(ctx, ev.ChannelID, ev.ID, contextLimit)
+		evs, err := a.chat.Before(untilStop, ev.ChannelID, ev.ID, contextLimit)
 		if err != nil {
 			a.log.Warn("reader context", "channel", ev.ChannelID, "err", err)
 			continue
@@ -254,13 +255,13 @@ func (a *Agent) contextFor(ctx context.Context, batch []store.Event) []store.Eve
 	return out
 }
 
-func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, sums []summarized) ([]op, error) {
-	ctx, cancel := context.WithTimeout(ctx, stageTimeout)
+func (a *Agent) reflect(untilStop context.Context, notes string, board []store.Item, sums []summarized) ([]op, error) {
+	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
-	res, err := a.llm.Run(ctx, claude.Request{
+	res, err := a.llm.Run(untilStop, claude.Request{
 		Model:   a.cfg.Claude.ReflectorModel,
 		System:  reflectorSystem,
-		Prompt:  reflectorPrompt(a.purpose(), notes, board, a.materials.run(ctx), sums),
+		Prompt:  reflectorPrompt(a.purpose(), notes, board, a.materials.run(untilStop), sums),
 		Schema:  reflectorSchema(),
 		NoTools: true,
 		Dir:     a.cfg.StateDir,
@@ -281,9 +282,9 @@ func (a *Agent) reflect(ctx context.Context, notes string, board []store.Item, s
 	return out.Ops, nil
 }
 
-func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, reflector bool, try func(context.Context) error) error {
-	if perr := try(ctx); perr != nil {
-		if ctx.Err() == nil {
+func (a *Agent) failed(untilStop, ctx context.Context, err error, batch []store.Event, reflector bool, try func(context.Context) error) error {
+	if perr := try(untilStop); perr != nil {
+		if untilStop.Err() == nil {
 			a.outageFailed(ctx, perr, reflector)
 		}
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
@@ -299,7 +300,7 @@ func (a *Agent) failed(ctx context.Context, err error, batch []store.Event, refl
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
-		serr := a.chat.Send(context.WithoutCancel(ctx), OwnerDM, "", msg)
+		serr := a.chat.Send(ctx, OwnerDM, "", msg)
 		if serr == nil {
 			a.log.Warn("skipped event", "link", ev.Link)
 			return errors.Join(err, a.resolve(batch, func(s *store.State) {

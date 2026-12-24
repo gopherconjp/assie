@@ -24,7 +24,7 @@ func (a *Agent) CaughtUp() {
 }
 
 func (a *Agent) keepAlive(ctx context.Context) (stop func()) {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	ctx, cancel := context.WithCancel(ctx)
 	a.beat()
 	var wg sync.WaitGroup
 	wg.Go(func() {

@@ -330,3 +330,24 @@ func TestStopCutsModelChecksButShowsTheResult(t *testing.T) {
 		}
 	})
 }
+
+func TestRefusalsAreSentWhenStopped(t *testing.T) {
+	a, _, chat := newAgent(t, &RunnerMock{})
+	a.cfg.Discord.Guests = config.Guests{}
+	var errs []error
+	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error {
+		errs = append(errs, ctx.Err())
+		return nil
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if a.AdmitGuest(ctx, Msg{Dest: GuestDest("c9", "31"), ID: "1", Text: "調べて"}) {
+		t.Error("admitted over the limit")
+	}
+	if err := a.Converse(ctx, Msg{Dest: MemberDest("c9", "21"), ID: "2", Text: "!reset"}); err != nil {
+		t.Error(err)
+	}
+	if got := replied(chat); !slices.Equal(got, []string{"1: " + guestsBusy, "2: " + onlyOwnerCommands}) || !slices.Equal(errs, []error{nil, nil}) {
+		t.Errorf("replied=%q errs=%v", got, errs)
+	}
+}

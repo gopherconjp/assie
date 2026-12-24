@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -132,8 +133,10 @@ func TestQueryGoesThroughSocket(t *testing.T) {
 	if err := Ask(t.Context(), path, Query{Name: QueryRoutines}, &out); err != nil || !strings.Contains(out.String(), `"routines"`) {
 		t.Fatalf("out=%q err=%v", out.String(), err)
 	}
-	if err := Ask(t.Context(), path, Query{Name: "x"}, &out); err == nil {
-		t.Error("unknown query must be an error")
+	for _, name := range []string{"x", ""} {
+		if err := Ask(t.Context(), path, Query{Name: name}, &out); err == nil || err.Error() != fmt.Sprintf("常駐プロセスが知らない問い合わせです: %q", name) {
+			t.Errorf("%q must be an unknown query: %v", name, err)
+		}
 	}
 }
 

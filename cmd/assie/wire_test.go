@@ -16,6 +16,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/socket"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 func listen(t *testing.T, path string) *socket.Listener {
@@ -83,7 +84,7 @@ func TestPermissionMCPTellsWhichWorkAsks(t *testing.T) {
 	}
 }
 
-func TestEditsReachTheDaemonAsWritten(t *testing.T) {
+func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 	t.Setenv(config.StateDirEnv, shortDir(t))
 	t.Setenv("ASSIE_TURN", "k1")
 	ln := listen(t, config.ForClient().QuerySocket())
@@ -114,6 +115,19 @@ func TestEditsReachTheDaemonAsWritten(t *testing.T) {
 			agent.Query{Name: agent.QueryChangeRoutine, Version: "v", Number: 2, Current: "朝", Routine: config.Routine{AfterGap: 30 * time.Minute}},
 		},
 		{[]string{"routines", "--version", "v", "--remove", "#3", "--current", "朝"}, agent.Query{Name: agent.QueryRemoveRoutine, Version: "v", Number: 3, Current: "朝"}},
+		{[]string{"routines"}, agent.Query{Name: agent.QueryRoutines}},
+		{[]string{"status"}, agent.Query{Name: agent.QueryStatus}},
+		{[]string{"board"}, agent.Query{Name: agent.QueryBoard}},
+		{[]string{"deploy"}, agent.Query{Name: agent.QueryDeploy}},
+		{[]string{"resend", "3", "#1"}, agent.Query{Name: agent.QueryResend, ItemIDs: []int{3, 1}}},
+		{[]string{"resend", "--all"}, agent.Query{Name: agent.QueryResend, All: true}},
+		{[]string{"close", "#2", "送った"}, agent.Query{Name: agent.QueryClose, ItemID: 2, Reason: "送った"}},
+		{[]string{"ask", "--list"}, agent.Query{Name: agent.QueryQuestions}},
+		{[]string{"ask", "--withdraw", "7", "8"}, agent.Query{Name: agent.QueryWithdraw, QuestionIDs: []int{7, 8}}},
+		{
+			[]string{"ask", "--recommend", "2", "--then", "直す", "--replace", "7,8", "どれ", "A=a=b", "B="},
+			agent.Query{Name: agent.QueryAsk, Text: "どれ", Recommend: 2, Then: "直す", QuestionIDs: []int{7, 8}, Options: []store.Option{{Label: "A", Description: "a=b"}, {Label: "B"}}},
+		},
 	} {
 		root := newRoot()
 		root.SetOut(io.Discard)

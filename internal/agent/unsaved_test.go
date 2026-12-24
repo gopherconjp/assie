@@ -91,8 +91,8 @@ func TestRoutineRunsOnceWhenStateCannotBeSaved(t *testing.T) {
 	a, _, _ := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
 	blockSaves(t, a)
-	a.runRoutines(t.Context())
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if n := len(llm.RunCalls()); n != 1 {
 		t.Errorf("routine ran %d times", n)
 	}

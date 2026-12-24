@@ -92,7 +92,7 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, args AskArgs) (string
 			q.Options[i] = store.Option{Label: hide(o.Label), Description: hide(o.Description)}
 		}
 	}
-	q.AskedAt = a.now().Round(0)
+	q.AskedAt = a.now()
 	q.ID = int(q.AskedAt.UnixNano())
 	asked := false
 	var gone []int
@@ -157,7 +157,7 @@ func (a *Agent) withdrawIfAsked(where Dest, q *store.Question, ids []int) bool {
 	if q.Closed() || QuestionDest(*q) != where || !slices.Contains(ids, q.ID) {
 		return false
 	}
-	q.WithdrawnAt = a.now().Round(0)
+	q.WithdrawnAt = a.now()
 	return true
 }
 
@@ -348,7 +348,7 @@ func (a *Agent) settle(messageID string, match func(store.Question) bool, answer
 			return true
 		}
 		answer(p)
-		p.AnsweredAt = a.now().Round(0)
+		p.AnsweredAt = a.now()
 		q = *p
 		return true
 	})
@@ -438,7 +438,7 @@ func (a *Agent) markDelivered(msgs []Msg) {
 }
 
 func (a *Agent) overdue(q store.Question) bool {
-	return a.now().Round(0).Sub(q.UpdatedAt()) >= a.cfg.Board.ExpireAfter
+	return a.now().Sub(q.UpdatedAt()) >= a.cfg.Board.ExpireAfter
 }
 
 func (a *Agent) expireQuestions() {

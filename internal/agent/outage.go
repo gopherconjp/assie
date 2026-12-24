@@ -63,7 +63,7 @@ func outageNotice(since time.Time, err error) string {
 }
 
 func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
-	now := a.now().Round(0)
+	now := a.now()
 	var o store.Outage
 	err := a.st.Update(func(s *store.State) bool {
 		if s.Outage == nil || (!s.Outage.Notified && now.Sub(s.Outage.Last) > a.outageGap()) {
@@ -118,7 +118,7 @@ func (a *Agent) outage() store.Outage {
 }
 
 func (a *Agent) outageOver(ctx context.Context) {
-	now := a.now().Round(0)
+	now := a.now()
 	err := a.st.Update(func(s *store.State) bool {
 		switch {
 		case s.Outage == nil || !s.Outage.Until.IsZero():

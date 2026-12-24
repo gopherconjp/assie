@@ -136,7 +136,7 @@ func (a *Agent) syncItems(ctx context.Context) {
 	var todo []store.Item
 	a.st.View(func(s store.State) {
 		for _, it := range s.Items {
-			if (it.MessageID == "" && !it.Closed()) || (it.MessageID != "" && it.SyncedAt.Before(it.UpdatedAt)) || it.OldMessageID != "" {
+			if (it.MessageID == "" && !it.Closed()) || (it.MessageID != "" && !it.SyncedAt.Equal(it.UpdatedAt)) || it.OldMessageID != "" {
 				todo = append(todo, it)
 			}
 		}
@@ -158,7 +158,7 @@ func (a *Agent) syncItem(ctx context.Context, it store.Item) (store.Item, error)
 	msgID := it.MessageID
 	if msgID == "" {
 		msgID, err = a.chat.PostItem(ctx, it)
-	} else if it.SyncedAt.Before(it.UpdatedAt) {
+	} else if !it.SyncedAt.Equal(it.UpdatedAt) {
 		err = a.chat.UpdateItem(ctx, it)
 	}
 	if err != nil {

@@ -816,13 +816,13 @@ func TestRoutinesContinuePastSkipped(t *testing.T) {
 	llm := replies(claude.Result{Text: noReport}, nil)
 	a, _, _ := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	yaml := "- {name: broken, every: 1m, prompt: x}\n- {name: mail, every: 1h, prompt: dup}\n- {name: a, every: 1h, prompt: first}\n- {name: z, every: 1h, prompt: last}\n"
 	writeRoutines(t, a, yaml, time.Now().Add(-time.Hour))
 	if _, skipped := a.routines(); len(skipped) != 2 {
 		t.Errorf("skipped=%v", skipped)
 	}
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if n := len(llm.RunCalls()); n != 3 {
 		t.Errorf("runs=%d", n)
 	}
@@ -836,7 +836,7 @@ func TestBrokenRoutineInConfigDoesNotStopTheOthers(t *testing.T) {
 		{Name: "Sunday as 7", At: "09:00", Days: []int{7}, Prompt: "p2"},
 		{Name: "mail", Every: time.Hour, Prompt: "p3"},
 	}
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "p3") {
 		t.Errorf("ran %q", got)
 	}
@@ -865,8 +865,8 @@ func TestRoutinesAreToldApartByNameAndSchedule(t *testing.T) {
 	if len(rs) != 3 || len(skipped) != 2 || !strings.Contains(skipped[0].Error(), "config.yaml") || !strings.Contains(skipped[1].Error(), "routines.yaml") {
 		t.Fatalf("routines=%+v skipped=%v", rs, skipped)
 	}
-	a.runRoutines(t.Context())
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "夜") || strings.Contains(got[0], "重なり") || !strings.Contains(got[1], "毎時") {
 		t.Errorf("ran %q", got)
 	}
@@ -924,32 +924,32 @@ func TestSkippedRoutinesAreToldOnce(t *testing.T) {
 	var failing error
 	chat.SendFunc = func(context.Context, Dest, string, string) error { return failing }
 	failing = errors.New("discord is down")
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	failing = nil
 	if len(sent(chat)) != 1 {
 		t.Fatalf("sent=%q", sent(chat))
 	}
-	a.runRoutines(t.Context())
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if got := sent(chat); len(got) != 2 {
 		t.Fatalf("a failed notice is sent again, a delivered one is not: %q", got)
 	}
 	b := New(a.cfg, st, llm, chat, "/bin/assie", a.log)
-	b.runRoutines(t.Context())
+	b.runRoutines(t.Context(), t.Context())
 	if got := sent(chat); len(got) != 2 {
 		t.Errorf("told again after a restart: %q", got)
 	}
 	writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
-	b.runRoutines(t.Context())
-	b.runRoutines(t.Context())
+	b.runRoutines(t.Context(), t.Context())
+	b.runRoutines(t.Context(), t.Context())
 	got := sent(chat)
 	if len(got) != 3 || !strings.Contains(got[2], "routines.yaml") || strings.Contains(got[2], "at least 5m") {
 		t.Fatalf("only the new reason is told: %q", got)
 	}
 	writeFile(t, a.cfg.RoutinesPath(), "[]\n")
-	b.runRoutines(t.Context())
+	b.runRoutines(t.Context(), t.Context())
 	writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
-	b.runRoutines(t.Context())
+	b.runRoutines(t.Context(), t.Context())
 	if got := sent(chat); len(got) != 4 {
 		t.Errorf("a mistake that came back is told again: %q", got)
 	}
@@ -960,10 +960,10 @@ func TestSecondRoutineWithTheSameReasonIsTold(t *testing.T) {
 	a, _, chat := newAgent(t, llm)
 	broken := "- {name: 確認, at: \"12:30\", days: [7], prompt: 昼}\n"
 	writeFile(t, a.cfg.RoutinesPath(), broken)
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	writeFile(t, a.cfg.RoutinesPath(), broken+"- {name: 確認, at: \"21:00\", days: [7], prompt: 夜}\n")
-	a.runRoutines(t.Context())
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	got := sent(chat)
 	if len(got) != 2 || strings.Count(got[1], "\n- ") != 1 || !strings.Contains(got[1], "got 7") {
 		t.Errorf("the second routine is told once, without the first: %q", got)
@@ -975,9 +975,9 @@ func TestMistypedRoutineValueDoesNotStopTheOthers(t *testing.T) {
 	a, _, chat := newAgent(t, llm)
 	yaml := "- {name: often, every: 30min, prompt: p1}\n- {name: mail, every: 1h, prompt: p2}\n"
 	writeFile(t, a.cfg.RoutinesPath(), yaml)
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	writeFile(t, a.cfg.RoutinesPath(), "\n"+yaml)
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "p2") {
 		t.Errorf("ran %q", got)
 	}

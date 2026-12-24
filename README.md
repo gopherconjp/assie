@@ -92,8 +92,12 @@ assie status   # deploy に進み具合、version と started_at に今動いて
 - 再起動は、`assie status` から `deploy` が消えてから、作業のないときにします。入れ替えに失敗したまま再起動すると、入れ直した版で起動し、前の版には戻れません。
 
 ```sh
-launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
+launchctl bootout gui/$(id -u)/jp.gophercon.assie
+while launchctl print gui/$(id -u)/jp.gophercon.assie >/dev/null 2>&1; do sleep 1; done   # 止まりきるのを待つ
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.plist
 ```
+
+`launchctl kickstart -k` は使いません。実行ファイルを入れ直したあとに打つと、macOS が署名の不一致で起動を拒否し、前の版に戻しても起動しないことがあります。返事が来なくなり、`launchctl print gui/$(id -u)/jp.gophercon.assie` に `last exit code = 78: EX_CONFIG` と出たら、上の手順で登録し直してください。
 
 作業中の再起動・停止は、動いている作業の終わりを待つので、最長で約 1 分かかります（plist の `ExitTimeOut`。macOS の上限は 60 秒で、書かないと数秒）。
 

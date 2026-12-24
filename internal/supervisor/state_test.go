@@ -142,19 +142,16 @@ func TestEndsWhenTheStateIsUnreadableAndNothingIsKept(t *testing.T) {
 	}
 }
 
-func TestEventsArePassedToTheOtherWorker(t *testing.T) {
+func TestEventsFromAnOlderWorkerAreIgnored(t *testing.T) {
 	t.Parallel()
-	say := func(from string) string { return `echo '{"type":"event","event":{"from":"` + from + `"}}'` }
-	first := script{start: asksDeploy.start, leave: say("v1") + "; while [ ! -e go ]; do sleep 0.02; done; read -r line; echo \"$name $line\" >> status; exit 0"}
-	f := supervise(t, Limits{}, first, script{begin: ready + "\nwhile ! grep -q 'v1 leave' log; do sleep 0.02; done\n" + say("v2"), start: say("alone") + "\n" + serving})
-	f.wait("status", `v2 {"type":"event","event":{"from":"v1"}}`)
-	f.put("go", "")
-	f.wait("log", "v2 start")
-	f.wait("status", `v1 {"type":"event","event":{"from":"v2"}}`)
+	const says = `echo '{"type":"event","event":{"t":"MESSAGE_CREATE"}}'`
+	first := script{start: asksDeploy.start, leave: says + "; exit 0"}
+	f := supervise(t, Limits{}, first, script{begin: ready + "\n" + says})
 	f.wait("status", `v2 {"type":"deploy"}`)
-	if got := f.read("status"); strings.Contains(got, "alone") {
+	if got := f.read("status"); strings.Contains(got, `"event"`) {
 		t.Errorf("status=%s", got)
 	}
+	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
 }
 
 func TestWaitingWorkerStartsEvenIfTheOldOneCannotReadTheState(t *testing.T) {

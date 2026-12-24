@@ -133,32 +133,27 @@ func firstQuestion(st *store.Store) store.Question {
 
 const closeMemberCard = "PATCH /channels/500/messages/sent"
 
-func TestMemberPressCountsOnceHoweverItArrives(t *testing.T) {
-	for name, arrivals := range map[string][]bool{"own connection": {false}, "passed": {true}, "own first": {false, true}, "passed first": {true, false}} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				b, api, st := newBot(t)
-				addMemberQuestion(t, st)
-				b.openGate(t)
-				for _, passed := range arrivals {
-					b.receive(pressedInChannel(t, "i1", "21"), passed)
-				}
-				synctest.Wait()
-				calls := api.take()
-				if !slices.Equal(routes(calls), []string{callback("i1"), closeMemberCard}) || !called(calls, callback("i1"), `"type":6`) {
-					t.Errorf("calls=%q", calls)
-				}
-				if q := firstQuestion(st); q.Chosen == nil || *q.Chosen != 1 || q.ByOwner {
-					t.Errorf("question=%+v", q)
-				}
-				left := false
-				b.owner.(*agent.Agent).LeaveWhenIdle(func() { left = true })
-				if left {
-					t.Error("left before the answer was worked on")
-				}
-			})
-		})
-	}
+func TestMemberPressCountsOnceWhenItArrivesTwice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addMemberQuestion(t, st)
+		b.openGate(t)
+		b.receive(pressedInChannel(t, "i1", "21"))
+		b.receive(pressedInChannel(t, "i1", "21"))
+		synctest.Wait()
+		calls := api.take()
+		if !slices.Equal(routes(calls), []string{callback("i1"), closeMemberCard}) || !called(calls, callback("i1"), `"type":6`) {
+			t.Errorf("calls=%q", calls)
+		}
+		if q := firstQuestion(st); q.Chosen == nil || *q.Chosen != 1 || q.ByOwner {
+			t.Errorf("question=%+v", q)
+		}
+		left := false
+		b.owner.(*agent.Agent).LeaveWhenIdle(func() { left = true })
+		if left {
+			t.Error("left before the answer was worked on")
+		}
+	})
 }
 
 func TestMemberPressDuringTheSwitchCountsOnceInTheNextVersion(t *testing.T) {
@@ -167,29 +162,22 @@ func TestMemberPressDuringTheSwitchCountsOnceInTheNextVersion(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				old, oldAPI, oldState := newBot(t)
 				addMemberQuestion(t, oldState)
-				passed := passing(old)
 				old.openGate(t)
 				if takenBefore {
 					old.owner.Take("i1")
 				}
 				old.owner.(*agent.Agent).LeaveWhenIdle(func() {})
-				old.receive(pressedInChannel(t, "i0", "22"), false)
-				old.receive(pressedInChannel(t, "i1", "21"), false)
+				old.receive(pressedInChannel(t, "i0", "22"))
+				old.receive(pressedInChannel(t, "i1", "21"))
 				synctest.Wait()
-				if calls := oldAPI.take(); len(calls) != 0 || !slices.Equal(*passed, []string{"press i0", "press i1"}) || firstQuestion(oldState).Closed() {
-					t.Errorf("calls=%q passed=%q", calls, *passed)
+				if calls := oldAPI.take(); len(calls) != 0 || firstQuestion(oldState).Closed() {
+					t.Errorf("the closed version acted: calls=%q", calls)
 				}
 
 				next, api, st := newBot(t)
-				var handed store.State
-				oldState.View(func(s store.State) { handed = s })
-				if err := st.Update(func(s *store.State) bool { *s = handed; return true }); err != nil {
-					t.Fatal(err)
-				}
-				for _, passed := range []bool{true, false} {
-					next.receive(pressedInChannel(t, "i0", "22"), passed)
-					next.receive(pressedInChannel(t, "i1", "21"), passed)
-				}
+				handOver(t, oldState, st)
+				next.receive(pressedInChannel(t, "i0", "22"))
+				next.receive(pressedInChannel(t, "i1", "21"))
 				synctest.Wait()
 				if calls := api.take(); len(calls) != 0 || firstQuestion(st).Closed() {
 					t.Errorf("the waiting version acted: calls=%q", calls)

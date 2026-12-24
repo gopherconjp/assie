@@ -5,13 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/mcp"
 	"github.com/gopherconjp/assie/internal/prompt"
 )
+
+const (
+	DMMCPCommand = "dm-mcp"
+	DMMCPServer  = "assie-dm"
+	ToolReply    = "reply"
+)
+
+var replyTool = mcp.ToolName(DMMCPServer, ToolReply)
 
 type exchange struct {
 	where      Dest
@@ -22,11 +32,12 @@ type exchange struct {
 	told       func()
 	unanswered func(messageID string, reason error)
 
+	mu      sync.Mutex
+	live    *claude.Live
 	first   string
 	origin  string
 	notice  string
 	waiting []string
-	targets map[string]string
 	replies map[string]string
 	next    bool
 	isNew   bool
@@ -60,47 +71,70 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg, isNew b
 		first:      last,
 		origin:     last,
 		notice:     answerNotice(msgs),
-		targets:    map[string]string{},
 		replies:    map[string]string{},
 	}
 }
 
 func (x *exchange) taken(id string) {
-	x.targets[id] = id
-	x.waiting = append(x.waiting, id)
+	x.mu.Lock()
+	defer x.mu.Unlock()
 	if x.next {
 		x.origin, x.notice, x.next = id, "", false
+		return
+	}
+	if x.replies[id] == "" {
+		x.waiting = append(x.waiting, id)
 	}
 }
 
-var markedReply = regexp.MustCompile(`(?s)<reply dm="([^"]*)">(.*?)</reply>`)
+const leftUnanswered = "この DM には、返事をしないまま作業が終わりました。作業の返事にも答えがなければ、もう一度送ってください。"
 
-func (x *exchange) said(text string) {
-	for _, m := range markedReply.FindAllStringSubmatch(text, -1) {
-		if n := len(x.waiting); n > 0 && x.targets[m[1]] == "" {
-			x.targets[m[1]] = x.waiting[n-1]
-		}
-		id, reply := x.targets[m[1]], strings.TrimSpace(m[2])
-		if id == "" || reply == "" || reply == x.replies[id] {
-			continue
-		}
-		x.replies[id] = reply
+var ErrPartlySent = errors.New("一部だけが届きました")
+
+var errNotMidway = errors.New("この DM には返事を送れません。送れるのは、オーナーとの DM の作業中に、その作業へ途中で届いた DM の ID を渡したときだけです")
+
+func (a *Agent) replyMidway(_ context.Context, t *turn, args ReplyArgs) (string, error) {
+	text := strings.TrimSpace(args.Text)
+	if text == "" {
+		return "", errors.New("返事が空です")
+	}
+	if t.midway == nil {
+		return "", errNotMidway
+	}
+	err := t.midway.reply(args.MessageID, text)
+	if errors.Is(err, errNotMidway) {
+		return "", err
+	}
+	if errors.Is(err, ErrPartlySent) {
+		return "", fmt.Errorf("返事の%w。同じ返事を送り直さず、欠けた所があることと要点を短く送ってください", err)
+	}
+	if err != nil {
+		return "", fmt.Errorf("返事を送れませんでした: %w", err)
+	}
+	return "この DM への返信として送りました。最後の返事には繰り返さないでください。", nil
+}
+
+func (x *exchange) reply(id, text string) error {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.live == nil || !x.live.Pushed(id) {
+		return errNotMidway
+	}
+	if x.replies[id] == text {
+		return nil
+	}
+	err := x.send(id, text)
+	if err == nil || errors.Is(err, ErrPartlySent) {
+		x.replies[id] = text
 		x.waiting = slices.DeleteFunc(x.waiting, func(w string) bool { return w == id })
-		_ = x.send(id, reply)
 	}
-}
-
-func (x *exchange) unmarked(text string) string {
-	return strings.TrimSpace(markedReply.ReplaceAllStringFunc(text, func(s string) string {
-		if x.targets[markedReply.FindStringSubmatch(s)[1]] == "" {
-			return s
-		}
-		return ""
-	}))
+	return err
 }
 
 func (x *exchange) finished(res claude.Result, err error, more bool) {
-	if x.held != nil && x.held.to != x.first {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.held != nil && (x.held.to != x.first || len(x.waiting) > 0) {
 		x.sendHeld()
 	}
 	x.hold(res, err)
@@ -111,6 +145,8 @@ func (x *exchange) finished(res claude.Result, err error, more bool) {
 }
 
 func (x *exchange) end(res claude.Result, err error, closed string) (answered bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
 	switch {
 	case x.next:
 		if err != nil {
@@ -126,8 +162,13 @@ func (x *exchange) end(res claude.Result, err error, closed string) (answered bo
 		x.sendHeld()
 		x.hold(res, err)
 	}
+	x.live = nil
 	x.held.text += closed
-	return x.sendHeld()
+	answered = x.sendHeld()
+	for _, id := range x.waiting {
+		_ = x.send(id, leftUnanswered)
+	}
+	return answered
 }
 
 func (x *exchange) hold(res claude.Result, err error) {
@@ -135,10 +176,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 	if err == nil {
 		x.save(res.SessionID)
 	}
-	o := &outcome{to: x.origin, text: x.unmarked(res.Text), err: err}
-	if n := len(x.waiting); n > 0 {
-		o.to = x.waiting[n-1]
-	}
+	o := &outcome{to: x.origin, text: strings.TrimSpace(res.Text), err: err}
 	switch {
 	case err != nil:
 		x.log.Error("converse", "err", err)
@@ -151,10 +189,12 @@ func (x *exchange) hold(res claude.Result, err error) {
 			next = nextContinues
 		}
 		o.text = "うまく動きませんでした（" + next + "）" + detail + x.notice
-	case strings.TrimSpace(res.Text) == "":
+	case x.replies[o.to] != "" && (o.text == "" || slices.Contains(slices.Collect(maps.Values(x.replies)), o.text)):
+		o.text = ""
+	case o.text == "":
 		o.text = "（返事が空でした）"
 	}
-	x.waiting, x.held = nil, o
+	x.held = o
 }
 
 func (x *exchange) sendHeld() (sent bool) {
@@ -181,7 +221,7 @@ func (x *exchange) sendHeld() (sent bool) {
 
 func midwayPrompt(m Msg) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "作業の途中で、オーナーから次の DM が届いた。返事は <reply dm=\"%s\"> と </reply> で囲んで書く。囲んだ文だけが、書いた時点でこの DM への返信として届く（作業の途中に書くほかの文は届かない）。答えられるようになったらすぐ、1 回だけ書く。最後の返事には繰り返さない。DM で止められていなければ、元の作業を続ける。\n\n", m.ID)
+	fmt.Fprintf(&b, "作業の途中で、オーナーから次の DM が届いた。答えられるようになったらすぐ、道具 `%s` で返事を送る（dm は %s）。送れたかどうかが返る。文章で書いても、この DM への返事にはならない。選択肢のボタンで尋ねたときも、尋ねたことをこの道具で返す。最後の返事には、送った返事を繰り返さず、元の作業の結果を書く。元の作業の返事をもう終えていて、ほかに伝えることがなければ、最後の返事は送った文と同じにする（二重には届かない）。DM で止められていなければ、元の作業を続ける。\n\n", replyTool, m.ID)
 	repliedSection(&b, ownerReplied, m)
 	prompt.Section(&b, "届いた DM", m.request())
 	return b.String()

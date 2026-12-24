@@ -3,7 +3,6 @@ package discordbot
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -52,7 +51,6 @@ type intake interface{ intake() }
 type (
 	missed   struct{}
 	arrived  struct{ message *discordgo.Message }
-	passedOn struct{ message *discordgo.Message }
 	finished struct {
 		message  *discordgo.Message
 		answered bool
@@ -61,7 +59,6 @@ type (
 
 func (missed) intake()   {}
 func (arrived) intake()  {}
-func (passedOn) intake() {}
 func (finished) intake() {}
 
 type Bot struct {
@@ -89,7 +86,6 @@ type Bot struct {
 	asked       marks
 
 	gate     gate
-	pass     func(json.RawMessage) error
 	ready    context.Context
 	sawReady context.CancelFunc
 	requests requests
@@ -110,10 +106,9 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 		cfg: cfg, s: s, log: log, permissions: newPermissionAsker(s, log),
 		ingest: make(chan intake, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
 		leaving: leaving, leave: leave,
-		pass:  func(json.RawMessage) error { return nil },
 		ready: ready, sawReady: sawReady,
 	}
-	s.AddHandler(func(_ *discordgo.Session, e *discordgo.Event) { b.receive(e, false) })
+	s.AddHandler(func(_ *discordgo.Session, e *discordgo.Event) { b.receive(e) })
 	return b, nil
 }
 
@@ -225,8 +220,6 @@ func (b *Bot) ingestLoop() {
 			b.owner.Release()
 		case arrived:
 			err = b.enqueue(in.message)
-		case passedOn:
-			err = b.catchUpTo(in.message)
 		case finished:
 			if in.answered {
 				b.requests.finish(in.message.ID)
@@ -328,19 +321,6 @@ func (b *Bot) readUnread(ch *discordgo.Channel, parent, lastSeen, before string)
 		}
 	}
 	return b.inbox.Enqueue(evs...)
-}
-
-func (b *Bot) catchUpTo(m *discordgo.Message) error {
-	ch, err := b.channel(m.ChannelID)
-	if err != nil {
-		return err
-	}
-	if !b.watched(ch) {
-		return nil
-	}
-	upTo := *ch
-	upTo.LastMessageID = m.ID
-	return b.backfillChannel(&upTo, b.parentName(ch), b.inbox.LastSeen())
 }
 
 func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error) {

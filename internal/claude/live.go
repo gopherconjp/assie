@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -14,7 +15,6 @@ import (
 
 type Live struct {
 	OnTaken  func(id string)
-	OnText   func(text string)
 	OnResult func(res Result, err error, more bool)
 
 	timeout time.Duration
@@ -24,13 +24,13 @@ type Live struct {
 	changed *sync.Cond
 	out     bytes.Buffer
 	waiting map[string]string
+	pushed  []string
 	closed  bool
 }
 
 func NewLive(timeout time.Duration) *Live {
 	l := &Live{
 		OnTaken:  func(string) {},
-		OnText:   func(string) {},
 		OnResult: func(Result, error, bool) {},
 		timeout:  timeout,
 		waiting:  map[string]string{},
@@ -47,9 +47,16 @@ func (l *Live) Push(id, text string) bool {
 	}
 	key := uuid.New().String()
 	l.waiting[key] = id
+	l.pushed = append(l.pushed, id)
 	l.out.Write(userLine(key, text))
 	l.changed.Broadcast()
 	return true
+}
+
+func (l *Live) Pushed(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Contains(l.pushed, id)
 }
 
 func (l *Live) Close() {
@@ -144,16 +151,12 @@ func (o *liveOutput) handle(line []byte) {
 	case m.Type == "assistant" && m.Parent == nil:
 		var blocks []struct {
 			Type string `json:"type"`
-			Text string `json:"text"`
 		}
 		if json.Unmarshal(m.Message.Content, &blocks) != nil {
 			return
 		}
 		for _, b := range blocks {
-			switch b.Type {
-			case "text":
-				o.tell <- func() { o.live.OnText(b.Text) }
-			case "tool_use":
+			if b.Type == "tool_use" {
 				o.live.acted = true
 			}
 		}

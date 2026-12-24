@@ -138,7 +138,7 @@ func (a *Agent) answerInDM(ctx context.Context, m Msg, text string) error {
 
 func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live) []Msg) {
 	var live *claude.Live
-	if where == OwnerDM {
+	if where == OwnerDM && a.self != "" {
 		live = claude.NewLive(a.cfg.Claude.Timeout)
 	}
 	msgs := take(live)
@@ -166,10 +166,11 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 			a.queue.joined(id)
 			x.taken(id)
 		}
-		live.OnText, live.OnResult = x.said, x.finished
+		x.live, live.OnResult = live, x.finished
 	}
 	stop := a.typing(ctx, where)
 	t := a.turns.hear(msgs[len(msgs)-1])
+	t.midway = x
 	res, err := a.runTurn(ctx, t, live, prompt, session)
 	if session != "" && brokeBeforeActing(err) {
 		a.log.Warn("asking again in a new conversation", "where", key, "err", err)

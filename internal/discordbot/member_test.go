@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -107,6 +108,21 @@ func TestBackfillKeepsTheMarkOfAnAnsweredMention(t *testing.T) {
 	if len(got) != 2 || got["510"] || !got["520"] {
 		t.Errorf("only the mention answered by this process is marked: %v", got)
 	}
+}
+
+func TestMarkStaysAfterTheMentionIsTakenIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, _, st := newMemberBot(t)
+		b.openGate(t)
+		b.receive(memberAsked(t, "41"), false)
+		b.ingestAll()
+		if got := inboxOf(st); len(got) != 1 || !got[0].Asked {
+			t.Fatalf("inbox=%+v", got)
+		}
+		if got, err := b.Before(t.Context(), "500", "50", 5); err != nil || len(got) != 1 || !got[0].Asked {
+			t.Errorf("before=%+v err=%v", got, err)
+		}
+	})
 }
 
 type memberTurn struct {

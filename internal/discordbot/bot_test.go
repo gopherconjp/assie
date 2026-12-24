@@ -506,28 +506,54 @@ func TestCallWithoutChannelIsLoggedAndNotAnsweredInDM(t *testing.T) {
 	}
 }
 
-func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
-	b, api, st := newBot(t)
-	if err := b.inbox.SetCursor("seen", "400"); err != nil {
-		t.Fatal(err)
+func TestForumPostThatCalledTheBotOnlyMovesTheCursor(t *testing.T) {
+	const thread = `{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":"600"}`
+	for _, c := range []struct {
+		name, thread                  string
+		ignoreChannels, ignoreAuthors []string
+		cursor                        string
+	}{
+		{"watched", thread, nil, nil, "600"},
+		{"ignored channel", thread, []string{"500"}, nil, ""},
+		{"ignored author", thread, nil, []string{"owner"}, ""},
+		{"unknown channel", "", nil, nil, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, api, st := newBot(t)
+				b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = c.ignoreChannels, c.ignoreAuthors
+				if c.thread != "" {
+					api.replies["GET /channels/600"] = c.thread
+				}
+				m := calling(message("600", "600", "owner"))
+				m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}
+				b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
+				b.ingestAll()
+				if got := eventIDs(inboxOf(st)); got != "" || b.inbox.Cursor("600") != c.cursor {
+					t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("600"))
+				}
+			})
+		})
 	}
-	api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
-	api.replies["GET /guilds/g/channels"] = `[]`
-	api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":"600"}]}`
-	api.replies["GET /channels/600/messages"] = `[{"id":"600","channel_id":"600","content":"依頼","author":{"id":"owner"}}]`
-	m := message("600", "600", "owner")
-	m.Mentions = []*discordgo.User{{ID: "bot"}}
-	m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}
-	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
-	for len(b.ingest) > 0 {
-		if err := b.enqueue((<-b.ingest).message); err != nil {
+}
+
+func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		if err := b.inbox.SetCursor("seen", "400"); err != nil {
 			t.Fatal(err)
 		}
-	}
-	b.backfill()
-	if got := eventIDs(inboxOf(st)); got != "" || b.inbox.Cursor("600") != "600" {
-		t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("600"))
-	}
+		api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
+		api.replies["GET /guilds/g/channels"] = `[]`
+		api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":"600"}]}`
+		api.replies["GET /channels/600/messages"] = `[{"id":"600","channel_id":"600","content":"依頼","author":{"id":"owner"}}]`
+		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: calling(message("600", "600", "owner"))})
+		b.onReady()
+		b.ingestAll()
+		if got := eventIDs(inboxOf(st)); got != "" || b.inbox.Cursor("600") != "600" {
+			t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("600"))
+		}
+	})
 }
 
 func TestMentionedByRole(t *testing.T) {

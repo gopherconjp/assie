@@ -15,6 +15,7 @@ mise run test   # go test -race ./... と、dashboard の node --test
 mise run lint   # nocomment 入りの golangci-lint・go-arch-lint check・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
 mise run mutation  # origin/main から変わったファイルで mutation testing（gomu）を動かし、結果を bin/mutation/comment.md に書く
+mise run mutation:package internal/clip  # 1 つのパッケージだけ mutation testing を動かす
 mise run e2e    # 本物の claude で、権限の確認・作業中に届いた DM への返事・メンバーの依頼の制限を通す（利用枠を使う）
 mise run eval   # tools/eval/cases/*.yaml の場面で読み手・内省役を動かし、LLM が期待どおりか採点する（利用枠を使う）
 mise run generate  # mimic でモックを作り直す

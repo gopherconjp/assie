@@ -24,6 +24,10 @@ type daemon struct {
 	mute     bool
 	health   *Health
 	asleep   time.Duration
+	takes    time.Duration
+	returns  time.Duration
+	record   string
+	offline  bool
 	restarts []time.Time
 	notices  []string
 	reports  []Report
@@ -34,12 +38,15 @@ func (d *daemon) watcher(path string) *Watcher {
 		Path: path,
 		Probe: func(context.Context) (*Health, error) {
 			d.mu.Lock()
-			asleep := d.asleep
+			asleep := d.asleep + d.takes
 			d.asleep = 0
 			d.mu.Unlock()
 			time.Sleep(asleep)
 			d.mu.Lock()
 			defer d.mu.Unlock()
+			if len(d.restarts) > 0 && d.returns > 0 && time.Since(d.restarts[0]) >= d.returns {
+				d.down = false
+			}
 			if d.down {
 				return nil, errDown
 			}
@@ -49,8 +56,10 @@ func (d *daemon) watcher(path string) *Watcher {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			d.restarts = append(d.restarts, time.Now())
+			b, _ := os.ReadFile(path)
+			d.record = string(b)
 			d.down = !d.revives
-			if d.down {
+			if d.down && d.returns == 0 {
 				return errors.New("bootstrap failed")
 			}
 			return nil
@@ -69,6 +78,9 @@ func (d *daemon) watcher(path string) *Watcher {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			d.reports = append(d.reports, r)
+			if d.offline {
+				return errors.New("no network")
+			}
 			return nil
 		},
 		Log: slog.New(slog.DiscardHandler),
@@ -111,10 +123,12 @@ func (d *daemon) pass(t time.Duration) {
 
 func TestRestartsOnceAfterFiveMinutesOfSilence(t *testing.T) {
 	d := &daemon{revives: true}
+	var answered time.Time
 	watching(t, d, func(string, func()) {
-		d.pass(10 * time.Minute)
+		d.pass(10*time.Minute + 30*time.Second)
+		answered = time.Now().Add(-30 * time.Second)
 		d.down = true
-		d.pass(5*time.Minute + 30*time.Second)
+		d.pass(5 * time.Minute)
 		if len(d.restarts) != 0 || d.lastState() != Silent {
 			t.Fatalf("too early: restarts=%v state=%s", d.restarts, d.lastState())
 		}
@@ -127,7 +141,7 @@ func TestRestartsOnceAfterFiveMinutesOfSilence(t *testing.T) {
 		}
 		d.pass(time.Hour)
 	})
-	if len(d.restarts) != 1 || len(d.notices) != 1 || !strings.Contains(d.notices[0], "再起動しました") || !strings.Contains(d.notices[0], "最後に応答があったのは") {
+	if len(d.restarts) != 1 || len(d.notices) != 1 || !strings.Contains(d.notices[0], "再起動しました") || !strings.Contains(d.notices[0], "最後に応答があったのは "+answered.Local().Format("1/2 15:04")+" です。") {
 		t.Errorf("restarts=%v notices=%q", d.restarts, d.notices)
 	}
 	if errs := d.reports[len(d.reports)-1].Errors; len(errs) != 1 || errs[0].Kind != stoppedKind {
@@ -142,7 +156,7 @@ func TestGivesUpOnceAndTellsTheRecovery(t *testing.T) {
 		d.pass(time.Hour)
 		restart()
 		d.pass(time.Hour)
-		if len(d.restarts) != 1 || len(d.notices) != 1 || !strings.Contains(d.notices[0], "再起動しても戻りません") || !strings.Contains(d.notices[0], "bootstrap failed") {
+		if len(d.restarts) != 1 || len(d.notices) != 1 || !strings.Contains(d.notices[0], "再起動しても戻りません") || !strings.Contains(d.notices[0], "エラー: bootstrap failed") {
 			t.Fatalf("restarts=%v notices=%q", d.restarts, d.notices)
 		}
 		if d.lastState() != Down {
@@ -191,6 +205,21 @@ func TestSleepStartsTheCountOver(t *testing.T) {
 		d.pass(6 * time.Minute)
 	})
 	if len(d.restarts) != 1 {
+		t.Errorf("restarts=%v", d.restarts)
+	}
+}
+
+func TestNapLongerThanTwoIntervalsStartsTheCountOver(t *testing.T) {
+	d := &daemon{}
+	watching(t, d, func(string, func()) {
+		d.down = true
+		for range 5 {
+			d.pass(3 * time.Minute)
+			d.asleep = 90 * time.Second
+			d.pass(150 * time.Second)
+		}
+	})
+	if len(d.restarts) != 0 {
 		t.Errorf("restarts=%v", d.restarts)
 	}
 }
@@ -244,11 +273,139 @@ func TestKeepsErrorsAcrossRestartsOfTheDaemon(t *testing.T) {
 
 func TestStartsOverWithABrokenRecord(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "watch.json")
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"gave_up":true,"notices":["x"],"last_alive":1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	w := (&daemon{}).watcher(path)
-	if err := w.load(); err != nil || w.saved.GaveUp {
+	if err := w.load(); err != nil || w.saved.GaveUp || len(w.saved.Notices) != 0 {
 		t.Errorf("saved=%+v err=%v", w.saved, err)
+	}
+	if err := (&daemon{}).watcher(t.TempDir()).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "read the watch record") {
+		t.Errorf("an unreadable record must stop the watch: %v", err)
+	}
+}
+
+func TestCountsTheSilenceWhateverTheProbeTakes(t *testing.T) {
+	d := &daemon{revives: true, takes: 7 * time.Second}
+	watching(t, d, func(string, func()) {
+		d.down = true
+		d.pass(8 * time.Minute)
+	})
+	if len(d.restarts) != 1 {
+		t.Errorf("restarts=%v", d.restarts)
+	}
+}
+
+func TestRestartIsRecordedBeforeItRuns(t *testing.T) {
+	d := &daemon{}
+	watching(t, d, func(string, func()) {
+		d.down = true
+		d.pass(7 * time.Minute)
+	})
+	if !strings.Contains(d.record, `"restarted":true`) {
+		t.Errorf("record=%s", d.record)
+	}
+}
+
+func TestWatchKilledDuringTheRestartDoesNotRestartAgain(t *testing.T) {
+	for _, back := range []bool{false, true} {
+		d := &daemon{down: true}
+		synctest.Test(t, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "watch.json")
+			if err := os.WriteFile(path, []byte(`{"restarted":true}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			d.down = !back
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+			defer cancel()
+			if err := d.watcher(path).Run(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+		want := "再起動しても戻りません"
+		if back {
+			want = "再起動しました"
+		}
+		if len(d.restarts) != 0 || len(d.notices) != 1 || !strings.Contains(d.notices[0], want) {
+			t.Errorf("back=%v restarts=%v notices=%q", back, d.restarts, d.notices)
+		}
+		if !back && (strings.Contains(d.notices[0], "最後に応答") || strings.Contains(d.notices[0], "エラー")) {
+			t.Errorf("nothing is known about the last answer or an error: %q", d.notices[0])
+		}
+	}
+}
+
+func TestWaitsTwoMinutesForTheRestartedDaemon(t *testing.T) {
+	for _, c := range []struct {
+		returns time.Duration
+		notices []string
+	}{
+		{110 * time.Second, []string{"再起動しました"}},
+		{130 * time.Second, []string{"再起動しても戻りません", "復旧しました"}},
+	} {
+		d := &daemon{returns: c.returns}
+		watching(t, d, func(string, func()) {
+			d.down = true
+			d.pass(15 * time.Minute)
+		})
+		if len(d.restarts) != 1 || !slices.EqualFunc(d.notices, c.notices, strings.Contains) {
+			t.Errorf("%s: restarts=%v notices=%q", c.returns, d.restarts, d.notices)
+		}
+		if strings.Contains(d.notices[0], "エラー") {
+			t.Errorf("the restart did not fail: %q", d.notices[0])
+		}
+	}
+}
+
+func TestHangingProbeIsCutOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := (&daemon{}).watcher(filepath.Join(t.TempDir(), "watch.json"))
+		w.Probe = func(ctx context.Context) (*Health, error) { <-ctx.Done(); return nil, ctx.Err() }
+		start := time.Now()
+		if w.probe(t.Context()) || time.Since(start) != callTimeout || callTimeout > every {
+			t.Errorf("took %s", time.Since(start))
+		}
+	})
+}
+
+func TestStoppingTheWatchSaysNothing(t *testing.T) {
+	d := &daemon{}
+	w := d.watcher(filepath.Join(t.TempDir(), "watch.json"))
+	ctx, cancel := context.WithCancel(t.Context())
+	w.Probe = func(context.Context) (*Health, error) { cancel(); return nil, errDown }
+	if err := w.Run(ctx); err != nil || len(d.reports) != 0 || len(d.notices) != 0 {
+		t.Errorf("reports=%v notices=%q err=%v", d.reports, d.notices, err)
+	}
+}
+
+func TestWatchesWithoutThePage(t *testing.T) {
+	for name, change := range map[string]func(*Watcher, *daemon){
+		"no page":          func(w *Watcher, _ *daemon) { w.Publish = nil },
+		"unreachable page": func(_ *Watcher, d *daemon) { d.offline = true },
+	} {
+		d := &daemon{down: true, revives: true}
+		synctest.Test(t, func(t *testing.T) {
+			w := d.watcher(filepath.Join(t.TempDir(), "watch.json"))
+			change(w, d)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+			defer cancel()
+			if err := w.Run(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if len(d.restarts) != 1 || len(d.notices) != 1 {
+			t.Errorf("%s: restarts=%v notices=%q", name, d.restarts, d.notices)
+		}
+	}
+}
+
+func TestKeepsOnlyTheLatestErrors(t *testing.T) {
+	w := (&daemon{}).watcher("")
+	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	for i := range keepFailures + 5 {
+		w.collect([]Failure{{At: at.Add(time.Duration(i) * time.Minute), Kind: "send"}})
+	}
+	if es := w.saved.Errors; len(es) != keepFailures || !es[0].At.Equal(at.Add(5*time.Minute)) {
+		t.Errorf("errors=%v", es)
 	}
 }

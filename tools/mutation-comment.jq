@@ -5,14 +5,19 @@ def row($name):
 
 ($changed | split("\n") | map({(.): true}) | add // {}) as $lines
 | def on_changed_line: select($lines["\(.file):\(.line)"]);
-  [$report[0].results[]? | {status, line: .mutant.line, file: (.mutant.filePath | ltrimstr($root + "/"))}
+  [$report[].results[]? | {status, line: .mutant.line, file: (.mutant.filePath | ltrimstr($root + "/"))}
     | on_changed_line | select(.status != "NOT_VIABLE")] as $mutants
-| [$survivors[0][] | on_changed_line
+| [$survivors[][] | on_changed_line
     | "- [\(.file):\(.line)](\($blob)\(.file)#L\(.line)) "
       + if .status == "NOT_COVERED" then "を通るテストがない" else "\(.change) \(.missing)" | gsub("\\s+"; " ") | .[0:300] end]
   | reduce .[] as $l ([]; if .[-1] == $l then . else . + [$l] end) as $todo
+| ($missing | split("\n")) as $unfinished
 | "## Mutation testing（gomu）\n",
-  if $mutants == [] then "この PR で変わった行に、試せる変異はありませんでした。"
+  if $unfinished == [] then empty else
+    "⚠️ 終わらなかったパッケージがあります。下の結果には入っていません: " + ($unfinished | map("`\(.)`") | join("、")) + "\n"
+  end,
+  if $mutants == [] and $unfinished != [] then empty
+  elif $mutants == [] then "この PR で変わった行に、試せる変異はありませんでした。"
   else
     "この PR で変わった行をわざと書き換え、テストが落ちるかを確かめた結果です。\n",
     "| ファイル | スコア | 検出 | 見逃し | 実行エラー |\n| --- | ---: | ---: | ---: | ---: |",

@@ -1,0 +1,23 @@
+{
+  "state": "up",
+  "last_alive": "2026-12-24T21:00:00+09:00",
+  "health": {
+    "version": "v0.8.0",
+    "supervisor_version": "v0.7.4",
+    "started_at": "2026-12-24T19:12:07+09:00",
+    "deploy": {
+      "state": "waiting",
+      "version": "v0.9.0",
+      "at": "2026-12-24T20:00:00+09:00"
+    },
+    "running": 1,
+    "waiting": 2,
+    "unanswered": 3
+  },
+  "errors": [
+    {
+      "at": "2026-12-24T18:30:00+09:00",
+      "kind": "reflect"
+    }
+  ]
+}

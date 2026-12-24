@@ -1,24 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { handle } from "../src/handler.js";
 
 const NOW = Date.parse("2026-12-24T12:00:00Z");
 const ACCESS = { aud: "app" };
 
-const REPORT = {
-  state: "up",
-  last_alive: "2026-12-24T21:00:00+09:00",
-  health: {
-    version: "v0.8.0",
-    supervisor_version: "v0.7.4",
-    started_at: "2026-12-24T19:12:07+09:00",
-    deploy: { state: "waiting", version: "v0.9.0", at: "2026-12-24T20:00:00+09:00" },
-    running: 1,
-    waiting: 2,
-    unanswered: 3,
-  },
-  errors: [{ at: "2026-12-24T18:30:00+09:00", kind: "reflect" }],
-};
+const REPORT = JSON.parse(readFileSync(new URL("report.json", import.meta.url), "utf8"));
 
 function memory() {
   let kept;

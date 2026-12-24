@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -25,10 +26,14 @@ type Launchd struct {
 }
 
 func runLaunchctl(ctx context.Context, args ...string) error {
-	out, err := exec.CommandContext(ctx, launchctl, args...).CombinedOutput()
+	return runCommand(ctx, launchctl, args...)
+}
+
+func runCommand(ctx context.Context, name string, args ...string) error {
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
 		text := []rune(strings.TrimSpace(string(out)))
-		return fmt.Errorf("launchctl %s: %w: %s", args[0], err, string(text[:min(len(text), outputLimits)]))
+		return fmt.Errorf("%s %s: %w: %s", filepath.Base(name), args[0], err, string(text[:min(len(text), outputLimits)]))
 	}
 	return nil
 }

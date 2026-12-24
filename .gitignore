@@ -1,4 +1,5 @@
 /bin/
+/dashboard/.wrangler/
 /config.yaml
 /dist/
 /.gomu/

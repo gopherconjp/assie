@@ -1,0 +1,11 @@
+{
+  "name": "assie-dashboard",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "LATEST", "class_name": "Latest" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Latest"] }]
+}

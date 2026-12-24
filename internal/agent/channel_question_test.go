@@ -354,3 +354,21 @@ func TestOwnerLearnsThatAMemberGotNoAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAnswerKeepsTheRecentMessagesOfTheRequestBeforeIt(t *testing.T) {
+	llm := replies(claude.Result{Text: "ok"}, nil)
+	a, st, _ := newAgent(t, llm)
+	asking(t, a, llm, fromMember("m1", "調べて"), mergeQuery(""))
+	m := fromMember("m2", "上の件もまとめて")
+	m.Recent = []store.Event{event("9", "名札の件")}
+	if err := a.Converse(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Answer(t.Context(), "21", questions(st)[0].ID, "question", 0); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(a)
+	if p := lastReq(llm).Prompt; !strings.Contains(p, "名札の件") || !strings.Contains(p, `"answer": "はい"`) || !strings.Contains(p, "上の件もまとめて") {
+		t.Errorf("prompt=%s", p)
+	}
+}

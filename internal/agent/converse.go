@@ -288,8 +288,11 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	last := msgs[len(msgs)-1]
 	if inChannel {
 		b.WriteString("チャンネルで bot が呼ばれた。返事はそのチャンネルの依頼への返信になり、運営メンバーも読む。\n\n")
-		if len(last.Recent) > 0 {
-			section(&b, "このチャンネルの直近の発言（古い順）", FormatEvents(last.Recent))
+		for _, m := range slices.Backward(msgs) {
+			if len(m.Recent) > 0 {
+				section(&b, "このチャンネルの直近の発言（古い順）", FormatEvents(m.Recent))
+				break
+			}
 		}
 	}
 	if last.Dest.member != "" {

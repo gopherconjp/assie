@@ -12,6 +12,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/mcp"
+	"github.com/gopherconjp/assie/internal/prompt"
 )
 
 const (
@@ -222,6 +223,6 @@ func midwayPrompt(m Msg) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "作業の途中で、オーナーから次の DM が届いた。答えられるようになったらすぐ、道具 `%s` で返事を送る（dm は %s）。送れたかどうかが返る。文章で書いても、この DM への返事にはならない。選択肢のボタンで尋ねたときも、尋ねたことをこの道具で返す。最後の返事には、送った返事を繰り返さず、元の作業の結果を書く。元の作業の返事をもう終えていて、ほかに伝えることがなければ、最後の返事は送った文と同じにする（二重には届かない）。DM で止められていなければ、元の作業を続ける。\n\n", replyTool, m.ID)
 	repliedSection(&b, ownerReplied, m)
-	section(&b, "届いた DM", m.request())
+	prompt.Section(&b, "届いた DM", m.request())
 	return b.String()
 }

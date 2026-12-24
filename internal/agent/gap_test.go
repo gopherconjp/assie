@@ -10,6 +10,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -22,7 +23,7 @@ type machine struct {
 
 func newMachine(t *testing.T, rs ...config.Routine) *machine {
 	t.Helper()
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, st, _ := newAgent(t, llm)
 	a.cfg.Routines = rs
 	m := &machine{Agent: a, st: st, llm: llm, now: time.Date(2026, 12, 23, 23, 0, 0, 0, time.Local)}
@@ -52,7 +53,7 @@ func (m *machine) gaps() []store.Gap {
 }
 
 func stretch(from, until time.Time) string {
-	return localTime(from) + " から " + localTime(until) + " まで"
+	return prompt.LocalTime(from) + " から " + prompt.LocalTime(until) + " まで"
 }
 
 func afterGap(name string, d time.Duration) config.Routine {
@@ -226,13 +227,13 @@ func TestGapSurvivesARestartBeforeItRuns(t *testing.T) {
 	m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
 		writeRoutines(t, m.Agent, "", m.now)
 		settled = true
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}
 	for !settled {
 		m.awake(t, time.Minute)
 	}
 	writeRoutines(t, m.Agent, "", m.now.Add(-time.Hour))
-	m.llm.RunFunc = replies(claude.Result{Text: noReport}, nil).RunFunc
+	m.llm.RunFunc = replies(claude.Result{Text: prompt.NoReport}, nil).RunFunc
 	st, err := store.Open(m.cfg.StateDir)
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +284,7 @@ func TestWaitingForWorkToEndIsNotAGap(t *testing.T) {
 
 func TestAfterGapRunsAfterARestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		llm := replies(claude.Result{Text: noReport}, nil)
+		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, chat := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
 		running(t.Context(), a)()
@@ -324,7 +325,7 @@ func TestChangingTheRoutineWhileItRunsDoesNotRunItAgain(t *testing.T) {
 	m := newMachine(t, afterGap("復帰", 30*time.Minute))
 	m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
 		m.cfg.Routines = []config.Routine{afterGap("復帰", time.Hour)}
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}
 	m.beat()
 	m.asleep(8 * time.Hour)
@@ -390,7 +391,7 @@ func TestSmallClockCorrectionKeepsTheGap(t *testing.T) {
 
 func TestSwapIsNotAGapAndKeepsAnEarlierOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		llm := replies(claude.Result{Text: noReport}, nil)
+		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, chat := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
 		running(t.Context(), a)()

@@ -13,6 +13,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -333,7 +334,7 @@ func runMonitor(t *testing.T, a *Agent, llm *RunnerMock, during func(from func(Q
 	before := llm.RunFunc
 	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
 		during(func(q Query) Query { return from(req, q) })
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "PR を見る"})
 	llm.RunFunc = before
@@ -347,7 +348,7 @@ func TestRoutineAsksAndDMContinues(t *testing.T) {
 	a, st, chat := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
 	first := runMonitor(t, a, llm, func(from func(Query) Query) {
-		if out := ask(t, a, from(mergeQuery(" "+then+"\n"))); !strings.Contains(out, noReport) {
+		if out := ask(t, a, from(mergeQuery(" "+then+"\n"))); !strings.Contains(out, prompt.NoReport) {
 			t.Errorf("out=%q", out)
 		}
 	})
@@ -378,7 +379,7 @@ func TestRoutineAsksAndDMContinues(t *testing.T) {
 	if !strings.Contains(quoted, `"routine": "monitor"`) || !strings.Contains(quoted, `"answer": "はい"`) || strings.Contains(quoted, "別の節") {
 		t.Errorf("quoted=%s", quoted)
 	}
-	if !strings.HasSuffix(shown, ": "+toJSON(then)) || strings.Contains(shown, "\n##") || strings.Contains(shown, "</external_event>") {
+	if !strings.HasSuffix(shown, ": "+prompt.ToJSON(then)) || strings.Contains(shown, "\n##") || strings.Contains(shown, "</external_event>") {
 		t.Errorf("shown=%s", shown)
 	}
 }
@@ -622,7 +623,7 @@ func TestMessageStaysUntilTheWithdrawalIsSaved(t *testing.T) {
 func TestListWaitingQuestions(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	list := Query{Name: QueryQuestions}
-	if got := ask(t, a, list); got != WrapExternal([]waitingView{}) {
+	if got := ask(t, a, list); got != prompt.WrapExternal([]waitingView{}) {
 		t.Errorf("got=%s", got)
 	}
 	now := time.Now()
@@ -636,7 +637,7 @@ func TestListWaitingQuestions(t *testing.T) {
 			{ID: 6, AskedAt: now},
 		}
 	})
-	want := WrapExternal([]waitingView{{ID: 1, Question: "一", Options: []string{"はい", "いいえ"}, AskedAt: localTime(now)}, {ID: 2, Question: "二", AskedAt: localTime(now), Routine: "monitor"}})
+	want := prompt.WrapExternal([]waitingView{{ID: 1, Question: "一", Options: []string{"はい", "いいえ"}, AskedAt: prompt.LocalTime(now)}, {ID: 2, Question: "二", AskedAt: prompt.LocalTime(now), Routine: "monitor"}})
 	if got := ask(t, a, list); got != want {
 		t.Errorf("got=%s want=%s", got, want)
 	}

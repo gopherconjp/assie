@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -122,7 +123,7 @@ func (a *Agent) resendFromAgent(ctx context.Context, t *turn, args ResendArgs) (
 	}
 	var b strings.Builder
 	if len(done) > 0 {
-		fmt.Fprintf(&b, "%s を、ボタン付きで DM に出し直しました。返事に項目を書き直さないでください。ルーティンでほかに知らせることがなければ、%s とだけ返してください。\n", numbers(done), noReport)
+		fmt.Fprintf(&b, "%s を、ボタン付きで DM に出し直しました。返事に項目を書き直さないでください。ルーティンでほかに知らせることがなければ、%s とだけ返してください。\n", numbers(done), prompt.NoReport)
 	}
 	left = slices.DeleteFunc(left, func(it store.Item) bool { return !it.Actionable() })
 	if len(left) > 0 {

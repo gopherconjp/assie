@@ -245,16 +245,6 @@ func TestAccountEmailIsHiddenOutsideTheDM(t *testing.T) {
 	}
 }
 
-func TestReadersLearnWhatAGuestCouldNotGet(t *testing.T) {
-	ev := event("1", "Issue を作って")
-	ev.Asked, ev.Guest = true, true
-	for _, p := range []string{readerPrompt("", "", nil, nil, []store.Event{ev}), reflectorPrompt("", "", nil, nil, []summarized{{Event: ev, Summary: "要旨"}})} {
-		if !strings.Contains(p, `"asked_by_guest": true`) || !strings.Contains(p, "操作の頼み") {
-			t.Errorf("prompt=%s", p)
-		}
-	}
-}
-
 func TestFailedGuestRequestTellsTheOwner(t *testing.T) {
 	a, _, chat := newAgent(t, replies(claude.Result{}, errors.New("秘密のパス")))
 	talk(t, a, fromGuest("m", "調べて"))

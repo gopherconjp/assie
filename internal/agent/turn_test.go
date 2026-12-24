@@ -12,6 +12,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -141,7 +142,7 @@ func TestRemovedRoutineDoesNotRunFromTheOldList(t *testing.T) {
 	write(first + "- {name: b, every: 1h, prompt: 二}\n- {name: c, every: 1h, prompt: 三}\n")
 	llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
 		write(first + "- {name: c, every: 1h, prompt: 直した}\n")
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}
 	a.runRoutines(t.Context(), t.Context())
 	if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "一") || !strings.Contains(got[1], "直した") {
@@ -151,7 +152,7 @@ func TestRemovedRoutineDoesNotRunFromTheOldList(t *testing.T) {
 
 func TestRoutinesWaitUntilTheFileSettles(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		llm := replies(claude.Result{Text: noReport}, nil)
+		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, _ := newAgent(t, llm)
 		writeRoutines(t, a, "- {name: a, every: 1h, prompt: p}\n", time.Now().Add(routineCheckEvery/2))
 		stop := running(t.Context(), a)
@@ -205,7 +206,7 @@ func TestRoutineCannotRepeatAQuestionWithdrawnByTheOwnersTalk(t *testing.T) {
 }
 
 func TestPermissionPromptNamesTheWork(t *testing.T) {
-	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport, SessionID: "s"}, nil))
+	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil))
 	llm := a.llm.(*RunnerMock)
 	talk(t, a, Msg{Dest: OwnerDM, ID: "1", Text: "x"})
 	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "x"})
@@ -227,7 +228,7 @@ func TestLaterRoutinesWaitWhenTheFileChangesMeanwhile(t *testing.T) {
 	writeRoutines(t, a, both, time.Now().Add(-time.Hour))
 	llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
 		writeRoutines(t, a, both, time.Now())
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}
 	a.runRoutines(t.Context(), t.Context())
 	if got := prompts(llm); len(got) != 1 {
@@ -271,7 +272,7 @@ func TestRoutineMayAskAgainAfterReplacingItsOwnQuestion(t *testing.T) {
 }
 
 func TestOnlyRoutinesKeepCheckouts(t *testing.T) {
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, _, _ := newAgent(t, llm)
 	var dirs []string
 	var failure error

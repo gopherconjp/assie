@@ -9,6 +9,7 @@ import (
 	"regexp"
 
 	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/socket"
 )
 
@@ -56,7 +57,7 @@ func (b *Bot) fetch(ctx context.Context, req fetchRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return agent.FormatEvents(evs), nil
+	return prompt.FormatEvents(evs), nil
 }
 
 func (b *Bot) ServeFetch(ctx context.Context, l *socket.Listener) error {

@@ -270,17 +270,6 @@ func TestMemberInheritsOnlyTheAskCommand(t *testing.T) {
 	}
 }
 
-func TestPromptsSayAButtonIsNoApproval(t *testing.T) {
-	for name, p := range map[string]string{"member": memberSystem("/bin/assie"), "owner": agentSystem("", "", "", "/bin/assie")} {
-		if !strings.Contains(p, "`/bin/assie ask`") || !strings.Contains(p, "承認の代わり") {
-			t.Errorf("%s: %s", name, p)
-		}
-	}
-	if strings.Contains(memberSystem(""), " ask") {
-		t.Error("the CLI is unknown")
-	}
-}
-
 func TestOwnerIsNotToldAboutAnsweredMembers(t *testing.T) {
 	llm := replies(claude.Result{Text: "済みました", ContextUsed: 0.9}, nil)
 	a, st, chat := newAgent(t, llm)

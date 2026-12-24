@@ -18,6 +18,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -203,7 +204,7 @@ func TestReflectAddsItemAndResolves(t *testing.T) {
 			if !strings.Contains(req.Prompt, "<external_event>") {
 				return claude.Result{}, errors.New("bodies must be wrapped")
 			}
-			return structured(t, readerOutput{Events: []readEvent{
+			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{
 				{ID: "1", Relevant: true, Summary: "旅費の申請フォームを共有する", Suggestion: "Issue にする"},
 				{ID: "2", Relevant: false},
 			}}), nil
@@ -211,7 +212,7 @@ func TestReflectAddsItemAndResolves(t *testing.T) {
 			if strings.Contains(req.Prompt, "おはよう") {
 				return claude.Result{}, errors.New("reflector must not see bodies")
 			}
-			return structured(t, reflectorOutput{Ops: []op{{Op: opAdd, Kind: "task", Title: "フォームを共有", Action: "#50 の子 Issue を作る"}}}), nil
+			return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: "フォームを共有", Action: "#50 の子 Issue を作る"}}}), nil
 		}
 		return claude.Result{}, errors.New("unexpected model " + req.Model)
 	}
@@ -239,10 +240,10 @@ func TestReflectAddsItemAndResolves(t *testing.T) {
 
 func TestReaderSeesPrecedingMessages(t *testing.T) {
 	llm := &RunnerMock{}
-	var prompt string
+	var read string
 	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
-		prompt = req.Prompt
-		return structured(t, readerOutput{Events: []readEvent{{ID: "2", Relevant: false}}}), nil
+		read = req.Prompt
+		return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "2", Relevant: false}}}), nil
 	}
 	a, _, chat := newAgent(t, llm)
 	chat.BeforeFunc = func(_ context.Context, channelID, messageID string, _ int) ([]store.Event, error) {
@@ -257,17 +258,17 @@ func TestReaderSeesPrecedingMessages(t *testing.T) {
 	if err := a.Reflect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	ctxAt := strings.Index(prompt, "送る余裕あれば")
-	evAt := strings.Index(prompt, "送信済み！")
-	if ctxAt < 0 || evAt < 0 || ctxAt > evAt || !strings.Contains(prompt, "直前の発言") {
-		t.Fatalf("prompt=%s", prompt)
+	ctxAt := strings.Index(read, "送る余裕あれば")
+	evAt := strings.Index(read, "送信済み！")
+	if ctxAt < 0 || evAt < 0 || ctxAt > evAt || !strings.Contains(read, "直前の発言") {
+		t.Fatalf("read=%s", read)
 	}
 }
 
 func TestReflectSkipsReflectorWhenNothingRelevant(t *testing.T) {
 	llm := &RunnerMock{}
 	llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
-		return structured(t, readerOutput{Events: []readEvent{{ID: "1", Relevant: false}}}), nil
+		return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: false}}}), nil
 	}
 	a, st, _ := newAgent(t, llm)
 	if err := a.Enqueue(event("1", "雑談")); err != nil {
@@ -451,7 +452,7 @@ func TestConverseResumesSession(t *testing.T) {
 
 func TestRoutineNoReportIsSilent(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}}
 	a, st, chat := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
@@ -613,7 +614,7 @@ func TestRunAgentAddsFetchAndPermissionTool(t *testing.T) {
 
 func TestRoutinesFileIsReadEachTime(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}}
 	a, _, _ := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
@@ -676,7 +677,7 @@ func TestRunAgentDeniesConfigDir(t *testing.T) {
 func TestItemFieldsClippedToShownLength(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	long := strings.Repeat("あ", store.MaxAction+500)
-	a.apply(context.Background(), []op{{Op: opAdd, Kind: "task", Title: long, Detail: long + long, Action: long}})
+	a.apply(context.Background(), []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: long, Detail: long + long, Action: long}})
 	var it store.Item
 	st.View(func(s store.State) { it = s.Items[0] })
 	if n := len([]rune(it.Action)); n != store.MaxAction {

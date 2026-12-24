@@ -1,6 +1,9 @@
 package clip
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 func Fit(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
@@ -15,4 +18,8 @@ func CutAndMark(s string, n int, mark string) string {
 		return s
 	}
 	return string(r[:n]) + mark
+}
+
+func OneLine(s string) string {
+	return CutAndMark(strings.Join(strings.Fields(s), " "), 200, "…")
 }

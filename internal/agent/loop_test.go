@@ -12,6 +12,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -42,7 +43,7 @@ func TestRunReflectsAfterQuietAndWaitsAfterFailure(t *testing.T) {
 			if down {
 				return claude.Result{}, errors.New("down")
 			}
-			return structured(t, readerOutput{}), nil
+			return structured(t, prompt.ReaderOutput{}), nil
 		}}
 		a, st, _ := newAgent(t, llm)
 		enqueue(t, a, event("1", "x"))
@@ -74,7 +75,7 @@ func TestRunKeepsBoardInSyncAndExpires(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, st, chat := newAgent(t, &RunnerMock{})
 		a.cfg.Board.ExpireAfter = 90 * time.Second
-		a.addItem(op{Kind: "task", Title: "x"})
+		a.addItem(prompt.Op{Kind: "task", Title: "x"})
 		stop := running(t.Context(), a)
 		defer stop()
 		time.Sleep(3 * time.Second)
@@ -105,7 +106,7 @@ func TestSlowSweepsAreSpacedApart(t *testing.T) {
 			time.Sleep(slow)
 			return "", errors.New("timeout")
 		}
-		a.addItem(op{Kind: "task", Title: "x"})
+		a.addItem(prompt.Op{Kind: "task", Title: "x"})
 		stop := running(t.Context(), a)
 		time.Sleep(2*(slow+sweepEvery) + time.Second)
 		stop()
@@ -228,12 +229,12 @@ func poisoned(t *testing.T, model string, bad ...string) *RunnerMock {
 			return claude.Result{}, errors.New("refused")
 		}
 		if req.Model == "sonnet" {
-			return structured(t, reflectorOutput{}), nil
+			return structured(t, prompt.ReflectorOutput{}), nil
 		}
-		var out readerOutput
+		var out prompt.ReaderOutput
 		for i := range 100 {
 			id := strconv.Itoa(i)
-			out.Events = append(out.Events, readEvent{ID: id, Relevant: true, Summary: "要旨" + id})
+			out.Events = append(out.Events, prompt.ReadEvent{ID: id, Relevant: true, Summary: "要旨" + id})
 		}
 		return structured(t, out), nil
 	}}
@@ -248,7 +249,7 @@ func isProbe(req claude.Request) bool {
 }
 
 func TestReflectReadsInBatches(t *testing.T) {
-	llm := replies(structured(t, readerOutput{}), nil)
+	llm := replies(structured(t, prompt.ReaderOutput{}), nil)
 	a, st, _ := newAgent(t, llm)
 	for i := range maxBatch + 1 {
 		enqueue(t, a, event(strconv.Itoa(10+i), "x"))
@@ -283,7 +284,7 @@ func TestOutageKeepsEventsUncounted(t *testing.T) {
 			if req.Model == c.model {
 				return c.out, c.err
 			}
-			return structured(t, readerOutput{Events: []readEvent{{ID: "2", Relevant: true}}}), nil
+			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "2", Relevant: true}}}), nil
 		}}
 		a, st, chat := newAgent(t, llm)
 		enqueue(t, a, event("2", "x"), event("3", "y"))
@@ -353,7 +354,7 @@ func TestLoneEventSurvivesLongOutage(t *testing.T) {
 			if time.Since(start) < 24*time.Hour {
 				return claude.Result{}, errors.New("limit reached")
 			}
-			return structured(t, readerOutput{}), nil
+			return structured(t, prompt.ReaderOutput{}), nil
 		}}
 		a, st, chat := newAgent(t, llm)
 		enqueue(t, a, event("1", "x"))
@@ -376,7 +377,7 @@ func TestHungReadIsProbedWithFreshDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
 			if isProbe(req) {
-				return structured(t, readerOutput{}), ctx.Err()
+				return structured(t, prompt.ReaderOutput{}), ctx.Err()
 			}
 			<-ctx.Done()
 			return claude.Result{}, ctx.Err()
@@ -482,7 +483,7 @@ func TestOthersMustPassBetweenFailures(t *testing.T) {
 }
 
 func TestChatterDoesNotVouchForTheReflector(t *testing.T) {
-	a, st, _ := newAgent(t, replies(structured(t, readerOutput{}), nil))
+	a, st, _ := newAgent(t, replies(structured(t, prompt.ReaderOutput{}), nil))
 	enqueue(t, a, event("1", "x"), event("2", "雑談"))
 	update(t, st, func(s *store.State) {
 		s.Inbox[0].Attempts, s.Inbox[0].RetryAt = 1, time.Now().Add(time.Hour)
@@ -499,7 +500,7 @@ func TestBrokenModelDoesNotBurnCalls(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if isProbe(req) {
-				return structured(t, readerOutput{}), nil
+				return structured(t, prompt.ReaderOutput{}), nil
 			}
 			return claude.Result{}, errors.New("connection reset")
 		}}
@@ -522,7 +523,7 @@ func TestRequestDuringReflectIsKept(t *testing.T) {
 	a, _, _ := newAgent(t, llm)
 	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
 		if isProbe(req) {
-			return structured(t, readerOutput{}), nil
+			return structured(t, prompt.ReaderOutput{}), nil
 		}
 		a.RequestReflect()
 		return claude.Result{}, errors.New("refused")
@@ -546,7 +547,7 @@ func TestNothingIsSkippedUntilAnotherEventPasses(t *testing.T) {
 			if !isProbe(req) && time.Since(start) < 24*time.Hour {
 				return claude.Result{}, errors.New("connection reset")
 			}
-			return structured(t, readerOutput{}), nil
+			return structured(t, prompt.ReaderOutput{}), nil
 		}}
 		a, st, chat := newAgent(t, llm)
 		for i := 10; i < 30; i++ {
@@ -575,7 +576,7 @@ func TestSlowStagesAreNotTheEventsFault(t *testing.T) {
 				return claude.Result{}, ctx.Err()
 			case <-time.After(6 * time.Minute):
 			}
-			return structured(t, readerOutput{Events: []readEvent{{ID: "2", Relevant: req.Model == "haiku"}}}), nil
+			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "2", Relevant: req.Model == "haiku"}}}), nil
 		}}
 		a, st, _ := newAgent(t, llm)
 		enqueue(t, a, event("2", "x"))
@@ -668,10 +669,10 @@ func TestOnePassDuringOutageDropsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if isProbe(req) || req.Model == "sonnet" {
-				return structured(t, reflectorOutput{}), nil
+				return structured(t, prompt.ReflectorOutput{}), nil
 			}
 			if strings.Contains(req.Prompt, "たまたま") {
-				return structured(t, readerOutput{Events: []readEvent{{ID: "40", Relevant: true}}}), nil
+				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "40", Relevant: true}}}), nil
 			}
 			return claude.Result{}, errors.New("connection reset")
 		}}
@@ -783,9 +784,9 @@ func TestReflectShowsBoardAndDropsOldItems(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 		prompts[req.Model] = req.Prompt
 		if req.Model == "haiku" {
-			return structured(t, readerOutput{Events: []readEvent{{ID: "1", Relevant: true}}}), nil
+			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true}}}), nil
 		}
-		return structured(t, reflectorOutput{}), nil
+		return structured(t, prompt.ReflectorOutput{}), nil
 	}}
 	a, st, _ := newAgent(t, llm)
 	now := time.Now()
@@ -813,7 +814,7 @@ func TestReflectShowsBoardAndDropsOldItems(t *testing.T) {
 }
 
 func TestRoutinesContinuePastSkipped(t *testing.T) {
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, _, _ := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 	a.runRoutines(t.Context(), t.Context())
@@ -829,7 +830,7 @@ func TestRoutinesContinuePastSkipped(t *testing.T) {
 }
 
 func TestBrokenRoutineInConfigDoesNotStopTheOthers(t *testing.T) {
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, _, chat := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{
 		{Name: "too often", Every: time.Minute, Prompt: "p1"},
@@ -852,7 +853,7 @@ func TestBrokenRoutineInConfigDoesNotStopTheOthers(t *testing.T) {
 }
 
 func TestRoutinesAreToldApartByNameAndSchedule(t *testing.T) {
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, st, _ := newAgent(t, llm)
 	a.now = func() time.Time { return time.Date(2026, 12, 23, 21, 30, 0, 0, time.Local) }
 	a.cfg.Routines = []config.Routine{
@@ -878,7 +879,7 @@ func TestRoutinesAreToldApartByNameAndSchedule(t *testing.T) {
 }
 
 func TestRoutineKeysMatchSavedState(t *testing.T) {
-	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
+	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
 	cases := []struct {
 		r    config.Routine
 		want string
@@ -903,7 +904,7 @@ func TestRoutineKeysMatchSavedState(t *testing.T) {
 }
 
 func TestSkippedReasonListsEveryMistake(t *testing.T) {
-	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
+	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
 	a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, At: "later", Days: []int{7, -1}}}
 	want := `config.yaml: routine "a": name and prompt are required
 routine "a": set exactly one of every, at or after_gap
@@ -918,7 +919,7 @@ routine "a": days must be 0 (Sunday) to 6 (Saturday), got -1`
 }
 
 func TestSkippedRoutinesAreToldOnce(t *testing.T) {
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, st, chat := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, Prompt: "p"}}
 	var failing error
@@ -956,7 +957,7 @@ func TestSkippedRoutinesAreToldOnce(t *testing.T) {
 }
 
 func TestSecondRoutineWithTheSameReasonIsTold(t *testing.T) {
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, _, chat := newAgent(t, llm)
 	broken := "- {name: 確認, at: \"12:30\", days: [7], prompt: 昼}\n"
 	writeFile(t, a.cfg.RoutinesPath(), broken)
@@ -971,7 +972,7 @@ func TestSecondRoutineWithTheSameReasonIsTold(t *testing.T) {
 }
 
 func TestMistypedRoutineValueDoesNotStopTheOthers(t *testing.T) {
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, _, chat := newAgent(t, llm)
 	yaml := "- {name: often, every: 30min, prompt: p1}\n- {name: mail, every: 1h, prompt: p2}\n"
 	writeFile(t, a.cfg.RoutinesPath(), yaml)

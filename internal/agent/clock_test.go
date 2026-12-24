@@ -9,15 +9,16 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
 func TestSavedTimesHaveNoMonotonicClock(t *testing.T) {
-	a, st, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
+	a, st, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
 	a.beat()
 	a.runRoutines(t.Context(), t.Context())
-	a.addItem(op{Kind: store.KindTask, Title: "t"})
+	a.addItem(prompt.Op{Kind: store.KindTask, Title: "t"})
 	a.changeItem(t.Context(), 1, func(*store.Item) bool { return true })
 	enqueue(t, a, store.Event{ID: "1", ChannelID: "c", Content: "x"})
 	st.View(func(s store.State) {
@@ -44,7 +45,7 @@ func takes(m *machine, d map[string]time.Duration) (started func() []string) {
 				m.now = m.now.Add(took)
 			}
 		}
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}
 	return func() []string { return log }
 }
@@ -107,7 +108,7 @@ func TestNoRoutineStartsAfterTheStopSignal(t *testing.T) {
 	untilStop, stop := context.WithCancel(t.Context())
 	m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
 		stop()
-		return claude.Result{Text: noReport}, nil
+		return claude.Result{Text: prompt.NoReport}, nil
 	}
 	m.runRoutines(untilStop, t.Context())
 	m.runRoutines(untilStop, t.Context())

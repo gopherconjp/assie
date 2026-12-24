@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/clip"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -55,7 +57,7 @@ func outageHint(err error) string {
 
 func outageNotice(since time.Time, err error) string {
 	text := fmt.Sprintf("通知の消化が %s から止まっています。発言は捨てておらず、直れば自動で再開します。この知らせへの返事は要りません。\nエラー: %s",
-		localTime(since), oneLine(secretLike.ReplaceAllString(err.Error(), "（伏せました）")))
+		prompt.LocalTime(since), clip.OneLine(secretLike.ReplaceAllString(err.Error(), "（伏せました）")))
 	if hint := outageHint(err); hint != "" {
 		text += "\n直し方: " + hint
 	}
@@ -141,7 +143,7 @@ func (a *Agent) notifyRecovery(ctx context.Context) {
 	if o.Until.IsZero() {
 		return
 	}
-	text := fmt.Sprintf("通知の消化が直り、%s に再開しました（%s から止まっていました）。", localTime(o.Until), localTime(o.Since))
+	text := fmt.Sprintf("通知の消化が直り、%s に再開しました（%s から止まっていました）。", prompt.LocalTime(o.Until), prompt.LocalTime(o.Since))
 	if err := a.chat.Send(ctx, OwnerDM, "", text); err != nil {
 		a.log.Error("send recovery notice", "err", err)
 		return

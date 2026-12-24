@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/clip"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -70,15 +71,15 @@ func boardFor(s store.State, now time.Time, withClosed bool) []store.Item {
 	return out
 }
 
-func (a *Agent) apply(ctx context.Context, ops []op) {
+func (a *Agent) apply(ctx context.Context, ops []prompt.Op) {
 	for _, o := range ops {
 		o.Title = clip.Fit(o.Title, store.MaxTitle)
 		o.Detail = clip.Fit(o.Detail, store.MaxDetail)
 		o.Action = clip.Fit(o.Action, store.MaxAction)
 		switch o.Op {
-		case opAdd:
+		case prompt.OpAdd:
 			a.addItem(o)
-		case opUpdate:
+		case prompt.OpUpdate:
 			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Closed() || it.Status == store.StatusRunning {
 					return false
@@ -92,7 +93,7 @@ func (a *Agent) apply(ctx context.Context, ops []op) {
 				it.Links = mergeLinks(it.Links, o.Links)
 				return true
 			})
-		case opClose:
+		case prompt.OpClose:
 			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Status != store.StatusOpen {
 					return false
@@ -115,9 +116,9 @@ func actionOf(kind store.Kind, action, title string) string {
 	return action
 }
 
-func (a *Agent) addItem(o op) {
+func (a *Agent) addItem(o prompt.Op) {
 	kind := o.Kind
-	if !slices.Contains(itemKinds, kind) {
+	if !slices.Contains(store.Kinds, kind) {
 		kind = store.KindInfo
 	}
 	o.Action = actionOf(kind, o.Action, o.Title)
@@ -281,7 +282,7 @@ func (a *Agent) Decide(untilStop context.Context, id int, act Action, reason str
 }
 
 func (a *Agent) execute(ctx context.Context, it store.Item) {
-	res, err := a.runAgent(ctx, executePrompt(it), "")
+	res, err := a.runAgent(ctx, prompt.Execute(it), "")
 	status, text := store.StatusDone, strings.TrimSpace(res.Text)
 	if err != nil {
 		status, text = store.StatusFailed, "実行に失敗しました: "+err.Error()
@@ -305,7 +306,7 @@ func boardSummary(items []store.Item) string {
 	for _, it := range items {
 		fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, it.Status.Label(), it.Title)
 		if it.Status == store.StatusFailed && it.Result != "" {
-			fmt.Fprintf(&b, "（%s）", oneLine(it.Result))
+			fmt.Fprintf(&b, "（%s）", clip.OneLine(it.Result))
 		}
 		b.WriteString("\n")
 	}

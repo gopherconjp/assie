@@ -17,6 +17,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -399,7 +400,7 @@ func TestResendOnlyWhereTheOwnerIsTheReader(t *testing.T) {
 	llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 		_, err := a.answer(ctx, from(req, query(QueryResend, ResendArgs{ItemIDs: []int{1}})))
 		errs = append(errs, err)
-		return claude.Result{Text: noReport, SessionID: "s"}, nil
+		return claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil
 	}
 	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "出して"})
 	a.runRoutine(t.Context(), config.Routine{Name: "board", Prompt: "知らせて"})

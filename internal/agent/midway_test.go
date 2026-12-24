@@ -65,22 +65,9 @@ func finishWith(l *claude.Live, text string, more bool) (string, error) {
 	return text, nil
 }
 
-func dmTurn(t *testing.T, a *Agent) *turn {
-	t.Helper()
-	a.turns.mu.Lock()
-	defer a.turns.mu.Unlock()
-	for _, r := range a.turns.running {
-		if r.place == inDM {
-			return r
-		}
-	}
-	t.Error("no DM conversation is running")
-	return &turn{}
-}
-
 func reply(t *testing.T, a *Agent, id, text string) error {
 	t.Helper()
-	_, err := a.answer(t.Context(), in(dmTurn(t, a), query(QueryReply, ReplyArgs{MessageID: id, Text: text})))
+	_, err := a.answer(t.Context(), from(lastReq(a.llm.(*RunnerMock)), query(QueryReply, ReplyArgs{MessageID: id, Text: text})))
 	return err
 }
 
@@ -367,8 +354,7 @@ func TestQuestionAnswersWaitForTheirTurn(t *testing.T) {
 }
 
 func TestReplyGoesOnlyToDMsHandedOver(t *testing.T) {
-	var key string
-	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+	a, _, chat, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
 		say(t, a, dm("2", "A"))
 		l.OnTaken("2")
 		for _, id := range []string{"1", "99", ""} {
@@ -392,12 +378,11 @@ func TestReplyGoesOnlyToDMsHandedOver(t *testing.T) {
 			}
 			a.turns.end(other)
 		}
-		key = dmTurn(t, a).key
 		mustReply(t, a, "2", "半分です。")
 		return finish(l, "直しました。")
 	})
 	talk(t, a, dm("1", "直して"))
-	if _, err := a.answer(t.Context(), in(&turn{key: key}, query(QueryReply, ReplyArgs{MessageID: "2", Text: "終わったあと"}))); err == nil {
+	if _, err := a.answer(t.Context(), from(lastReq(llm), query(QueryReply, ReplyArgs{MessageID: "2", Text: "終わったあと"}))); err == nil {
 		t.Error("replied after the work")
 	}
 	if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 直しました。"}) {

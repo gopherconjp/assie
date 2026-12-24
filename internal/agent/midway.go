@@ -32,6 +32,7 @@ type exchange struct {
 	unanswered func(messageID string, reason error)
 
 	mu      sync.Mutex
+	live    *claude.Live
 	first   string
 	origin  string
 	notice  string
@@ -96,10 +97,13 @@ func (a *Agent) replyMidway(_ context.Context, t *turn, args ReplyArgs) (string,
 	if text == "" {
 		return "", errors.New("返事が空です")
 	}
-	if t.midway == nil || !a.queue.handedOver(args.MessageID) {
+	if t.midway == nil {
 		return "", errNotMidway
 	}
 	err := t.midway.reply(args.MessageID, text)
+	if errors.Is(err, errNotMidway) {
+		return "", err
+	}
 	if errors.Is(err, ErrPartlySent) {
 		return "", fmt.Errorf("返事の%w。同じ返事を送り直さず、欠けた所があることと要点を短く送ってください", err)
 	}
@@ -112,6 +116,9 @@ func (a *Agent) replyMidway(_ context.Context, t *turn, args ReplyArgs) (string,
 func (x *exchange) reply(id, text string) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if x.live == nil || !x.live.Pushed(id) {
+		return errNotMidway
+	}
 	if x.replies[id] == text {
 		return nil
 	}
@@ -154,6 +161,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) (answered bo
 		x.sendHeld()
 		x.hold(res, err)
 	}
+	x.live = nil
 	x.held.text += closed
 	answered = x.sendHeld()
 	for _, id := range x.waiting {

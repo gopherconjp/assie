@@ -165,13 +165,11 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 			a.queue.joined(id)
 			x.taken(id)
 		}
-		live.OnResult = x.finished
+		x.live, live.OnResult = live, x.finished
 	}
 	stop := a.typing(ctx, where)
 	t := a.turns.hear(msgs[len(msgs)-1])
-	if live != nil {
-		t.midway = x
-	}
+	t.midway = x
 	res, err := a.runTurn(ctx, t, live, prompt, session)
 	if session != "" && brokeBeforeActing(err) {
 		a.log.Warn("asking again in a new conversation", "where", key, "err", err)

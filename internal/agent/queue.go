@@ -19,9 +19,8 @@ type batch struct {
 }
 
 type joinable struct {
-	live   *claude.Live
-	left   *batch
-	handed []string
+	live *claude.Live
+	left *batch
 }
 
 func (q *msgQueue) add(untilStop context.Context, m Msg) (take func(*claude.Live) []Msg, first bool) {
@@ -32,7 +31,6 @@ func (q *msgQueue) add(untilStop context.Context, m Msg) (take func(*claude.Live
 	switch {
 	case joins && q.talking.live.Push(m.ID, midwayPrompt(m)):
 		b = q.talking.left
-		q.talking.handed = append(q.talking.handed, m.ID)
 	case b == nil:
 		b = &batch{}
 		if q.waiting == nil {
@@ -64,12 +62,6 @@ func (q *msgQueue) joined(id string) {
 	if q.talking != nil {
 		q.talking.left.msgs = slices.DeleteFunc(q.talking.left.msgs, func(m Msg) bool { return m.ID == id })
 	}
-}
-
-func (q *msgQueue) handedOver(id string) bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.talking != nil && slices.Contains(q.talking.handed, id)
 }
 
 func (q *msgQueue) stopJoining() {

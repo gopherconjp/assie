@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ type Live struct {
 	changed *sync.Cond
 	out     bytes.Buffer
 	waiting map[string]string
+	pushed  []string
 	closed  bool
 }
 
@@ -45,9 +47,16 @@ func (l *Live) Push(id, text string) bool {
 	}
 	key := uuid.New().String()
 	l.waiting[key] = id
+	l.pushed = append(l.pushed, id)
 	l.out.Write(userLine(key, text))
 	l.changed.Broadcast()
 	return true
+}
+
+func (l *Live) Pushed(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Contains(l.pushed, id)
 }
 
 func (l *Live) Close() {

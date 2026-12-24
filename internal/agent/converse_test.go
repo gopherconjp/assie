@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
@@ -246,4 +248,54 @@ func TestConversePromptSections(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestRequestIsDoneOnlyAfterItIsAnswered(t *testing.T) {
+	for name, c := range map[string]struct {
+		texts []string
+		err   error
+	}{
+		"conversation": {texts: []string{"直して"}},
+		"merged":       {texts: []string{"直して", "急ぎで"}},
+		"failed":       {texts: []string{"直して"}, err: errors.New("crashed")},
+		"menu":         {texts: []string{CommandMenu}},
+		"board":        {texts: []string{CommandBoard}},
+		"only in a DM": {texts: []string{CommandModel}},
+		"mode":         {texts: []string{CommandMode}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, _, chat := newAgent(t, replies(claude.Result{Text: "済みました"}, c.err))
+				var done []string
+				chat.SendFunc = func(context.Context, Dest, string, string) error {
+					if len(done) != 0 {
+						t.Errorf("done before the answer: %q", done)
+					}
+					return nil
+				}
+				var want []string
+				for i, text := range c.texts {
+					id := strconv.Itoa(i + 1)
+					want = append(want, id)
+					say(t, a, Msg{Dest: ChannelDest("c"), ID: id, Text: text, Done: func() { done = append(done, id) }})
+				}
+				synctest.Wait()
+				runJobs(a)
+				if len(chat.SendCalls()) == 0 || !slices.Equal(done, want) {
+					t.Errorf("sent=%q done=%q", sent(chat), done)
+				}
+			})
+		})
+	}
+}
+
+func TestDroppedRequestIsNotDone(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	m := Msg{Dest: ChannelDest("c"), ID: "1", Text: "直して", Done: func() { t.Error("done without an answer") }}
+	if err := a.Converse(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(a)
 }

@@ -50,16 +50,16 @@ type OwnerActions interface {
 type intake interface{ intake() }
 
 type (
-	missed     struct{}
-	arrived    struct{ message *discordgo.Message }
-	passedOn   struct{ message *discordgo.Message }
-	cursorOnly struct{ message *discordgo.Message }
+	missed   struct{}
+	arrived  struct{ message *discordgo.Message }
+	passedOn struct{ message *discordgo.Message }
+	finished struct{ message *discordgo.Message }
 )
 
-func (missed) intake()     {}
-func (arrived) intake()    {}
-func (passedOn) intake()   {}
-func (cursorOnly) intake() {}
+func (missed) intake()   {}
+func (arrived) intake()  {}
+func (passedOn) intake() {}
+func (finished) intake() {}
 
 type Bot struct {
 	cfg   config.Discord
@@ -87,7 +87,7 @@ type Bot struct {
 	pass     func(json.RawMessage) error
 	ready    context.Context
 	sawReady context.CancelFunc
-	requests sync.Map
+	requests requests
 }
 
 func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
@@ -185,6 +185,7 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 }
 
 func (b *Bot) ingestLoop() {
+	defer b.finishRequestsLeft()
 	for b.ingestCtx.Err() == nil {
 		select {
 		case <-b.ingestCtx.Done():
@@ -203,8 +204,8 @@ func (b *Bot) ingestLoop() {
 				err = b.enqueue(in.message)
 			case passedOn:
 				err = b.catchUpTo(in.message)
-			case cursorOnly:
-				err = b.moveCursor(in.message)
+			case finished:
+				err = b.finishRequest(in.message)
 			}
 			if err != nil {
 				b.log.Error("enqueue", "err", err)
@@ -261,15 +262,23 @@ func (b *Bot) backfill() {
 const backfillLimit = 100
 
 func (b *Bot) newest(channelID string) ([]*discordgo.Message, error) {
-	return b.s.ChannelMessages(channelID, backfillLimit, "", "", "", discordgo.WithContext(b.ingestCtx))
+	return b.newestBefore(b.ingestCtx, channelID, "")
+}
+
+func (b *Bot) newestBefore(ctx context.Context, channelID, before string) ([]*discordgo.Message, error) {
+	return b.s.ChannelMessages(channelID, backfillLimit, before, "", "", discordgo.WithContext(ctx))
 }
 
 func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) error {
+	return b.readUnread(b.ingestCtx, ch, parent, lastSeen, "")
+}
+
+func (b *Bot) readUnread(ctx context.Context, ch *discordgo.Channel, parent, lastSeen, answered string) error {
 	after := b.inbox.Cursor(ch.ID)
 	if after == "" {
 		after = lastSeen
 	}
-	latest := cmp.Or(ch.LastMessageID, ch.ID)
+	latest := cmp.Or(answered, ch.LastMessageID, ch.ID)
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
 			return b.inbox.SetCursor(ch.ID, latest)
@@ -279,25 +288,23 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	if store.CompareMessageIDs(after, latest) >= 0 {
 		return nil
 	}
-	msgs, err := b.newest(ch.ID)
+	msgs, err := b.newestBefore(ctx, ch.ID, answered)
 	if err != nil {
 		return err
 	}
 	var evs []store.Event
 	for _, m := range slices.Backward(msgs) {
-		if store.CompareMessageIDs(after, m.ID) >= 0 || b.requested(m.ID) {
+		if store.CompareMessageIDs(after, m.ID) >= 0 || b.requests.has(m.ID) {
 			continue
 		}
 		if ev, ok := b.event(m, ch, parent); ok {
 			evs = append(evs, ev)
 		}
 	}
-	return b.inbox.Enqueue(evs...)
-}
-
-func (b *Bot) requested(id string) bool {
-	_, ok := b.requests.Load(id)
-	return ok
+	if err := b.inbox.Enqueue(evs...); err != nil || answered == "" {
+		return err
+	}
+	return b.inbox.SetCursor(ch.ID, answered)
 }
 
 func (b *Bot) catchUpTo(m *discordgo.Message) error {
@@ -375,11 +382,10 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		if !b.owner.Take(m.ID) {
 			return
 		}
-		b.requests.Store(m.ID, nil)
-		b.converse(ctx, b.channelMsg(ctx, m.Message))
-		if m.ID == m.ChannelID {
-			b.ingest <- cursorOnly{m.Message}
-		}
+		b.requests.add(m.Message)
+		msg := b.channelMsg(ctx, m.Message)
+		msg.Done = func() { b.ingest <- finished{m.Message} }
+		b.converse(ctx, msg)
 		return
 	}
 	b.answerMember(ctx, m.Message)
@@ -544,14 +550,6 @@ func (b *Bot) enqueue(m *discordgo.Message) error {
 		return b.inbox.Enqueue(ev)
 	}
 	return nil
-}
-
-func (b *Bot) moveCursor(m *discordgo.Message) error {
-	ch, err := b.channel(m.ChannelID)
-	if err != nil || !b.reads(m, ch) {
-		return err
-	}
-	return b.inbox.SetCursor(m.ChannelID, m.ID)
 }
 
 func (b *Bot) reads(m *discordgo.Message, ch *discordgo.Channel) bool {

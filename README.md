@@ -101,7 +101,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 
 ## コマンド
 
-常駐も、常駐プロセスに尋ねる道具も `assie` のサブコマンドです。一覧は `assie --help`、コマンドごとの説明は `assie help <コマンド>` で見られます。
+常駐も、常駐プロセスに尋ねる道具も `assie` のサブコマンドです。一覧は `assie --help`、コマンドごとの説明は `assie <コマンド> --help` で見られます。
 
 人が使うもの:
 
@@ -135,9 +135,11 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 
 ```yaml
     - Bash(/Users/you/go/bin/assie --help)
-    - Bash(/Users/you/go/bin/assie help *)
     - Bash(/Users/you/go/bin/assie routines)
     - Bash(/Users/you/go/bin/assie routines file)
+    - Bash(/Users/you/go/bin/assie routines add --help)
+    - Bash(/Users/you/go/bin/assie routines change --help)
+    - Bash(/Users/you/go/bin/assie routines remove --help)
     - Bash(/Users/you/go/bin/assie notes)
     - Bash(/Users/you/go/bin/assie notes edit *)
     - Bash(/Users/you/go/bin/assie status)

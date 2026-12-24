@@ -35,7 +35,7 @@ func TestHelpShowsEveryCommandInItsGroup(t *testing.T) {
 	if !ok || !ok2 || !ok3 {
 		t.Fatalf("the groups are missing: %s", help)
 	}
-	if !strings.Contains(head, "assie help <コマンド>") {
+	if !strings.Contains(head, "assie <コマンド> --help") {
 		t.Errorf("the way to read more is missing: %s", head)
 	}
 	for _, c := range []struct {

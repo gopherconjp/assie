@@ -143,7 +143,7 @@ func TestRemovedRoutineDoesNotRunFromTheOldList(t *testing.T) {
 		write(first + "- {name: c, every: 1h, prompt: 直した}\n")
 		return claude.Result{Text: noReport}, nil
 	}
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "一") || !strings.Contains(got[1], "直した") {
 		t.Errorf("prompts=%q", got)
 	}
@@ -229,11 +229,11 @@ func TestLaterRoutinesWaitWhenTheFileChangesMeanwhile(t *testing.T) {
 		writeRoutines(t, a, both, time.Now())
 		return claude.Result{Text: noReport}, nil
 	}
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if got := prompts(llm); len(got) != 1 {
 		t.Errorf("ran while the file was being edited: %q", got)
 	}
-	a.runRoutines(t.Context())
+	a.runRoutines(t.Context(), t.Context())
 	if got := prompts(llm); len(got) != 2 || !strings.Contains(got[1], "二") {
 		t.Errorf("the rest must run later: %q", got)
 	}

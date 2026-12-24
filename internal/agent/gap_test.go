@@ -36,7 +36,7 @@ func (m *machine) awake(t *testing.T, d time.Duration) {
 	for end := m.now.Add(d); m.now.Before(end); {
 		m.now = m.now.Add(aliveEvery)
 		m.beat()
-		m.runRoutines(t.Context())
+		m.runRoutines(t.Context(), t.Context())
 	}
 }
 
@@ -68,7 +68,7 @@ func TestAfterGapRunsOncePerGap(t *testing.T) {
 	from := m.now
 	m.asleep(8 * time.Hour)
 	until := m.now
-	m.runRoutines(t.Context())
+	m.runRoutines(t.Context(), t.Context())
 	m.awake(t, settleAfter-aliveEvery)
 	if n := len(m.llm.RunCalls()); n != 0 {
 		t.Fatalf("ran %d times before the machine settled", n)

@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.7.0](https://github.com/gopherconjp/assie/compare/v0.6.0...v0.7.0) - 2026-12-24
+
+- 実行ファイルの版を出す assie version を足す by @rin2yh in https://github.com/gopherconjp/assie/pull/100
+- 作業中に届いた DM を、動いている claude に渡して先に返事をする by @rin2yh in https://github.com/gopherconjp/assie/pull/98
+- 止まっていたあとに 1 回だけ動くルーティンを足す by @rin2yh in https://github.com/gopherconjp/assie/pull/103
+- 選んだ運営メンバーのメンションに、オーナーのボタンを待たずに返事をする by @rin2yh in https://github.com/gopherconjp/assie/pull/104
+- assie deploy で、動いている作業を切らずに常駐プロセスを新しい版へ入れ替える by @rin2yh in https://github.com/gopherconjp/assie/pull/101
+
 ## [v0.6.0](https://github.com/gopherconjp/assie/compare/v0.5.0...v0.6.0) - 2026-12-23
 
 - Chat のメソッドが受け取った ctx を使い、Bot から ctx のフィールドをなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/88

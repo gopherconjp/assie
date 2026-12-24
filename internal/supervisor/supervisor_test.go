@@ -7,7 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -240,6 +242,68 @@ func TestReloadAgainReplacesTheWaitingWorker(t *testing.T) {
 	if got := f.read("log"); strings.Contains(got, "v2 start") {
 		t.Errorf("the replaced worker started: %s", got)
 	}
+}
+
+func (f *fakeWorkers) copies() int {
+	entries, _ := os.ReadDir(filepath.Join(f.dir, "copies"))
+	return len(entries)
+}
+
+func (f *fakeWorkers) waitGone(file string) {
+	f.t.Helper()
+	pid, err := strconv.Atoi(strings.TrimSpace(f.read(file)))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			f.t.Fatalf("process %d is still running", pid)
+		}
+	}
+}
+
+func TestLimitsDoNotOutliveTheirStep(t *testing.T) {
+	t.Parallel()
+	first := script{start: asksReload.start, leave: "sleep 1.5; exit 0"}
+	f := supervise(t, Limits{Prepare: time.Second, Start: time.Second, Settle: 100 * time.Millisecond}, first, script{})
+	f.wait("log", "v2 start")
+	time.Sleep(1500 * time.Millisecond)
+	if n := f.copies(); n != 1 {
+		t.Errorf("%d copies are left after the swap settled", n)
+	}
+	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
+}
+
+func TestReplacedWorkersAreStoppedAndRemoved(t *testing.T) {
+	t.Parallel()
+	const stuck = "echo $$ > pid.new; mv pid.new pid; " + hang
+	for name, c := range map[string]struct{ begin, leave string }{
+		"preparing": {stuck, "exit 0"},
+		"waiting":   {ready + "\n" + stuck, "if [ -e left ]; then exit 0; fi; : > left"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			first := script{start: asksReload.start + "\nwhile [ ! -e pid ]; do sleep 0.02; done; mv later source; echo '{\"type\":\"reload\"}'", leave: c.leave}
+			f := supervise(t, Limits{}, first, script{begin: c.begin}, script{})
+			f.wait("log", "v3 start")
+			f.waitGone("pid")
+			if n := f.copies(); n != 2 {
+				t.Errorf("copies=%d, want the running and the previous one", n)
+			}
+		})
+	}
+}
+
+func TestStopEndsTheWaitingWorker(t *testing.T) {
+	t.Parallel()
+	f := supervise(t, Limits{}, script{start: asksReload.start, leave: "true"}, script{begin: ready + "\necho $$ > pid; " + hang})
+	f.wait("log", "v1 leave")
+	f.wait("pid", "\n")
+	f.stop()
+	if err := f.ended(); err != nil {
+		t.Error(err)
+	}
+	f.waitGone("pid")
 }
 
 func TestReloadAgainRestartsThePreparation(t *testing.T) {

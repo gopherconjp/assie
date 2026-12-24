@@ -114,7 +114,7 @@ func (a *Agent) removeRoutine(args RemoveRoutineArgs) (string, error) {
 	}); err != nil {
 		return "", err
 	}
-	return "消しました。後ろの項目の番号が変わったので、続けて直すなら --file で読み直してください。", nil
+	return "消しました。後ろの項目の番号が変わったので、続けて直すなら routines file で読み直してください。", nil
 }
 
 func (a *Agent) checkRoutine(file []byte, number int) error {

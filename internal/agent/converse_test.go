@@ -24,7 +24,7 @@ func session(st *store.Store, where string) (id, handoff string) {
 
 func TestCommandsAnswerWithoutModel(t *testing.T) {
 	a, _, chat := newAgent(t, &RunnerMock{})
-	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: " !help\n"})
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: " !menu\n"})
 	if got := sent(chat); !slices.Equal(got, []string{help}) {
 		t.Errorf("sent=%q", got)
 	}
@@ -38,6 +38,20 @@ func TestCommandsAnswerWithoutModel(t *testing.T) {
 	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!reflect"})
 	if acks := chat.AckCalls(); len(acks) != 1 || acks[0].To != ChannelDest("c9") || acks[0].MessageID != "m" || !a.shouldReflect() {
 		t.Errorf("acks=%+v", acks)
+	}
+}
+
+func TestOldHelpCommandTellsTheNewOne(t *testing.T) {
+	llm := &RunnerMock{}
+	a, _, chat := newAgent(t, llm)
+	for _, to := range []Dest{OwnerDM, ChannelDest("c9")} {
+		talk(t, a, Msg{Dest: to, ID: "m", Text: "!Help"})
+	}
+	if got := sent(chat); len(got) != 2 || got[0] != got[1] || !strings.Contains(got[0], "`!menu`") || got[0] == help {
+		t.Errorf("sent=%q", got)
+	}
+	if len(chat.PostMenuCalls()) != 0 || len(llm.RunCalls()) != 0 {
+		t.Error("the old command must only tell the new one")
 	}
 }
 
@@ -83,7 +97,7 @@ func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
 func TestMissingDestIsRefused(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
-	for _, text := range []string{"!help", "!model", "!board", "!reflect", "!reset", "調べて"} {
+	for _, text := range []string{"!menu", "!model", "!board", "!reflect", "!reset", "調べて"} {
 		if err := a.Converse(t.Context(), Msg{Dest: ChannelDest(""), ID: "m", Text: text}); !errors.Is(err, ErrNoDest) || !strings.Contains(err.Error(), "message m") {
 			t.Errorf("%s: err=%v", text, err)
 		}

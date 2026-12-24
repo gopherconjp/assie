@@ -179,7 +179,7 @@ func TestEditRoutines(t *testing.T) {
 	v = versionIn(t, ask(t, a, query(QueryAddRoutine, AddRoutineArgs{Version: v, Routine: config.Routine{Name: "朝", At: "09:00", Prompt: "p"}})))
 	v = versionIn(t, ask(t, a, query(QueryAddRoutine, AddRoutineArgs{Version: v, Routine: config.Routine{Name: "監視", Every: time.Hour, Prompt: "済み: 3"}})))
 	v = versionIn(t, ask(t, a, query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 2, Current: "監視", Routine: config.Routine{Prompt: "済み: 4"}})))
-	if out := ask(t, a, query(QueryRemoveRoutine, RemoveRoutineArgs{Version: v, Number: 1, Current: "朝"})); strings.Contains(out, versionLabel) {
+	if out := ask(t, a, query(QueryRemoveRoutine, RemoveRoutineArgs{Version: v, Number: 1, Current: "朝"})); strings.Contains(out, versionLabel) || !strings.Contains(out, "routines file") {
 		t.Errorf("numbers have moved, so the version must be read again: %s", out)
 	}
 	v = versionIn(t, ask(t, a, Query{Name: QueryRoutineItems}))

@@ -98,8 +98,23 @@ func TestAgentSystemMentionsCLIOnlyWhenKnown(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if !strings.Contains(with, "`/bin/assie --help`") || !strings.Contains(with, "`/bin/assie ask`") || !strings.Contains(with, "`/bin/assie ask --withdraw <番号>...`") || !strings.Contains(with, "`/bin/assie resend <番号>...`") || !strings.Contains(with, "`/bin/assie notes`") || !strings.Contains(with, "`/bin/assie routines --file`") || strings.Contains(with, "Edit で") || strings.Contains(without, "--help") {
+	for _, want := range []string{"--help", "help <コマンド>", "ask", "ask list", "ask withdraw <番号>...", "board resend <番号>...", "notes", "routines file", "routines add --version <版>", "routines change <番号> --version <版> --current '<今の名前>'", "routines remove <番号> --version <版> --current '<今の名前>'"} {
+		if !strings.Contains(with, "`/bin/assie "+want+"`") {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if !strings.Contains(with, "`/bin/assie notes edit --version <版>") || strings.Contains(with, "Edit で") || strings.Contains(without, "--help") {
 		t.Error("CLI usage must follow the binary")
+	}
+}
+
+func TestPromptsDoNotUseOldCommandNames(t *testing.T) {
+	for name, p := range map[string]string{"owner": agentSystem("", "", "", "/bin/assie"), "member": memberSystem("/bin/assie")} {
+		for _, old := range []string{"/bin/assie resend", "/bin/assie close", "--list", "--withdraw", "--file", "--add", "--change", "--remove", "notes --version", "routines --version"} {
+			if strings.Contains(p, old) {
+				t.Errorf("%s: %q is gone", name, old)
+			}
+		}
 	}
 }
 

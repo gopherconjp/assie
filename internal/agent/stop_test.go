@@ -340,7 +340,7 @@ func TestRefusalsAreSentWhenStopped(t *testing.T) {
 	if a.AdmitGuest(ctx, fromGuest("1", "調べて")) {
 		t.Error("admitted over the limit")
 	}
-	if err := a.Converse(ctx, fromMember("2", "!reset")); err != nil {
+	if err := a.Converse(ctx, fromMember("2", "!board")); err != nil {
 		t.Error(err)
 	}
 	if got := replied(chat); !slices.Equal(got, []string{"1: " + guestsBusy, "2: " + onlyOwnerCommands}) {

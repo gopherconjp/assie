@@ -17,7 +17,7 @@ type exchange struct {
 	log        *slog.Logger
 	send       func(replyTo, text string) error
 	save       func(session string)
-	forget     func()
+	failed     func(error) (continues bool)
 	unanswered func(messageID string, reason error)
 
 	first   string
@@ -48,8 +48,11 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchan
 			}
 			return err
 		},
-		save:       func(session string) { a.saveSession(where, session) },
-		forget:     func() { a.forgetSession(where) },
+		save: func(session string) { a.saveSession(where, session) },
+		failed: func(err error) bool {
+			a.dropIfBroken(where, causeOf(err))
+			return a.continues(where)
+		},
 		unanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
 		first:      last,
 		origin:     last,
@@ -109,6 +112,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) {
 	case x.next:
 		if err != nil {
 			x.log.Error("converse", "err", err)
+			x.failed(err)
 		}
 		x.held = &outcome{to: x.origin}
 	case x.held == nil:
@@ -136,12 +140,11 @@ func (x *exchange) hold(res claude.Result, err error) {
 		if x.where != OwnerDM {
 			detail = "。詳しくは Bot のログにあります。"
 		}
-		reset := "`!reset` で会話を新しく始められます"
-		if x.where.member != "" {
-			reset = "もう一度頼むと、新しい会話で始めます"
-			x.forget()
+		next := nextIsNew
+		if x.failed(err) {
+			next = nextContinues
 		}
-		o.text = "うまく動きませんでした（" + reset + "）" + detail + x.notice
+		o.text = "うまく動きませんでした（" + next + "）" + detail + x.notice
 	case strings.TrimSpace(res.Text) == "":
 		o.text = "（返事が空でした）"
 	}

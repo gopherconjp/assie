@@ -21,8 +21,7 @@ type menuButton struct {
 
 var menuButtons = []menuButton{
 	{agent.CommandBoard, "ボードを出し直す", discordgo.PrimaryButton},
-	{agent.CommandReflect, "今すぐ消化", discordgo.SecondaryButton},
-	{agent.CommandReset, "会話をやり直す", discordgo.DangerButton},
+	{menuReflect, "今すぐ消化", discordgo.SecondaryButton},
 	{agent.CommandModel, "モデル", discordgo.SecondaryButton},
 	{agent.CommandMode, "権限モード", discordgo.SecondaryButton},
 }
@@ -60,40 +59,17 @@ func (p *presses) repeated(c menuID) bool {
 	return false
 }
 
-const confirmWithin = 10 * time.Minute
-
-func recent(messageID string) bool {
-	at, err := discordgo.SnowflakeTimestamp(messageID)
-	return err == nil && time.Since(at) < confirmWithin
-}
-
-func (b *Bot) closeConfirm(i *discordgo.InteractionCreate, text string) {
-	b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{Content: text, Components: []discordgo.MessageComponent{}})
-}
-
 func (b *Bot) pressMenu(ctx context.Context, i *discordgo.InteractionCreate, c menuID) {
-	if c.confirmed && !recent(i.Message.ID) {
-		b.closeConfirm(i, "時間がたったので、会話はそのままにしました。やり直すなら、メニューから押し直してください。")
-		return
-	}
 	if i.Message.ChannelID != b.dm || b.presses.repeated(c) {
 		b.deferUpdate(i)
 		return
 	}
-	switch {
-	case c.confirmed:
-		b.closeConfirm(i, "会話をやり直します。")
-	case c.command == agent.CommandReset:
-		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, &discordgo.InteractionResponseData{
-			Content:    fmt.Sprintf("DM の会話を消して、新しく始めます。元には戻せません。やめるなら、何も押さなくてかまいません（ボタンは %.0f 分で効かなくなります）。", confirmWithin.Minutes()),
-			Components: row(discordgo.Button{Label: "会話を消してやり直す", Style: discordgo.DangerButton, CustomID: menuID{c.command, true}.String()}),
-		})
-		return
-	case c.command == agent.CommandReflect:
+	if c.command == menuReflect {
+		b.owner.RequestReflect()
 		b.respondEphemeral(i, "未処理の通知の消化を始めます。")
-	default:
-		b.deferUpdate(i)
+		return
 	}
+	b.deferUpdate(i)
 	b.converse(ctx, agent.Msg{Dest: agent.OwnerDM, ID: i.Message.ID, Text: c.command})
 }
 

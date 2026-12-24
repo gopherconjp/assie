@@ -137,6 +137,10 @@ type output struct {
 	SessionID        string          `json:"session_id"`
 	IsError          bool            `json:"is_error"`
 	Subtype          string          `json:"subtype"`
+	Turns            int             `json:"num_turns"`
+	TerminalReason   string          `json:"terminal_reason"`
+	APIError         string          `json:"api_error"`
+	APIErrorStatus   int             `json:"api_error_status"`
 	Usage            struct {
 		Iterations []tokens `json:"iterations"`
 	} `json:"usage"`
@@ -173,6 +177,10 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 		stdout, exit = c.exec(ctx, req.Dir, req.environ(), req.Prompt, argv)
 	}
 	res, parseErr := Parse(stdout)
+	if f, ok := errors.AsType[Failure](parseErr); ok && req.Live != nil && req.Live.acted {
+		f.Acted = true
+		parseErr = f
+	}
 	if exit != nil && parseErr != nil {
 		if errors.Is(parseErr, errUnparsed) {
 			return Result{}, exit
@@ -215,7 +223,10 @@ func failure(err error, stderr *bytes.Buffer) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("claude: %w: %s", err, clip.CutAndMark(stderr.String(), 500, "…"))
+	return Failure{
+		Cause: exitCause(err, stderr.String()),
+		Err:   fmt.Errorf("claude: %w: %s", err, clip.CutAndMark(stderr.String(), 500, "…")),
+	}
 }
 
 func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, argv []string) ([]byte, error) {
@@ -251,23 +262,23 @@ func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
 	return nil, errors.New("claude: 応答にモデルの一覧がありません")
 }
 
-func NoConversation(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "No conversation found with session ID")
-}
-
 var errUnparsed = errors.New("claude: parse output")
 
 func Parse(b []byte) (Result, error) {
 	var o output
 	if err := json.Unmarshal(bytes.TrimSpace(b), &o); err != nil {
-		return Result{}, fmt.Errorf("%w: %w", errUnparsed, err)
+		return Result{}, Failure{Err: fmt.Errorf("%w: %w", errUnparsed, err)}
 	}
 	res := Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed(), Models: slices.Sorted(maps.Keys(o.ModelUsage))}
 	if len(o.StructuredOutput) > 0 && string(o.StructuredOutput) != "null" {
 		res.Structured = o.StructuredOutput
 	}
 	if o.IsError {
-		return res, errors.New("claude: " + o.Subtype + ": " + clip.CutAndMark(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500, "…"))
+		return res, Failure{
+			Cause: o.cause(),
+			Acted: o.Turns > 1,
+			Err:   errors.New("claude: " + o.Subtype + ": " + clip.CutAndMark(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500, "…")),
+		}
 	}
 	return res, nil
 }

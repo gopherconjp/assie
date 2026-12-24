@@ -202,6 +202,8 @@ func TestViewSharesNothing(t *testing.T) {
 		Cursors:     map[string]string{"c": "1"},
 		Sessions:    map[string]string{"c": "s"},
 		Handoffs:    map[string]string{"c": "h"},
+		Failures:    map[string]int{"c": 1},
+		Lost:        map[string]bool{"c": true},
 		RoutineLast: map[string]time.Time{"r": time.Now()},
 		RoutineSkip: []string{"r"},
 		Gaps:        []Gap{{From: time.Now(), Until: time.Now()}},
@@ -250,7 +252,7 @@ func TestOpenPreparesMapsForOldState(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.View(func(st State) {
-		if st.NextItemID != 7 || st.Cursors == nil || st.RoutineLast == nil || st.Sessions == nil || st.Handoffs == nil {
+		if st.NextItemID != 7 || st.Cursors == nil || st.RoutineLast == nil || st.Sessions == nil || st.Handoffs == nil || st.Failures == nil || st.Lost == nil {
 			t.Errorf("state=%+v", st)
 		}
 	})

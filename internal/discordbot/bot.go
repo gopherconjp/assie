@@ -37,6 +37,7 @@ type OwnerActions interface {
 	TakeDM(messageID string) bool
 	Take(id string) bool
 	Converse(ctx context.Context, m agent.Msg) error
+	RequestReflect()
 	Decide(ctx context.Context, id int, act agent.Action, reason string) error
 	Superseded(id int, messageID string) bool
 	Answer(ctx context.Context, userID string, id int, messageID string, choice int) error

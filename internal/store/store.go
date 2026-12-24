@@ -161,6 +161,8 @@ type State struct {
 	Taken       []string             `json:"taken,omitempty"`
 	Sessions    map[string]string    `json:"sessions"`
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`
+	Failures    map[string]int       `json:"failures,omitempty"`
+	Lost        map[string]bool      `json:"lost,omitempty"`
 	RoutineLast map[string]time.Time `json:"routine_last"`
 	RoutineSkip []string             `json:"routine_skip,omitempty"`
 	AliveAt     time.Time            `json:"alive_at,omitzero"`
@@ -233,6 +235,8 @@ func (s State) clone() State {
 	s.Taken = slices.Clone(s.Taken)
 	s.Sessions = maps.Clone(s.Sessions)
 	s.Handoffs = maps.Clone(s.Handoffs)
+	s.Failures = maps.Clone(s.Failures)
+	s.Lost = maps.Clone(s.Lost)
 	s.RoutineLast = maps.Clone(s.RoutineLast)
 	s.RoutineSkip = slices.Clone(s.RoutineSkip)
 	s.Gaps = slices.Clone(s.Gaps)
@@ -276,6 +280,12 @@ func Open(dir string) (*Store, error) {
 	}
 	if s.st.Handoffs == nil {
 		s.st.Handoffs = map[string]string{}
+	}
+	if s.st.Failures == nil {
+		s.st.Failures = map[string]int{}
+	}
+	if s.st.Lost == nil {
+		s.st.Lost = map[string]bool{}
 	}
 	return s, nil
 }

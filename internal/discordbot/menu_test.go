@@ -1,7 +1,6 @@
 package discordbot
 
 import (
-	"context"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -18,8 +17,7 @@ import (
 )
 
 const (
-	postDM   = "POST /channels/dm/messages"
-	ackBoard = "PUT /channels/dm/messages/board/reactions/👀/@me"
+	postDM = "POST /channels/dm/messages"
 )
 
 func dmFrom(user, text string) *discordgo.MessageCreate {
@@ -122,7 +120,7 @@ func TestMenuShowsEveryButton(t *testing.T) {
 	for _, c := range body.Components[0].Components {
 		ids = append(ids, c.CustomID)
 	}
-	if want := []string{"menu:!board:press", "menu:!reflect:press", "menu:!reset:press", "menu:!model:press", "menu:!mode:press"}; !slices.Equal(ids, want) {
+	if want := []string{"menu:!board:press", "menu:reflect:press", "menu:!model:press", "menu:!mode:press"}; !slices.Equal(ids, want) {
 		t.Errorf("ids=%q", ids)
 	}
 }
@@ -130,7 +128,6 @@ func TestMenuShowsEveryButton(t *testing.T) {
 func TestMenuPressRunsTheCommandOnce(t *testing.T) {
 	cases := []struct{ command, response, effect, body string }{
 		{agent.CommandBoard, `"type":6`, postDM, "開いている項目はありません"},
-		{agent.CommandReflect, "消化を始めます", ackBoard, ""},
 		{agent.CommandMode, `"type":6`, postDM, "本体の権限モード"},
 	}
 	for _, c := range cases {
@@ -159,41 +156,27 @@ func TestMenuPressRunsTheCommandOnce(t *testing.T) {
 	}
 }
 
-func TestMenuResetAsksFirst(t *testing.T) {
+func TestReflectButtonStartsReflectingOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		b, api, st := newBot(t)
-		if err := st.Update(func(s *store.State) bool { s.Sessions[""] = "s1"; return true }); err != nil {
-			t.Fatal(err)
-		}
-		session := func() string {
-			var id string
-			st.View(func(s store.State) { id = s.Sessions[""] })
-			return id
-		}
-		ctx, cancel := context.WithCancel(t.Context())
-		defer synctest.Wait()
-		defer cancel()
-		go b.owner.(*agent.Agent).Run(ctx)
-		interact(b, press("owner", "menu:!reset:press"))
-		only(t, api, respond, `"type":4`, `"custom_id":"menu:!reset:confirm"`, "元には戻せません")
-		if session() != "s1" {
-			t.Fatal("the first press must only ask")
-		}
-		stale := snowflakeAt(time.Now().Add(-confirmWithin - time.Second))
-		interact(b, pressOn(stale, "owner", "menu:!reset:confirm"))
-		only(t, api, respond, `"type":7`, `"components":[]`, "会話はそのまま")
-		if session() != "s1" {
-			t.Fatal("an old confirmation must not reset")
-		}
-		fresh := snowflakeAt(time.Now())
-		interact(b, pressOn(fresh, "owner", "menu:!reset:confirm"))
-		if calls := api.take(); len(calls) != 2 || !called(calls, respond, `"type":7`, `"components":[]`) || !called(calls, postDM, "会話を新しく始めます") {
-			t.Errorf("calls=%q", calls)
-		}
-		if session() != "" {
-			t.Error("the conversation must be reset")
-		}
-		interact(b, pressOn(fresh, "owner", "menu:!reset:confirm"))
+		b, api, _ := newBot(t)
+		owner := &reflectCounter{OwnerActions: b.owner}
+		b.owner = owner
+		interact(b, press("alice", "menu:reflect:press"))
+		only(t, api, respond, "オーナーだけ")
+		interact(b, press("owner", "menu:reflect:press"))
+		only(t, api, respond, `"flags":64`, "消化を始めます")
+		interact(b, press("owner", "menu:reflect:press"))
 		only(t, api, respond, `"type":6`)
+		if owner.requests != 1 {
+			t.Errorf("requests=%d", owner.requests)
+		}
 	})
 }
+
+type reflectCounter struct {
+	OwnerActions
+
+	requests int
+}
+
+func (c *reflectCounter) RequestReflect() { c.requests++ }

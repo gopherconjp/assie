@@ -12,7 +12,6 @@ type msgQueue struct {
 	mu      sync.Mutex
 	waiting map[Dest]*batch
 	talking *joinable
-	resets  int
 }
 
 type batch struct {
@@ -28,7 +27,7 @@ func (q *msgQueue) add(untilStop context.Context, m Msg) (take func(*claude.Live
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	b := q.waiting[m.Dest]
-	joins := b == nil && q.talking != nil && m.Dest == OwnerDM && !m.answered.Answered() && untilStop.Err() == nil && q.resets == 0
+	joins := b == nil && q.talking != nil && m.Dest == OwnerDM && !m.answered.Answered() && untilStop.Err() == nil
 	switch {
 	case joins && q.talking.live.Push(m.ID, midwayPrompt(m)):
 		b = q.talking.left
@@ -80,10 +79,4 @@ func (q *msgQueue) endTalk() {
 		q.talking.live.Close()
 		q.talking = nil
 	}
-}
-
-func (q *msgQueue) waitForReset(n int) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.resets += n
 }

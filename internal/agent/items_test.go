@@ -331,7 +331,14 @@ func TestRoutineReports(t *testing.T) {
 		{" 2 件あります\n", nil, []string{"【mail】\n2 件あります"}},
 		{"\n", nil, nil},
 		{" " + noReport + "\n", nil, nil},
+		{"確認し終えた。まだ書いていない\n\n" + noReport + " \n\n", nil, nil},
+		{noReport + "\n確認し終えた\n" + noReport, nil, nil},
+		{"前回は " + noReport + " と返した", nil, []string{"【mail】\n前回は " + noReport + " と返した"}},
+		{"2 件あります\n前回は " + noReport, nil, []string{"【mail】\n2 件あります\n前回は " + noReport}},
+		{noReport + "\n\n2 件あります\n  - a", nil, []string{"【mail】\n2 件あります\n  - a"}},
+		{"2 件あります\r\n" + noReport + "\r\n- a", nil, []string{"【mail】\n2 件あります\r\n- a"}},
 		{"", errors.New("timeout"), []string{"【mail】\n実行に失敗しました: timeout"}},
+		{noReport, errors.New("timeout\n" + noReport), []string{"【mail】\n実行に失敗しました: timeout\n" + noReport}},
 	}
 	for _, c := range cases {
 		llm := replies(claude.Result{Text: c.text}, c.err)
@@ -342,6 +349,21 @@ func TestRoutineReports(t *testing.T) {
 		}
 		if p := reqs(llm)[0].Prompt; !strings.Contains(p, "「mail」") || !strings.Contains(p, "メールを見る") || !strings.Contains(p, noReport) {
 			t.Errorf("prompt=%q", p)
+		}
+	}
+}
+
+func TestRoutineLogsWhatItDidNotSend(t *testing.T) {
+	for text, want := range map[string]string{
+		"まだ決まっていない\n" + noReport: "text=まだ決まっていない",
+		noReport: "",
+	} {
+		a, _, _ := newAgent(t, replies(claude.Result{Text: text}, nil))
+		var log bytes.Buffer
+		a.log = slog.New(slog.NewTextHandler(&log, nil))
+		a.runRoutine(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"})
+		if got := log.String(); !strings.Contains(got, want) || strings.Contains(got, "routine not reported") != (want != "") {
+			t.Errorf("%q: log=%q", text, got)
 		}
 	}
 }

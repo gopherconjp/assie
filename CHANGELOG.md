@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.7.3](https://github.com/gopherconjp/assie/compare/v0.7.2...v0.7.3) - 2026-12-24
+
+- 続けられない会話を Bot が自分で始め直し、!reset と !reflect をなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/130
+- コマンドを対象と操作で分け、フラグで操作を選ぶ形をなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/128
+- 待っている新しい版が落ちたら、古い版が終わるのをやめる by @rin2yh in https://github.com/gopherconjp/assie/pull/133
+- 返事を済ませたオーナーのチャンネルでの依頼を、起動し直しのあとに読み直さない by @rin2yh in https://github.com/gopherconjp/assie/pull/134
+- assie status に親プロセスの版を出す by @rin2yh in https://github.com/gopherconjp/assie/pull/135
+
 ## [v0.7.2](https://github.com/gopherconjp/assie/compare/v0.7.1...v0.7.2) - 2026-12-24
 
 - 取り込みの列に流す値を型で区別する by @rin2yh in https://github.com/gopherconjp/assie/pull/119

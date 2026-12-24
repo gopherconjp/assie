@@ -12,8 +12,8 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -112,7 +112,7 @@ func TestBackfillShowsSamePlaceAsGateway(t *testing.T) {
 				if got.ParentName != parents[id] || want.ParentName != parents[id] {
 					t.Errorf("channel %s: want parent %q, backfill %q, gateway %q", id, parents[id], got.ParentName, want.ParentName)
 				}
-				if g, w := agent.FormatEvents([]store.Event{got}), agent.FormatEvents([]store.Event{want}); g != w {
+				if g, w := prompt.FormatEvents([]store.Event{got}), prompt.FormatEvents([]store.Event{want}); g != w {
 					t.Errorf("channel %s: backfill shows\n%s\ngateway shows\n%s", id, g, w)
 				}
 			}

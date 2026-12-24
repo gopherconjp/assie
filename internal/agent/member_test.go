@@ -282,31 +282,6 @@ func TestRequesterOfARunningTurn(t *testing.T) {
 	check(owner.key, "", true)
 }
 
-func TestAskedMessagesAreMarkedForTheReaders(t *testing.T) {
-	plain, asked := event("1", "名札を頼みました"), event("2", "予算をまとめて")
-	asked.Asked = true
-	for _, c := range []struct {
-		name           string
-		before, events []store.Event
-		want           bool
-	}{
-		{"なし", []store.Event{plain}, []store.Event{plain}, false},
-		{"判定対象", nil, []store.Event{plain, asked}, true},
-		{"直前の発言", []store.Event{asked}, []store.Event{plain}, true},
-	} {
-		p := readerPrompt("", "", nil, c.before, c.events)
-		if got := strings.Contains(p, askedRule); got != c.want || strings.Contains(p, `"asked_bot": true`) != c.want {
-			t.Errorf("reader %s: %s", c.name, p)
-		}
-	}
-	for _, ev := range []store.Event{plain, asked} {
-		p := reflectorPrompt("", "", nil, nil, []summarized{{Event: ev, Summary: "要旨"}})
-		if strings.Contains(p, askedRule) != ev.Asked || strings.Contains(p, `"asked_bot": true`) != ev.Asked {
-			t.Errorf("reflector: %s", p)
-		}
-	}
-}
-
 var nonWord = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
 func TestE2EMemberLimits(t *testing.T) {

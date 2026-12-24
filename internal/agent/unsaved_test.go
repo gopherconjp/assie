@@ -9,6 +9,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -87,7 +88,7 @@ func TestApprovedItemRunsWhenStateCannotBeSaved(t *testing.T) {
 }
 
 func TestRoutineRunsOnceWhenStateCannotBeSaved(t *testing.T) {
-	llm := replies(claude.Result{Text: noReport}, nil)
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, _, _ := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
 	blockSaves(t, a)

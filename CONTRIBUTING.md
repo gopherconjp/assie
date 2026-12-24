@@ -33,6 +33,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 | --- | --- |
 | `internal/agent` | 通知の消化・ボード・会話・ルーティン（Discord とモデルはインターフェース越し） |
 | `internal/discordbot` | gateway・取り込み・DM のボタンとモーダル |
+| `internal/prompt` | モデルに渡す文と、読み手・内省役の出力の型とスキーマ |
 | `internal/claude` | `claude -p --output-format json` の呼び出し（オーナーとの DM の会話は stream-json） |
 | `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
 | `internal/store` | `state.json` の読み書きと、発言の順序・項目の種類と状態の表示名 |

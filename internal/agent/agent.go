@@ -14,6 +14,7 @@ import (
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 	"github.com/gopherconjp/assie/internal/supervisor"
 )
@@ -216,7 +217,7 @@ func (a *Agent) principles() string {
 	if b, err := os.ReadFile(a.principlesPath); err == nil && len(strings.TrimSpace(string(b))) > 0 {
 		return string(b)
 	}
-	return defaultPrinciples
+	return prompt.DefaultPrinciples
 }
 
 func (a *Agent) AppendNote(line string) error {
@@ -227,14 +228,14 @@ func (a *Agent) purpose() string {
 	if strings.TrimSpace(a.cfg.Purpose) != "" {
 		return a.cfg.Purpose
 	}
-	return defaultPurpose
+	return prompt.DefaultPurpose
 }
 
-func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Result, error) {
-	return a.runTurn(ctx, &turn{}, nil, prompt, resume)
+func (a *Agent) runAgent(ctx context.Context, text, resume string) (claude.Result, error) {
+	return a.runTurn(ctx, &turn{}, nil, text, resume)
 }
 
-func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt, resume string) (claude.Result, error) {
+func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc
 		timeout := a.cfg.Claude.Timeout
@@ -249,8 +250,8 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt,
 	mode, _ = a.effective(settingMode, mode)
 	req := claude.Request{
 		Model:           model,
-		AppendSystem:    agentSystem(a.principles(), a.notes.path, a.cfg.RoutinesPath(), a.self),
-		Prompt:          prompt,
+		AppendSystem:    prompt.AgentSystem(a.principles(), a.notes.path, a.cfg.RoutinesPath(), a.self),
+		Prompt:          text,
 		AllowedTools:    a.agentTools(allowed),
 		PermissionMode:  mode,
 		Resume:          resume,

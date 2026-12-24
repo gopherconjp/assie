@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -13,7 +14,7 @@ func (a *Agent) openBoard(t *turn) (string, error) {
 	if t.readByOthers() {
 		return "", errors.New("チャンネルの会話ではボードを見られません（返事をほかの人も読むため）")
 	}
-	return WrapExternal(boardViews(a.openItems())), nil
+	return prompt.Board(a.openItems()), nil
 }
 
 func (a *Agent) openItems() []store.Item {
@@ -29,7 +30,7 @@ func (a *Agent) closeFromDM(_ context.Context, t *turn, args CloseArgs) (string,
 				return false
 			}
 			it.Status = store.StatusDone
-			it.Result = "会話で済ませた: " + oneLine(args.Reason)
+			it.Result = "会話で済ませた: " + prompt.OneLine(args.Reason)
 			return true
 		})
 	})

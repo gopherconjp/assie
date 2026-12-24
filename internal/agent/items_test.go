@@ -14,6 +14,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -29,11 +30,11 @@ func readNotes(t *testing.T, a *Agent) string {
 func TestApplyUpdatesOpenItem(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	id := addOpenItem(t, st, store.Item{Title: "旧", Detail: "旧詳細", Links: []string{"l1"}})
-	a.apply(t.Context(), []op{{Op: opUpdate, ItemID: id, Links: []string{"l1", " l2 ", " "}}})
+	a.apply(t.Context(), []prompt.Op{{Op: prompt.OpUpdate, ItemID: id, Links: []string{"l1", " l2 ", " "}}})
 	if it := itemOf(st, id); it.Title != "旧" || it.Detail != "旧詳細" || !slices.Equal(it.Links, []string{"l1", "l2"}) {
 		t.Errorf("empty fields must keep the old values: %+v", it)
 	}
-	a.apply(t.Context(), []op{{Op: opUpdate, ItemID: id, Title: "新", Detail: "新詳細"}})
+	a.apply(t.Context(), []prompt.Op{{Op: prompt.OpUpdate, ItemID: id, Title: "新", Detail: "新詳細"}})
 	if it := itemOf(st, id); it.Title != "新" || it.Detail != "新詳細" || it.Status != store.StatusOpen {
 		t.Errorf("item=%+v", it)
 	}
@@ -57,11 +58,11 @@ func TestApplyRespectsStatus(t *testing.T) {
 		a, st, _ := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Title: "旧"})
 		setStatus(t, st, id, c.status)
-		a.apply(t.Context(), []op{{Op: opUpdate, ItemID: id, Title: "新"}, {Op: "unknown", ItemID: id}})
+		a.apply(t.Context(), []prompt.Op{{Op: prompt.OpUpdate, ItemID: id, Title: "新"}, {Op: "unknown", ItemID: id}})
 		if got := itemOf(st, id).Title == "新"; got != c.update {
 			t.Errorf("%s: updated=%v", c.status, got)
 		}
-		a.apply(t.Context(), []op{{Op: opClose, ItemID: id, Reason: "済んだ"}})
+		a.apply(t.Context(), []prompt.Op{{Op: prompt.OpClose, ItemID: id, Reason: "済んだ"}})
 		it := itemOf(st, id)
 		if got := it.Result == "自動で閉じた: 済んだ" && it.Status == store.StatusDone; got != c.close {
 			t.Errorf("%s: %+v", c.status, it)
@@ -74,7 +75,7 @@ func TestApplyLogsUnknownOp(t *testing.T) {
 	var out bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&out, nil))
 	id := addOpenItem(t, st, store.Item{Title: "旧"})
-	a.apply(t.Context(), []op{{Op: "merge", ItemID: id, Title: "新"}})
+	a.apply(t.Context(), []prompt.Op{{Op: "merge", ItemID: id, Title: "新"}})
 	if log := out.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "op=merge") || !strings.Contains(log, fmt.Sprintf("item=%d", id)) {
 		t.Errorf("log=%q", log)
 	}
@@ -86,7 +87,7 @@ func TestApplyLogsUnknownOp(t *testing.T) {
 func TestApplyAddsWithKnownKind(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	for _, kind := range []store.Kind{"task", "decide", "info", "other"} {
-		a.apply(t.Context(), []op{{Op: opAdd, Kind: kind, Title: "t", Detail: "d", Action: "a", Links: []string{"l", "l"}}})
+		a.apply(t.Context(), []prompt.Op{{Op: prompt.OpAdd, Kind: kind, Title: "t", Detail: "d", Action: "a", Links: []string{"l", "l"}}})
 	}
 	want := []store.Kind{store.KindTask, store.KindDecide, store.KindInfo, store.KindInfo}
 	for i, k := range want {
@@ -105,7 +106,7 @@ func TestApplyFixesWhatTaskRuns(t *testing.T) {
 	}{
 		{"task", " 作る\n", "作る"}, {"task", " \n", "旧"}, {"decide", " \n", ""},
 	} {
-		a.apply(t.Context(), []op{{Op: opAdd, Kind: c.kind, Title: "旧", Action: c.action}, {Op: opUpdate, ItemID: i + 1, Title: "新"}})
+		a.apply(t.Context(), []prompt.Op{{Op: prompt.OpAdd, Kind: c.kind, Title: "旧", Action: c.action}, {Op: prompt.OpUpdate, ItemID: i + 1, Title: "新"}})
 		if it := itemOf(st, i+1); it.Action != c.want || it.Title != "新" {
 			t.Errorf("%s %q: %+v", c.kind, c.action, it)
 		}
@@ -307,12 +308,12 @@ func TestBoardSummary(t *testing.T) {
 
 func TestOwnerTextsOverrideDefaults(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
-	if a.purpose() != defaultPurpose || a.principles() != defaultPrinciples {
+	if a.purpose() != prompt.DefaultPurpose || a.principles() != prompt.DefaultPrinciples {
 		t.Error("want defaults")
 	}
 	a.cfg.Purpose = " \n"
 	writeFile(t, a.principlesPath, " \n")
-	if a.purpose() != defaultPurpose || a.principles() != defaultPrinciples {
+	if a.purpose() != prompt.DefaultPurpose || a.principles() != prompt.DefaultPrinciples {
 		t.Error("blank must fall back to defaults")
 	}
 	a.cfg.Purpose = "目的"
@@ -330,15 +331,15 @@ func TestRoutineReports(t *testing.T) {
 	}{
 		{" 2 件あります\n", nil, []string{"【mail】\n2 件あります"}},
 		{"\n", nil, nil},
-		{" " + noReport + "\n", nil, nil},
-		{"確認し終えた。まだ書いていない\n\n" + noReport + " \n\n", nil, nil},
-		{noReport + "\n確認し終えた\n" + noReport, nil, nil},
-		{"前回は " + noReport + " と返した", nil, []string{"【mail】\n前回は " + noReport + " と返した"}},
-		{"2 件あります\n前回は " + noReport, nil, []string{"【mail】\n2 件あります\n前回は " + noReport}},
-		{noReport + "\n\n2 件あります\n  - a", nil, []string{"【mail】\n2 件あります\n  - a"}},
-		{"2 件あります\r\n" + noReport + "\r\n- a", nil, []string{"【mail】\n2 件あります\r\n- a"}},
+		{" " + prompt.NoReport + "\n", nil, nil},
+		{"確認し終えた。まだ書いていない\n\n" + prompt.NoReport + " \n\n", nil, nil},
+		{prompt.NoReport + "\n確認し終えた\n" + prompt.NoReport, nil, nil},
+		{"前回は " + prompt.NoReport + " と返した", nil, []string{"【mail】\n前回は " + prompt.NoReport + " と返した"}},
+		{"2 件あります\n前回は " + prompt.NoReport, nil, []string{"【mail】\n2 件あります\n前回は " + prompt.NoReport}},
+		{prompt.NoReport + "\n\n2 件あります\n  - a", nil, []string{"【mail】\n2 件あります\n  - a"}},
+		{"2 件あります\r\n" + prompt.NoReport + "\r\n- a", nil, []string{"【mail】\n2 件あります\r\n- a"}},
 		{"", errors.New("timeout"), []string{"【mail】\n実行に失敗しました: timeout"}},
-		{noReport, errors.New("timeout\n" + noReport), []string{"【mail】\n実行に失敗しました: timeout\n" + noReport}},
+		{prompt.NoReport, errors.New("timeout\n" + prompt.NoReport), []string{"【mail】\n実行に失敗しました: timeout\n" + prompt.NoReport}},
 	}
 	for _, c := range cases {
 		llm := replies(claude.Result{Text: c.text}, c.err)
@@ -347,7 +348,7 @@ func TestRoutineReports(t *testing.T) {
 		if got := sent(chat); !slices.Equal(got, c.want) {
 			t.Errorf("%q: sent=%q", c.text, got)
 		}
-		if p := reqs(llm)[0].Prompt; !strings.Contains(p, "「mail」") || !strings.Contains(p, "メールを見る") || !strings.Contains(p, noReport) {
+		if p := reqs(llm)[0].Prompt; !strings.Contains(p, "「mail」") || !strings.Contains(p, "メールを見る") || !strings.Contains(p, prompt.NoReport) {
 			t.Errorf("prompt=%q", p)
 		}
 	}
@@ -355,8 +356,8 @@ func TestRoutineReports(t *testing.T) {
 
 func TestRoutineLogsWhatItDidNotSend(t *testing.T) {
 	for text, want := range map[string]string{
-		"まだ決まっていない\n" + noReport: "text=まだ決まっていない",
-		noReport: "",
+		"まだ決まっていない\n" + prompt.NoReport: "text=まだ決まっていない",
+		prompt.NoReport: "",
 	} {
 		a, _, _ := newAgent(t, replies(claude.Result{Text: text}, nil))
 		var log bytes.Buffer

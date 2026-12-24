@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -31,11 +32,11 @@ func downUntil(t *testing.T, up time.Time, err error) *RunnerMock {
 		if time.Now().Before(up) {
 			return claude.Result{}, err
 		}
-		return structured(t, readerOutput{}), nil
+		return structured(t, prompt.ReaderOutput{}), nil
 	}}
 }
 
-func stages(t *testing.T, out readerOutput, reflectorErr func() error) *RunnerMock {
+func stages(t *testing.T, out prompt.ReaderOutput, reflectorErr func() error) *RunnerMock {
 	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 		if req.Model != "sonnet" {
 			return structured(t, out), nil
@@ -43,7 +44,7 @@ func stages(t *testing.T, out readerOutput, reflectorErr func() error) *RunnerMo
 		if err := reflectorErr(); err != nil {
 			return claude.Result{}, err
 		}
-		return structured(t, reflectorOutput{}), nil
+		return structured(t, prompt.ReflectorOutput{}), nil
 	}}
 }
 
@@ -66,7 +67,7 @@ func TestLongOutageIsNoticedOnceAndRecoveryOnce(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("sent=%q", got)
 		}
-		since := localTime(start.Add(a.cfg.Reflect.Quiet + time.Second))
+		since := prompt.LocalTime(start.Add(a.cfg.Reflect.Quiet + time.Second))
 		for _, want := range []string{since + " から止まっています", "発言は捨てておらず", "自動で再開", "エラー: reader: claude: exit status 1: Invalid API key", "直し方: ", "`/login`"} {
 			if !strings.Contains(got[0], want) {
 				t.Errorf("notice lacks %q: %s", want, got[0])
@@ -159,7 +160,7 @@ func TestOutageNoticeNeedsUnbrokenFailures(t *testing.T) {
 func TestReflectorOutageEndsOnlyWhenReflectorPasses(t *testing.T) {
 	now := time.Now().Round(0)
 	reflectorDown := true
-	llm := stages(t, readerOutput{Events: []readEvent{{ID: "1"}, {ID: "2", Relevant: true}}}, func() error {
+	llm := stages(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1"}, {ID: "2", Relevant: true}}}, func() error {
 		if reflectorDown {
 			return errors.New("prompt is too long")
 		}
@@ -191,7 +192,7 @@ func TestReflectorOutageEndsOnlyWhenReflectorPasses(t *testing.T) {
 }
 
 func TestReflectorOutageEndsWhenProbePassesAfterChatter(t *testing.T) {
-	llm := stages(t, readerOutput{}, func() error { return nil })
+	llm := stages(t, prompt.ReaderOutput{}, func() error { return nil })
 	a, st, chat := newAgent(t, llm)
 	update(t, st, func(s *store.State) {
 		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now().Add(-5 * time.Minute), Reflector: true, Notified: true}
@@ -212,7 +213,7 @@ func TestReflectorOutageEndsWhenProbePassesAfterChatter(t *testing.T) {
 
 func TestReflectorOutageIsNoticedAmongChatter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		llm := stages(t, readerOutput{}, func() error { return errors.New("reflector down") })
+		llm := stages(t, prompt.ReaderOutput{}, func() error { return errors.New("reflector down") })
 		a, st, chat := newAgent(t, llm)
 		update(t, st, func(s *store.State) {
 			s.Outage = &store.Outage{Since: time.Now(), Last: time.Now(), Failures: 1, Reflector: true}
@@ -240,7 +241,7 @@ func TestReflectorOutageIsNoticedAmongChatter(t *testing.T) {
 }
 
 func TestRecoveryIsNotNoticedUntilStateIsSaved(t *testing.T) {
-	a, st, chat := newAgent(t, replies(structured(t, readerOutput{}), nil))
+	a, st, chat := newAgent(t, replies(structured(t, prompt.ReaderOutput{}), nil))
 	update(t, st, func(s *store.State) {
 		s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Notified: true}
 	})
@@ -312,7 +313,7 @@ func TestOutageNoticeIsNotRepeatedAfterRestart(t *testing.T) {
 	if err := a.Reflect(t.Context()); err == nil {
 		t.Fatal("reflect passed")
 	}
-	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], localTime(since)) {
+	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], prompt.LocalTime(since)) {
 		t.Fatalf("sent=%q", got)
 	}
 	reopened, err := store.Open(a.cfg.StateDir)
@@ -326,7 +327,7 @@ func TestOutageNoticeIsNotRepeatedAfterRestart(t *testing.T) {
 	if got := sent(chat); len(got) != 1 {
 		t.Errorf("noticed again after restart: %q", got[1:])
 	}
-	b.llm = replies(structured(t, readerOutput{}), nil)
+	b.llm = replies(structured(t, prompt.ReaderOutput{}), nil)
 	if err := b.Reflect(t.Context()); err != nil {
 		t.Fatal(err)
 	}

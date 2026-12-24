@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/schedule"
 	"github.com/gopherconjp/assie/internal/store"
 )
@@ -171,7 +172,7 @@ func (a *Agent) routines() ([]registered, []error) {
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine, gaps ...store.Gap) {
 	t := a.turns.begin(notTalking, r.Name)
 	t.learnDone(a.doneQuestions())
-	res, err := a.runTurn(ctx, t, nil, routinePrompt(r.Name, r.Prompt, gaps, a.askedBy(r.Name)), "")
+	res, err := a.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, a.askedBy(r.Name)), "")
 	a.turns.end(t)
 	var text, unsent string
 	if err != nil {
@@ -192,7 +193,7 @@ func (a *Agent) runRoutine(ctx context.Context, r config.Routine, gaps ...store.
 
 func splitReport(reply string) (report, unsent string) {
 	lines := strings.Split(strings.TrimSpace(reply), "\n")
-	marker := func(line string) bool { return strings.TrimSpace(line) == noReport }
+	marker := func(line string) bool { return strings.TrimSpace(line) == prompt.NoReport }
 	quiet := marker(lines[len(lines)-1])
 	text := strings.TrimSpace(strings.Join(slices.DeleteFunc(lines, marker), "\n"))
 	if quiet {

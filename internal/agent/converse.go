@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -289,7 +290,7 @@ func repliedSection(b *strings.Builder, title string, msgs ...Msg) {
 		}
 	}
 	if len(replied) > 0 {
-		section(b, title, FormatEvents(replied))
+		prompt.Section(b, title, prompt.FormatEvents(replied))
 	}
 }
 
@@ -301,15 +302,15 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	switch {
 	case handoff == "":
 	case last.Dest.member != "":
-		section(&b, "前の会話からの引き継ぎ（JSON の文字列）", toJSON(handoff))
+		prompt.Section(&b, "前の会話からの引き継ぎ（JSON の文字列）", prompt.ToJSON(handoff))
 	default:
-		section(&b, "前の会話からの引き継ぎ", handoff)
+		prompt.Section(&b, "前の会話からの引き継ぎ", handoff)
 	}
 	if inChannel {
 		b.WriteString("チャンネルで bot が呼ばれた。返事はそのチャンネルの依頼への返信になり、運営メンバーも読む。\n\n")
 		for _, m := range slices.Backward(msgs) {
 			if len(m.Recent) > 0 {
-				section(&b, "このチャンネルの直近の発言（古い順）", FormatEvents(m.Recent))
+				prompt.Section(&b, "このチャンネルの直近の発言（古い順）", prompt.FormatEvents(m.Recent))
 				break
 			}
 		}
@@ -323,14 +324,14 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 		return last.ownerRequest()
 	}
 	if len(msgs) == 1 {
-		section(&b, "オーナーからの依頼", last.ownerRequest())
+		prompt.Section(&b, "オーナーからの依頼", last.ownerRequest())
 		return b.String()
 	}
 	var req strings.Builder
 	for i, m := range msgs {
 		fmt.Fprintf(&req, "(%d) %s\n", i+1, m.ownerRequest())
 	}
-	section(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
+	prompt.Section(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
 	return b.String()
 }
 

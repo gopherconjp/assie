@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -158,13 +159,13 @@ func (a *Agent) Reflect(untilStop context.Context) error {
 		})
 	}
 	tryReflector := func() error {
-		_, err := a.reflect(untilStop, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
+		_, err := a.reflect(untilStop, notes, recent, []prompt.Summarized{{Event: probe, Summary: probe.Content}})
 		return err
 	}
-	var sums []summarized
+	var sums []prompt.Summarized
 	for _, ev := range batch {
 		if r, ok := read[ev.ID]; ok && r.Relevant {
-			sums = append(sums, summarized{Event: ev, Summary: r.Summary, Suggestion: r.Suggestion})
+			sums = append(sums, prompt.Summarized{Event: ev, Summary: r.Summary, Suggestion: r.Suggestion})
 		}
 	}
 	if len(sums) > 0 {
@@ -191,7 +192,7 @@ func (a *Agent) Reflect(untilStop context.Context) error {
 	return nil
 }
 
-func (a *Agent) readInContext(untilStop context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]readEvent, error) {
+func (a *Agent) readInContext(untilStop context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]prompt.ReadEvent, error) {
 	before := a.contextFor(untilStop, batch)
 	read, err := a.read(untilStop, notes, open, before, batch)
 	if err == nil {
@@ -206,31 +207,31 @@ func (a *Agent) readInContext(untilStop context.Context, notes string, open []st
 	return a.read(untilStop, notes, open, safe, batch)
 }
 
-func (a *Agent) read(untilStop context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]readEvent, error) {
+func (a *Agent) read(untilStop context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]prompt.ReadEvent, error) {
 	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
 	res, err := a.llm.Run(untilStop, claude.Request{
 		Model:   a.cfg.Claude.ReaderModel,
-		System:  readerSystem,
-		Prompt:  readerPrompt(a.purpose(), notes, open, before, batch),
-		Schema:  readerSchema(),
+		System:  prompt.ReaderSystem,
+		Prompt:  prompt.Reader(a.purpose(), notes, open, before, batch),
+		Schema:  prompt.ReaderSchema(),
 		NoTools: true,
 		Dir:     a.cfg.StateDir,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("reader: %w", err)
 	}
-	var out readerOutput
+	var out prompt.ReaderOutput
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
 		return nil, fmt.Errorf("reader: decode: %w", err)
 	}
-	m := make(map[string]readEvent, len(out.Events))
+	m := make(map[string]prompt.ReadEvent, len(out.Events))
 	for _, e := range out.Events {
 		m[e.ID] = e
 	}
 	for _, ev := range batch {
 		r := m[ev.ID]
-		a.log.Info("read", "id", ev.ID, "where", where(ev), "relevant", r.Relevant, "summary", r.Summary)
+		a.log.Info("read", "id", ev.ID, "where", prompt.Where(ev), "relevant", r.Relevant, "summary", r.Summary)
 	}
 	return m, nil
 }
@@ -255,21 +256,21 @@ func (a *Agent) contextFor(untilStop context.Context, batch []store.Event) []sto
 	return out
 }
 
-func (a *Agent) reflect(untilStop context.Context, notes string, board []store.Item, sums []summarized) ([]op, error) {
+func (a *Agent) reflect(untilStop context.Context, notes string, board []store.Item, sums []prompt.Summarized) ([]prompt.Op, error) {
 	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
 	res, err := a.llm.Run(untilStop, claude.Request{
 		Model:   a.cfg.Claude.ReflectorModel,
-		System:  reflectorSystem,
-		Prompt:  reflectorPrompt(a.purpose(), notes, board, a.materials.run(untilStop), sums),
-		Schema:  reflectorSchema(),
+		System:  prompt.ReflectorSystem,
+		Prompt:  prompt.Reflector(a.purpose(), notes, board, a.materials.run(untilStop), sums),
+		Schema:  prompt.ReflectorSchema(),
 		NoTools: true,
 		Dir:     a.cfg.StateDir,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("reflector: %w", err)
 	}
-	var out reflectorOutput
+	var out prompt.ReflectorOutput
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
 		return nil, fmt.Errorf("reflector: decode: %w", err)
 	}

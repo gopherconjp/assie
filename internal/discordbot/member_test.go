@@ -10,6 +10,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -218,7 +219,7 @@ func TestMemberWithoutHistoryGetsNoRecentMessages(t *testing.T) {
 }
 
 func TestAskedMarkIsShownInFetchedMessages(t *testing.T) {
-	if got := agent.FormatEvents([]store.Event{{ID: "1", Asked: true}}); !strings.Contains(got, `"asked_bot": true`) {
+	if got := prompt.FormatEvents([]store.Event{{ID: "1", Asked: true}}); !strings.Contains(got, `"asked_bot": true`) {
 		t.Errorf("events=%s", got)
 	}
 }

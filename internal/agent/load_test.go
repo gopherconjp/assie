@@ -15,6 +15,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 	"github.com/gopherconjp/assie/internal/supervisor"
 )
@@ -137,7 +138,7 @@ func TestRunningWorkKeepsTheAgent(t *testing.T) {
 					time.Sleep(30 * time.Second)
 					runErr = errors.Join(runErr, ctx.Err())
 					if req.NoTools {
-						return structured(t, readerOutput{}), nil
+						return structured(t, prompt.ReaderOutput{}), nil
 					}
 					return claude.Result{Text: "見ました"}, nil
 				}}

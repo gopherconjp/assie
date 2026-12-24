@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/prompt"
 )
 
 type exchange struct {
@@ -182,6 +183,6 @@ func midwayPrompt(m Msg) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "作業の途中で、オーナーから次の DM が届いた。返事は <reply dm=\"%s\"> と </reply> で囲んで書く。囲んだ文だけが、書いた時点でこの DM への返信として届く（作業の途中に書くほかの文は届かない）。答えられるようになったらすぐ、1 回だけ書く。最後の返事には繰り返さない。DM で止められていなければ、元の作業を続ける。\n\n", m.ID)
 	repliedSection(&b, ownerReplied, m)
-	section(&b, "届いた DM", m.request())
+	prompt.Section(&b, "届いた DM", m.request())
 	return b.String()
 }

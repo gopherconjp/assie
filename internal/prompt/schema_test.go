@@ -1,4 +1,4 @@
-package agent
+package prompt
 
 import (
 	"encoding/json"
@@ -18,8 +18,8 @@ func TestSchemasKeepContentAndOrder(t *testing.T) {
 		got  json.RawMessage
 		want string
 	}{
-		"reader":    {readerSchema(), `{"type":"object","properties":{"events":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"relevant":{"type":"boolean"},"summary":{"type":"string"},"suggestion":{"type":"string"}},"required":["id","relevant","summary","suggestion"]}}},"required":["events"]}`},
-		"reflector": {reflectorSchema(), `{"type":"object","properties":{"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["add","update","close"]},"item_id":{"type":"integer"},"kind":{"type":"string","enum":["task","decide","info"]},"title":{"type":"string"},"detail":{"type":"string"},"action":{"type":"string"},"links":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"}},"required":["op"]}}},"required":["ops"]}`},
+		"reader":    {ReaderSchema(), `{"type":"object","properties":{"events":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"relevant":{"type":"boolean"},"summary":{"type":"string"},"suggestion":{"type":"string"}},"required":["id","relevant","summary","suggestion"]}}},"required":["events"]}`},
+		"reflector": {ReflectorSchema(), `{"type":"object","properties":{"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["add","update","close"]},"item_id":{"type":"integer"},"kind":{"type":"string","enum":["task","decide","info"]},"title":{"type":"string"},"detail":{"type":"string"},"action":{"type":"string"},"links":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"}},"required":["op"]}}},"required":["ops"]}`},
 	} {
 		if string(c.got) != c.want {
 			t.Errorf("%s: got %s, want %s", name, c.got, c.want)
@@ -31,7 +31,7 @@ func TestSchemasMatchGoTypes(t *testing.T) {
 	for _, c := range []struct {
 		schema json.RawMessage
 		output any
-	}{{readerSchema(), readerOutput{}}, {reflectorSchema(), reflectorOutput{}}} {
+	}{{ReaderSchema(), ReaderOutput{}}, {ReflectorSchema(), ReflectorOutput{}}} {
 		var n schemaNode
 		if err := json.Unmarshal(c.schema, &n); err != nil {
 			t.Fatal(err)

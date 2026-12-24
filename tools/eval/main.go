@@ -21,6 +21,7 @@ import (
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -209,13 +210,13 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 
 	var board []store.Item
 	st.View(func(s store.State) { board = slices.Clone(s.Items) })
-	inputs := agent.WrapExternal(map[string]any{
+	inputs := prompt.WrapExternal(map[string]any{
 		"purpose":   c.Purpose,
 		"notes":     c.Notes,
 		"materials": c.Materials,
 		"board":     initial,
 	})
-	output := agent.WrapExternal(map[string]any{
+	output := prompt.WrapExternal(map[string]any{
 		"calls": rec.calls(),
 		"board": board,
 	})
@@ -224,9 +225,9 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	fmt.Fprintf(&p, "## 期待\n\n%s\n\n", strings.TrimSpace(c.Expect))
 	fmt.Fprintf(&p, "## 入力（purpose は目的、notes は知見メモ、materials は内省役に渡した材料、board は操作前のボード）\n\n%s\n\n", inputs)
 	if len(ch.served) > 0 {
-		fmt.Fprintf(&p, "## 直前の発言（読み手に渡した文脈）\n\n%s\n\n", agent.FormatEvents(ch.served))
+		fmt.Fprintf(&p, "## 直前の発言（読み手に渡した文脈）\n\n%s\n\n", prompt.FormatEvents(ch.served))
 	}
-	fmt.Fprintf(&p, "## 判定対象の発言\n\n%s\n\n", agent.FormatEvents(msgs))
+	fmt.Fprintf(&p, "## 判定対象の発言\n\n%s\n\n", prompt.FormatEvents(msgs))
 	fmt.Fprintf(&p, "## 出力（calls は呼んだ順のモデルの出力で、events が読み手の発言ごとの判定、ops が内省役のボードの操作。board は操作後のボード）\n\n%s\n", output)
 	res, err := r.cli.Run(ctx, claude.Request{Model: r.judge, System: judgeSystem, Prompt: p.String(), Schema: judgeSchema, NoTools: true, Dir: dir})
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -146,7 +147,7 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, args AskArgs) (string
 		}
 	}
 	if routine != "" {
-		return posted + "答えを待たずに、このルーティンを終えてください。答えは DM の会話に届き、そこで続きを進めます。返事に質問を書き直さず、ほかに知らせることがなければ " + noReport + " とだけ返してください。", nil
+		return posted + "答えを待たずに、このルーティンを終えてください。答えは DM の会話に届き、そこで続きを進めます。返事に質問を書き直さず、ほかに知らせることがなければ " + prompt.NoReport + " とだけ返してください。", nil
 	}
 	return posted + "答えを待たずに、この返事を終えてください。答えは、次の依頼としてこの会話に届きます。", nil
 }
@@ -178,7 +179,7 @@ func (a *Agent) withdraw(ctx context.Context, t *turn, args WithdrawArgs) (strin
 		}
 		done = append(done, q.ID)
 		if q.Then != "" {
-			fmt.Fprintf(&next, "\n#%d の%s: %s", q.ID, thenLabel, toJSON(q.Then))
+			fmt.Fprintf(&next, "\n#%d の%s: %s", q.ID, thenLabel, prompt.ToJSON(q.Then))
 		}
 		return true
 	})
@@ -217,7 +218,7 @@ func (a *Agent) waitingQuestions(t *turn) (string, error) {
 	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {
 			if QuestionDest(q) == where && !q.Closed() && q.MessageID != "" && !a.overdue(q) {
-				v := waitingView{ID: q.ID, Question: q.Text, AskedAt: localTime(q.AskedAt), Routine: q.Routine}
+				v := waitingView{ID: q.ID, Question: q.Text, AskedAt: prompt.LocalTime(q.AskedAt), Routine: q.Routine}
 				for _, o := range q.Options {
 					v.Options = append(v.Options, o.Label)
 				}
@@ -225,7 +226,7 @@ func (a *Agent) waitingQuestions(t *turn) (string, error) {
 			}
 		}
 	})
-	return WrapExternal(waiting), nil
+	return prompt.WrapExternal(waiting), nil
 }
 
 func sameLabel(a, b store.Option) bool {
@@ -252,8 +253,8 @@ func (a *Agent) doneQuestions() []int {
 	return ids
 }
 
-func (a *Agent) askedBy(routine string) []askedView {
-	var out []askedView
+func (a *Agent) askedBy(routine string) []prompt.Asked {
+	var out []prompt.Asked
 	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {
 			if a.shownBy(routine, q) {
@@ -355,18 +356,8 @@ func (a *Agent) settle(messageID string, match func(store.Question) bool, answer
 	return q, q.Answered()
 }
 
-type askedView struct {
-	Question    string `json:"question"`
-	AskedAt     string `json:"asked_at"`
-	Answer      string `json:"answer"`
-	Description string `json:"description"`
-	Routine     string `json:"routine,omitempty"`
-	Then        string `json:"then,omitempty"`
-	Withdrawn   bool   `json:"withdrawn,omitempty"`
-}
-
-func viewAsked(q store.Question) askedView {
-	v := askedView{Question: q.Text, AskedAt: localTime(q.AskedAt), Answer: q.Reply, Routine: q.Routine}
+func viewAsked(q store.Question) prompt.Asked {
+	v := prompt.Asked{Question: q.Text, AskedAt: prompt.LocalTime(q.AskedAt), Answer: q.Reply, Routine: q.Routine}
 	if q.Chosen != nil {
 		chosen := q.Options[*q.Chosen]
 		v.Answer, v.Description = chosen.Label, chosen.Description
@@ -395,9 +386,9 @@ func askedContext(q store.Question) string {
 	if q.Routine != "" {
 		b.WriteString("尋ねたのはルーティン（routine）で、この会話とは別に動いた。前提が今も変わっていないかを、進める前に現物で確かめる。\n")
 	}
-	b.WriteString(WrapExternal(viewAsked(q)))
+	b.WriteString(prompt.WrapExternal(viewAsked(q)))
 	if q.Then != "" {
-		b.WriteString("\n" + thenLabel + ": " + toJSON(q.Then))
+		b.WriteString("\n" + thenLabel + ": " + prompt.ToJSON(q.Then))
 	}
 	return b.String()
 }
@@ -421,7 +412,7 @@ func answerNotice(msgs []Msg) string {
 	for _, m := range msgs {
 		if m.answered.Answered() {
 			v := viewAsked(m.answered)
-			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", oneLine(v.Question), oneLine(v.Answer))
+			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", prompt.OneLine(v.Question), prompt.OneLine(v.Answer))
 		}
 	}
 	return b.String()

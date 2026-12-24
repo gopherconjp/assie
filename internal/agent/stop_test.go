@@ -11,6 +11,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -53,11 +54,11 @@ func TestSweepFinishesWhenStopped(t *testing.T) {
 func TestReflectPostsWhatItDecidedWhenStopped(t *testing.T) {
 	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 		if req.Model != "sonnet" {
-			return structured(t, readerOutput{Events: []readEvent{{ID: "1", Relevant: true, Summary: "s"}}}), nil
+			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}), nil
 		}
-		return structured(t, reflectorOutput{Ops: []op{
-			{Op: opUpdate, ItemID: 1, Detail: "続き"},
-			{Op: opAdd, Kind: store.KindInfo, Title: "b"},
+		return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{
+			{Op: prompt.OpUpdate, ItemID: 1, Detail: "続き"},
+			{Op: prompt.OpAdd, Kind: store.KindInfo, Title: "b"},
 		}}), nil
 	}}
 	ctx, a, st, _ := stoppedByPosts(t, llm)
@@ -93,7 +94,7 @@ func TestOutageNoticeIsSentWhenStopped(t *testing.T) {
 }
 
 func TestReflectorOutageNoticeIsSentWhenStopped(t *testing.T) {
-	ctx, a, st, _ := stoppedByPosts(t, stages(t, readerOutput{}, func() error { return errors.New("down") }))
+	ctx, a, st, _ := stoppedByPosts(t, stages(t, prompt.ReaderOutput{}, func() error { return errors.New("down") }))
 	last := a.now().Add(-a.cfg.Reflect.MaxWait)
 	update(t, st, func(s *store.State) {
 		s.Outage = &store.Outage{Since: a.now().Add(-2 * outageNotifyAfter), Last: last, Failures: outageMinFailures, Reflector: true}
@@ -227,12 +228,12 @@ func TestRunningWorkIsReportedAndNothingNewIsTakenAfterStop(t *testing.T) {
 }
 
 func TestStopCutsWhicheverCallReflectWaitsFor(t *testing.T) {
-	relevant := readerOutput{Events: []readEvent{{ID: "1", Relevant: true, Summary: "s"}}}
+	relevant := prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}
 	cases := []struct {
 		name  string
 		waits func(claude.Request) bool
 		fails string
-		read  readerOutput
+		read  prompt.ReaderOutput
 	}{
 		{name: "context"},
 		{name: "reader", waits: func(r claude.Request) bool { return r.Model == "haiku" }},
@@ -252,7 +253,7 @@ func TestStopCutsWhicheverCallReflectWaitsFor(t *testing.T) {
 					case req.Model == c.fails:
 						return claude.Result{}, errors.New("down")
 					case req.Model == "sonnet":
-						return structured(t, reflectorOutput{}), nil
+						return structured(t, prompt.ReflectorOutput{}), nil
 					}
 					return structured(t, c.read), nil
 				}})

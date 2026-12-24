@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 )
 
 func TestMaterials(t *testing.T) {
@@ -28,7 +29,7 @@ func TestMaterials(t *testing.T) {
 }
 
 func TestReflectorGetsConfiguredMaterials(t *testing.T) {
-	llm := replies(structured(t, reflectorOutput{}), nil)
+	llm := replies(structured(t, prompt.ReflectorOutput{}), nil)
 	base, st, chat := newAgent(t, llm)
 	cfg := *base.cfg
 	cfg.Claude.Workdir = t.TempDir()

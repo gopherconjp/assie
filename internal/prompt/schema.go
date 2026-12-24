@@ -1,4 +1,4 @@
-package agent
+package prompt
 
 import (
 	"encoding/json"
@@ -47,7 +47,7 @@ func listSchema(name string, item schema) json.RawMessage {
 	return b
 }
 
-func readerSchema() json.RawMessage {
+func ReaderSchema() json.RawMessage {
 	return listSchema("events", schema{
 		Type: "object",
 		Properties: properties{
@@ -60,13 +60,13 @@ func readerSchema() json.RawMessage {
 	})
 }
 
-func reflectorSchema() json.RawMessage {
+func ReflectorSchema() json.RawMessage {
 	return listSchema("ops", schema{
 		Type: "object",
 		Properties: properties{
 			{"op", schema{Type: "string", Enum: opTypes}},
 			{"item_id", schema{Type: "integer"}},
-			{"kind", schema{Type: "string", Enum: itemKinds}},
+			{"kind", schema{Type: "string", Enum: ItemKinds}},
 			{"title", schema{Type: "string"}},
 			{"detail", schema{Type: "string"}},
 			{"action", schema{Type: "string"}},

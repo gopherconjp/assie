@@ -16,6 +16,7 @@ components:
   discordbot: { in: internal/discordbot }
   mcp: { in: internal/mcp }
   permission: { in: internal/permission }
+  prompt: { in: internal/prompt }
   schedule: { in: internal/schedule }
   socket: { in: internal/socket }
   store: { in: internal/store }
@@ -29,10 +30,10 @@ deps:
     mayDependOn: [agent, claude, config, discordbot, mcp, permission, socket, store, supervisor]
     canUse: [cobra]
   discordbot:
-    mayDependOn: [agent, clip, config, permission, socket, store]
+    mayDependOn: [agent, clip, config, permission, prompt, socket, store]
     canUse: [discordgo]
   agent:
-    mayDependOn: [claude, clip, config, mcp, permission, schedule, socket, store, supervisor]
+    mayDependOn: [claude, clip, config, mcp, permission, prompt, schedule, socket, store, supervisor]
   claude:
     mayDependOn: [clip]
   config:
@@ -40,3 +41,5 @@ deps:
     canUse: [yaml]
   permission:
     mayDependOn: [mcp, socket]
+  prompt:
+    mayDependOn: [clip, store]

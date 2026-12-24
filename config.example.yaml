@@ -94,7 +94,7 @@ routines:
 
 # 常駐プロセスの見張り（assie watch）
 watch:
-  # 様子を見る画面の URL（https://...workers.dev/）。空なら送らず、再起動と DM の知らせだけにする
+  # 様子を見る画面の URL（例: https://assie-dashboard.example.com/）。空なら送らず、再起動と DM の知らせだけにする
   url: ""
   # 止まったときに launchd に登録し直す、daemon の Label と plist
   label: jp.gophercon.assie

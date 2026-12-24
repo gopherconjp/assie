@@ -11,7 +11,7 @@ Go のコードを変えた PR には、mutation testing の結果がコメン�
 ## コマンド
 
 ```sh
-mise run test   # go test -race ./... と、dashboard の node --test
+mise run test   # go test -race ./...
 mise run lint   # nocomment 入りの golangci-lint・go-arch-lint check・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
 mise run mutation  # origin/main から変わったファイルで mutation testing（gomu）を動かし、結果を bin/mutation/comment.md に書く
@@ -19,10 +19,9 @@ mise run mutation:package internal/clip  # 1 つのパッケージだけ mutatio
 mise run e2e    # 本物の claude で、権限の確認・作業中に届いた DM への返事・メンバーの依頼の制限を通す（利用枠を使う）
 mise run eval   # tools/eval/cases/*.yaml の場面で読み手・内省役を動かし、LLM が期待どおりか採点する（利用枠を使う）
 mise run generate  # mimic でモックを作り直す
-mise run //dashboard:deploy  # 様子を見る画面を Cloudflare Workers に載せる
 ```
 
-`dashboard` のタスクと道具は `dashboard/mise.toml` に書く。リポジトリのルートからは、mise のモノレポの書き方（`//dashboard:<タスク>`）で呼ぶ。
+様子を見る画面は [assie-dashboard](https://github.com/rin2yh/assie-dashboard) にある。見張りが送る状態の見本は `internal/watch/testdata/report.json` で、`assie-dashboard` の `test/report.json` と同じ中身にする。形を変えるときは両方を直す。
 
 ## リリース
 
@@ -46,7 +45,6 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 | `internal/schedule` | ルーティンの時刻判定 |
 | `internal/sharedfile` | 会話とルーティンが同時に書く `notes.md` と `routines.yaml` の読み書き（版を確かめてから置き換える） |
 | `internal/clip` | 文字数で切る処理。`Fit` は印も含めて n 字に収め、`CutAndMark` は n 字で切ったあとに印を足す。`OneLine` は空白を詰めて 1 行にし、200 字で切る |
-| `dashboard` | 様子を見る画面（Cloudflare Workers。Go ではなく JavaScript） |
 
 依存の向きは `.go-arch-lint.yml` で固定している（[ADR 20261222210631](docs/adr/20261222210631-package-dependencies.md)）。
 

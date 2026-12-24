@@ -1,8 +1,3 @@
-monorepo_root = true
-
-[monorepo]
-config_roots = ["dashboard"]
-
 [tools]
 go = "1.27.5"
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = { version = "2.16.0", install_env = { CGO_ENABLED = "0" } }
@@ -14,8 +9,8 @@ description = "Build the assie binary"
 run = "go build -o bin/assie ./cmd/assie"
 
 [tasks.test]
-description = "Run the Go and dashboard test suites"
-depends = ["test:app", "test:nocomment", "//dashboard:test"]
+description = "Run the Go test suites"
+depends = ["test:app", "test:nocomment"]
 
 [tasks."test:app"]
 run = "go test -race ./..."

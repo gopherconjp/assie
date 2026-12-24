@@ -48,18 +48,15 @@ type OwnerActions interface {
 type intake interface{ intake() }
 
 type (
-	missed struct{}
-
-	arrived struct {
-		message *discordgo.Message
-		passed  bool
-	}
-
+	missed     struct{}
+	arrived    struct{ message *discordgo.Message }
+	passedOn   struct{ message *discordgo.Message }
 	cursorOnly struct{ message *discordgo.Message }
 )
 
 func (missed) intake()     {}
 func (arrived) intake()    {}
+func (passedOn) intake()   {}
 func (cursorOnly) intake() {}
 
 type Bot struct {
@@ -191,33 +188,27 @@ func (b *Bot) ingestLoop() {
 		case <-b.ingestCtx.Done():
 			return
 		case in := <-b.ingest:
-			if _, ok := in.(missed); ok {
+			var err error
+			switch in := in.(type) {
+			case missed:
 				if !b.owner.Accept() {
 					return
 				}
 				b.backfill()
 				b.inbox.CaughtUp()
 				b.owner.Release()
-				continue
+			case arrived:
+				err = b.enqueue(in.message)
+			case passedOn:
+				err = b.catchUpTo(in.message)
+			case cursorOnly:
+				err = b.moveCursor(in.message)
 			}
-			if err := b.takeIn(in); err != nil {
+			if err != nil {
 				b.log.Error("enqueue", "err", err)
 			}
 		}
 	}
-}
-
-func (b *Bot) takeIn(in intake) error {
-	switch in := in.(type) {
-	case arrived:
-		if in.passed {
-			return b.catchUpTo(in.message)
-		}
-		return b.enqueue(in.message)
-	case cursorOnly:
-		return b.moveCursor(in.message)
-	}
-	return fmt.Errorf("unknown intake %T", in)
 }
 
 func (b *Bot) Close() error {
@@ -390,7 +381,7 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		return
 	}
 	b.answerMember(ctx, m.Message)
-	b.ingest <- arrived{message: m.Message}
+	b.ingest <- arrived{m.Message}
 }
 
 func (b *Bot) onDM(ctx context.Context, m *discordgo.Message) {

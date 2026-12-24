@@ -49,7 +49,7 @@ func TestOnlyChosenMembersAreAnswered(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), "PUT /channels/500/messages/510/reactions/👀/@me"); got != c.answered {
 			t.Errorf("%s: answered=%v", c.name, got)
 		}
-		if len(b.ingest) != 1 || <-b.ingest != (arrived{message: c.m}) {
+		if len(b.ingest) != 1 || <-b.ingest != (arrived{c.m}) {
 			t.Errorf("%s: must also be read as a notification", c.name)
 		}
 		b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = nil, nil

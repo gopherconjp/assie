@@ -229,7 +229,7 @@ func TestCloseWaitsForIngest(t *testing.T) {
 			return nil
 		}
 		b.ingesting.Go(b.ingestLoop)
-		b.ingest <- arrived{message: message("1", "500", "alice")}
+		b.ingest <- arrived{message("1", "500", "alice")}
 		synctest.Wait()
 		if err := b.Close(); err != nil {
 			t.Error(err)
@@ -248,7 +248,7 @@ func TestCloseDuringBackfillLeavesLaterMessagesForNextTime(t *testing.T) {
 			api.replies["GET /channels/500"] = coreChannel
 			b.ingesting.Go(b.ingestLoop)
 			b.ingest <- missed{}
-			b.ingest <- arrived{message: message("201", "500", "alice")}
+			b.ingest <- arrived{message("201", "500", "alice")}
 			synctest.Wait()
 			if err := b.Close(); err != nil {
 				t.Error(err)
@@ -283,8 +283,8 @@ func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 		api.replies["GET /channels/500"] = coreChannel
 		done := make(chan struct{})
 		go func() { b.ingestLoop(); close(done) }()
-		b.ingest <- arrived{message: message("900", "unknown", "alice")}
-		b.ingest <- arrived{message: message("901", "500", "alice")}
+		b.ingest <- arrived{message("900", "unknown", "alice")}
+		b.ingest <- arrived{message("901", "500", "alice")}
 		synctest.Wait()
 		if got := in.CaughtUpCalls(); len(got) != 0 {
 			t.Errorf("caught up %d times before the backfill", len(got))
@@ -485,7 +485,7 @@ func TestOnMessageRoutes(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
 		}
-		if got := len(b.ingest) == 1; got != c.ingested || (got && <-b.ingest != arrived{message: c.m}) {
+		if got := len(b.ingest) == 1; got != c.ingested || (got && <-b.ingest != arrived{c.m}) {
 			t.Errorf("%s: ingested=%v", c.name, got)
 		}
 	}
@@ -507,23 +507,23 @@ func TestCallWithoutChannelIsLoggedAndNotAnsweredInDM(t *testing.T) {
 }
 
 func TestForumPostThatCalledTheBotOnlyMovesTheCursor(t *testing.T) {
-	const thread = `{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":"600"}`
 	for _, c := range []struct {
-		name, thread                  string
+		name                          string
+		unknown                       bool
 		ignoreChannels, ignoreAuthors []string
 		cursor                        string
 	}{
-		{"watched", thread, nil, nil, "600"},
-		{"ignored channel", thread, []string{"500"}, nil, ""},
-		{"ignored author", thread, nil, []string{"owner"}, ""},
-		{"unknown channel", "", nil, nil, ""},
+		{"watched", false, nil, nil, "600"},
+		{"ignored channel", false, []string{"500"}, nil, ""},
+		{"ignored author", false, nil, []string{"owner"}, ""},
+		{"unknown channel", true, nil, nil, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				b, api, st := newBot(t)
 				b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = c.ignoreChannels, c.ignoreAuthors
-				if c.thread != "" {
-					api.replies["GET /channels/600"] = c.thread
+				if !c.unknown {
+					api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
 				}
 				m := calling(message("600", "600", "owner"))
 				m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}

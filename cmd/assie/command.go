@@ -54,6 +54,7 @@ func newRoot() *cobra.Command {
 	addGroup(root, "agent", "本体が使う:",
 		boardCommand(),
 		askCommand(),
+		replyCommand(),
 		routinesCommand(),
 		notesCommand(),
 		fetchCommand(),
@@ -426,6 +427,22 @@ func withdrawCommand() *cobra.Command {
 			return ask(cmd, agent.QueryWithdraw, agent.WithdrawArgs{QuestionIDs: ids})
 		},
 	}
+}
+
+func replyCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   agent.QueryReply + " <DM の ID> '<返事>'",
+		Short: "作業の途中で届いたオーナーの DM に、作業を続けたまま返事を送る（オーナーとの DM の会話中だけ）",
+		Long:  "ID は、途中で届いた DM と一緒に渡されたものを使う。その作業に渡した DM のほかには送れない。送れなければ、理由を出して失敗する。\n返事は一重引用符で囲む。文の中の一重引用符は '\\'' と書く。",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
+				return errors.New("DM の ID と、返事を引用符で囲んで渡してください" + hint(cmd))
+			}
+			return ask(cmd, agent.QueryReply, agent.ReplyArgs{MessageID: args[0], Text: args[1]})
+		},
+	}
+	cmd.Flags().SetInterspersed(false)
+	return cmd
 }
 
 func askLiterally(cmd *cobra.Command) string {

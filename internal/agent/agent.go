@@ -79,6 +79,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
+		queue:          msgQueue{cli: self},
 		guestJobs:      make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
 		accountEmail:   claude.AccountEmail,
 		self:           self,
@@ -259,6 +260,9 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt,
 		DisallowedTools: a.denyRules(),
 		Env:             []string{TurnEnv + "=" + t.key},
 		Live:            live,
+	}
+	if live != nil {
+		req.AllowedTools = append(req.AllowedTools, "Bash("+a.self+" "+QueryReply+" *)")
 	}
 	if t.request.Dest.guest {
 		cleanUp, err := a.limitToGuest(&req, t.key)

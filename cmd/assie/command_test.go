@@ -43,7 +43,7 @@ func TestHelpShowsEveryCommandInItsGroup(t *testing.T) {
 		want    []string
 	}{
 		{human, []string{"daemon", "deploy", "status", "version"}},
-		{forAgent, []string{"board", "board resend", "board close", "ask", "ask list", "ask withdraw", "routines", "routines file", "routines add", "routines change", "routines remove", "notes", "notes edit", "fetch"}},
+		{forAgent, []string{"board", "board resend", "board close", "ask", "ask list", "ask withdraw", "reply", "routines", "routines file", "routines add", "routines change", "routines remove", "notes", "notes edit", "fetch"}},
 		{internal, []string{"permission-mcp", "guest-mcp", "worker"}},
 	} {
 		var got []string
@@ -137,6 +137,8 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 		{"ask", "--replace", "1,2", "どれにしますか", "A=早い", "B=安い"},
 		{"ask", "list"},
 		{"ask", "withdraw", "1", "#2"},
+		{"reply", "102", "はい"},
+		{"reply", "102", "- 箇条書き"},
 		{"notes"},
 		{"notes", "edit", "--version", "v", "--old", "- 今の文", "--new", "- 新しい文"},
 		{"notes", "edit", "--version", "v", "--old", "", "--new", "末尾に足す文"},
@@ -195,6 +197,10 @@ func TestInvalidArguments(t *testing.T) {
 		{"質問の番号を渡して", []string{"ask", "withdraw", "x"}},
 		{"フラグを読めません", []string{"ask", "--replace", "x", "どれにしますか"}},
 		{"フラグを読めません", []string{"ask", "--recommend", "A", "どれにしますか"}},
+		{"引用符で囲んで", []string{"reply"}},
+		{"引用符で囲んで", []string{"reply", "102"}},
+		{"引用符で囲んで", []string{"reply", "102", " "}},
+		{"引用符で囲んで", []string{"reply", "102", "はい", "そうです"}},
 		{"--version", []string{"notes", "edit"}},
 		{"--version", []string{"notes", "edit", "--old", "今の文", "--new", "新しい文"}},
 		{"--version", []string{"notes", "edit", "--version", "v"}},

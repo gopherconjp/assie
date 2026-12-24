@@ -5,13 +5,17 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -62,6 +66,32 @@ func finishWith(l *claude.Live, text string, more bool) (string, error) {
 	return text, nil
 }
 
+func dmTurn(t *testing.T, a *Agent) *turn {
+	t.Helper()
+	a.turns.mu.Lock()
+	defer a.turns.mu.Unlock()
+	for _, r := range a.turns.running {
+		if r.place == inDM {
+			return r
+		}
+	}
+	t.Error("no DM conversation is running")
+	return &turn{}
+}
+
+func reply(t *testing.T, a *Agent, id, text string) error {
+	t.Helper()
+	_, err := a.answer(t.Context(), in(dmTurn(t, a), query(QueryReply, ReplyArgs{MessageID: id, Text: text})))
+	return err
+}
+
+func mustReply(t *testing.T, a *Agent, id, text string) {
+	t.Helper()
+	if err := reply(t, a, id, text); err != nil {
+		t.Errorf("reply to %s: %v", id, err)
+	}
+}
+
 func replied(chat *ChatMock) []string {
 	return pluck(chat.SendCalls(), func(c ChatMockSendCall) string { return c.ReplyTo + ": " + c.Text })
 }
@@ -71,13 +101,12 @@ func TestDMDuringWorkIsAnsweredBeforeTheWorkEnds(t *testing.T) {
 		say(t, a, dm("2", "進み具合は？"), dm("3", "明日の予定は？"))
 		l.OnTaken("2")
 		l.OnTaken("3")
-		l.OnText("調べています。")
-		l.OnText(`<reply dm="3">会議です。</reply>` + "\n続けます。")
-		l.OnText(`<reply dm="2">半分です。</reply>`)
+		mustReply(t, a, "3", "会議です。")
+		mustReply(t, a, "2", "半分です。")
 		if got := replied(a.chat.(*ChatMock)); !slices.Equal(got, []string{"3: 会議です。", "2: 半分です。"}) {
 			t.Errorf("before the work ends: %q", got)
 		}
-		return finish(l, `<reply dm="2">半分です。</reply>`+"\n\n直しました。")
+		return finish(l, "直しました。")
 	})
 	talk(t, a, dm("1", "直して"))
 	if got := replied(chat); !slices.Equal(got, []string{"3: 会議です。", "2: 半分です。", "1: 直しました。"}) {
@@ -88,35 +117,43 @@ func TestDMDuringWorkIsAnsweredBeforeTheWorkEnds(t *testing.T) {
 	}
 }
 
-func TestUnmarkedAnswerGoesToTheNewestDM(t *testing.T) {
+func TestDMsLeftUnansweredAreTold(t *testing.T) {
 	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
-		say(t, a, dm("2", "A"), dm("3", "B"))
+		say(t, a, dm("2", "A"), dm("3", "B"), dm("4", "C"))
 		l.OnTaken("2")
 		l.OnTaken("3")
-		l.OnText("調べています。")
-		return finish(l, "まとめて答えます。")
+		l.OnTaken("4")
+		mustReply(t, a, "3", "B の答え")
+		return finish(l, "直しました。")
 	})
 	talk(t, a, dm("1", "直して"))
-	if got := replied(chat); !slices.Equal(got, []string{"3: まとめて答えます。"}) {
+	if got := replied(chat); !slices.Equal(got, []string{"3: B の答え", "1: 直しました。", "2: " + leftUnanswered, "4: " + leftUnanswered}) {
 		t.Errorf("replied=%q", got)
 	}
 }
 
-func TestAnswerOnlyInsideTheMarkIsNotReportedAsEmpty(t *testing.T) {
+func TestReplyDuringBackgroundWorkIsNotToldAsUnanswered(t *testing.T) {
 	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
-		say(t, a, dm("2", "やめて"))
+		say(t, a, dm("2", "進み具合は？"))
 		l.OnTaken("2")
-		l.OnText(`<reply dm="2">やめました。</reply>`)
-		return finish(l, `<reply dm="2">やめました。</reply>`)
+		if _, err := finish(l, "始めました。"); err != nil {
+			return "", err
+		}
+		mustReply(t, a, "2", "半分です。")
+		return "始めました。", nil
 	})
 	talk(t, a, dm("1", "直して"))
-	if got := replied(chat); !slices.Equal(got, []string{"2: やめました。"}) {
+	if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 始めました。"}) {
 		t.Errorf("replied=%q", got)
 	}
 }
 
 func TestDMAtTheVeryEndGetsItsOwnAnswer(t *testing.T) {
-	for _, marked := range []bool{true, false} {
+	for _, c := range []struct{ byCommand, last string }{
+		{"", "済みました。"},
+		{"済みました。", "済みました。"},
+		{"済みました。", ""},
+	} {
 		a, _, chat, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "もう1つ"))
 			if _, err := finishWith(l, "直しました。", true); err != nil {
@@ -126,11 +163,10 @@ func TestDMAtTheVeryEndGetsItsOwnAnswer(t *testing.T) {
 				t.Errorf("before the next answer: %q", got)
 			}
 			l.OnTaken("2")
-			if !marked {
-				return finish(l, "済みました。")
+			if c.byCommand != "" {
+				mustReply(t, a, "2", c.byCommand)
 			}
-			l.OnText(`<reply dm="2">済みました。</reply>`)
-			return finish(l, `<reply dm="2">済みました。</reply>`)
+			return finish(l, c.last)
 		})
 		talk(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: 済みました。"}) {
@@ -158,7 +194,7 @@ func TestResultOfBackgroundWorkReplacesOnlyItsOwnAnswer(t *testing.T) {
 	})
 	talk(t, a, dm("1", "直して"))
 	talk(t, a, dm("2", "直して"))
-	if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "3: 答えです。", "2: 終わりました。"}) {
+	if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "2: 答えです。", "3: " + leftUnanswered, "2: 終わりました。"}) {
 		t.Errorf("replied=%q", got)
 	}
 }
@@ -171,7 +207,7 @@ func TestDMNotHandedOverGoesToTheNextRunOnce(t *testing.T) {
 	}, answers("答え"))
 	talk(t, a, dm("1", "直して"))
 	runJobs(a)
-	if got := replied(chat); len(got) != 2 || !strings.HasPrefix(got[0], "2: うまく動きませんでした") || got[1] != "4: 答え" {
+	if got := replied(chat); len(got) != 3 || !strings.HasPrefix(got[0], "1: うまく動きませんでした") || got[1] != "2: "+leftUnanswered || got[2] != "4: 答え" {
 		t.Errorf("replied=%q", got)
 	}
 	if p := prompts(llm); len(p) != 2 || !strings.Contains(p[1], "(1) 渡らない1\n(2) 渡らない2") || strings.Contains(p[1], "渡った") {
@@ -226,10 +262,10 @@ func pushedTo(l *claude.Live) string {
 
 func TestOnlyOwnerDMsJoinTheWork(t *testing.T) {
 	var pushed string
-	reply := event("9", "返信先の発言")
+	before := event("9", "返信先の発言")
 	a, _, chat, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
 		say(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "チャンネルの依頼"},
-			Msg{Dest: OwnerDM, ID: "3", Text: "DM の続き", Files: []string{"a.png"}, ReplyTo: &reply})
+			Msg{Dest: OwnerDM, ID: "3", Text: "DM の続き", Files: []string{"a.png"}, ReplyTo: &before})
 		if err := a.Enqueue(event("4", "ほかの人の発言")); err != nil {
 			t.Error(err)
 		}
@@ -241,7 +277,7 @@ func TestOnlyOwnerDMsJoinTheWork(t *testing.T) {
 		return "チャンネルの答え", nil
 	}, answers("DM の答え"))
 	talk(t, a, dm("1", "直して"))
-	for _, want := range []string{"DM の続き", "a.png", "返信先の発言", "external_event", `reply dm=\"3\"`} {
+	for _, want := range []string{"DM の続き", "a.png", "返信先の発言", "external_event", "/bin/assie reply 3 "} {
 		if !strings.Contains(strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(pushed), want) {
 			t.Errorf("missing %q in %s", want, pushed)
 		}
@@ -254,7 +290,7 @@ func TestOnlyOwnerDMsJoinTheWork(t *testing.T) {
 	if got := pluck(reqs(llm), func(r claude.Request) bool { return r.Live != nil }); !slices.Equal(got, []bool{true, false, true}) {
 		t.Errorf("live=%v", got)
 	}
-	if got := sentTo(chat); !slices.Equal(got, []string{"/3", "c9/2", "/5"}) {
+	if got := sentTo(chat); !slices.Equal(got, []string{"/1", "/3", "c9/2", "/5"}) {
 		t.Errorf("sentTo=%q", got)
 	}
 }
@@ -277,19 +313,95 @@ func TestQuestionAnswersWaitForTheirTurn(t *testing.T) {
 	}
 }
 
-func TestReplyWithAnUnknownIDGoesToTheNewestDM(t *testing.T) {
-	const wrong = `<reply dm="99">15 時です。</reply>`
+func TestReplyGoesOnlyToDMsHandedOver(t *testing.T) {
+	var key string
 	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
-		l.OnText(`例: <reply dm="98">引用</reply>`)
+		say(t, a, dm("2", "A"))
+		l.OnTaken("2")
+		for _, id := range []string{"1", "99", ""} {
+			if err := reply(t, a, id, "15 時です。"); err == nil {
+				t.Errorf("replied to %q", id)
+			}
+		}
+		if err := reply(t, a, "2", " \n"); err == nil {
+			t.Error("sent an empty reply")
+		}
+		q := query(QueryReply, ReplyArgs{MessageID: "2", Text: "ほかの作業から"})
+		for name, other := range map[string]*turn{
+			"no key":  {},
+			"channel": a.turns.talk(ChannelDest("c9")),
+			"member":  a.turns.talk(MemberDest("c9", "21")),
+			"guest":   a.turns.talk(GuestDest("c9", "99")),
+			"routine": a.turns.begin(notTalking, "朝"),
+		} {
+			if _, err := a.answer(t.Context(), in(other, q)); err == nil {
+				t.Errorf("%s: replied from another work", name)
+			}
+			a.turns.end(other)
+		}
+		key = dmTurn(t, a).key
+		mustReply(t, a, "2", "半分です。")
+		return finish(l, "直しました。")
+	})
+	talk(t, a, dm("1", "直して"))
+	if _, err := a.answer(t.Context(), in(&turn{key: key}, query(QueryReply, ReplyArgs{MessageID: "2", Text: "終わったあと"}))); err == nil {
+		t.Error("replied after the work")
+	}
+	if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 直しました。"}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestReplyIsAllowedOnlyWhereDMsJoin(t *testing.T) {
+	const rule = "Bash(/bin/assie reply *)"
+	a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"))
+	talk(t, a, dm("1", "直して"))
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "直して"})
+	a.self = ""
+	talk(t, a, dm("3", "直して"))
+	got := pluck(reqs(llm), func(r claude.Request) []bool { return []bool{r.Live != nil, slices.Contains(r.AllowedTools, rule)} })
+	if !slices.EqualFunc(got, [][]bool{{true, true}, {false, false}, {false, false}}, slices.Equal) {
+		t.Errorf("live, allowed=%v", got)
+	}
+}
+
+func TestFailedReplyIsReportedToTheWork(t *testing.T) {
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
 		say(t, a, dm("2", "A"), dm("3", "B"))
 		l.OnTaken("2")
 		l.OnTaken("3")
-		l.OnText(wrong)
-		l.OnText(`<reply dm="2">半分です。</reply>`)
-		return finish(l, wrong+"直しました。")
+		chat := a.chat.(*ChatMock)
+		send := chat.SendFunc
+		chat.SendFunc = func(context.Context, Dest, string, string) error { return errors.New("discord is down") }
+		for _, id := range []string{"2", "3"} {
+			if err := reply(t, a, id, "はい。"); err == nil || !strings.Contains(err.Error(), "discord is down") {
+				t.Errorf("err=%v", err)
+			}
+		}
+		chat.SendFunc = send
+		mustReply(t, a, "2", "はい。")
+		return finish(l, "直しました。")
 	})
 	talk(t, a, dm("1", "直して"))
-	if got := replied(chat); !slices.Equal(got, []string{"3: 15 時です。", "2: 半分です。", "1: 直しました。"}) {
+	if got := replied(chat); !slices.Equal(got[2:], []string{"2: はい。", "1: 直しました。", "3: " + leftUnanswered}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestSameReplyIsSentOnce(t *testing.T) {
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("2", "A"))
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() { mustReply(t, a, "2", "調べます。") })
+		}
+		wg.Go(func() { l.OnTaken("2") })
+		wg.Wait()
+		mustReply(t, a, "2", "15 時です。")
+		return finish(l, "直しました。")
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); !slices.Equal(got, []string{"2: 調べます。", "2: 15 時です。", "1: 直しました。"}) {
 		t.Errorf("replied=%q", got)
 	}
 }
@@ -298,7 +410,7 @@ func TestEmptyEndIsReportedAfterAReply(t *testing.T) {
 	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
 		say(t, a, dm("2", "進み具合は？"))
 		l.OnTaken("2")
-		l.OnText(`<reply dm="2">半分です。</reply>`)
+		mustReply(t, a, "2", "半分です。")
 		return finish(l, "")
 	})
 	talk(t, a, dm("1", "直して"))
@@ -375,17 +487,6 @@ func pressFirst(t *testing.T, a *Agent) {
 	}
 }
 
-func TestQuotedMarkStaysInTheAnswer(t *testing.T) {
-	const quoted = `<reply dm="98">引用</reply> と書きます。`
-	a, _, chat, _ := working(t, func(_ *Agent, l *claude.Live) (string, error) {
-		return finish(l, quoted)
-	})
-	talk(t, a, dm("1", "書き方は？"))
-	if got := replied(chat); !slices.Equal(got, []string{"1: " + quoted}) {
-		t.Errorf("replied=%q", got)
-	}
-}
-
 func TestRestOfTheNextAnswerGoesToItsOwnDM(t *testing.T) {
 	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
 		say(t, a, dm("2", "もう1つ"))
@@ -393,8 +494,8 @@ func TestRestOfTheNextAnswerGoesToItsOwnDM(t *testing.T) {
 			return "", err
 		}
 		l.OnTaken("2")
-		l.OnText(`<reply dm="2">はい。</reply>`)
-		return finish(l, `<reply dm="2">はい。</reply>済みました。`)
+		mustReply(t, a, "2", "はい。")
+		return finish(l, "済みました。")
 	})
 	talk(t, a, dm("1", "直して"))
 	if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: はい。", "2: 済みました。"}) {
@@ -406,16 +507,42 @@ func TestE2EDMDuringWorkIsAnswered(t *testing.T) {
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")
 	}
-	bin := filepath.Join(t.TempDir(), "claude")
+	for _, model := range []string{"haiku", "opus"} {
+		t.Run(model, func(t *testing.T) { answerDuringRealWork(t, model) })
+	}
+}
+
+func answerDuringRealWork(t *testing.T, model string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "assie")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	self := filepath.Join(dir, "assie")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", self, "../../cmd/assie").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\nexec claude \"$@\" --setting-sources '' --strict-mcp-config --tools Bash\n"
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(config.StateDirEnv, dir)
 	a, _, chat := newAgent(t, claude.CLI{Bin: bin})
-	a.self, a.cfg.Claude.AgentModel, a.cfg.Claude.AllowedTools = "", "haiku", []string{"Bash(sleep *)"}
+	a.self, a.queue.cli = self, self
+	a.cfg.Claude.AskPermission = new(false)
+	a.cfg.Claude.AgentModel, a.cfg.Claude.AllowedTools = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
 	a.permissions.allowed = a.cfg.Claude.AllowedTools
-	say(t, a, dm("101", "sleep 6 を実行し、終わったら別の呼び出しで sleep 3 を実行して、最後に「作業完了」とだけ返事して。どちらも前景で。"))
-	time.AfterFunc(5*time.Second, func() { say(t, a, dm("102", "日本の首都はどこ？")) })
+	ln, err := socket.Listen(t.Context(), config.ForClient().QuerySocket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = a.ServeQueries(t.Context(), ln) }()
+	say(t, a, dm("101", "sleep 6 を実行し、終わったら別々の呼び出しで date、uname、sleep 3 を順に実行して、最後に「作業完了」とだけ返事して。どれも前景で。"))
+	time.AfterFunc(5*time.Second, func() {
+		say(t, a, dm("102", "日本の首都はどこ？ 今の作業の進み具合も、箇条書きで教えて。"))
+	})
 	runJobs(a)
 	got := replied(chat)
 	if len(got) != 2 || !strings.HasPrefix(got[0], "102: ") || !strings.Contains(got[0], "東京") || !strings.HasPrefix(got[1], "101: ") || !strings.Contains(got[1], "作業完了") {

@@ -14,7 +14,6 @@ import (
 
 type Live struct {
 	OnTaken  func(id string)
-	OnText   func(text string)
 	OnResult func(res Result, err error, more bool)
 
 	timeout time.Duration
@@ -30,7 +29,6 @@ type Live struct {
 func NewLive(timeout time.Duration) *Live {
 	l := &Live{
 		OnTaken:  func(string) {},
-		OnText:   func(string) {},
 		OnResult: func(Result, error, bool) {},
 		timeout:  timeout,
 		waiting:  map[string]string{},
@@ -144,16 +142,12 @@ func (o *liveOutput) handle(line []byte) {
 	case m.Type == "assistant" && m.Parent == nil:
 		var blocks []struct {
 			Type string `json:"type"`
-			Text string `json:"text"`
 		}
 		if json.Unmarshal(m.Message.Content, &blocks) != nil {
 			return
 		}
 		for _, b := range blocks {
-			switch b.Type {
-			case "text":
-				o.tell <- func() { o.live.OnText(b.Text) }
-			case "tool_use":
+			if b.Type == "tool_use" {
 				o.live.acted = true
 			}
 		}

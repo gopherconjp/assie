@@ -159,6 +159,10 @@ func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 			`{"turn":"k1","name":"close","item_id":2,"reason":"送った"}`,
 		},
 		{
+			[]string{"reply", "102", "- はい\n- いいえ"},
+			`{"turn":"k1","name":"reply","message_id":"102","text":"- はい\n- いいえ"}`,
+		},
+		{
 			[]string{"ask", "list"},
 			`{"turn":"k1","name":"questions"}`,
 		},

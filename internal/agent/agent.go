@@ -205,9 +205,11 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt,
 		Live:            live,
 	}
 	if t.member != "" {
-		if err := a.limitToMember(&req, allowed); err != nil {
+		cleanUp, err := a.limitToMember(&req, allowed)
+		if err != nil {
 			return claude.Result{}, err
 		}
+		defer cleanUp()
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket(), t.name())

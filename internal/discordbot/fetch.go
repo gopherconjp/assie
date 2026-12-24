@@ -45,7 +45,11 @@ func (b *Bot) fetch(ctx context.Context, req fetchRequest) (string, error) {
 	if ch.GuildID != b.cfg.GuildID || !b.watched(ch) {
 		return "", errors.New("見張る対象のチャンネルではないので読めません")
 	}
-	if who := b.owner.Requester(req.Turn); who != "" && !b.visibleTo(ctx, who, ch) {
+	who, running := b.owner.Requester(req.Turn)
+	if !running && req.Turn != "" {
+		return "", errors.New("終わった作業からは読めません")
+	}
+	if who != "" && !b.visibleTo(ctx, who, ch) {
 		return "", errors.New("依頼した人が見られるか確かめられないチャンネルなので読めません")
 	}
 	evs, err := b.messages(ctx, ch, min(max(req.Limit, 1), 100), "", around)

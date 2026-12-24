@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -30,7 +31,7 @@ type exchange struct {
 type outcome struct {
 	to   string
 	text string
-	ok   bool
+	err  error
 }
 
 func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchange {
@@ -141,7 +142,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) {
 		x.held = &outcome{to: x.origin}
 	case x.held == nil:
 		x.hold(res, err)
-	case err != nil && x.held.ok:
+	case err != nil && x.held.err == nil:
 		x.sendHeld()
 		x.hold(res, err)
 	}
@@ -153,7 +154,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 	if err == nil {
 		x.a.saveSession(x.where, res.SessionID)
 	}
-	o := &outcome{to: x.origin, text: x.unmarked(res.Text), ok: err == nil}
+	o := &outcome{to: x.origin, text: x.unmarked(res.Text), err: err}
 	if n := len(x.waiting); n > 0 {
 		o.to = x.waiting[n-1]
 	}
@@ -166,7 +167,8 @@ func (x *exchange) hold(res claude.Result, err error) {
 		}
 		reset := "`!reset` で会話を新しく始められます"
 		if x.where.member != "" {
-			reset = "オーナーがこのチャンネルで `!reset` と頼むと、会話を新しく始められます"
+			reset = "もう一度頼むと、新しい会話で始めます"
+			x.a.forgetSession(x.where)
 		}
 		o.text = "うまく動きませんでした（" + reset + "）" + detail + x.notice
 	case strings.TrimSpace(res.Text) == "":
@@ -178,8 +180,16 @@ func (x *exchange) hold(res claude.Result, err error) {
 func (x *exchange) sendHeld() {
 	o := x.held
 	x.held = nil
-	if text := strings.TrimSpace(o.text); text != "" {
-		x.a.send(x.ctx, x.where, o.to, text)
+	text := strings.TrimSpace(o.text)
+	if text == "" {
+		return
+	}
+	err := x.a.chat.Send(x.ctx, x.where, o.to, text)
+	if err != nil {
+		x.a.log.Error("send", "err", err)
+	}
+	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
+		x.a.tellOwnerUnanswered(x.ctx, x.where, o.to, failed)
 	}
 }
 

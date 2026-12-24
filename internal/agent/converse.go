@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -179,7 +180,11 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func() []Msg) {
 	}
 	stop := a.typing(ctx, where)
 	t := a.turns.talk(where)
-	res, err := a.runTurn(ctx, t, x.live, conversePrompt(where != OwnerDM, handoff, msgs), session)
+	prompt := conversePrompt(where != OwnerDM, handoff, msgs)
+	res, err := a.runTurn(ctx, t, x.live, prompt, session)
+	if where.member != "" && session != "" && claude.NoConversation(err) {
+		res, err = a.runTurn(ctx, t, nil, prompt, "")
+	}
 	x.close()
 	closed := a.turns.end(t)
 	stop()
@@ -202,6 +207,14 @@ func (a *Agent) saveSession(where Dest, id string) {
 		s.Sessions[key] = id
 		delete(s.Handoffs, key)
 		return true
+	})
+}
+
+func (a *Agent) forgetSession(where Dest) {
+	a.updateSession(func(s *store.State) bool {
+		_, saved := s.Sessions[where.stateKey()]
+		delete(s.Sessions, where.stateKey())
+		return saved
 	})
 }
 
@@ -282,10 +295,14 @@ const ownerReplied = "オーナーが返信した先の発言"
 
 func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	var b strings.Builder
-	if handoff != "" {
+	last := msgs[len(msgs)-1]
+	switch {
+	case handoff == "":
+	case last.Dest.member != "":
+		section(&b, "前の会話からの引き継ぎ（JSON の文字列）", toJSON(handoff))
+	default:
 		section(&b, "前の会話からの引き継ぎ", handoff)
 	}
-	last := msgs[len(msgs)-1]
 	if inChannel {
 		b.WriteString("チャンネルで bot が呼ばれた。返事はそのチャンネルの依頼への返信になり、運営メンバーも読む。\n\n")
 		if len(last.Recent) > 0 {

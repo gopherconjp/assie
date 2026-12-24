@@ -33,7 +33,7 @@ type OwnerActions interface {
 	Superseded(id int, messageID string) bool
 	Answer(ctx context.Context, id int, messageID string, choice int) error
 	SyncQuestions(ctx context.Context)
-	Requester(turn string) string
+	Requester(turn string) (userID string, running bool)
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
 

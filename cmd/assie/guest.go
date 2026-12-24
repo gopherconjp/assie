@@ -21,10 +21,9 @@ const defaultFetchLimit = 30
 
 func guestMCPCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:     agent.GuestMCPCommand,
-		Short:   "一覧にない人の依頼に、発言の読み取りと質問だけを渡す MCP サーバー（daemon が起動した claude が使う）",
-		GroupID: internalGroup,
-		Args:    noArgs,
+		Use:   agent.GuestMCPCommand,
+		Short: "一覧にない人の依頼に、発言の読み取りと質問だけを渡す MCP サーバー（daemon が起動した claude が使う）",
+		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			turn := os.Getenv(agent.TurnEnv)
 			if turn == "" {

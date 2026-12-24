@@ -23,10 +23,10 @@ func (b *Bot) asksAsMember(m *discordgo.Message) bool {
 }
 
 func (b *Bot) memberMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
-	msg := b.channelMsg(ctx, m)
+	msg := b.mentionMsg(m)
 	msg.Dest, msg.From = agent.MemberDest(m.ChannelID, m.Author.ID), displayName(m)
-	if ch, err := b.channel(m.ChannelID); err != nil || !b.visibleTo(ctx, m.Author.ID, ch) {
-		msg.Recent = nil
+	if ch, err := b.channel(m.ChannelID); err == nil && b.visibleTo(ctx, m.Author.ID, ch) {
+		msg.Recent = b.recent(ctx, m)
 	}
 	return msg
 }

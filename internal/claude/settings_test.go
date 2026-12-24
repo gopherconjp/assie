@@ -16,20 +16,14 @@ func TestLimitsOnlyKeepsDenyAndAsk(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(work, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	put := func(path, body string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	put(filepath.Join(config, "settings.json"), `{"model":"x","permissions":{"allow":["Bash(rm *)"],"deny":["Read(/keys/**)","Read(~/.ssh/**)","Bash(/bin/rm *)"]}}`)
-	put(filepath.Join(work, ".claude", "settings.json"), `{"hooks":{},"permissions":{"deny":["Read(./.env)","Edit(/private/**)"],"ask":["Read(//abs/**)"]}}`)
-	put(filepath.Join(work, ".claude", "settings.local.json"), `{"permissions":{"ask":["WebSearch"]}}`)
+	write(t, filepath.Join(config, "settings.json"), `{"model":"x","permissions":{"allow":["Bash(rm *)"],"deny":["Read(/keys/**)","Read(~/.ssh/**)","Bash(/bin/rm *)"]}}`)
+	write(t, filepath.Join(work, ".claude", "settings.json"), `{"hooks":{},"permissions":{"deny":["Read(./.env)","Edit(/private/**)"],"ask":["Read(//abs/**)"]}}`)
+	write(t, filepath.Join(work, ".claude", "settings.local.json"), `{"permissions":{"ask":["WebSearch"]}}`)
 	want := `{"permissions":{"deny":["Read(/` + config + `/keys/**)","Read(~/.ssh/**)","Bash(/bin/rm *)","Read(./.env)","Edit(/` + work + `/private/**)"],"ask":["Read(//abs/**)","WebSearch"]}}`
 	if got, err := LimitsOnly(work); got != want || err != nil {
 		t.Errorf("got %s\nwant %s\nerr=%v", got, want, err)
 	}
-	put(filepath.Join(work, ".claude", "settings.local.json"), `{broken`)
+	write(t, filepath.Join(work, ".claude", "settings.local.json"), `{broken`)
 	if got, err := LimitsOnly(work); err == nil {
 		t.Errorf("limits that cannot be read must not be dropped silently: %s", got)
 	}

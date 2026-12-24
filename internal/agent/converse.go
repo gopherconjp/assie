@@ -95,10 +95,8 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		}
 		a.submitOrLog(untilStop, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) bool {
-				kept := len(s.Sessions) + len(s.Handoffs)
-				forget(s.Sessions, key)
-				forget(s.Handoffs, key)
-				return len(s.Sessions)+len(s.Handoffs) < kept
+				session, handoff := forget(s.Sessions, key), forget(s.Handoffs, key)
+				return session || handoff
 			})
 			if m.Dest == OwnerDM {
 				a.waitForReset(-1)
@@ -111,10 +109,12 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	return nil
 }
 
-func forget(conversations map[string]string, key string) {
+func forget(conversations map[string]string, key string) bool {
+	kept := len(conversations)
 	maps.DeleteFunc(conversations, func(k, _ string) bool {
 		return k == key || key != "" && strings.HasPrefix(k, key+"/")
 	})
+	return len(conversations) < kept
 }
 
 func (a *Agent) accept(untilStop context.Context, m Msg) {
@@ -212,9 +212,7 @@ func (a *Agent) saveSession(where Dest, id string) {
 
 func (a *Agent) forgetSession(where Dest) {
 	a.updateSession(func(s *store.State) bool {
-		_, saved := s.Sessions[where.stateKey()]
-		delete(s.Sessions, where.stateKey())
-		return saved
+		return forget(s.Sessions, where.stateKey())
 	})
 }
 

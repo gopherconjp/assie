@@ -265,25 +265,33 @@ func (b *Bot) dmMsg(m *discordgo.Message) agent.Msg {
 }
 
 func (b *Bot) channelMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
+	msg := b.mentionMsg(m)
+	msg.Recent = b.recent(ctx, m)
+	return msg
+}
+
+func (b *Bot) mentionMsg(m *discordgo.Message) agent.Msg {
 	text := m.Content
 	for _, id := range append([]string{b.s.State.User.ID}, b.roles...) {
 		for _, form := range []string{"<@" + id + ">", "<@!" + id + ">", "<@&" + id + ">"} {
 			text = strings.ReplaceAll(text, form, "")
 		}
 	}
-	msg := agent.Msg{Dest: agent.ChannelDest(m.ChannelID), ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
+	return agent.Msg{Dest: agent.ChannelDest(m.ChannelID), ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
+}
+
+func (b *Bot) recent(ctx context.Context, m *discordgo.Message) []store.Event {
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
 		b.log.Warn("channel", "err", err)
-		return msg
+		return nil
 	}
 	recent, err := b.messages(ctx, ch, 20, m.ID, "")
 	if err != nil {
 		b.log.Warn("recent messages", "err", err)
-		return msg
+		return nil
 	}
-	msg.Recent = recent
-	return msg
+	return recent
 }
 
 func (b *Bot) replied(m *discordgo.Message) *store.Event {

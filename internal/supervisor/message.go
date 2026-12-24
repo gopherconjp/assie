@@ -18,6 +18,8 @@ const (
 	tellLeave  = "leave"
 	tellStop   = "stop"
 	tellReload = "reload"
+
+	passEvent = "event"
 )
 
 type message struct {
@@ -25,6 +27,9 @@ type message struct {
 	Version string  `json:"version,omitempty"`
 	Error   string  `json:"error,omitempty"`
 	Reload  *Reload `json:"reload,omitempty"`
+
+	StateUnreadable bool            `json:"state_unreadable,omitempty"`
+	Event           json.RawMessage `json:"event,omitempty"`
 }
 
 const (

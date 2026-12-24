@@ -17,6 +17,7 @@ import (
 type Supervisor struct {
 	Source  string
 	Dir     string
+	State   string
 	Command func(bin string, reload bool) *exec.Cmd
 	Log     *slog.Logger
 	Limits  Limits
@@ -27,9 +28,10 @@ type Limits struct {
 	Start   time.Duration
 	Leave   time.Duration
 	Settle  time.Duration
+	Discard time.Duration
 }
 
-var DefaultLimits = Limits{Prepare: time.Minute, Start: 2 * time.Minute, Leave: time.Minute, Settle: time.Minute}
+var DefaultLimits = Limits{Prepare: time.Minute, Start: 2 * time.Minute, Leave: time.Minute, Settle: time.Minute, Discard: 5 * time.Second}
 
 type worker struct {
 	bin     string
@@ -39,6 +41,7 @@ type worker struct {
 	reason  string
 	serving bool
 	leave   bool
+	lost    bool
 	limit   *time.Timer
 	limits  int
 }
@@ -112,8 +115,16 @@ func (r *run) close() {
 func (r *run) stop() {
 	r.stopping = true
 	r.tell(r.current, message{Type: tellStop})
-	r.next.kill()
-	r.preparing.kill()
+	r.end(r.next)
+	r.end(r.preparing)
+}
+
+func (r *run) end(w *worker) {
+	if w == nil {
+		return
+	}
+	r.within(w, r.Limits.Discard)
+	r.tell(w, message{Type: tellStop})
 }
 
 func (w *worker) kill() {
@@ -249,12 +260,15 @@ func (r *run) heard(w *worker, m message) {
 	switch m.Type {
 	case saidReady:
 		w.version = m.Version
-		w.unlimited()
 		switch w {
 		case r.current:
+			w.unlimited()
 			r.start()
 		case r.preparing:
-			r.offer()
+			if !r.stopping {
+				w.unlimited()
+				r.offer()
+			}
 		}
 	case saidServing:
 		if w == r.current {
@@ -267,7 +281,15 @@ func (r *run) heard(w *worker, m message) {
 	case saidLeaving:
 		r.within(w, r.Limits.Leave)
 	case saidFailed:
-		w.reason = m.Error
+		w.reason, w.lost = m.Error, m.StateUnreadable
+	case passEvent:
+		to := r.current
+		if w == r.current {
+			to = r.next
+		}
+		if to != nil {
+			r.tell(to, message{Type: passEvent, Event: m.Event})
+		}
 	}
 }
 
@@ -290,8 +312,7 @@ func (r *run) prepare() {
 }
 
 func (r *run) discard(w *worker) {
-	w.unlimited()
-	w.kill()
+	r.end(w)
 	r.remove(w.bin)
 }
 
@@ -320,6 +341,8 @@ func (r *run) served() {
 	r.Log.Info("worker is serving", "version", r.current.version)
 	if r.previous != "" {
 		r.settled = time.After(r.Limits.Settle)
+	} else {
+		r.dropState()
 	}
 	if r.reload == nil || r.reload.State != Waiting || r.next != nil {
 		return
@@ -336,6 +359,7 @@ func (r *run) forgetPrevious() {
 	if r.previous != "" {
 		r.remove(r.previous)
 		r.previous = ""
+		r.dropState()
 	}
 }
 
@@ -352,9 +376,22 @@ func (r *run) exited(w *worker, err error) (ended bool, _ error) {
 		r.Log.Error("worker exited", "version", w.version, "err", err)
 	}
 	switch {
+	case w.lost && r.previous == "" && r.restoreState():
+		r.current, err = r.launch(w.bin, false)
+		return err != nil, err
 	case r.next != nil:
 		if w.serving {
-			r.forgetPrevious()
+			if err := r.keepState(); err != nil {
+				version := r.next.version
+				r.discard(r.next)
+				r.next, r.settled = nil, nil
+				r.refuse(version, "state.json の控えを作れないので、今の版を使い続けます: "+err.Error())
+				r.current, err = r.launch(w.bin, false)
+				return err != nil, err
+			}
+			if r.previous != "" {
+				r.remove(r.previous)
+			}
 			r.previous = w.bin
 		} else {
 			r.remove(w.bin)

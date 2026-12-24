@@ -144,6 +144,7 @@ type State struct {
 	Cursors     map[string]string    `json:"cursors"`
 	DMChannel   string               `json:"dm_channel,omitempty"`
 	DMCursor    string               `json:"dm_cursor,omitempty"`
+	Taken       []string             `json:"taken,omitempty"`
 	Sessions    map[string]string    `json:"sessions"`
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`
 	RoutineLast map[string]time.Time `json:"routine_last"`
@@ -191,6 +192,8 @@ func (s *State) Prune(now time.Time, keep time.Duration) {
 
 const FileName = "state.json"
 
+var ErrUnreadable = errors.New("parse state")
+
 func (s State) clone() State {
 	s.Inbox = slices.Clone(s.Inbox)
 	s.Skipped = slices.Clone(s.Skipped)
@@ -210,6 +213,7 @@ func (s State) clone() State {
 		}
 	}
 	s.Cursors = maps.Clone(s.Cursors)
+	s.Taken = slices.Clone(s.Taken)
 	s.Sessions = maps.Clone(s.Sessions)
 	s.Handoffs = maps.Clone(s.Handoffs)
 	s.RoutineLast = maps.Clone(s.RoutineLast)
@@ -236,7 +240,7 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("read state: %w", err)
 	default:
 		if err := json.Unmarshal(b, &s.st); err != nil {
-			return nil, fmt.Errorf("parse state: %w", err)
+			return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 	}
 	if s.st.Cursors == nil {

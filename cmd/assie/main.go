@@ -75,6 +75,7 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	s := supervisor.Supervisor{
 		Source: self,
 		Dir:    filepath.Join(cfg.StateDir, "worker"),
+		State:  filepath.Join(cfg.StateDir, store.FileName),
 		Command: func(bin string, reload bool) *exec.Cmd {
 			cmd := exec.Command(bin, args...)
 			if reload {
@@ -133,7 +134,7 @@ func runWorker(ctx context.Context, opts workerOptions) error {
 	}()
 	err := serve(ctx, opts, link, log)
 	if err != nil {
-		if err := link.Fail(err); err != nil {
+		if err := link.Fail(err, errors.Is(err, store.ErrUnreadable)); err != nil {
 			log.Warn("report the failure", "err", err)
 		}
 	}
@@ -166,8 +167,14 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	if err != nil {
 		return err
 	}
+	bot.Share(link.Passed(), link.Pass)
+	defer func() {
+		if err := bot.Close(); err != nil {
+			log.Warn("discord close", "err", err)
+		}
+	}()
 	if opts.check {
-		if err := bot.Check(); err != nil {
+		if err := bot.Standby(ctx); err != nil {
 			return err
 		}
 	}

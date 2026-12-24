@@ -162,20 +162,6 @@ func TestNothingIsTakenAfterLeaving(t *testing.T) {
 		if calls := api.take(); len(calls) != 0 || cursorOf(st) != "" {
 			t.Errorf("calls=%q cursor=%s", calls, cursorOf(st))
 		}
-		for _, id := range []string{"item:1:approve", "item:1:reject", "ask:1:1"} {
-			b.onInteraction(t.Context(), nil, press("owner", id))
-			synctest.Wait()
-			only(t, api, respond, `"flags":64`, "入れ替えています")
-		}
-		if it := firstItem(st); it.Status != store.StatusOpen {
-			t.Errorf("item=%+v", it)
-		}
-		m := message("40", "500", "owner")
-		m.Mentions = append(m.Mentions, b.s.State.User)
-		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
-		if len(b.ingest) != 1 {
-			t.Error("a mention must stay as a notification")
-		}
 	})
 }
 

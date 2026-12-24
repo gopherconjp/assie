@@ -118,8 +118,14 @@ func supervise(t *testing.T, limits Limits, scripts ...script) *fakeWorkers {
 	def(&limits.Start)
 	def(&limits.Leave)
 	def(&limits.Settle)
+	f.run(limits)
+	return f
+}
+
+func (f *fakeWorkers) run(limits Limits) {
+	t := f.t
 	s := Supervisor{
-		Source: filepath.Join(f.dir, "source"), Dir: filepath.Join(f.dir, "copies"), Log: slog.New(slog.DiscardHandler), Limits: limits,
+		Source: filepath.Join(f.dir, "source"), Dir: filepath.Join(f.dir, "copies"), State: filepath.Join(f.dir, "state"), Log: slog.New(slog.DiscardHandler), Limits: limits,
 		Command: func(bin string, _ bool) *exec.Cmd {
 			cmd := exec.Command(bin)
 			cmd.Dir = f.dir
@@ -141,7 +147,6 @@ func supervise(t *testing.T, limits Limits, scripts ...script) *fakeWorkers {
 			t.Error("the supervisor is still running")
 		}
 	})
-	return f
 }
 
 var asksReload = script{start: serving + "\n" + reload}

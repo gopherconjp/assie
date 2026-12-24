@@ -83,7 +83,7 @@ assie status   # reload に進み具合、version と started_at に今動いて
 `assie reload` はすぐ終わります。新しい版の準備ができ、動いている作業と待っている依頼がなくなったら切り替わります。待つ時間に上限はなく、その間も今の版が依頼を受けます。
 
 - 新しい版が準備や起動に失敗したら、今の版を使い続けます。理由は `assie status` の `reload` に出ます。
-- 切り替えには数秒かかります。その間の DM は、新しい版が拾います。ボタンは「失敗しました」と出ることがあり、拾えないので押し直してください。`!model`・`!mode` の選択肢は出し直してください。チャンネルで bot をメンションした依頼は、依頼ではなく通知として扱われるので、返事がなければ送り直してください。
+- 切り替えには数秒かかります。その間の DM は、新しい版が拾います。その間のボタンとチャンネルでの依頼も新しい版が拾いますが、ボタンに「失敗しました」と出たら押し直してください。`!model`・`!mode` の選択肢は出し直してください。
 - `state_dir` を変えたときと、`assie reload` のない版から上げるときは、次の再起動が要ります。入れ替えを受け持つ親プロセスは `assie reload` では新しくならないので、親を直した版にするときも再起動します。
 
 ```sh
@@ -185,6 +185,7 @@ macOS では、ルーティンは `claude.workdir` とその下にある git の
 | `state.json` | ボード・答えを待っている質問・ルーティンが最近出した質問と答え・未処理の通知・チャンネルと DM のカーソル・本体の会話 ID と引き継ぎ・DM で切り替えたモデルと権限モード |
 | `supervisor.lock`・`daemon.lock` | 同じ `state_dir` で `assie daemon` とその子プロセスを2つ動かさないためのロック。残っていても次の起動は妨げない |
 | `worker/` | 動いている版の実行ファイルの写し。入れ替えに失敗したときに戻すために使う |
+| `state.json.previous` | 入れ替えの直前の `state.json` の控え。新しい版が落ち着いたら消える。戻した古い版が `state.json` を読めないときだけ使う |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
 | `query.sock` | `assie routines`・`notes`・`status`・`board`・`resend`・`close`・`ask`・`reload` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |

@@ -1,0 +1,210 @@
+package discordbot
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/store"
+)
+
+func gatewayEvent(t *testing.T, kind, data string) *discordgo.Event {
+	t.Helper()
+	e, err := decodeEvent(json.RawMessage(fmt.Sprintf(`{"op":0,"t":%q,"d":%s}`, kind, data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func readyEvent() *discordgo.Event {
+	return &discordgo.Event{Type: "READY", Struct: &discordgo.Ready{User: &discordgo.User{ID: "bot"}}}
+}
+
+func pressed(t *testing.T, id, customID string) *discordgo.Event {
+	t.Helper()
+	return gatewayEvent(t, "INTERACTION_CREATE", fmt.Sprintf(`{"id":%q,"token":"t","type":3,"user":{"id":"owner"},"message":{"id":"board","channel_id":"dm"},"data":{"custom_id":%q,"component_type":2}}`, id, customID))
+}
+
+func said(t *testing.T, id, channelID, guildID, text string) *discordgo.Event {
+	t.Helper()
+	return gatewayEvent(t, "MESSAGE_CREATE", fmt.Sprintf(`{"id":%q,"channel_id":%q,"guild_id":%q,"content":%q,"author":{"id":"owner","username":"owner"},"mentions":[{"id":"bot"}]}`, id, channelID, guildID, text))
+}
+
+func passing(b *Bot) *[]string {
+	var passed []string
+	b.pass = func(raw json.RawMessage) error {
+		e, err := decodeEvent(raw)
+		if err != nil {
+			return err
+		}
+		switch ev := e.Struct.(type) {
+		case *discordgo.InteractionCreate:
+			passed = append(passed, "press "+ev.ID)
+		case *discordgo.MessageCreate:
+			passed = append(passed, "message "+ev.ID)
+		}
+		return nil
+	}
+	return &passed
+}
+
+func (b *Bot) openGate(t *testing.T) {
+	t.Helper()
+	b.gate.open(func(a arrival) { b.handle(t.Context(), a) })
+}
+
+func callback(id string) string { return "POST /interactions/" + id + "/t/callback" }
+
+func TestStandbyHoldsAndPassesWithoutTouchingAnything(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addItem(t, st)
+		passed := passing(b)
+		b.receive(pressed(t, "i1", "item:1:ack"), false)
+		b.receive(said(t, "30", "dm", "", "進めて"), false)
+		b.receive(pressed(t, "i2", "item:1:ack"), true)
+		b.receive(&discordgo.Event{Type: "TYPING_START", Struct: &discordgo.TypingStart{}}, false)
+		synctest.Wait()
+		if calls := api.take(); len(calls) != 0 || cursorOf(st) != "" || firstItem(st).Status != store.StatusOpen {
+			t.Errorf("calls=%q cursor=%s item=%+v", calls, cursorOf(st), firstItem(st))
+		}
+		if !slices.Equal(*passed, []string{"press i1", "message 30"}) {
+			t.Errorf("passed=%q", *passed)
+		}
+	})
+}
+
+func TestHeldEventsRunOnceInOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addItem(t, st)
+		if err := b.owner.StartDMs("dm", "20"); err != nil {
+			t.Fatal(err)
+		}
+		api.replies[dmHistory] = `[{"id":"30","content":"a","author":{"id":"owner"}}]`
+		api.replies["GET /channels/500"] = coreChannel
+		b.receive(pressed(t, "i1", "unknown"), false)
+		b.receive(readyEvent(), false)
+		b.receive(pressed(t, "i2", "item:1:reject"), false)
+		b.receive(said(t, "30", "dm", "", "a"), false)
+		b.receive(pressed(t, "i3", "item:1:reject"), false)
+		b.receive(pressed(t, "i2", "item:1:reject"), true)
+		b.receive(said(t, "41", "500", "g", "!help"), false)
+		b.receive(said(t, "41", "500", "g", "!help"), true)
+		api.take()
+		if !b.owner.Take("i1") {
+			t.Fatal("must take")
+		}
+		b.openGate(t)
+		synctest.Wait()
+		got := routes(api.take())
+		want := []string{callback("i2"), dmHistory, ackNew, callback("i3"), "GET /channels/500", "GET /channels/500/messages", "POST /channels/500/messages"}
+		got = slices.DeleteFunc(got, func(r string) bool { return strings.Contains(r, "/reactions/") && r != ackNew })
+		if !slices.Equal(got, want) {
+			t.Errorf("calls=%q\nwant  %q", got, want)
+		}
+		if len(b.ingest) != 1 || <-b.ingest != nil {
+			t.Error("a held READY must backfill once")
+		}
+		b.receive(pressed(t, "i4", "item:1:reject"), false)
+		only(t, api, callback("i4"))
+	})
+}
+
+func TestStandbyDropsWhatIsTooLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addItem(t, st)
+		b.receive(readyEvent(), false)
+		b.receive(said(t, "41", "500", "g", "x"), false)
+		b.receive(pressed(t, "old", "item:1:reject"), false)
+		time.Sleep(respondWithin)
+		b.receive(pressed(t, "new", "item:1:reject"), false)
+		if n := len(b.gate.held); n != 3 {
+			t.Errorf("held=%d", n)
+		}
+		time.Sleep(rememberFor)
+		b.receive(readyEvent(), false)
+		if n := len(b.gate.held); n != 1 {
+			t.Errorf("held=%d", n)
+		}
+		b.receive(pressed(t, "late", "item:1:reject"), false)
+		time.Sleep(respondWithin)
+		b.receive(pressed(t, "last", "item:1:reject"), false)
+		time.Sleep(respondWithin - time.Millisecond)
+		api.take()
+		b.openGate(t)
+		only(t, api, callback("last"))
+	})
+}
+
+func TestStandbyHoldsALimitedNumber(t *testing.T) {
+	b, _, _ := newBot(t)
+	b.receive(readyEvent(), false)
+	b.receive(pressed(t, "i1", "item:1:ack"), false)
+	for i := range maxHeld + 10 {
+		b.receive(said(t, fmt.Sprint(1000+i), "500", "g", "x"), false)
+	}
+	held := b.gate.held
+	if len(held) != maxHeld {
+		t.Fatalf("held=%d", len(held))
+	}
+	if _, ok := held[0].event.Struct.(*discordgo.Ready); !ok {
+		t.Error("READY must stay")
+	}
+	if _, ok := held[1].event.Struct.(*discordgo.InteractionCreate); !ok {
+		t.Error("presses must stay")
+	}
+	if last := held[len(held)-1].event.Struct.(*discordgo.MessageCreate); last.ID != fmt.Sprint(1000+maxHeld+9) {
+		t.Errorf("last=%s", last.ID)
+	}
+}
+
+func TestClosedVersionHandsEverythingOver(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addItem(t, st)
+		passed := passing(b)
+		b.openGate(t)
+		b.receive(pressed(t, "i1", "item:1:reject"), true)
+		b.receive(pressed(t, "i1", "item:1:reject"), false)
+		only(t, api, callback("i1"))
+		b.owner.(*agent.Agent).LeaveWhenIdle(func() {})
+		b.receive(pressed(t, "i1", "item:1:reject"), false)
+		b.receive(pressed(t, "i2", "item:1:ack"), false)
+		b.receive(pressed(t, "i3", "item:1:ack"), true)
+		b.receive(said(t, "41", "500", "g", "進めて"), false)
+		synctest.Wait()
+		if calls := api.take(); len(calls) != 0 || len(b.ingest) != 0 {
+			t.Errorf("calls=%q ingest=%d", calls, len(b.ingest))
+		}
+		if !slices.Equal(*passed, []string{"press i1", "press i2", "message 41"}) {
+			t.Errorf("passed=%q", *passed)
+		}
+		if !b.owner.Taken("i1") || b.owner.Taken("i2") || b.owner.Taken("41") || firstItem(st).Status != store.StatusOpen {
+			t.Error("the next version cannot tell what was taken")
+		}
+	})
+}
+
+func TestBackfillSkipsTakenRequests(t *testing.T) {
+	b, api, in := newInboxBot(t, "", map[string]string{"500": "10"})
+	api.replies["GET /channels/500/messages"] = messagesJSON("42", "41")
+	if !b.owner.Take("41") {
+		t.Fatal("must take")
+	}
+	if err := b.backfillChannel(&discordgo.Channel{ID: "500", Name: "core", LastMessageID: "42"}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := eventIDs(enqueued(in)); got != "42" {
+		t.Errorf("enqueued=%s", got)
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -234,5 +236,27 @@ func TestReloadGoesToTheSupervisor(t *testing.T) {
 	req := reqs(a.llm.(*RunnerMock))[0]
 	if !strings.Contains(req.MCPConfig, "/copy/assie") || strings.Contains(req.AppendSystem, "/copy/assie") {
 		t.Errorf("the permission prompt runs from the copy, and the commands do not: %s", req.MCPConfig)
+	}
+}
+
+func TestTakeRemembersTheLatestAcrossVersions(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *Agent {
+		t.Helper()
+		st, err := store.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return New(&config.Config{StateDir: dir}, st, nil, nil, "", slog.New(slog.DiscardHandler))
+	}
+	a := open()
+	for i := range keepTaken + 1 {
+		if id := strconv.Itoa(i); a.Taken(id) || !a.Take(id) || !a.Taken(id) || a.Take(id) {
+			t.Fatalf("%s must be taken once", id)
+		}
+	}
+	next := open()
+	if next.Taken("0") || !next.Taken("1") || next.Take(strconv.Itoa(keepTaken)) {
+		t.Error("the next version must know the latest ones")
 	}
 }

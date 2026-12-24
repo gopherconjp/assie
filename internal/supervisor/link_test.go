@@ -23,7 +23,7 @@ func TestLinkIgnoresWhatItDoesNotKnow(t *testing.T) {
 	if r := l.Reload(); r == nil || r.State != Waiting {
 		t.Errorf("reload=%+v", r)
 	}
-	if err := errors.Join(l.Serving(), l.RequestReload(), l.Leaving(), l.Fail(errors.New("x"))); err != nil {
+	if err := errors.Join(l.Serving(), l.RequestReload(), l.Leaving(), l.Fail(errors.New("x"), false)); err != nil {
 		t.Fatal(err)
 	}
 	want := "{\"type\":\"ready\",\"version\":\"v1\"}\n{\"type\":\"serving\"}\n{\"type\":\"reload\"}\n{\"type\":\"leaving\"}\n{\"type\":\"failed\",\"error\":\"x\"}\n"

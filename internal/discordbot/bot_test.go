@@ -262,12 +262,14 @@ func TestReadyLearnsRolesAndBackfills(t *testing.T) {
 	b, api, _ := newBot(t)
 	ready := &discordgo.Ready{User: &discordgo.User{ID: "bot", Username: "assie"}}
 	api.replies["GET /guilds/g/members/bot"] = `{"roles":["r1","r2"]}`
-	b.onReady(nil, ready)
+	b.learnRoles(ready)
+	b.onReady()
 	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 || <-b.ingest != nil {
 		t.Errorf("roles=%v", b.roles)
 	}
 	api.refused["GET /guilds/g/members/bot"] = true
-	b.onReady(nil, ready)
+	b.learnRoles(ready)
+	b.onReady()
 	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 {
 		t.Errorf("a failure must keep the roles and still backfill: %v", b.roles)
 	}

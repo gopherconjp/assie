@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -47,11 +50,55 @@ type fakeDiscord struct {
 	lastUnknown atomic.Bool
 	events      chan string
 	posts       chan string
+
+	mu        sync.Mutex
+	conns     map[int64]*websocket.Conn
+	callbacks []string
+	onClose   func(n int64)
+}
+
+func (f *fakeDiscord) to(n int64, ev string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	conn := f.conns[n]
+	return conn != nil && conn.WriteMessage(websocket.TextMessage, []byte(ev)) == nil
+}
+
+func (f *fakeDiscord) live() []int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(maps.Keys(f.conns))
+}
+
+func (f *fakeDiscord) broadcast(done <-chan struct{}) {
+	for {
+		select {
+		case <-done:
+			return
+		case ev := <-f.events:
+			for sent := false; !sent; time.Sleep(time.Millisecond) {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				for _, n := range f.live() {
+					sent = f.to(n, ev) || sent
+				}
+			}
+		}
+	}
+}
+
+func (f *fakeDiscord) answered() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.callbacks)
 }
 
 func newFakeDiscord(t *testing.T) *fakeDiscord {
 	t.Helper()
-	f := &fakeDiscord{events: make(chan string, 10), posts: make(chan string, 100)}
+	f := &fakeDiscord{events: make(chan string, 10), posts: make(chan string, 100), conns: map[int64]*websocket.Conn{}}
 	f.history.Store(`[]`)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users/@me/channels", func(w http.ResponseWriter, _ *http.Request) {
@@ -89,33 +136,43 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		f.connections.Add(1)
+		n := f.connections.Add(1)
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":10,"d":{"heartbeat_interval":60000}}`))
 		_, _, _ = conn.ReadMessage()
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":0,"s":1,"t":"READY","d":{"session_id":"s","user":{"id":"2","username":"bot"}}}`))
-		closed := make(chan struct{})
-		go func() {
-			defer close(closed)
-			for {
-				if _, _, err := conn.ReadMessage(); err != nil {
-					return
-				}
-			}
-		}()
+		f.mu.Lock()
+		f.conns[n] = conn
+		f.mu.Unlock()
 		for {
-			select {
-			case <-closed:
-				return
-			case ev := <-f.events:
-				_ = conn.WriteMessage(websocket.TextMessage, []byte(ev))
+			if _, _, err := conn.ReadMessage(); err != nil {
+				break
 			}
+		}
+		f.mu.Lock()
+		delete(f.conns, n)
+		onClose := f.onClose
+		f.mu.Unlock()
+		if onClose != nil {
+			onClose(n)
+		}
+	})
+	mux.HandleFunc("POST /interactions/{id}/{token}/callback", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		again := slices.Contains(f.callbacks, r.PathValue("id"))
+		f.callbacks = append(f.callbacks, r.PathValue("id"))
+		if again {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":40060,"message":"Interaction has already been acknowledged."}`)
 		}
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
 		mux.ServeHTTP(w, r)
 	}))
-	t.Cleanup(srv.Close)
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done); srv.Close() })
+	go f.broadcast(done)
 	f.url = srv.URL
 	return f
 }

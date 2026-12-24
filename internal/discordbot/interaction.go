@@ -24,11 +24,6 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 			return
 		}
 	}
-	if !b.owner.Accept() {
-		b.respondEphemeral(i, "新しい版に入れ替えています。少し待ってから、もう一度操作してください。")
-		return
-	}
-	defer b.owner.Release()
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
 		switch c := parseCustomID(i.MessageComponentData().CustomID).(type) {

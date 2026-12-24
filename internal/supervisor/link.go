@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sync"
@@ -15,16 +16,18 @@ type Link struct {
 	start  chan struct{}
 	leave  chan struct{}
 	orphan chan struct{}
+	events chan json.RawMessage
 }
 
 func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
-	l := &Link{out: out, start: make(chan struct{}), leave: make(chan struct{}), orphan: make(chan struct{})}
+	l := &Link{out: out, start: make(chan struct{}), leave: make(chan struct{}), orphan: make(chan struct{}), events: make(chan json.RawMessage, 1000)}
 	start := sync.OnceFunc(func() { close(l.start) })
 	leave := sync.OnceFunc(func() { close(l.leave) })
 	go func() {
 		defer cancel()
 		defer close(l.orphan)
+		defer close(l.events)
 		receive(in, func(m message) {
 			switch m.Type {
 			case tellStart:
@@ -35,6 +38,11 @@ func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.C
 				cancel()
 			case tellReload:
 				l.reload.Store(m.Reload)
+			case passEvent:
+				select {
+				case l.events <- m.Event:
+				default:
+				}
 			}
 		})
 	}()
@@ -66,7 +74,15 @@ func (l *Link) Serving() error { return l.say(message{Type: saidServing}) }
 
 func (l *Link) Leaving() error { return l.say(message{Type: saidLeaving}) }
 
-func (l *Link) Fail(err error) error { return l.say(message{Type: saidFailed, Error: err.Error()}) }
+func (l *Link) Fail(err error, stateUnreadable bool) error {
+	return l.say(message{Type: saidFailed, Error: err.Error(), StateUnreadable: stateUnreadable})
+}
+
+func (l *Link) Pass(event json.RawMessage) error {
+	return l.say(message{Type: passEvent, Event: event})
+}
+
+func (l *Link) Passed() <-chan json.RawMessage { return l.events }
 
 func (l *Link) RequestReload() error { return l.say(message{Type: saidReload}) }
 

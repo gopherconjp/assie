@@ -170,6 +170,29 @@ func (a *Agent) TakeDM(messageID string) bool {
 	return taken
 }
 
+const keepTaken = 100
+
+func (a *Agent) Take(id string) bool {
+	taken := false
+	err := a.st.Update(func(s *store.State) bool {
+		if taken = !slices.Contains(s.Taken, id); taken {
+			s.Taken = append(s.Taken, id)
+			s.Taken = s.Taken[max(0, len(s.Taken)-keepTaken):]
+		}
+		return taken
+	})
+	if err != nil {
+		a.log.Error("save what was taken", "err", err)
+	}
+	return taken
+}
+
+func (a *Agent) Taken(id string) bool {
+	var taken bool
+	a.st.View(func(s store.State) { taken = slices.Contains(s.Taken, id) })
+	return taken
+}
+
 func (a *Agent) SetCursor(channelID, messageID string) error {
 	return a.st.Update(func(s *store.State) bool {
 		return s.Advance(channelID, messageID)

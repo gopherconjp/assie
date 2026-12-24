@@ -64,7 +64,16 @@ mkdir -p "$out"
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
 rm -f mutation-report.json
 home=$(mktemp -d)
-trap 'rm -rf "$home"' EXIT
+only=$package/.gomuignore
+if [ -e "$only" ]; then
+  echo "$only already exists" >&2
+  exit 1
+fi
+trap 'rm -rf "$home" "$only"' EXIT
+{
+  echo '*.go'
+  git diff --name-only --diff-filter=d "$base" HEAD -- ":(glob)$package/*.go" ':!*_test.go' | sed 's|.*/|!|'
+} > "$only"
 GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE) GOPATH=$(go env GOPATH) \
   HOME=$home XDG_CONFIG_HOME=$home/.config ASSIE_STATE_DIR=$home/state DISCORD_TOKEN= ASSIE_E2E= \
   go tool gomu run "./$package" --base-sha "$base" --fail-on-gate=false --output json

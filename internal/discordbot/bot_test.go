@@ -1095,6 +1095,9 @@ func TestAskPermission(t *testing.T) {
 					got <- d
 				}()
 				synctest.Wait()
+				if n := b.WaitingPermissions(); n != 1 {
+					t.Errorf("waiting=%d", n)
+				}
 				asked := only(t, api, post, "道具を使う許可: Bash", `"allowed_mentions":{"parse":[]`)
 				_, rest, _ := strings.Cut(asked.body, `"custom_id":"`)
 				id, _, _ := strings.Cut(rest, `"`)
@@ -1107,6 +1110,9 @@ func TestAskPermission(t *testing.T) {
 				}
 				if d := <-got; d != c.want {
 					t.Errorf("decision=%+v", d)
+				}
+				if n := b.WaitingPermissions(); n != 0 {
+					t.Errorf("waiting=%d after the answer", n)
 				}
 				calls := api.take()
 				if !called(calls, edit, `"text":"`+c.footer+`"`, `"components":[]`) {

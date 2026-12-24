@@ -3,12 +3,17 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
 	"github.com/gopherconjp/assie/internal/watch"
 )
 
@@ -29,14 +34,14 @@ func TestHealthCountsWhatWaitsForTheOwnerWithoutTheText(t *testing.T) {
 			s.AddItem(it, time.Now())
 		}
 		s.AddItem(store.Item{Kind: store.KindTask}, time.Now()).Status = store.StatusDone
-		s.Questions = []store.Question{{ID: 1, Text: "秘密の質問"}, {ID: 2, Expired: true}, {ID: 3, ChannelID: "c", RequestID: "r", Member: "21"}}
+		s.Questions = []store.Question{{ID: 1, Text: "秘密の質問"}, {ID: 2, Expired: true}, {ID: 4, Text: "秘密の質問"}, {ID: 3, ChannelID: "c", RequestID: "r", Member: "21"}}
 	})
 	a.ShowHealth(HealthSources{
 		Failures:    func() []watch.Failure { return []watch.Failure{{Kind: "reflect"}} },
 		Permissions: func() int { return 1 },
 	})
 	h, out := healthOf(t, a)
-	if h.Unanswered != 4 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
+	if h.Unanswered != 5 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
 		t.Errorf("health=%+v", h)
 	}
 	if strings.Contains(out, "秘密") {
@@ -66,4 +71,33 @@ func TestHealthCountsRunningAndWaitingWork(t *testing.T) {
 		stop()
 		<-done
 	})
+}
+
+func TestHealthCountsTheRunningRoutine(t *testing.T) {
+	m := newMachine(t, config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"})
+	running := -1
+	m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+		running = m.health().Running
+		return claude.Result{Text: prompt.NoReport}, nil
+	}
+	m.runRoutines(t.Context(), t.Context())
+	if after := m.health().Running; running != 1 || after != 0 {
+		t.Errorf("running=%d after=%d", running, after)
+	}
+}
+
+func TestHealthShowsTheDeployWithoutTheReason(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	told := strings.NewReader(`{"type":"deploy","deploy":{"state":"failed","version":"v0.9.0","at":"2026-12-24T20:00:00Z","error":"秘密の理由"}}` + "\n")
+	link, _ := supervisor.Connect(t.Context(), told, io.Discard)
+	<-link.Orphaned()
+	a.RunUnder(link, "/copy/assie")
+	h, out := healthOf(t, a)
+	at := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC)
+	if d := h.Deploy; d == nil || d.State != "failed" || d.Version != "v0.9.0" || !d.At.Equal(at) {
+		t.Errorf("deploy=%+v", h.Deploy)
+	}
+	if strings.Contains(out, "秘密") {
+		t.Errorf("the reason must stay on the machine: %s", out)
+	}
 }

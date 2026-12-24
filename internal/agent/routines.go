@@ -169,14 +169,34 @@ func (a *Agent) runRoutine(ctx context.Context, r config.Routine, gaps ...store.
 	t.learnDone(a.doneQuestions())
 	res, err := a.runTurn(ctx, t, nil, routinePrompt(r.Name, r.Prompt, gaps, a.askedBy(r.Name)), "")
 	a.turns.end(t)
-	text := strings.TrimSpace(res.Text)
+	text, unsent := splitReport(res.Text)
 	if err != nil {
-		text = "実行に失敗しました: " + err.Error()
+		text, unsent = "実行に失敗しました: "+err.Error(), ""
 	}
-	if text == "" || text == noReport {
+	if unsent != "" {
+		a.log.Info("routine not reported", "name", r.Name, "text", unsent)
+	}
+	if text == "" {
 		return
 	}
 	if err := a.chat.Send(ctx, OwnerDM, "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
 		a.log.Error("routine send", "name", r.Name, "err", err)
 	}
+}
+
+func splitReport(reply string) (report, unsent string) {
+	reply = strings.TrimSpace(reply)
+	var b strings.Builder
+	quiet := false
+	for line := range strings.Lines(reply) {
+		quiet = strings.TrimSpace(line) == noReport
+		if !quiet {
+			b.WriteString(line)
+		}
+	}
+	text := strings.TrimSpace(b.String())
+	if quiet {
+		return "", text
+	}
+	return text, ""
 }

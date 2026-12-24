@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.7.1](https://github.com/gopherconjp/assie/compare/v0.7.0...v0.7.1) - 2026-12-24
+
+- 説明のあとに NO_REPORT を付けたルーティンの返事を DM に送らない by @rin2yh in https://github.com/gopherconjp/assie/pull/113
+- チャンネルで頼んだ運営メンバー本人に、選択ボタンで尋ねる by @rin2yh in https://github.com/gopherconjp/assie/pull/105
+- bot だけのロールへのメンションだけを依頼として受ける by @rin2yh in https://github.com/gopherconjp/assie/pull/121
+- 一覧にない人のメンションに返事が返らない不具合を直す by @rin2yh in https://github.com/gopherconjp/assie/pull/122
+
 ## [v0.7.0](https://github.com/gopherconjp/assie/compare/v0.6.0...v0.7.0) - 2026-12-24
 
 - 実行ファイルの版を出す assie version を足す by @rin2yh in https://github.com/gopherconjp/assie/pull/100

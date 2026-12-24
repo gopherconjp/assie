@@ -25,6 +25,7 @@ function ago(ms) {
 }
 
 const DEPLOYS = { preparing: "準備中", waiting: "待機中", failed: "失敗" };
+const NEXT = { preparing: ["warn", "起動中"], waiting: ["good", "切り替え待ち"], failed: ["bad off", "停止"] };
 
 const STATES = {
   up: { tone: "good", label: "動作中", note: "" },
@@ -45,13 +46,23 @@ function row(name, value) {
   return `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`;
 }
 
-function details(h) {
+function worker(name, version, tone, label) {
+  return `<div class="worker ${tone}"><span>${esc(name)}</span><b>${esc(version)}</b><span class="lamp">${esc(label)}</span></div>`;
+}
+
+function workers(h, alive) {
+  const now = alive ? ["good", "動作中"] : ["quiet", "不明"];
+  const version = h.version || "不明";
+  if (!h.deploy) return `<div class="workers">${worker("ワーカー", version, ...now)}</div>`;
+  const next = alive || h.deploy.state === "failed" ? (NEXT[h.deploy.state] ?? ["quiet", h.deploy.state]) : ["quiet", "不明"];
+  return `<div class="workers">${worker("旧ワーカー", version, ...now)}<span class="arrow">→</span>${worker("新ワーカー", h.deploy.version || "—", ...next)}</div>`;
+}
+
+function details(h, alive) {
   if (!h) return "<section><p>バージョンと件数は、まだ届いていません。</p></section>";
-  const deploy = h.deploy
-    ? [DEPLOYS[h.deploy.state] ?? h.deploy.state, h.deploy.version, time(h.deploy.at)].filter(Boolean).join("・")
-    : "なし";
-  return `<section><h2>件数</h2><dl class="counts">${row("作業中", h.running)}${row("待っている依頼", h.waiting)}${row("答え待ち", h.unanswered)}</dl></section>
-<section><h2>バージョン</h2><dl>${row("子プロセス", h.version || "不明")}${row("親プロセス", h.supervisorVersion || "不明")}${row("起動", time(h.startedAt))}${row("デプロイ", deploy)}</dl></section>`;
+  const deploy = h.deploy ? `${DEPLOYS[h.deploy.state] ?? h.deploy.state}（${time(h.deploy.at)}）` : "なし";
+  return `<section><h2>プロセス</h2>${workers(h, alive)}<dl>${row("デプロイ", deploy)}${row("起動", time(h.startedAt))}${row("親プロセス", h.supervisorVersion || "不明")}</dl></section>
+<section><h2>件数</h2><dl class="counts">${row("作業中", h.running)}${row("待っている依頼", h.waiting)}${row("答え待ち", h.unanswered)}</dl></section>`;
 }
 
 function errors(list) {
@@ -76,6 +87,10 @@ dl{margin:0}dl div{display:flex;justify-content:space-between;gap:1rem;padding:.
 dt,time{color:var(--sub)}dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .counts{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;text-align:center}
 .counts div{display:flex;flex-direction:column-reverse;padding:0;gap:0}.counts dt{font-size:.8rem}.counts dd{text-align:center;font-size:1.75rem;font-weight:700}
+.workers{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem}.arrow{color:var(--sub)}
+.worker{flex:1;min-width:0;display:grid;padding:.5rem .75rem;border:2px solid;border-radius:.5rem;font-size:.8rem}
+.worker b{color:var(--text);font-size:1.1rem;overflow-wrap:anywhere}.worker>:first-child{color:var(--sub)}.off{border-style:dashed}
+.lamp::before{content:"";display:inline-block;width:.6rem;height:.6rem;margin-right:.35rem;border:2px solid;border-radius:50%}.good .lamp::before,.warn .lamp::before{background:currentColor}
 ul{list-style:none;margin:0;padding:0}li{padding:.25rem 0;overflow-wrap:anywhere}`;
 
 function body(entry, now) {
@@ -84,7 +99,7 @@ function body(entry, now) {
   const { report, receivedAt } = entry;
   return `<section><div class="state ${s.tone}">${esc(s.label)}</div>${s.note ? `<p>${esc(s.note)}</p>` : ""}
 <dl>${row("最後の報告", `${time(receivedAt)}（${ago(now - receivedAt)}）`)}${row("最後の応答", time(report.lastAlive))}</dl></section>
-${details(report.health)}
+${details(report.health, s.tone === "good")}
 <section><h2>最近のエラー</h2>${errors(report.errors)}</section>`;
 }
 

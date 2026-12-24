@@ -34,7 +34,7 @@ test("Access を通らない要求は、読みも書きも断る", async () => {
 
 test("送られた状態を出す", async () => {
   const html = await shown(REPORT);
-  for (const want of ["動作中", "v0.8.0", "v0.7.4", "待機中・v0.9.0", "<dd>1</dd>", "<dd>2</dd>", "<dd>3</dd>", "12/24 18:30", "reflect"]) {
+  for (const want of ["動作中", "v0.8.0", "v0.7.4", "待機中（12/24 20:00）", "<dd>1</dd>", "<dd>2</dd>", "<dd>3</dd>", "12/24 18:30", "reflect"]) {
     assert.ok(html.includes(want), want);
   }
 });
@@ -80,4 +80,21 @@ test("読めない要求は断り、前の状態を残す", async () => {
 
 test("報告がまだなければ、そう出す", async () => {
   assert.ok((await (await handle(get(), memory(), ACCESS, NOW)).text()).includes("まだ届いていません"));
+});
+
+test("新旧どちらのワーカーが立っているかを出す", async () => {
+  const lamps = async (deploy, state = "up", later = 0) => {
+    const html = await shown({ ...REPORT, state, health: { ...REPORT.health, deploy } }, later);
+    return [...html.matchAll(/<div class="worker [^"]*"><span>(.*?)<\/span><b>(.*?)<\/b><span class="lamp">(.*?)<\/span>/g)].map((m) => m.slice(1).join(" "));
+  };
+  const at = REPORT.last_alive;
+  const waiting = { state: "waiting", version: "v0.9.0", at };
+  assert.deepEqual(await lamps(undefined), ["ワーカー v0.8.0 動作中"]);
+  assert.deepEqual(await lamps({ state: "preparing", at }), ["旧ワーカー v0.8.0 動作中", "新ワーカー — 起動中"]);
+  assert.deepEqual(await lamps(waiting), ["旧ワーカー v0.8.0 動作中", "新ワーカー v0.9.0 切り替え待ち"]);
+  assert.deepEqual(await lamps({ ...waiting, state: "failed" }), ["旧ワーカー v0.8.0 動作中", "新ワーカー v0.9.0 停止"]);
+  const unknown = ["旧ワーカー v0.8.0 不明", "新ワーカー v0.9.0 不明"];
+  assert.deepEqual(await lamps(waiting, "silent"), unknown);
+  assert.deepEqual(await lamps(waiting, "down"), unknown);
+  assert.deepEqual(await lamps(waiting, "up", 3 * 60000 + 1), unknown);
 });

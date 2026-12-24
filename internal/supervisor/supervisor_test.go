@@ -43,9 +43,6 @@ func (f *fakeWorkers) write(file, name string, s script) {
 	if s.leave == "" {
 		s.leave = "exit 0"
 	}
-	if s.stay == "" {
-		s.stay = "true"
-	}
 	if s.stop == "" {
 		s.stop = "exit 0"
 	}
@@ -364,7 +361,7 @@ func TestOldWorkerComesBackWhenTheWaitingOneDies(t *testing.T) {
 		"before it closed": {dropped + "; " + leaving, "exit 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			first := script{start: serving + "\nif [ -e next ]; then " + deploy + "; fi", leave: c.leave + "; exit 0"}
+			first := script{start: deployOnce, leave: c.leave + "; exit 0"}
 			f := supervise(t, Limits{}, first, script{begin: ready + "; " + c.next})
 			f.wait("log", "v1 leave\nv1 begin\nv1 start")
 			f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 begin", "v1 start", "v1 stop")
@@ -384,7 +381,7 @@ func TestOldWorkerStaysWhenTheWaitingOneDies(t *testing.T) {
 }
 
 func TestCrashAfterStayingRestartsTheOldWorker(t *testing.T) {
-	first := script{start: serving + "\nif [ -e next ]; then " + deploy + "; fi", leave: "true", stay: "exit 1"}
+	first := script{start: deployOnce, leave: "true", stay: "exit 1"}
 	f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"})
 	f.wait("log", "v1 stay\nv1 begin\nv1 start")
 	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v1 begin", "v1 start", "v1 stop")

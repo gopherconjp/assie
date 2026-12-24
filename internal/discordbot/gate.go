@@ -168,10 +168,9 @@ func (b *Bot) CatchUp(ctx context.Context) {
 
 func (b *Bot) handle(ctx context.Context, a arrival) {
 	if isReady(a) {
-		if a.held {
-			b.onReady()
-		} else {
-			b.CatchUp(ctx)
+		b.onReady()
+		if !a.held {
+			b.catchUpDMs(ctx)
 		}
 		return
 	}

@@ -58,6 +58,7 @@ type Agent struct {
 	caughtUp       atomic.Bool
 	turns          turns
 	cards          cards
+	questions      questionBook
 	limit          int
 	freshFails     int
 	trigger        reflectTrigger
@@ -89,6 +90,14 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 		permissions:    permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
 		keepCheckouts:  claude.KeepCheckouts,
+	}
+	a.questions = questionBook{
+		st:      st,
+		chat:    chat,
+		log:     log,
+		now:     func() time.Time { return a.now() },
+		board:   &cfg.Board,
+		syncing: &a.cards.syncing,
 	}
 	a.startedAt = a.now()
 	return a

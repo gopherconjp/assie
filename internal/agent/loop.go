@@ -120,8 +120,8 @@ func (a *Agent) sweep(ctx context.Context) {
 		a.log.Error("save state", "err", err)
 	}
 	a.expireOpen()
-	a.expireQuestions()
-	a.syncQuestions(ctx)
+	a.questions.expire()
+	a.questions.sync(ctx)
 	a.syncItems(ctx)
 	a.notifyRecovery(ctx)
 }

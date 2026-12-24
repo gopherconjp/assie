@@ -108,7 +108,7 @@ func (a *Agent) accept(untilStop, ctx context.Context, m Msg) {
 	}
 	if q, ok := a.answerByReply(m); ok {
 		m.ReplyTo, m.answered = nil, q
-		a.Go(func() { a.syncQuestions(ctx) })
+		a.Go(func() { a.questions.sync(ctx) })
 	}
 	a.enqueueMsg(untilStop, m)
 }
@@ -183,7 +183,7 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	}
 	closed := a.turns.end(t)
 	stop()
-	a.syncQuestions(ctx)
+	a.questions.sync(ctx)
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}

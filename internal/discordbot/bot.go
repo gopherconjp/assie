@@ -218,12 +218,16 @@ func (b *Bot) learnRoles(r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
 	roles, err := b.ownRoles(r.User.ID)
 	if err != nil {
-		b.log.Warn("guild roles", "err", err)
+		b.log.Warn("own roles", "err", err)
 	}
 	b.roles = roles
 }
 
 func (b *Bot) ownRoles(self string) ([]string, error) {
+	m, err := b.s.GuildMember(b.cfg.GuildID, self)
+	if err != nil {
+		return nil, err
+	}
 	raw, err := b.s.Request(http.MethodGet, discordgo.EndpointGuildRoles(b.cfg.GuildID), nil)
 	if err != nil {
 		return nil, err
@@ -239,7 +243,7 @@ func (b *Bot) ownRoles(self string) ([]string, error) {
 	}
 	var own []string
 	for _, role := range roles {
-		if role.Tags.BotID == self {
+		if role.Tags.BotID != "" && slices.Contains(m.Roles, role.ID) {
 			own = append(own, role.ID)
 		}
 	}

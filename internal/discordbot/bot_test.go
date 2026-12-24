@@ -263,10 +263,11 @@ func TestCloseDuringBackfillLeavesLaterMessagesForNextTime(t *testing.T) {
 func TestReadyLearnsOnlyItsOwnRoleAndBackfills(t *testing.T) {
 	b, api, _ := newBot(t)
 	ready := &discordgo.Ready{User: &discordgo.User{ID: "bot", Username: "assie"}}
+	api.replies["GET /guilds/g/members/bot"] = `{"roles":["staff","own","integration","booster","untagged"]}`
 	api.replies["GET /guilds/g/roles"] = `[
 		{"id":"g","managed":false},
 		{"id":"staff","managed":false},
-		{"id":"own","managed":true,"tags":{"bot_id":"bot"}},
+		{"id":"own","managed":true,"tags":{"bot_id":"application"}},
 		{"id":"other-bot","managed":true,"tags":{"bot_id":"other"}},
 		{"id":"integration","managed":true,"tags":{"integration_id":"bot"}},
 		{"id":"booster","managed":true,"tags":{"premium_subscriber":null}},
@@ -281,11 +282,14 @@ func TestReadyLearnsOnlyItsOwnRoleAndBackfills(t *testing.T) {
 	if got := b.mentionMsg(m).Text; got != "<@&staff> に連絡して" {
 		t.Errorf("text=%q", got)
 	}
-	api.refused["GET /guilds/g/roles"] = true
-	b.learnRoles(ready)
-	b.onReady()
-	if len(b.roles) != 0 || len(b.ingest) != 1 {
-		t.Errorf("a failure must leave only the bot itself and still backfill: %v", b.roles)
+	for _, route := range []string{"GET /guilds/g/roles", "GET /guilds/g/members/bot"} {
+		b.roles = []string{"own"}
+		api.refused = map[string]bool{route: true}
+		b.learnRoles(ready)
+		b.onReady()
+		if len(b.roles) != 0 || len(b.ingest) != 1 || (<-b.ingest).message != nil {
+			t.Errorf("%s: a failure must leave only the bot itself and still backfill: %v", route, b.roles)
+		}
 	}
 	if !b.mentioned(&discordgo.Message{Mentions: []*discordgo.User{{ID: "bot"}}}) {
 		t.Error("a mention of the bot itself must work without the roles")

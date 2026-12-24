@@ -376,7 +376,7 @@ func (r *run) exited(w *worker, err error) (ended bool, _ error) {
 		r.Log.Error("worker exited", "version", w.version, "err", err)
 	}
 	switch {
-	case w.lost && r.previous == "" && r.restoreState():
+	case w.lost && r.previous == "" && r.next == nil && r.restoreState():
 		r.current, err = r.launch(w.bin, false)
 		return err != nil, err
 	case r.next != nil:

@@ -156,3 +156,14 @@ func TestEventsArePassedToTheOtherWorker(t *testing.T) {
 		t.Errorf("status=%s", got)
 	}
 }
+
+func TestWaitingWorkerStartsEvenIfTheOldOneCannotReadTheState(t *testing.T) {
+	t.Parallel()
+	first := script{
+		begin: "if [ -e back ]; then while ! grep -q leave back; do read -r line; echo \"$line\" >> back; done; fi\n" + readState,
+		start: reloadOnce, leave: writeState + "; : > back; exit 0",
+	}
+	second := script{start: serving + "\necho broken >> state; mv later source; echo '{\"type\":\"reload\"}'; while ! grep -q 'v3 begin' log; do sleep 0.02; done; exit 1"}
+	f := supervise(t, Limits{}, first, second, script{begin: "sleep 0.5; " + ready})
+	f.wait("log", "v3 start")
+}

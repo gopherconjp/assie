@@ -48,6 +48,7 @@ type fakeDiscord struct {
 	history     atomic.Value
 	refuseDM    atomic.Bool
 	lastUnknown atomic.Bool
+	invalid     atomic.Value
 	events      chan string
 	posts       chan string
 
@@ -139,6 +140,12 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 		n := f.connections.Add(1)
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":10,"d":{"heartbeat_interval":60000}}`))
 		_, _, _ = conn.ReadMessage()
+		if ev, ok := f.invalid.Load().(string); ok {
+			_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":9,"d":false}`))
+			_, _, _ = conn.ReadMessage()
+			_ = conn.WriteMessage(websocket.TextMessage, []byte(ev))
+			time.Sleep(300 * time.Millisecond)
+		}
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"op":0,"s":1,"t":"READY","d":{"session_id":"s","user":{"id":"2","username":"bot"}}}`))
 		f.mu.Lock()
 		f.conns[n] = conn

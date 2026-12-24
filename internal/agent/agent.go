@@ -187,12 +187,6 @@ func (a *Agent) Take(id string) bool {
 	return taken
 }
 
-func (a *Agent) Taken(id string) bool {
-	var taken bool
-	a.st.View(func(s store.State) { taken = slices.Contains(s.Taken, id) })
-	return taken
-}
-
 func (a *Agent) SetCursor(channelID, messageID string) error {
 	return a.st.Update(func(s *store.State) bool {
 		return s.Advance(channelID, messageID)

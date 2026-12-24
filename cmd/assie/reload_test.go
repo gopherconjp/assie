@@ -387,3 +387,16 @@ func TestDaemonStartsFromTheKeptStateWhenTheLatestIsUnreadable(t *testing.T) {
 	}
 	d.stop(t, syscall.SIGTERM)
 }
+
+func TestDaemonWaitsForReadyBeforeItHandlesMessages(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	e.writeState(t, waitingItem())
+	prompts, finish := e.blockingClaude(t, false)
+	finish()
+	discord := newFakeDiscord(t)
+	discord.invalid.Store(`{"op":0,"s":1,"t":"MESSAGE_CREATE","d":` + dm("50", "early") + `}`)
+	d := e.startReady(t, discord)
+	eventually(t, "the early request runs", func() bool { return strings.Contains(prompts(), "early") })
+	d.stop(t, syscall.SIGTERM)
+}

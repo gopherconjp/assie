@@ -15,6 +15,8 @@ const (
 	respondWithin = 3 * time.Second
 	rememberFor   = 2 * time.Minute
 	maxHeld       = 500
+
+	resumableClose = 4000
 )
 
 type arrival struct {
@@ -177,10 +179,29 @@ func (b *Bot) handle(ctx context.Context, a arrival) {
 	defer b.owner.Release()
 	switch ev := a.event.Struct.(type) {
 	case *discordgo.MessageCreate:
+		if a.passed && b.takePassed(ctx, ev.Message) {
+			return
+		}
 		b.onMessage(ctx, b.s, ev)
 	case *discordgo.InteractionCreate:
 		if b.owner.Take(ev.ID) {
 			b.onInteraction(ctx, b.s, ev)
 		}
 	}
+}
+
+func (b *Bot) takePassed(ctx context.Context, m *discordgo.Message) (done bool) {
+	switch {
+	case m.Author == nil:
+		return true
+	case m.GuildID == "":
+		if m.Author.ID == b.cfg.OwnerID {
+			b.catchUpDMs(ctx)
+		}
+		return false
+	case m.GuildID != b.cfg.GuildID || b.request(m):
+		return false
+	}
+	b.passed <- m
+	return true
 }

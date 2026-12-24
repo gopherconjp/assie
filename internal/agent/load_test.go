@@ -251,12 +251,12 @@ func TestTakeRemembersTheLatestAcrossVersions(t *testing.T) {
 	}
 	a := open()
 	for i := range keepTaken + 1 {
-		if id := strconv.Itoa(i); a.Taken(id) || !a.Take(id) || !a.Taken(id) || a.Take(id) {
+		if id := strconv.Itoa(i); !a.Take(id) || a.Take(id) {
 			t.Fatalf("%s must be taken once", id)
 		}
 	}
 	next := open()
-	if next.Taken("0") || !next.Taken("1") || next.Take(strconv.Itoa(keepTaken)) {
+	if next.Take(strconv.Itoa(keepTaken)) || next.Take("1") || !next.Take("0") {
 		t.Error("the next version must know the latest ones")
 	}
 }

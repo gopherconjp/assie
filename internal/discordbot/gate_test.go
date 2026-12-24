@@ -61,6 +61,12 @@ func (b *Bot) openGate(t *testing.T) {
 	b.gate.open(func(a arrival) { b.handle(t.Context(), a) })
 }
 
+func takenBy(st *store.Store) []string {
+	var ids []string
+	st.View(func(s store.State) { ids = s.Taken })
+	return ids
+}
+
 func callback(id string) string { return "POST /interactions/" + id + "/t/callback" }
 
 func TestStandbyHoldsAndPassesWithoutTouchingAnything(t *testing.T) {
@@ -189,22 +195,98 @@ func TestClosedVersionHandsEverythingOver(t *testing.T) {
 		if !slices.Equal(*passed, []string{"press i1", "press i2", "message 41"}) {
 			t.Errorf("passed=%q", *passed)
 		}
-		if !b.owner.Taken("i1") || b.owner.Taken("i2") || b.owner.Taken("41") || firstItem(st).Status != store.StatusOpen {
+		if b.owner.Take("i1") || firstItem(st).Status != store.StatusOpen {
 			t.Error("the next version cannot tell what was taken")
+		}
+		if taken := takenBy(st); !slices.Equal(taken, []string{"i1"}) {
+			t.Errorf("taken=%q", taken)
 		}
 	})
 }
 
-func TestBackfillSkipsTakenRequests(t *testing.T) {
+func TestBackfillSkipsRequestsOnlyInTheSameProcess(t *testing.T) {
 	b, api, in := newInboxBot(t, "", map[string]string{"500": "10"})
 	api.replies["GET /channels/500/messages"] = messagesJSON("42", "41")
-	if !b.owner.Take("41") {
-		t.Fatal("must take")
-	}
-	if err := b.backfillChannel(&discordgo.Channel{ID: "500", Name: "core", LastMessageID: "42"}, "", ""); err != nil {
+	core := &discordgo.Channel{ID: "500", Name: "core", LastMessageID: "42"}
+	b.onMessage(t.Context(), b.s, said(t, "41", "500", "g", "!help").Struct.(*discordgo.MessageCreate))
+	if err := b.backfillChannel(core, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := eventIDs(enqueued(in)); got != "42" {
 		t.Errorf("enqueued=%s", got)
+	}
+	next, api, nextIn := newInboxBot(t, "", map[string]string{"500": "10"})
+	next.owner = b.owner
+	api.replies["GET /channels/500/messages"] = messagesJSON("42", "41")
+	if err := next.backfillChannel(core, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := eventIDs(enqueued(nextIn)); got != "41,42" {
+		t.Errorf("a request cut off by a stop must come back as a notification: %s", got)
+	}
+}
+
+func TestPassedDMDoesNotOvertakeAnEarlierOne(t *testing.T) {
+	b, api, st := newBot(t)
+	api.replies[dmHistory] = `[{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}}]`
+	b.openGate(t)
+	b.receive(said(t, "31", "dm", "", "b"), true)
+	b.receive(said(t, "30", "dm", "", "a"), false)
+	got := slices.DeleteFunc(routes(api.take()), func(r string) bool { return r == dmHistory })
+	if !slices.Equal(got, []string{ackNew, ackNewer}) || cursorOf(st) != "31" {
+		t.Errorf("calls=%q cursor=%s", got, cursorOf(st))
+	}
+}
+
+func TestPassedMessageDoesNotOvertakeAnEarlierOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		if err := b.inbox.SetCursor("500", "10"); err != nil {
+			t.Fatal(err)
+		}
+		api.replies["GET /channels/500"] = coreChannel
+		api.replies["GET /channels/500/messages"] = messagesJSON("42", "41")
+		b.openGate(t)
+		b.ingesting.Go(b.ingestLoop)
+		ev := func(id string) *discordgo.Event {
+			return &discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: message(id, "500", "alice")}}
+		}
+		b.receive(ev("42"), true)
+		b.receive(ev("41"), false)
+		b.receive(ev("42"), false)
+		b.receive(ev("42"), true)
+		synctest.Wait()
+		if got := eventIDs(inboxOf(st)); got != "41,42" {
+			t.Errorf("inbox=%s", got)
+		}
+		b.stopIngest()
+		b.ingesting.Wait()
+	})
+}
+
+func TestQuietConnectionIsNotTrusted(t *testing.T) {
+	b, _, _ := newBot(t)
+	for ago, want := range map[time.Duration]bool{0: false, quietFor - time.Second: false, quietFor + time.Second: true} {
+		b.s.LastHeartbeatAck = time.Now().Add(-ago)
+		if got := b.quiet(); got != want {
+			t.Errorf("%s: %v", ago, got)
+		}
+	}
+}
+
+func TestCloseDoesNotWaitForAStuckConnection(t *testing.T) {
+	t.Parallel()
+	b, _, _ := newBot(t)
+	b.s.Lock()
+	defer b.s.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- b.Close() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("the stuck connection must be reported")
+		}
+	case <-time.After(2 * closeWithin):
+		t.Error("Close is stuck")
 	}
 }

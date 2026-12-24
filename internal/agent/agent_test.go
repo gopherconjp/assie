@@ -33,12 +33,17 @@ func reqs(m *RunnerMock) []claude.Request {
 	return pluck(m.RunCalls(), func(c RunnerMockRunCall) claude.Request { return c.Req })
 }
 
+func lastReq(m *RunnerMock) claude.Request {
+	all := reqs(m)
+	return all[len(all)-1]
+}
+
 func newChat() *ChatMock {
 	return &ChatMock{
 		PostItemFunc:        func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
 		UpdateItemFunc:      func(context.Context, store.Item) error { return nil },
 		PostPlaceholderFunc: func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
-		DeleteMessageFunc:   func(context.Context, string) error { return nil },
+		DeleteMessageFunc:   func(context.Context, Dest, string) error { return nil },
 		PostQuestionFunc:    func(context.Context, store.Question) (string, error) { return "question", nil },
 		UpdateQuestionFunc:  func(context.Context, store.Question) error { return nil },
 		PostMenuFunc:        func(context.Context, string) error { return nil },
@@ -87,6 +92,7 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 	dir := t.TempDir()
 	cfg := &config.Config{
 		StateDir: dir,
+		Discord:  config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}},
 		Claude:   config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5},
 		Reflect:  config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute},
 		Board:    config.Board{ExpireAfter: 72 * time.Hour},
@@ -97,6 +103,7 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 	}
 	chat := newChat()
 	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a.accountEmail = func() (string, error) { return "", nil }
 	a.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 	return a, st, chat
 }
@@ -123,6 +130,8 @@ func runJobs(a *Agent) {
 	for {
 		select {
 		case job := <-a.jobs:
+			job(context.Background())
+		case job := <-a.guestJobs:
 			job(context.Background())
 		default:
 			return
@@ -321,8 +330,8 @@ func TestNewTouchesNothing(t *testing.T) {
 	if got := itemOf(st, id).Status; got != store.StatusRunning {
 		t.Errorf("status=%s", got)
 	}
-	if len(b.jobs) != 0 || len(b.conv) != 0 {
-		t.Errorf("jobs=%d conv=%v", len(b.jobs), b.conv)
+	if len(b.jobs) != 0 || len(b.queue.waiting) != 0 {
+		t.Errorf("jobs=%d waiting=%v", len(b.jobs), b.queue.waiting)
 	}
 }
 

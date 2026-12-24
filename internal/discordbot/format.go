@@ -191,6 +191,12 @@ func questionEmbed(q store.Question) *discordgo.MessageEmbed {
 	if q.Routine != "" {
 		title, footer = "ルーティン「"+q.Routine+"」からの質問", "ボタンで選ぶか、このメッセージに返信して答えてください"
 	}
+	switch {
+	case q.Member != "":
+		footer = "答えられるのは、頼んだ人とオーナーだけです。頼んだ人は、このメッセージにメンション付きで返信して答えてもかまいません"
+	case q.ChannelID != "":
+		footer = "答えられるのは、オーナーだけです。ボタンで選ぶか、このメッセージにメンション付きで返信して答えてください"
+	}
 	if q.Answered() {
 		color, footer = statusColor[store.StatusDone], "答えました"
 	}

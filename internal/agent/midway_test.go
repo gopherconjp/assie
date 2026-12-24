@@ -408,7 +408,7 @@ func TestAnswerIsNotRepeatedWhenTheNextRunNeverStarts(t *testing.T) {
 func pressFirst(t *testing.T, a *Agent) {
 	t.Helper()
 	q := questions(a.st)[0]
-	if err := a.Answer(t.Context(), q.ID, q.MessageID, 0); err != nil {
+	if err := a.Answer(t.Context(), "owner", q.ID, q.MessageID, 0); err != nil {
 		t.Error(err)
 	}
 }

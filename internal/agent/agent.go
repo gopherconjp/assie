@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,7 +22,7 @@ type Chat interface {
 	PostItem(ctx context.Context, it store.Item) (string, error)
 	UpdateItem(ctx context.Context, it store.Item) error
 	PostPlaceholder(ctx context.Context, it store.Item) (string, error)
-	DeleteMessage(ctx context.Context, messageID string) error
+	DeleteMessage(ctx context.Context, to Dest, messageID string) error
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
 	PostMenu(ctx context.Context, text string) error
@@ -47,10 +46,10 @@ type Agent struct {
 	routineFile    sharedFile
 	principlesPath string
 	jobs           chan func(context.Context)
-	convMu         sync.Mutex
-	conv           map[Dest][]Msg
-	talking        *exchange
-	resets         int
+	queue          msgQueue
+	guestJobs      chan func(context.Context)
+	guests         guestLimit
+	accountEmail   func() (string, error)
 	self           string
 	startedAt      time.Time
 	caughtUp       atomic.Bool
@@ -80,7 +79,8 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
-		conv:           map[Dest][]Msg{},
+		guestJobs:      make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
+		accountEmail:   claude.AccountEmail,
 		self:           self,
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
@@ -101,8 +101,8 @@ func (a *Agent) Recover() error {
 	return nil
 }
 
-func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
-	if ctx.Err() != nil || !a.load.enter() {
+func (a *Agent) submit(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) bool {
+	if untilStop.Err() != nil || !a.load.enter() {
 		return false
 	}
 	counted := func(ctx context.Context) {
@@ -110,22 +110,21 @@ func (a *Agent) submit(ctx context.Context, job func(context.Context)) bool {
 		job(ctx)
 	}
 	select {
-	case a.jobs <- counted:
+	case queue <- counted:
 		return true
-	case <-ctx.Done():
+	case <-untilStop.Done():
 		a.load.exit()
 		return false
 	}
 }
 
-func (a *Agent) work(ctx context.Context) {
-	jctx := context.WithoutCancel(ctx)
+func (a *Agent) work(untilStop, ctx context.Context, queue <-chan func(context.Context)) {
 	for {
 		select {
-		case <-ctx.Done():
+		case <-untilStop.Done():
 			return
-		case job := <-a.jobs:
-			job(jctx)
+		case job := <-queue:
+			job(ctx)
 		}
 	}
 }
@@ -238,7 +237,11 @@ func (a *Agent) runAgent(ctx context.Context, prompt, resume string) (claude.Res
 func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt, resume string) (claude.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, a.cfg.Claude.Timeout)
+		timeout := a.cfg.Claude.Timeout
+		if t.request.Dest.guest {
+			timeout = min(timeout, guestTimeout)
+		}
+		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 	allowed, mode := a.permissions.reload()
@@ -257,7 +260,15 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt,
 		Env:             []string{TurnEnv + "=" + t.key},
 		Live:            live,
 	}
-	if t.member != "" {
+	if t.request.Dest.guest {
+		cleanUp, err := a.limitToGuest(&req, t.key)
+		if err != nil {
+			return claude.Result{}, err
+		}
+		defer cleanUp()
+		return a.llm.Run(ctx, req)
+	}
+	if t.member() != "" {
 		cleanUp, err := a.limitToMember(&req, allowed)
 		if err != nil {
 			return claude.Result{}, err

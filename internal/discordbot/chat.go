@@ -15,10 +15,19 @@ import (
 var noMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
 
 func (b *Bot) postCard(ctx context.Context, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
-	msg, err := b.s.ChannelMessageSendComplex(b.dm, &discordgo.MessageSend{
+	return b.replyCard(ctx, agent.OwnerDM, "", embed, comps)
+}
+
+func (b *Bot) replyCard(ctx context.Context, to agent.Dest, replyTo string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
+	channelID, err := to.ChannelID(b.dm)
+	if err != nil {
+		return "", err
+	}
+	msg, err := b.s.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
 		Embeds:          []*discordgo.MessageEmbed{embed},
 		Components:      comps,
 		AllowedMentions: noMentions,
+		Reference:       reference(channelID, replyTo),
 	}, discordgo.WithContext(ctx))
 	if err != nil {
 		return "", err
@@ -26,9 +35,20 @@ func (b *Bot) postCard(ctx context.Context, embed *discordgo.MessageEmbed, comps
 	return msg.ID, nil
 }
 
-func (b *Bot) editCard(ctx context.Context, messageID string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) error {
+func reference(channelID, messageID string) *discordgo.MessageReference {
+	if messageID == "" {
+		return nil
+	}
+	return &discordgo.MessageReference{MessageID: messageID, ChannelID: channelID, FailIfNotExists: new(false)}
+}
+
+func (b *Bot) editCard(ctx context.Context, to agent.Dest, messageID string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) error {
+	channelID, err := to.ChannelID(b.dm)
+	if err != nil {
+		return err
+	}
 	embeds := []*discordgo.MessageEmbed{embed}
-	_, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: messageID, Channel: b.dm, Embeds: &embeds, Components: &comps}, discordgo.WithContext(ctx))
+	_, err = b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: messageID, Channel: channelID, Embeds: &embeds, Components: &comps}, discordgo.WithContext(ctx))
 	return err
 }
 
@@ -41,7 +61,7 @@ func (b *Bot) PostItem(ctx context.Context, it store.Item) (string, error) {
 }
 
 func (b *Bot) UpdateItem(ctx context.Context, it store.Item) error {
-	if err := b.editCard(ctx, it.MessageID, itemEmbed(it), itemComponents(it)); err != nil {
+	if err := b.editCard(ctx, agent.OwnerDM, it.MessageID, itemEmbed(it), itemComponents(it)); err != nil {
 		return fmt.Errorf("edit item: %w", err)
 	}
 	return nil
@@ -55,9 +75,15 @@ func (b *Bot) PostPlaceholder(ctx context.Context, it store.Item) (string, error
 	return id, nil
 }
 
-func (b *Bot) DeleteMessage(ctx context.Context, messageID string) error {
-	err := b.s.ChannelMessageDelete(b.dm, messageID, discordgo.WithContext(ctx))
-	if rest, ok := errors.AsType[*discordgo.RESTError](err); ok && rest.Message != nil && rest.Message.Code == discordgo.ErrCodeUnknownMessage {
+var outOfReach = []int{discordgo.ErrCodeUnknownMessage, discordgo.ErrCodeUnknownChannel, discordgo.ErrCodeMissingAccess, discordgo.ErrCodePerformedOperationOnArchivedThread}
+
+func (b *Bot) DeleteMessage(ctx context.Context, to agent.Dest, messageID string) error {
+	channelID, err := to.ChannelID(b.dm)
+	if err != nil {
+		return err
+	}
+	err = b.s.ChannelMessageDelete(channelID, messageID, discordgo.WithContext(ctx))
+	if rest, ok := errors.AsType[*discordgo.RESTError](err); ok && rest.Message != nil && slices.Contains(outOfReach, rest.Message.Code) {
 		return nil
 	}
 	if err != nil {
@@ -67,7 +93,7 @@ func (b *Bot) DeleteMessage(ctx context.Context, messageID string) error {
 }
 
 func (b *Bot) PostQuestion(ctx context.Context, q store.Question) (string, error) {
-	id, err := b.postCard(ctx, questionEmbed(q), questionComponents(q))
+	id, err := b.replyCard(ctx, agent.QuestionDest(q), q.RequestID, questionEmbed(q), questionComponents(q))
 	if err != nil {
 		return "", fmt.Errorf("post question: %w", err)
 	}
@@ -75,7 +101,7 @@ func (b *Bot) PostQuestion(ctx context.Context, q store.Question) (string, error
 }
 
 func (b *Bot) UpdateQuestion(ctx context.Context, q store.Question) error {
-	if err := b.editCard(ctx, q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
+	if err := b.editCard(ctx, agent.QuestionDest(q), q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
 		return fmt.Errorf("edit question: %w", err)
 	}
 	return nil
@@ -89,8 +115,8 @@ func (b *Bot) Send(ctx context.Context, to agent.Dest, replyTo, text string) err
 	var errs []error
 	for n, chunk := range SplitMessage(text, 1900) {
 		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
-		if n == 0 && replyTo != "" {
-			send.Reference = &discordgo.MessageReference{MessageID: replyTo, ChannelID: channelID, FailIfNotExists: new(false)}
+		if n == 0 {
+			send.Reference = reference(channelID, replyTo)
 		}
 		if _, err := b.s.ChannelMessageSendComplex(channelID, send, discordgo.WithContext(ctx)); err != nil {
 			errs = append(errs, err)

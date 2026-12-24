@@ -14,7 +14,7 @@ func closeDuringRun(a *Agent, llm *RunnerMock, result error, ids ...int) *[]erro
 	var errs []error
 	llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 		for _, id := range ids {
-			_, err := a.answer(ctx, from(req, Query{Name: QueryClose, ItemID: id, Reason: "送った"}))
+			_, err := a.answer(ctx, from(req, query(QueryClose, CloseArgs{ItemID: id, Reason: "送った"})))
 			errs = append(errs, err)
 		}
 		return claude.Result{Text: "済みました。", SessionID: "s"}, result
@@ -152,7 +152,7 @@ func TestCloseReportsSaveFailure(t *testing.T) {
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 	dm := a.turns.begin(inDM, "")
 	unblock := blockSaves(t, a)
-	_, err := a.answer(t.Context(), in(dm, Query{Name: QueryClose, ItemID: 1, Reason: "送った"}))
+	_, err := a.answer(t.Context(), in(dm, query(QueryClose, CloseArgs{ItemID: 1, Reason: "送った"})))
 	if err == nil || !strings.Contains(err.Error(), "まだ保存できていません") {
 		t.Errorf("err=%v", err)
 	}
@@ -170,7 +170,7 @@ func TestCloseDoesNotReturnExternalTitle(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 	dm := a.turns.begin(inDM, "")
-	if out := ask(t, a, in(dm, Query{Name: QueryClose, ItemID: 1, Reason: "送った"})); strings.Contains(out, "外部の題名") {
+	if out := ask(t, a, in(dm, query(QueryClose, CloseArgs{ItemID: 1, Reason: "送った"}))); strings.Contains(out, "外部の題名") {
 		t.Errorf("out=%s", out)
 	}
 }

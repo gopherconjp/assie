@@ -20,10 +20,7 @@ func (l *load) enter() bool {
 }
 
 func (l *load) exit() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.busy--
-	l.closeIfIdle()
+	l.change(func() { l.busy-- })
 }
 
 func (l *load) during(fn func()) {
@@ -34,13 +31,13 @@ func (l *load) during(fn func()) {
 }
 
 func (l *load) closeWhenIdle(then func() bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.idle = then
-	l.closeIfIdle()
+	l.change(func() { l.idle = then })
 }
 
-func (l *load) closeIfIdle() {
+func (l *load) change(fn func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	fn()
 	if l.busy == 0 && l.idle != nil && !l.closed {
 		l.closed = l.idle()
 	}

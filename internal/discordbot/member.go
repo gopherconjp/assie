@@ -4,38 +4,99 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/store"
 )
 
-func (b *Bot) asksAsMember(m *discordgo.Message) bool {
-	if !slices.Contains(b.cfg.MemberIDs, m.Author.ID) || m.Author.Bot || m.WebhookID != "" || !b.mentioned(m) || b.ignored(m.Author.ID) {
-		return false
+type requester int
+
+const (
+	notRequesting requester = iota
+	listedMember
+	guest
+)
+
+const keepMarks = 1000
+
+type mark struct {
+	id  string
+	who requester
+}
+
+type marks struct {
+	mu   sync.Mutex
+	kept []mark
+}
+
+func (k *marks) add(id string, who requester) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.kept = append(k.kept, mark{id, who})
+	k.kept = k.kept[max(0, len(k.kept)-keepMarks):]
+}
+
+func (k *marks) who(id string) requester {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if i := slices.IndexFunc(k.kept, func(m mark) bool { return m.id == id }); i >= 0 {
+		return k.kept[i].who
+	}
+	return notRequesting
+}
+
+func (b *Bot) requester(m *discordgo.Message) requester {
+	if m.Author.Bot || m.WebhookID != "" || !b.mentioned(m) || b.ignored(m.Author.ID) {
+		return notRequesting
+	}
+	who := guest
+	if slices.Contains(b.cfg.MemberIDs, m.Author.ID) {
+		who = listedMember
+	} else if !b.cfg.Guests.Answered() {
+		return notRequesting
 	}
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
 		b.log.Warn("channel", "err", err)
-		return false
+		return notRequesting
 	}
-	return b.watched(ch)
+	if !b.watched(ch) {
+		return notRequesting
+	}
+	return who
 }
 
 func (b *Bot) answerMember(ctx context.Context, m *discordgo.Message) {
-	if b.asksAsMember(m) && b.owner.Take(m.ID) {
-		b.asked.Store(m.ID, nil)
-		b.converse(ctx, b.memberMsg(ctx, m))
+	who := b.requester(m)
+	if who == notRequesting || !b.owner.Take(m.ID) {
+		return
 	}
+	msg := b.memberMsg(m)
+	if who == guest {
+		msg.Dest = agent.GuestDest(m.ChannelID, m.Author.ID)
+		if !b.owner.AdmitGuest(ctx, msg) {
+			return
+		}
+	}
+	b.asked.add(m.ID, who)
+	msg.Recent = b.recentFor(ctx, m)
+	b.converse(ctx, msg)
 }
 
-func (b *Bot) memberMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
+func (b *Bot) memberMsg(m *discordgo.Message) agent.Msg {
 	msg := b.mentionMsg(m)
 	msg.Dest, msg.From = agent.MemberDest(m.ChannelID, m.Author.ID), displayName(m)
-	if ch, err := b.channel(m.ChannelID); err == nil && b.visibleTo(ctx, m.Author.ID, ch) {
-		msg.Recent = b.recent(ctx, m)
-	}
 	return msg
+}
+
+func (b *Bot) recentFor(ctx context.Context, m *discordgo.Message) []store.Event {
+	if ch, err := b.channel(m.ChannelID); err != nil || !b.visibleTo(ctx, m.Author.ID, ch) {
+		return nil
+	}
+	return b.recent(ctx, m)
 }
 
 func (b *Bot) visibleTo(ctx context.Context, userID string, ch *discordgo.Channel) bool {

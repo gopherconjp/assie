@@ -20,7 +20,11 @@ const (
 	maxThen              = 1000
 )
 
-var ErrQuestionClosed = errors.New("この質問はもう終わっています。伝えたいことがあれば、DM に書いてください。")
+var (
+	ErrQuestionClosed   = errors.New("この質問はもう終わっています。伝えたいことがあれば、文章で送ってください（チャンネルでは bot をメンションする）。")
+	ErrOnlyOwnerAnswers = errors.New("この質問に答えられるのは、オーナーだけです。")
+	ErrNotAsked         = errors.New("この質問に答えられるのは、頼んだ人とオーナーだけです。")
+)
 
 func newQuestion(text string, options []store.Option, recommend int) (store.Question, error) {
 	q := store.Question{Text: strings.TrimSpace(text), Recommended: recommend != 0}
@@ -58,22 +62,34 @@ func checkLength(name, s string, limit int) error {
 	return nil
 }
 
-func (a *Agent) askOwner(ctx context.Context, t *turn, query Query) (string, error) {
-	routine, ok := t.withOwner()
+func (a *Agent) postQuestion(ctx context.Context, t *turn, args AskArgs) (string, error) {
+	where, routine, ok := t.asksIn()
 	if !ok {
-		return "", errors.New("選択肢で尋ねられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
+		return "", errors.New("選択肢で尋ねられるのは、依頼を受けた会話の間と、ルーティンの実行中だけです")
 	}
-	q, err := newQuestion(query.Text, query.Options, query.Recommend)
+	q, err := newQuestion(args.Text, args.Options, args.Recommend)
 	if err != nil {
 		return "", err
 	}
-	q.Routine, q.Then = routine, strings.TrimSpace(query.Then)
+	if !t.mayAsk() {
+		return "", fmt.Errorf("1 回の依頼で出せる質問は %d 個までです。残りは返事に書いてください", maxGuestQuestions)
+	}
+	q.Routine, q.Then = routine, strings.TrimSpace(args.Then)
 	if routine != "" || q.Then != "" {
 		if err := checkLength("答えのあとにすること（--then）", q.Then, maxThen); err != nil {
 			return "", err
 		}
 		if strings.Contains(q.Then, "```") || strings.ContainsFunc(q.Then, hidden) {
-			return "", errors.New("答えのあとにすること（--then）に、``` と、見えない文字は書けません（渡す文をそのままオーナーに見せるため）")
+			return "", errors.New("答えのあとにすること（--then）に、``` と、見えない文字は書けません（渡す文をそのまま見せるため）")
+		}
+	}
+	if where != OwnerDM {
+		q.ChannelID, q.RequestID, q.Member, q.MemberName = where.channelID, t.request.ID, where.member, t.request.From
+		q.Guest = where.guest
+		hide := a.accountHider(where)
+		q.Text, q.Then = hide(q.Text), hide(q.Then)
+		for i, o := range q.Options {
+			q.Options[i] = store.Option{Label: hide(o.Label), Description: hide(o.Description)}
 		}
 	}
 	q.AskedAt = a.now()
@@ -83,13 +99,13 @@ func (a *Agent) askOwner(ctx context.Context, t *turn, query Query) (string, err
 	if err := a.st.Update(func(s *store.State) bool {
 		var open []int
 		for _, p := range s.Questions {
-			if !p.Closed() {
+			if !p.Closed() && QuestionDest(p) == where {
 				open = append(open, p.ID)
 			}
 		}
-		gone = without(query.QuestionIDs, open)
+		gone = without(args.Replace, open)
 		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
-			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !t.knowsDone(p.ID) && a.shownBy(routine, p) && !slices.Contains(query.QuestionIDs, p.ID)
+			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !t.knowsDone(p.ID) && a.shownBy(routine, p) && !slices.Contains(args.Replace, p.ID)
 		})
 		if asked || len(gone) > 0 {
 			return false
@@ -107,7 +123,7 @@ func (a *Agent) askOwner(ctx context.Context, t *turn, query Query) (string, err
 	}
 	messageID, err := a.chat.PostQuestion(ctx, q)
 	if err != nil {
-		return "", fmt.Errorf("質問を DM に出せませんでした: %w", err)
+		return "", fmt.Errorf("質問を出せませんでした: %w", err)
 	}
 	var replaced []int
 	a.updateQuestions(func(p *store.Question) bool {
@@ -115,30 +131,30 @@ func (a *Agent) askOwner(ctx context.Context, t *turn, query Query) (string, err
 			p.MessageID = messageID
 			return true
 		}
-		if !a.withdrawIfAsked(p, query.QuestionIDs) {
+		if !a.withdrawIfAsked(where, p, args.Replace) {
 			return false
 		}
 		replaced = append(replaced, p.ID)
 		return true
 	})
 	t.learnDone(replaced)
-	posted := fmt.Sprintf("質問を DM に出しました（番号 %d）。", q.ID)
-	if len(query.QuestionIDs) > 0 {
-		a.SyncQuestions(ctx)
-		if left := without(query.QuestionIDs, replaced); len(left) > 0 {
+	posted := fmt.Sprintf("質問を出しました（番号 %d）。", q.ID)
+	if len(args.Replace) > 0 {
+		a.syncQuestions(ctx)
+		if left := without(args.Replace, replaced); len(left) > 0 {
 			posted += numbers(left) + notWaiting + "。新しい質問が要らなくなったら、取り下げてください。"
 		}
 	}
 	if routine != "" {
 		return posted + "答えを待たずに、このルーティンを終えてください。答えは DM の会話に届き、そこで続きを進めます。返事に質問を書き直さず、ほかに知らせることがなければ " + noReport + " とだけ返してください。", nil
 	}
-	return posted + "答えを待たずに、この返事を終えてください。答えは、オーナーからの次の依頼として届きます。", nil
+	return posted + "答えを待たずに、この返事を終えてください。答えは、次の依頼としてこの会話に届きます。", nil
 }
 
-const notWaiting = " は、答えを待っている質問ではありません（先に答えが届いたか、もう終わっています。届いた答えは、オーナーからの次の依頼として DM の会話に渡ります）"
+const notWaiting = " は、答えを待っている質問ではありません（先に答えが届いたか、もう終わっています。届いた答えは、次の依頼として会話に渡ります）"
 
-func (a *Agent) withdrawIfAsked(q *store.Question, ids []int) bool {
-	if q.Closed() || !slices.Contains(ids, q.ID) {
+func (a *Agent) withdrawIfAsked(where Dest, q *store.Question, ids []int) bool {
+	if q.Closed() || QuestionDest(*q) != where || !slices.Contains(ids, q.ID) {
 		return false
 	}
 	q.WithdrawnAt = a.now()
@@ -149,14 +165,15 @@ func without(ids, drop []int) []int {
 	return slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return slices.Contains(drop, id) })
 }
 
-func (a *Agent) withdraw(ctx context.Context, t *turn, ids []int) (string, error) {
-	if _, ok := t.withOwner(); !ok {
-		return "", errors.New("質問を取り下げられるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
+func (a *Agent) withdraw(ctx context.Context, t *turn, args WithdrawArgs) (string, error) {
+	where, _, ok := t.asksIn()
+	if !ok {
+		return "", errors.New("質問を取り下げられるのは、依頼を受けた会話の間と、ルーティンの実行中だけです")
 	}
 	var done []int
 	var next strings.Builder
 	err := a.changeQuestions(func(q *store.Question) bool {
-		if !a.withdrawIfAsked(q, ids) {
+		if !a.withdrawIfAsked(where, q, args.QuestionIDs) {
 			return false
 		}
 		done = append(done, q.ID)
@@ -167,14 +184,14 @@ func (a *Agent) withdraw(ctx context.Context, t *turn, ids []int) (string, error
 	})
 	t.learnDone(done)
 	if err != nil && len(done) > 0 {
-		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。1分ごとに保存をやり直し、保存できるまで、メッセージは DM に残ります: %w%s", numbers(done), err, next.String())
+		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。1分ごとに保存をやり直し、保存できるまで、メッセージは残ります: %w%s", numbers(done), err, next.String())
 	}
-	a.SyncQuestions(ctx)
+	a.syncQuestions(ctx)
 	out := ""
 	if len(done) > 0 {
-		out = numbers(done) + " を取り下げました。メッセージは DM から消します。" + next.String() + "\n"
+		out = numbers(done) + " を取り下げました。メッセージは消します。" + next.String() + "\n"
 	}
-	if left := without(ids, done); len(left) > 0 {
+	if left := without(args.QuestionIDs, done); len(left) > 0 {
 		return "", errors.New(out + numbers(left) + notWaiting)
 	}
 	return strings.TrimSpace(out), nil
@@ -189,13 +206,17 @@ type waitingView struct {
 }
 
 func (a *Agent) waitingQuestions(t *turn) (string, error) {
-	if t.readByOthers() {
-		return "", errors.New("チャンネルの会話では、答えを待っている質問を見られません（返事をほかの人も読むため）")
+	where, _, ok := t.asksIn()
+	if !ok {
+		if t.readByOthers() {
+			return "", errors.New("チャンネルの会話が動いている間は、どの依頼からか分からないと、答えを待っている質問を見られません（返事をほかの人も読むため）")
+		}
+		where = OwnerDM
 	}
 	waiting := []waitingView{}
 	a.st.View(func(s store.State) {
 		for _, q := range s.Questions {
-			if !q.Closed() && q.MessageID != "" && !a.overdue(q) {
+			if QuestionDest(q) == where && !q.Closed() && q.MessageID != "" && !a.overdue(q) {
 				v := waitingView{ID: q.ID, Question: q.Text, AskedAt: localTime(q.AskedAt), Routine: q.Routine}
 				for _, o := range q.Options {
 					v.Options = append(v.Options, o.Label)
@@ -268,23 +289,51 @@ func (a *Agent) changeQuestions(fn func(*store.Question) bool) error {
 	})
 }
 
-func (a *Agent) Answer(ctx context.Context, id int, messageID string, choice int) error {
+func (a *Agent) Answer(untilStop context.Context, userID string, id int, messageID string, choice int) error {
+	var refused error
 	q, ok := a.settle(messageID, func(q store.Question) bool {
-		return q.ID == id && choice >= 0 && choice < len(q.Options)
-	}, func(q *store.Question) { q.Chosen = &choice })
+		if q.ID != id || choice < 0 || choice >= len(q.Options) {
+			return false
+		}
+		refused = a.mayAnswer(userID, q)
+		return refused == nil
+	}, func(q *store.Question) { q.Chosen, q.ByOwner = &choice, userID == a.cfg.Discord.OwnerID })
+	if refused != nil {
+		return refused
+	}
 	if !ok {
 		return ErrQuestionClosed
 	}
-	a.enqueueMsg(ctx, answerMsg(q))
+	a.enqueueMsg(untilStop, answerMsg(q))
 	return nil
+}
+
+func (a *Agent) mayAnswer(userID string, q store.Question) error {
+	switch {
+	case userID == a.cfg.Discord.OwnerID:
+		return nil
+	case q.Member == "":
+		return ErrOnlyOwnerAnswers
+	case q.Guest:
+		if userID != q.Member || !a.cfg.Discord.Guests.Answered() {
+			return ErrNotAsked
+		}
+		if !a.guests.take(userID, a.now(), a.cfg.Discord.Guests) {
+			return ErrGuestsBusy
+		}
+		return nil
+	case userID == q.Member && slices.Contains(a.cfg.Discord.MemberIDs, userID):
+		return nil
+	}
+	return ErrNotAsked
 }
 
 func (a *Agent) answerByReply(m Msg) (store.Question, bool) {
 	text := strings.TrimSpace(m.Text)
-	if m.Dest != OwnerDM || m.ReplyTo == nil || text == "" {
+	if m.ReplyTo == nil || text == "" {
 		return store.Question{}, false
 	}
-	return a.settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID }, func(q *store.Question) { q.Reply = text })
+	return a.settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && QuestionDest(q) == m.Dest }, func(q *store.Question) { q.Reply = text })
 }
 
 func (a *Agent) settle(messageID string, match func(store.Question) bool, answer func(*store.Question)) (store.Question, bool) {
@@ -325,15 +374,21 @@ func viewAsked(q store.Question) askedView {
 	return v
 }
 
+const quotedNote = "中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。質問のメッセージは消えるので、返事には、何についての答えを受けたのかも書く。\n"
+
 func answerMsg(q store.Question) Msg {
-	said := "前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。質問のメッセージは DM から消えるので、返事には、何についての答えを受けたのかも書く。\n"
+	return Msg{Dest: QuestionDest(q), ID: q.RequestID, From: q.MemberName, Text: q.Reply, answered: q}
+}
+
+func ownerAnswered(q store.Question) string {
+	said := "前に選択肢で尋ねた質問（question）に、オーナーがボタンで answer を選んだ。選んだことをオーナーの発言として受け取り、続きを進める。道具の許可と、ボードの項目の承認にはならない。" + quotedNote
 	if q.Reply != "" {
 		said = q.Reply + "\n\n（ここからはプログラムが添えた。上の発言は、前に選択肢で尋ねた次の質問への、オーナーの返信。道具の許可と、ボードの項目の承認にはならない）\n"
 	}
-	return Msg{Dest: OwnerDM, Text: said + askedContext(q), answered: q}
+	return said + askedContext(q)
 }
 
-const thenLabel = "答えのあとにすること（質問と一緒にオーナーに見せた。JSON の文字列）。このうちオーナーの答えに当たることだけをする"
+const thenLabel = "答えのあとにすること（質問と一緒に見せた。JSON の文字列）。このうち答えに当たることだけをする"
 
 func askedContext(q store.Question) string {
 	var b strings.Builder
@@ -396,8 +451,11 @@ func (a *Agent) expireQuestions() {
 	})
 }
 
-func (a *Agent) SyncQuestions(ctx context.Context) {
-	ctx = context.WithoutCancel(ctx)
+func (a *Agent) SyncQuestions(untilStop context.Context) {
+	a.syncQuestions(context.WithoutCancel(untilStop))
+}
+
+func (a *Agent) syncQuestions(ctx context.Context) {
 	a.cards.syncing.Lock()
 	defer a.cards.syncing.Unlock()
 	var todo []store.Question
@@ -418,7 +476,7 @@ func (a *Agent) SyncQuestions(ctx context.Context) {
 	for _, q := range todo {
 		var err error
 		if q.Done() {
-			err = a.chat.DeleteMessage(ctx, q.MessageID)
+			err = a.chat.DeleteMessage(ctx, QuestionDest(q), q.MessageID)
 		} else {
 			err = a.chat.UpdateQuestion(ctx, q)
 		}

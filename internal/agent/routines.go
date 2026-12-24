@@ -19,17 +19,16 @@ const (
 	routineSettle     = time.Minute
 )
 
-func (a *Agent) workRoutines(ctx context.Context) {
+func (a *Agent) workRoutines(untilStop, ctx context.Context) {
 	tick := time.NewTicker(routineCheckEvery)
 	defer tick.Stop()
-	jctx := context.WithoutCancel(ctx)
 	for {
 		select {
-		case <-ctx.Done():
+		case <-untilStop.Done():
 			return
 		case <-tick.C:
 			if !a.routinesChanging() {
-				a.load.during(func() { a.runRoutines(jctx) })
+				a.load.during(func() { a.runRoutines(ctx) })
 			}
 		}
 	}

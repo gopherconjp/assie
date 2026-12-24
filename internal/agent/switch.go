@@ -115,15 +115,15 @@ func (a *Agent) effective(k setting, configured string) (value string, switched 
 	return cmp.Or(v, configured), v != ""
 }
 
-func (a *Agent) offer(ctx context.Context, k setting) error {
+func (a *Agent) offer(untilStop, ctx context.Context, k setting) error {
 	a.pickers.offering.Lock()
 	defer a.pickers.offering.Unlock()
-	p := a.newPicker(ctx, k)
+	p := a.newPicker(untilStop, k)
 	a.pickers.open(p)
-	return a.chat.PostPicker(context.WithoutCancel(ctx), p)
+	return a.chat.PostPicker(ctx, p)
 }
 
-func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
+func (a *Agent) newPicker(untilStop context.Context, k setting) Picker {
 	p := Picker{Key: rand.Text(), Title: "本体の権限モード", setting: k}
 	reset := Choice{Label: "設定ファイルの値に戻す", Description: "config.yaml の claude.permission_mode を使う"}
 	var configured string
@@ -131,7 +131,7 @@ func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 	if k == settingModel {
 		p.Title, configured = "本体のモデル", a.cfg.Claude.AgentModel
 		reset.Description = "起動時に config.yaml から読んだ " + configured + " を使う"
-		p.Choices, listErr = a.modelChoices(ctx)
+		p.Choices, listErr = a.modelChoices(untilStop)
 	} else {
 		_, configured = a.permissions.reload()
 		p.Choices = slices.Clone(modes)
@@ -156,10 +156,10 @@ func (a *Agent) newPicker(ctx context.Context, k setting) Picker {
 	return p
 }
 
-func (a *Agent) modelChoices(ctx context.Context) ([]Choice, error) {
-	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+func (a *Agent) modelChoices(untilStop context.Context) ([]Choice, error) {
+	untilStop, cancel := context.WithTimeout(untilStop, listTimeout)
 	defer cancel()
-	models, err := a.llm.Models(ctx, a.cfg.StateDir)
+	models, err := a.llm.Models(untilStop, a.cfg.StateDir)
 	if err != nil {
 		a.log.Error("list models", "err", err)
 		return nil, err
@@ -173,8 +173,8 @@ func (a *Agent) modelChoices(ctx context.Context) ([]Choice, error) {
 	return out, nil
 }
 
-func (a *Agent) Pick(ctx context.Context, messageID, key string, n int) error {
-	untilStop, ctx := ctx, context.WithoutCancel(ctx)
+func (a *Agent) Pick(untilStop context.Context, messageID, key string, n int) error {
+	ctx := context.WithoutCancel(untilStop)
 	p, ok := a.pickers.take(key, n)
 	if !ok {
 		return ErrPickerClosed
@@ -196,8 +196,8 @@ func (a *Agent) Pick(ctx context.Context, messageID, key string, n int) error {
 	return nil
 }
 
-func (a *Agent) pick(ctx context.Context, p Picker, c Choice) string {
-	err := a.tryModel(ctx, p.setting, c)
+func (a *Agent) pick(untilStop context.Context, p Picker, c Choice) string {
+	err := a.tryModel(untilStop, p.setting, c)
 	if err == nil {
 		err = a.pickers.ifLatest(p, func() error { return a.saveSetting(p.setting, c.value) })
 	}
@@ -212,13 +212,13 @@ func (a *Agent) pick(ctx context.Context, p Picker, c Choice) string {
 	return c.Label + " に切り替えました。次の作業から効きます。"
 }
 
-func (a *Agent) tryModel(ctx context.Context, k setting, c Choice) error {
+func (a *Agent) tryModel(untilStop context.Context, k setting, c Choice) error {
 	if k != settingModel || c.value == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, tryTimeout)
+	untilStop, cancel := context.WithTimeout(untilStop, tryTimeout)
 	defer cancel()
-	res, err := a.llm.Run(ctx, claude.Request{Model: c.value, System: "短く答える。", Prompt: "OK とだけ返す。", NoTools: true, Dir: a.cfg.StateDir})
+	res, err := a.llm.Run(untilStop, claude.Request{Model: c.value, System: "短く答える。", Prompt: "OK とだけ返す。", NoTools: true, Dir: a.cfg.StateDir})
 	if err != nil {
 		return fmt.Errorf("%s を動かせませんでした: %w", c.Label, err)
 	}
@@ -241,6 +241,6 @@ func (a *Agent) saveSetting(k setting, value string) error {
 		_ = set(old)
 		return fmt.Errorf("保存できませんでした: %w", err)
 	}
-	a.stopJoining()
+	a.queue.stopJoining()
 	return nil
 }

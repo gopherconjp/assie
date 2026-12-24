@@ -302,7 +302,7 @@ type chat struct {
 func (*chat) PostItem(context.Context, store.Item) (string, error)         { return "board", nil }
 func (*chat) UpdateItem(context.Context, store.Item) error                 { return nil }
 func (*chat) PostPlaceholder(context.Context, store.Item) (string, error)  { return "board", nil }
-func (*chat) DeleteMessage(context.Context, string) error                  { return nil }
+func (*chat) DeleteMessage(context.Context, agent.Dest, string) error      { return nil }
 func (*chat) PostQuestion(context.Context, store.Question) (string, error) { return "question", nil }
 func (*chat) UpdateQuestion(context.Context, store.Question) error         { return nil }
 func (*chat) PostMenu(context.Context, string) error                       { return nil }

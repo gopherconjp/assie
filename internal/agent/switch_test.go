@@ -72,8 +72,7 @@ func lastRun(t *testing.T, a *Agent, llm *RunnerMock) claude.Request {
 	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
 		t.Fatal(err)
 	}
-	all := reqs(llm)
-	return all[len(all)-1]
+	return lastReq(llm)
 }
 
 func TestOwnerSwitchesModelUntilReset(t *testing.T) {
@@ -298,7 +297,7 @@ func TestAgentCannotSwitch(t *testing.T) {
 		a.permissions.mode = "default"
 		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 			if req.Prompt == "聞いて" {
-				q := Query{Name: QueryAsk, Text: "どれ", Options: []store.Option{{Label: "!mode", Description: "auto"}, {Label: "!model", Description: "haiku"}}}
+				q := query(QueryAsk, AskArgs{Text: "どれ", Options: []store.Option{{Label: "!mode", Description: "auto"}, {Label: "!model", Description: "haiku"}}})
 				if _, err := a.answer(ctx, from(req, q)); err != nil {
 					return claude.Result{}, err
 				}
@@ -307,12 +306,12 @@ func TestAgentCannotSwitch(t *testing.T) {
 		}
 		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "聞いて"})
 		q := chat.PostQuestionCalls()[0].Q
-		if err := a.Answer(t.Context(), q.ID, "question", 0); err != nil {
+		if err := a.Answer(t.Context(), "owner", q.ID, "question", 0); err != nil {
 			t.Fatal(err)
 		}
 		runJobs(a)
 		for _, name := range []string{"model", "mode", "!model", "!mode", "menu", "agent_model", "permission_mode"} {
-			if _, err := a.answer(t.Context(), Query{Name: name, Text: "auto"}); err == nil {
+			if _, err := a.answer(t.Context(), query(name, AskArgs{Text: "auto"})); err == nil {
 				t.Errorf("query %q must be unknown", name)
 			}
 		}

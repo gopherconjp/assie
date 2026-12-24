@@ -100,21 +100,22 @@ func boardNotice(done int, left []store.Item) string {
 	return b.String()
 }
 
-func (a *Agent) resendFromAgent(ctx context.Context, t *turn, ids []int, all bool) (string, error) {
+func (a *Agent) resendFromAgent(ctx context.Context, t *turn, args ResendArgs) (string, error) {
 	if _, ok := t.withOwner(); !ok {
 		return "", errors.New("項目を出し直せるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
-	if len(ids) == 0 && !all {
+	if len(args.ItemIDs) == 0 && !args.All {
 		return "", errors.New("出し直す項目の番号か、すべてを指定してください")
 	}
 	var done []int
 	var left []store.Item
 	var err error
-	if all {
+	if args.All {
 		done, left, err = a.resendBoard(ctx)
 	} else {
-		slices.Sort(ids)
-		if ids = slices.Compact(ids); len(ids) > maxResend {
+		slices.Sort(args.ItemIDs)
+		ids := slices.Compact(args.ItemIDs)
+		if len(ids) > maxResend {
 			return "", fmt.Errorf("一度に出し直せるのは %d 件までです（%d 件ありました）", maxResend, len(ids))
 		}
 		done, err = a.resend(ctx, ids)

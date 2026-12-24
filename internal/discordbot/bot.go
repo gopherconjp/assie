@@ -39,16 +39,26 @@ type OwnerActions interface {
 	Converse(ctx context.Context, m agent.Msg) error
 	Decide(ctx context.Context, id int, act agent.Action, reason string) error
 	Superseded(id int, messageID string) bool
-	Answer(ctx context.Context, id int, messageID string, choice int) error
+	Answer(ctx context.Context, userID string, id int, messageID string, choice int) error
 	SyncQuestions(ctx context.Context)
+	AdmitGuest(ctx context.Context, m agent.Msg) bool
 	Requester(turn string) (userID string, running bool)
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
 
-type intake struct {
-	message *discordgo.Message
-	passed  bool
-}
+type intake interface{ intake() }
+
+type (
+	missed     struct{}
+	arrived    struct{ message *discordgo.Message }
+	passedOn   struct{ message *discordgo.Message }
+	cursorOnly struct{ message *discordgo.Message }
+)
+
+func (missed) intake()     {}
+func (arrived) intake()    {}
+func (passedOn) intake()   {}
+func (cursorOnly) intake() {}
 
 type Bot struct {
 	cfg   config.Discord
@@ -70,7 +80,7 @@ type Bot struct {
 
 	permissions *permissionAsker
 	presses     presses
-	asked       sync.Map
+	asked       marks
 
 	gate     gate
 	pass     func(json.RawMessage) error
@@ -179,20 +189,23 @@ func (b *Bot) ingestLoop() {
 		case <-b.ingestCtx.Done():
 			return
 		case in := <-b.ingest:
-			if in.message == nil {
+			var err error
+			switch in := in.(type) {
+			case missed:
 				if !b.owner.Accept() {
 					return
 				}
 				b.backfill()
 				b.inbox.CaughtUp()
 				b.owner.Release()
-				continue
+			case arrived:
+				err = b.enqueue(in.message)
+			case passedOn:
+				err = b.catchUpTo(in.message)
+			case cursorOnly:
+				err = b.moveCursor(in.message)
 			}
-			take := b.enqueue
-			if in.passed {
-				take = b.catchUpTo
-			}
-			if err := take(in.message); err != nil {
+			if err != nil {
 				b.log.Error("enqueue", "err", err)
 			}
 		}
@@ -215,18 +228,18 @@ func (b *Bot) Close() error {
 
 func (b *Bot) learnRoles(r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
-	if m, err := b.s.GuildMember(b.cfg.GuildID, r.User.ID); err == nil {
-		b.roles = m.Roles
-	} else {
-		b.log.Warn("bot member", "err", err)
+	roles, err := b.ownRoles(r.User.ID)
+	if err != nil {
+		b.log.Warn("own roles", "err", err)
 	}
+	b.roles = roles
 }
 
 func (b *Bot) onReady() {
 	b.taking.Lock()
 	b.behind = true
 	b.taking.Unlock()
-	b.ingest <- intake{}
+	b.ingest <- missed{}
 }
 
 func (b *Bot) backfill() {
@@ -364,12 +377,12 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		b.requests.Store(m.ID, nil)
 		b.converse(ctx, b.channelMsg(ctx, m.Message))
 		if m.ID == m.ChannelID {
-			b.ingest <- intake{message: &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}}
+			b.ingest <- cursorOnly{m.Message}
 		}
 		return
 	}
 	b.answerMember(ctx, m.Message)
-	b.ingest <- intake{message: m.Message}
+	b.ingest <- arrived{m.Message}
 }
 
 func (b *Bot) onDM(ctx context.Context, m *discordgo.Message) {
@@ -532,8 +545,20 @@ func (b *Bot) enqueue(m *discordgo.Message) error {
 	return nil
 }
 
+func (b *Bot) moveCursor(m *discordgo.Message) error {
+	ch, err := b.channel(m.ChannelID)
+	if err != nil || !b.reads(m, ch) {
+		return err
+	}
+	return b.inbox.SetCursor(m.ChannelID, m.ID)
+}
+
+func (b *Bot) reads(m *discordgo.Message, ch *discordgo.Channel) bool {
+	return m.Author != nil && !b.ignored(m.Author.ID) && b.watched(ch)
+}
+
 func (b *Bot) event(m *discordgo.Message, ch *discordgo.Channel, parent string) (store.Event, bool) {
-	if m.Author == nil || b.ignored(m.Author.ID) || !b.watched(ch) {
+	if !b.reads(m, ch) {
 		return store.Event{}, false
 	}
 	return b.toEvent(m, ch, parent), true
@@ -548,7 +573,7 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 	if m.Thread != nil {
 		text += fmt.Sprintf("\n[スレッド: %s %s]", m.Thread.ID, m.Thread.Name)
 	}
-	_, asked := b.asked.Load(m.ID)
+	who := b.asked.who(m.ID)
 	return store.Event{
 		ID:          m.ID,
 		ChannelID:   m.ChannelID,
@@ -559,7 +584,8 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 		Content:     text,
 		Link:        b.link(m),
 		Timestamp:   m.Timestamp,
-		Asked:       asked,
+		Asked:       who != notRequesting,
+		Guest:       who == guest,
 	}
 }
 

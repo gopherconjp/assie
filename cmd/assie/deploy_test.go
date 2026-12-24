@@ -150,6 +150,16 @@ func TestDeployWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 	}
 }
 
+func TestStatusShowsTheVersionOfTheSupervisor(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	d := e.startReady(t, newFakeDiscord(t))
+	if got, want := e.ask(t, agent.QueryStatus), `"supervisor_version": "`+agent.Version()+`"`; !strings.Contains(got, want) {
+		t.Errorf("no %s in %s", want, got)
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
 func TestFirstStartDoesNotRunOldDMs(t *testing.T) {
 	t.Parallel()
 	e := newDaemonEnv(t)

@@ -127,7 +127,7 @@ func supervise(t *testing.T, limits Limits, scripts ...script) *fakeWorkers {
 func (f *fakeWorkers) run(limits Limits) {
 	t := f.t
 	s := Supervisor{
-		Source: filepath.Join(f.dir, "source"), Dir: filepath.Join(f.dir, "copies"), State: filepath.Join(f.dir, "state"), Log: slog.New(slog.DiscardHandler), Limits: limits,
+		Source: filepath.Join(f.dir, "source"), Dir: filepath.Join(f.dir, "copies"), State: filepath.Join(f.dir, "state"), Version: "v0", Log: slog.New(slog.DiscardHandler), Limits: limits,
 		Command: func(bin string, _ bool) *exec.Cmd {
 			cmd := exec.Command("/bin/sh", bin)
 			cmd.Dir = f.dir
@@ -178,6 +178,14 @@ func TestSwapsAfterTheOldWorkerLeaves(t *testing.T) {
 			t.Errorf("missing %s in %s", want, status)
 		}
 	}
+	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
+}
+
+func TestEveryWorkerLearnsTheVersionOfTheSupervisor(t *testing.T) {
+	const tells = `echo "$name $line" >> status` + "\n"
+	f := supervise(t, Limits{}, script{start: tells + asksDeploy.start}, script{start: tells + serving})
+	f.wait("status", `v1 {"type":"start","version":"v0"}`)
+	f.wait("status", `v2 {"type":"start","version":"v0"}`)
 	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
 }
 

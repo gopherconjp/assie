@@ -74,9 +74,10 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 		args = append(args, "--debug")
 	}
 	s := supervisor.Supervisor{
-		Source: self,
-		Dir:    filepath.Join(cfg.StateDir, "worker"),
-		State:  filepath.Join(cfg.StateDir, store.FileName),
+		Source:  self,
+		Dir:     filepath.Join(cfg.StateDir, "worker"),
+		State:   filepath.Join(cfg.StateDir, store.FileName),
+		Version: agent.Version(),
 		Command: func(bin string, deploy bool) *exec.Cmd {
 			cmd := exec.Command(bin, args...)
 			if deploy {

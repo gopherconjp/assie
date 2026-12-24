@@ -10,13 +10,14 @@ import (
 )
 
 type Link struct {
-	mu     sync.Mutex
-	out    io.Writer
-	deploy atomic.Pointer[Deploy]
-	start  chan struct{}
-	leave  chan bool
-	orphan chan struct{}
-	events chan json.RawMessage
+	mu         sync.Mutex
+	out        io.Writer
+	deploy     atomic.Pointer[Deploy]
+	supervisor atomic.Pointer[string]
+	start      chan struct{}
+	leave      chan bool
+	orphan     chan struct{}
+	events     chan json.RawMessage
 }
 
 func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.Context) {
@@ -37,6 +38,7 @@ func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.C
 		receive(in, func(m message) {
 			switch m.Type {
 			case tellStart:
+				l.supervisor.Store(&m.Version)
 				start()
 			case tellLeave:
 				ask(true)
@@ -97,5 +99,12 @@ func (l *Link) RequestDeploy() error { return l.say(message{Type: saidDeploy}) }
 func (l *Link) LeaveAsked() <-chan bool { return l.leave }
 
 func (l *Link) Orphaned() <-chan struct{} { return l.orphan }
+
+func (l *Link) SupervisorVersion() string {
+	if v := l.supervisor.Load(); v != nil {
+		return *v
+	}
+	return ""
+}
 
 func (l *Link) Deploy() *Deploy { return l.deploy.Load() }

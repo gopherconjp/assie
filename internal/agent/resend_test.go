@@ -56,7 +56,7 @@ func newDM(chat *ChatMock) *fakeDM {
 		dm.cards[it.MessageID] = it
 		return nil
 	}
-	chat.DeleteMessageFunc = func(_ context.Context, id string) error {
+	chat.DeleteMessageFunc = func(_ context.Context, _ Dest, id string) error {
 		dm.mu.Lock()
 		defer dm.mu.Unlock()
 		if err := dm.fail("delete", 0); err != nil {
@@ -239,9 +239,9 @@ func TestResendSurvivesCrashAfterDiscordAccepted(t *testing.T) {
 				defer stop("update")
 				return edit(ctx, it)
 			}
-			chat.DeleteMessageFunc = func(ctx context.Context, id string) error {
+			chat.DeleteMessageFunc = func(ctx context.Context, to Dest, id string) error {
 				defer stop("delete")
-				return remove(ctx, id)
+				return remove(ctx, to, id)
 			}
 			func() {
 				defer func() { _ = recover() }()

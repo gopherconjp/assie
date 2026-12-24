@@ -24,7 +24,7 @@ func TestChatGivesUpAtTheCallersDeadline(t *testing.T) {
 		{"PostItem", postDM, func(ctx context.Context, c agent.Chat) error { _, err := c.PostItem(ctx, item); return err }},
 		{"UpdateItem", "PATCH " + card, func(ctx context.Context, c agent.Chat) error { return c.UpdateItem(ctx, item) }},
 		{"PostPlaceholder", postDM, func(ctx context.Context, c agent.Chat) error { _, err := c.PostPlaceholder(ctx, item); return err }},
-		{"DeleteMessage", "DELETE " + card, func(ctx context.Context, c agent.Chat) error { return c.DeleteMessage(ctx, "card") }},
+		{"DeleteMessage", "DELETE " + card, func(ctx context.Context, c agent.Chat) error { return c.DeleteMessage(ctx, agent.OwnerDM, "card") }},
 		{"PostQuestion", postDM, func(ctx context.Context, c agent.Chat) error { _, err := c.PostQuestion(ctx, question); return err }},
 		{"UpdateQuestion", "PATCH " + card, func(ctx context.Context, c agent.Chat) error { return c.UpdateQuestion(ctx, question) }},
 		{"PostMenu", postDM, func(ctx context.Context, c agent.Chat) error { return c.PostMenu(ctx, "") }},

@@ -14,7 +14,7 @@ import (
 type ChatMock struct {
 	AckFunc             func(ctx context.Context, to Dest, messageID string) error
 	BeforeFunc          func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
-	DeleteMessageFunc   func(ctx context.Context, messageID string) error
+	DeleteMessageFunc   func(ctx context.Context, to Dest, messageID string) error
 	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
 	PostMenuFunc        func(ctx context.Context, text string) error
 	PostPickerFunc      func(ctx context.Context, p Picker) error
@@ -100,18 +100,19 @@ func (mock *ChatMock) BeforeCalls() []ChatMockBeforeCall {
 // ChatMockDeleteMessageCall is one call of Chat.DeleteMessage.
 type ChatMockDeleteMessageCall = struct {
 	Ctx       context.Context
+	To        Dest
 	MessageID string
 }
 
-func (mock *ChatMock) DeleteMessage(ctx context.Context, messageID string) error {
+func (mock *ChatMock) DeleteMessage(ctx context.Context, to Dest, messageID string) error {
 	if mock.DeleteMessageFunc == nil {
 		panic("mimic: ChatMock.DeleteMessage called, but DeleteMessageFunc is nil")
 	}
-	callInfo := ChatMockDeleteMessageCall{Ctx: ctx, MessageID: messageID}
+	callInfo := ChatMockDeleteMessageCall{Ctx: ctx, To: to, MessageID: messageID}
 	mock.mu.Lock()
 	mock.callsDeleteMessage = append(mock.callsDeleteMessage, callInfo)
 	mock.mu.Unlock()
-	return mock.DeleteMessageFunc(ctx, messageID)
+	return mock.DeleteMessageFunc(ctx, to, messageID)
 }
 
 // DeleteMessageCalls returns the calls made to DeleteMessage so far.

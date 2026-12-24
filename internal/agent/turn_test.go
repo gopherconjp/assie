@@ -118,7 +118,7 @@ func TestRoutineCannotRepeatAQuestionAnsweredWhileItRuns(t *testing.T) {
 	runMonitor(t, a, llm, func(from func(Query) Query) {
 		ask(t, a, from(mergeQuery("x")))
 		llm.RunFunc = replies(claude.Result{Text: "ok", SessionID: "s"}, nil).RunFunc
-		if err := a.Answer(t.Context(), questions(st)[0].ID, "question", 0); err != nil {
+		if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "question", 0); err != nil {
 			t.Fatal(err)
 		}
 		runJobs(a)

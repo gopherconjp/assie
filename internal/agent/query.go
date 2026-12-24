@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"runtime/debug"
@@ -12,6 +13,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
 type Query struct {
@@ -39,6 +41,7 @@ type Query struct {
 const (
 	QueryRoutines  = "routines"
 	QueryStatus    = "status"
+	QueryDeploy    = "deploy"
 	QueryBoard     = "board"
 	QueryResend    = "resend"
 	QueryClose     = "close"
@@ -70,6 +73,8 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 		return indented(a.routineList())
 	case QueryStatus:
 		return indented(a.status())
+	case QueryDeploy:
+		return a.requestDeploy()
 	case QueryBoard:
 		return a.openBoard(t)
 	case QueryResend:
@@ -143,6 +148,8 @@ type statusView struct {
 	AllowedTools    []string  `json:"allowed_tools"`
 	ContextCommands []string  `json:"context_commands"`
 	Watch           watchView `json:"watch"`
+
+	Deploy *supervisor.Deploy `json:"deploy,omitempty"`
 }
 
 type watchView struct {
@@ -150,6 +157,31 @@ type watchView struct {
 	Channels       []string `json:"channels"`
 	IgnoreChannels []string `json:"ignore_channels"`
 	IgnoreAuthors  []string `json:"ignore_authors"`
+}
+
+const deployAccepted = "入れ替えを受け付けました。新しい版の準備ができて、動いている作業と待っている依頼がなくなったら切り替わります。待たずに続けてかまいません。進み具合と失敗の理由は assie status の deploy に出ます。"
+
+func (a *Agent) requestDeploy() (string, error) {
+	if a.link == nil {
+		return "", errors.New("入れ替えを受け付けられません。launchd から再起動してください")
+	}
+	if err := a.link.RequestDeploy(); err != nil {
+		return "", fmt.Errorf("入れ替えを受け付けられません: %w", err)
+	}
+	return deployAccepted, nil
+}
+
+func (a *Agent) deploy() *supervisor.Deploy {
+	if a.link == nil {
+		return nil
+	}
+	d := a.link.Deploy()
+	if d == nil {
+		return nil
+	}
+	shown := *d
+	shown.At = localSecond(d.At)
+	return &shown
 }
 
 func (a *Agent) status() statusView {
@@ -167,6 +199,7 @@ func (a *Agent) status() statusView {
 		AllowedTools:    a.agentTools(allowed),
 		ContextCommands: contextCommandNames(a.cfg.ContextCommands),
 		Watch:           watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},
+		Deploy:          a.deploy(),
 	}
 }
 

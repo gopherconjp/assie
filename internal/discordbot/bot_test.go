@@ -149,7 +149,7 @@ func newInbox(lastSeen string, cursors map[string]string) *InboxMock {
 
 func newInboxBot(t *testing.T, lastSeen string, cursors map[string]string) (*Bot, *fakeDiscord, *InboxMock) {
 	t.Helper()
-	b, api := newBareBot(t)
+	b, api, _ := newBot(t)
 	in := newInbox(lastSeen, cursors)
 	b.inbox = in
 	return b, api, in
@@ -229,7 +229,7 @@ func TestCloseWaitsForIngest(t *testing.T) {
 			return nil
 		}
 		b.ingesting.Go(b.ingestLoop)
-		b.ingest <- message("1", "500", "alice")
+		b.ingest <- intake{message: message("1", "500", "alice")}
 		synctest.Wait()
 		if err := b.Close(); err != nil {
 			t.Error(err)
@@ -247,8 +247,8 @@ func TestCloseDuringBackfillLeavesLaterMessagesForNextTime(t *testing.T) {
 			api.stalled = map[string]chan struct{}{"GET /guilds/g/channels": make(chan struct{})}
 			api.replies["GET /channels/500"] = coreChannel
 			b.ingesting.Go(b.ingestLoop)
-			b.ingest <- nil
-			b.ingest <- message("201", "500", "alice")
+			b.ingest <- intake{}
+			b.ingest <- intake{message: message("201", "500", "alice")}
 			synctest.Wait()
 			if err := b.Close(); err != nil {
 				t.Error(err)
@@ -264,12 +264,14 @@ func TestReadyLearnsRolesAndBackfills(t *testing.T) {
 	b, api, _ := newBot(t)
 	ready := &discordgo.Ready{User: &discordgo.User{ID: "bot", Username: "assie"}}
 	api.replies["GET /guilds/g/members/bot"] = `{"roles":["r1","r2"]}`
-	b.onReady(nil, ready)
-	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 || <-b.ingest != nil {
+	b.learnRoles(ready)
+	b.onReady()
+	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 || (<-b.ingest).message != nil {
 		t.Errorf("roles=%v", b.roles)
 	}
 	api.refused["GET /guilds/g/members/bot"] = true
-	b.onReady(nil, ready)
+	b.learnRoles(ready)
+	b.onReady()
 	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 {
 		t.Errorf("a failure must keep the roles and still backfill: %v", b.roles)
 	}
@@ -281,13 +283,13 @@ func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 		api.replies["GET /channels/500"] = coreChannel
 		done := make(chan struct{})
 		go func() { b.ingestLoop(); close(done) }()
-		b.ingest <- message("900", "unknown", "alice")
-		b.ingest <- message("901", "500", "alice")
+		b.ingest <- intake{message: message("900", "unknown", "alice")}
+		b.ingest <- intake{message: message("901", "500", "alice")}
 		synctest.Wait()
 		if got := in.CaughtUpCalls(); len(got) != 0 {
 			t.Errorf("caught up %d times before the backfill", len(got))
 		}
-		b.ingest <- nil
+		b.ingest <- intake{}
 		synctest.Wait()
 		if got := in.CaughtUpCalls(); len(got) != 1 {
 			t.Errorf("caught up %d times", len(got))
@@ -483,7 +485,7 @@ func TestOnMessageRoutes(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
 		}
-		if got := len(b.ingest) == 1; got != c.ingested || (got && <-b.ingest != c.m) {
+		if got := len(b.ingest) == 1; got != c.ingested || (got && (<-b.ingest).message != c.m) {
 			t.Errorf("%s: ingested=%v", c.name, got)
 		}
 	}
@@ -518,7 +520,7 @@ func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
 	m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}
 	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
 	for len(b.ingest) > 0 {
-		if err := b.enqueue(<-b.ingest); err != nil {
+		if err := b.enqueue((<-b.ingest).message); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1125,7 +1127,7 @@ func TestDisconnectFallsBehind(t *testing.T) {
 	b, api, in := newInboxBot(t, "", nil)
 	api.replies["POST /users/@me/channels"] = `{"id":"dm1"}`
 	api.refused["GET /gateway"] = true
-	if err := b.Start(t.Context(), in, nil); err == nil {
+	if err := b.Start(t.Context(), in, b.owner); err == nil {
 		t.Fatal("started without a gateway")
 	}
 	if err := b.s.Close(); err != nil {

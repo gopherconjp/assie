@@ -22,6 +22,13 @@ func (b *Bot) asksAsMember(m *discordgo.Message) bool {
 	return b.watched(ch)
 }
 
+func (b *Bot) answerMember(ctx context.Context, m *discordgo.Message) {
+	if b.asksAsMember(m) && b.owner.Take(m.ID) {
+		b.asked.Store(m.ID, nil)
+		b.converse(ctx, b.memberMsg(ctx, m))
+	}
+}
+
 func (b *Bot) memberMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
 	msg := b.mentionMsg(m)
 	msg.Dest, msg.From = agent.MemberDest(m.ChannelID, m.Author.ID), displayName(m)

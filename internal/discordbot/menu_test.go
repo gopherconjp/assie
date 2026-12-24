@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -41,7 +42,10 @@ var pickerRE = regexp.MustCompile(`"pick:[^"]+"`)
 
 func openModePicker(t *testing.T, b *Bot, api *fakeDiscord) string {
 	t.Helper()
-	b.onMessage(t.Context(), b.s, dmFrom("owner", "!mode"))
+	m := dmFrom("owner", "!mode")
+	m.ID = strconv.FormatInt(time.Now().Unix(), 10)
+	time.Sleep(time.Second)
+	b.onMessage(t.Context(), b.s, m)
 	synctest.Wait()
 	call := only(t, api, postDM, `"title":"本体の権限モード"`, `"label":"auto"`, `"label":"設定ファイルの値に戻す"`, `"default":true`)
 	if strings.Contains(call.body, "bypassPermissions") {

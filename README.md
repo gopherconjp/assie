@@ -73,10 +73,23 @@ assie daemon   # 設定ファイルと同じディレクトリの env も読む
 
 ### 4. 更新する
 
-入れ直して、常駐を再起動します。
+更新はブルーグリーンデプロイです。新しい版を今の版と並べて準備し、作業が空いたら切り替え、失敗したら前の版に戻します。
+
+実行ファイルを入れ直してから、`assie deploy` を打ちます。`assie deploy` は入れ直した実行ファイルを使い、ダウンロードやビルドはしません。`config.yaml` と `env` を直したときも `assie deploy` を打ちます。
 
 ```sh
 go install github.com/gopherconjp/assie/cmd/assie@latest   # または mise up github:gopherconjp/assie
+assie deploy
+assie status   # deploy に進み具合、version と started_at に今動いている版が出る
+```
+
+`assie deploy` はすぐ終わります。新しい版の準備ができ、動いている作業と待っている依頼がなくなったら切り替わります。待つ時間に上限はなく、その間も今の版が依頼を受けます。
+
+- 新しい版が準備や起動に失敗したら、今の版を使い続けます。理由は `assie status` の `deploy` に出ます。
+- 切り替えには数秒かかります。その間の DM は、新しい版が拾います。その間のボタンとチャンネルでの依頼も新しい版が拾いますが、ボタンに「失敗しました」と出たら押し直してください。`!model`・`!mode` の選択肢は出し直してください。
+- `state_dir` を変えたときと、`assie deploy` のない版から上げるときは、次の再起動が要ります。入れ替えを受け持つ親プロセスは `assie deploy` では新しくならないので、親を直した版にするときも再起動します。
+
+```sh
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 ```
 
@@ -84,6 +97,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 
 - それより長い作業は途中で切れます。承認して実行していた項目は、次の起動で失敗になり「もう一度」が出ます。DM・チャンネルの依頼とルーティンは、知らせもやり直しもありません。
 - 止まるのを待つ間に送った依頼は、👀 が付いても実行されません。起動し直してから送ります。
+- 止まっている間に届いた DM は、次に起動したときに拾います（新しい側から 100 件まで）。
 
 ## コマンド
 
@@ -92,10 +106,11 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 | コマンド | 中身 |
 | --- | --- |
 | `assie daemon` | 常駐して Discord を見張る。`--config` で設定ファイル、`--debug` で詳しいログ |
+| `assie deploy` | ブルーグリーンデプロイで、動いている作業を切らずに、常駐プロセスを新しい版と設定に入れ替える。入れ直した実行ファイルを使い、ダウンロードやビルドはしない |
 | `assie fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
 | `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない）。`--file` は `routines.yaml` の版と項目を `prompt` も含めて出し、`--version <版>` に `--add`・`--change <番号>`・`--remove <番号>`（この 2 つは `--current '<今の名前>'` も）を付けると項目ごとに直す |
 | `assie notes` | 知見メモを版と一緒に出す。`--version <版> --old '<今の文>' --new '<新しい文>'` で一部を直す |
-| `assie status` | 版・起動時刻と、今効いている `agent_model`・`permission_mode`（DM で切り替えているかどうかも）・`allowed_tools`・`context_commands` の名前・見張る対象 |
+| `assie status` | 版・起動時刻と、今効いている `agent_model`・`permission_mode`（DM で切り替えているかどうかも）・`allowed_tools`・`context_commands` の名前・見張る対象。入れ替えの途中か失敗したときは、その状態と理由（`deploy`） |
 | `assie board` | ボードの開いている項目 |
 | `assie resend` | 開いている項目と失敗した項目を、ボタン付きのまま DM の一番下に出し直す。番号を渡すとその項目だけ、`--all` なら全部（一度に 10 件まで）。オーナーとの DM の会話中と、ルーティンの実行中だけ使える |
 | `assie close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
@@ -185,10 +200,12 @@ macOS では、ルーティンは `claude.workdir` とその下にある git の
 
 | ファイル | 中身 |
 | --- | --- |
-| `state.json` | ボード・答えを待っている質問・ルーティンが最近出した質問と答え・未処理の通知・チャンネルごとのカーソル・本体の会話 ID と引き継ぎ・DM で切り替えたモデルと権限モード・最後に動いていた時刻と、止まっていた時間 |
-| `daemon.lock` | 同じ `state_dir` で `assie daemon` を2つ動かさないためのロック。残っていても次の起動は妨げない |
+| `state.json` | ボード・答えを待っている質問・ルーティンが最近出した質問と答え・未処理の通知・チャンネルと DM のカーソル・本体の会話 ID と引き継ぎ・DM で切り替えたモデルと権限モード・最後に動いていた時刻と、止まっていた時間 |
+| `supervisor.lock`・`daemon.lock` | 同じ `state_dir` で `assie daemon` とその子プロセスを2つ動かさないためのロック。残っていても次の起動は妨げない |
+| `worker/` | 動いている版の実行ファイルの写し。入れ替えに失敗したときに戻すために使う |
+| `state.json.previous` | 入れ替えの直前の `state.json` の控え。新しい版が落ち着いたら消える。戻した古い版が `state.json` を読めないときだけ使う |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `assie routines`・`notes`・`status`・`board`・`resend`・`close`・`ask` の問い合わせを受ける unix socket |
+| `query.sock` | `assie routines`・`notes`・`status`・`board`・`resend`・`close`・`ask`・`deploy` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

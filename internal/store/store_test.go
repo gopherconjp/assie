@@ -195,6 +195,7 @@ func TestViewSharesNothing(t *testing.T) {
 	s.st = State{
 		Inbox:       []Event{{ID: "1"}},
 		Skipped:     []string{"1"},
+		Taken:       []string{"1"},
 		Outage:      &Outage{Failures: 1},
 		Items:       []Item{{ID: 1, Links: []string{"l"}}},
 		Questions:   []Question{{ID: 1, Options: []Option{{Label: "o"}}, Chosen: new(0)}},

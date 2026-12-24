@@ -18,9 +18,52 @@ import (
 )
 
 type Query struct {
-	Name string          `json:"name"`
-	Turn string          `json:"turn,omitempty"`
-	Args json.RawMessage `json:"args,omitempty"`
+	Name string
+	Turn string
+	Args json.RawMessage
+}
+
+const (
+	nameField = "name"
+	turnField = "turn"
+)
+
+func (q Query) MarshalJSON() ([]byte, error) {
+	fields := map[string]any{}
+	if len(q.Args) > 0 {
+		var args map[string]json.RawMessage
+		if err := json.Unmarshal(q.Args, &args); err != nil {
+			return nil, err
+		}
+		for k, v := range args {
+			fields[k] = v
+		}
+	}
+	fields[nameField] = q.Name
+	if q.Turn != "" {
+		fields[turnField] = q.Turn
+	}
+	return json.Marshal(fields)
+}
+
+func (q *Query) UnmarshalJSON(b []byte) error {
+	var head struct {
+		Name string `json:"name"`
+		Turn string `json:"turn"`
+	}
+	var args map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal(b, &head), json.Unmarshal(b, &args)); err != nil {
+		return err
+	}
+	delete(args, nameField)
+	delete(args, turnField)
+	*q = Query{Name: head.Name, Turn: head.Turn}
+	if len(args) == 0 {
+		return nil
+	}
+	var err error
+	q.Args, err = json.Marshal(args)
+	return err
 }
 
 type ResendArgs struct {
@@ -29,44 +72,44 @@ type ResendArgs struct {
 }
 
 type CloseArgs struct {
-	ItemID int    `json:"item_id"`
-	Reason string `json:"reason"`
+	ItemID int    `json:"item_id,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type AskArgs struct {
-	Text      string         `json:"text"`
-	Options   []store.Option `json:"options"`
+	Text      string         `json:"text,omitempty"`
+	Options   []store.Option `json:"options,omitempty"`
 	Recommend int            `json:"recommend,omitempty"`
 	Then      string         `json:"then,omitempty"`
-	Replace   []int          `json:"replace,omitempty"`
+	Replace   []int          `json:"question_ids,omitempty"`
 }
 
 type WithdrawArgs struct {
-	QuestionIDs []int `json:"question_ids"`
+	QuestionIDs []int `json:"question_ids,omitempty"`
 }
 
 type EditNotesArgs struct {
-	Version string `json:"version"`
-	Old     string `json:"old"`
-	New     string `json:"new"`
+	Version string `json:"version,omitempty"`
+	Old     string `json:"old,omitempty"`
+	New     string `json:"new,omitempty"`
 }
 
 type AddRoutineArgs struct {
-	Version string         `json:"version"`
-	Routine config.Routine `json:"routine"`
+	Version string         `json:"version,omitempty"`
+	Routine config.Routine `json:"routine,omitzero"`
 }
 
 type ChangeRoutineArgs struct {
-	Version string         `json:"version"`
-	Number  int            `json:"number"`
-	Current string         `json:"current"`
-	Routine config.Routine `json:"routine"`
+	Version string         `json:"version,omitempty"`
+	Number  int            `json:"number,omitempty"`
+	Current string         `json:"current,omitempty"`
+	Routine config.Routine `json:"routine,omitzero"`
 }
 
 type RemoveRoutineArgs struct {
-	Version string `json:"version"`
-	Number  int    `json:"number"`
-	Current string `json:"current"`
+	Version string `json:"version,omitempty"`
+	Number  int    `json:"number,omitempty"`
+	Current string `json:"current,omitempty"`
 }
 
 const (

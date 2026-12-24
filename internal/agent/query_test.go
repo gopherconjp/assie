@@ -44,7 +44,15 @@ func from(req claude.Request, q Query) Query {
 
 func ask(t *testing.T, a *Agent, q Query) string {
 	t.Helper()
-	out, err := a.answer(t.Context(), q)
+	b, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var received Query
+	if err := json.Unmarshal(b, &received); err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.answer(t.Context(), received)
 	if err != nil {
 		t.Fatal(err)
 	}

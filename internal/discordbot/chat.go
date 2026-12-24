@@ -113,7 +113,8 @@ func (b *Bot) Send(ctx context.Context, to agent.Dest, replyTo, text string) err
 		return err
 	}
 	var errs []error
-	for n, chunk := range SplitMessage(text, 1900) {
+	chunks := SplitMessage(text, 1900)
+	for n, chunk := range chunks {
 		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
 		if n == 0 {
 			send.Reference = reference(channelID, replyTo)
@@ -121,6 +122,9 @@ func (b *Bot) Send(ctx context.Context, to agent.Dest, replyTo, text string) err
 		if _, err := b.s.ChannelMessageSendComplex(channelID, send, discordgo.WithContext(ctx)); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if len(errs) > 0 && len(errs) < len(chunks) {
+		return fmt.Errorf("%w: %w", agent.ErrPartlySent, errors.Join(errs...))
 	}
 	return errors.Join(errs...)
 }

@@ -29,7 +29,7 @@ func TestDMLeftByTheWorkComesBeforeLaterOnes(t *testing.T) {
 		return finish(l, "残りの答え")
 	}, answers("あとの答え"))
 	talk(t, a, dm("1", "直して"))
-	if got := replied(chat); len(got) != 4 || !slices.Equal(got[1:], []string{"2: チャンネルの答え", "4: 残りの答え", "6: あとの答え"}) {
+	if got := replied(chat); len(got) != 5 || !slices.Equal(got[1:], []string{"3: " + leftUnanswered, "2: チャンネルの答え", "4: 残りの答え", "6: あとの答え"}) {
 		t.Errorf("replied=%q", got)
 	}
 	if p := prompts(llm); len(p) != 4 || p[2] != "渡らない" || !strings.Contains(p[3], "(1) 終わったあと\n(2) 追い越さない") {

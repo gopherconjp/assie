@@ -45,6 +45,11 @@ type WithdrawArgs struct {
 	QuestionIDs []int `json:"question_ids,omitempty"`
 }
 
+type ReplyArgs struct {
+	MessageID string `json:"message_id,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
+
 type EditNotesArgs struct {
 	Version string `json:"version,omitempty"`
 	Old     string `json:"old,omitempty"`
@@ -79,6 +84,7 @@ const (
 	QueryAsk       = "ask"
 	QueryQuestions = "questions"
 	QueryWithdraw  = "withdraw"
+	QueryReply     = "reply"
 
 	QueryNotes         = "notes"
 	QueryEditNotes     = "edit-notes"
@@ -119,6 +125,7 @@ var answerers = map[string]answerFunc{
 	QueryClose:     withArgs((*Agent).closeFromDM),
 	QueryAsk:       withArgs((*Agent).postQuestion),
 	QueryWithdraw:  withArgs((*Agent).withdraw),
+	QueryReply:     withArgs((*Agent).replyMidway),
 
 	QueryNotes:         showFile((*Agent).showNotes),
 	QueryRoutineItems:  showFile((*Agent).showRoutineItems),

@@ -206,7 +206,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.plist
 
 依頼と承認後の実行は、1本の列で1つずつ動きます。前の作業が終わるまで、次の依頼は待ちます。待つ間に同じ場所へ続けて送った依頼は、まとめて1通で返ります。
 
-DM で頼んだ作業の間に送った DM は、終わりを待たずに本体へ渡り、その DM への返信で答えが届きます。渡るのは、動いているコマンドなどが1つ終わったときです。承認後の実行とチャンネルの依頼の後ろや、質問のボタンで答えたとき、モデル・権限モードの切り替えのあとに送ったときは、順番を待ちます。
+DM で頼んだ作業の間に送った DM は、終わりを待たずに本体へ渡り、その DM への返信で答えが届きます。答えのないまま作業が終わったら、そのことがその DM への返信で届くので、作業の返事にも答えがなければ送り直してください。渡るのは、動いているコマンドなどが1つ終わったときです。承認後の実行とチャンネルの依頼の後ろや、質問のボタンで答えたとき、モデル・権限モードの切り替えのあとに送ったときは、順番を待ちます。
 
 ルーティンは別の列で1つずつ動くので、長いルーティンの間も依頼に返事ができます。
 
@@ -237,7 +237,7 @@ macOS では、ルーティンは `claude.workdir` とその下にある git の
 | `worker/` | 動いている版の実行ファイルの写し。入れ替えに失敗したときに戻すために使う |
 | `state.json.previous` | 入れ替えの直前の `state.json` の控え。新しい版が落ち着いたら消える。戻した古い版が `state.json` を読めないときだけ使う |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `assie board`・`ask`・`routines`・`notes`（それぞれの操作も）・`status`・`deploy` の問い合わせを受ける unix socket |
+| `query.sock` | `assie board`・`ask`・`routines`・`notes`（それぞれの操作も）・`status`・`deploy` の問い合わせと、作業の途中で届いた DM への返事を受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

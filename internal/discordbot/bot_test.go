@@ -29,6 +29,7 @@ type fakeDiscord struct {
 	mu      sync.Mutex
 	replies map[string]string
 	refused map[string]bool
+	garbled string
 	stalled map[string]chan struct{}
 	failed  map[string]string
 	calls   []apiCall
@@ -61,7 +62,7 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	status := http.StatusOK
 	body, ok := f.replies[c.route]
 	switch {
-	case f.refused[c.route]:
+	case f.refused[c.route], f.garbled != "" && strings.Contains(c.body, f.garbled):
 		status, body = http.StatusForbidden, `{"message":"Missing Access","code":50001}`
 	case f.failed[c.route] != "":
 		status, body = http.StatusBadRequest, f.failed[c.route]
@@ -1004,8 +1005,12 @@ func TestSend(t *testing.T) {
 	if strings.Contains(calls[1].body, "message_reference") || !strings.Contains(calls[1].body, `"content":"y"`) {
 		t.Errorf("only the first part replies: %s", calls[1].body)
 	}
+	api.garbled = `"content":"y"`
+	if err := b.Send(t.Context(), agent.ChannelDest("500"), "", long); !errors.Is(err, agent.ErrPartlySent) || !strings.Contains(err.Error(), "Missing Access") {
+		t.Errorf("err=%v", err)
+	}
 	api.refused["POST /channels/500/messages"] = true
-	if err := b.Send(t.Context(), agent.ChannelDest("500"), "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 {
+	if err := b.Send(t.Context(), agent.ChannelDest("500"), "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 || errors.Is(err, agent.ErrPartlySent) {
 		t.Errorf("err=%v", err)
 	}
 }

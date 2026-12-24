@@ -169,7 +169,6 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	if err != nil {
 		return err
 	}
-	bot.Share(link.Passed(), link.Pass)
 	closeBot := sync.OnceFunc(func() {
 		if err := bot.Close(); err != nil {
 			log.Warn("discord close", "err", err)

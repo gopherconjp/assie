@@ -45,7 +45,7 @@ func TestReportIsWhatTheDashboardReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile("../../dashboard/test/report.json")
+	want, err := os.ReadFile("testdata/report.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -142,20 +142,8 @@ launchctl bootout gui/$(id -u)/jp.gophercon.assie         # 常駐プロセス�
 
 生死・バージョン・件数・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 1 分ごとに状態を送ります。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
 
-1. Cloudflare のダッシュボードの Workers & Pages で、このリポジトリを Workers Builds につなぐ。以後は main が変わるたびに、Cloudflare がビルドしてデプロイする。設定は次のとおり。
-
-   | 項目 | 値 |
-   | --- | --- |
-   | Worker の名前 | `assie-dashboard` |
-   | 本番のブランチ | `main`（ほかのブランチのビルドは切る） |
-   | Root directory | `dashboard` |
-   | Build command | `npx cf build` |
-   | Deploy command | `npx cf deploy --prebuilt` |
-   | Build watch paths | `dashboard/*` |
-
-2. Cloudflare のダッシュボードで、Worker `assie-dashboard` に Access を有効にし、許可するメールアドレスを自分だけにする。有効にするまで、画面は 403 を返す。
-3. Zero Trust の Service credentials でサービストークンを作り、2 の Access アプリケーションに、そのトークンを許す Service Auth のポリシーを足す。
-4. トークンを `~/.config/assie/env` に、画面の URL を `config.yaml` の `watch.url` に書き、見張りを登録し直す。
+1. [assie-dashboard](https://github.com/rin2yh/assie-dashboard) の README に沿って、画面を自分の Cloudflare に載せ、Access とサービストークンを用意する。
+2. トークンを `~/.config/assie/env` に、画面の URL を `config.yaml` の `watch.url` に書き、見張りを登録し直す。
 
 ```sh
 ASSIE_WATCH_CLIENT_ID=<Client ID>

@@ -46,7 +46,7 @@ func (f *fakeWorkers) write(file, name string, s script) {
 	if s.stop == "" {
 		s.stop = "exit 0"
 	}
-	body := "#!/bin/sh\nname=" + name + "\necho $name begin >> log\n" + s.begin + `
+	body := "name=" + name + "\necho $name begin >> log\n" + s.begin + `
 while read -r line; do
   case "$line" in
   *'"start"'*) echo $name start >> log
@@ -59,7 +59,7 @@ while read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(filepath.Join(f.dir, file), []byte(body), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(f.dir, file), []byte(body), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
 }

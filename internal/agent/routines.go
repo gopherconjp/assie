@@ -58,7 +58,9 @@ func (a *Agent) runRoutines(untilStop, ctx context.Context) {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
 		ran[r.Key()] = true
+		a.running.Add(1)
 		a.runRoutine(ctx, r.Routine, gaps...)
+		a.running.Add(-1)
 		if a.routinesChanging() {
 			return
 		}

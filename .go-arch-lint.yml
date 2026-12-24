@@ -22,19 +22,20 @@ components:
   socket: { in: internal/socket }
   store: { in: internal/store }
   supervisor: { in: internal/supervisor }
+  watch: { in: internal/watch }
 vendors:
   cobra: { in: github.com/spf13/cobra }
   discordgo: { in: github.com/bwmarrin/discordgo }
   yaml: { in: gopkg.in/yaml.v3 }
 deps:
   main:
-    mayDependOn: [agent, claude, config, discordbot, mcp, permission, socket, store, supervisor]
+    mayDependOn: [agent, claude, config, discordbot, mcp, permission, socket, store, supervisor, watch]
     canUse: [cobra]
   discordbot:
     mayDependOn: [agent, clip, config, permission, prompt, socket, store]
     canUse: [discordgo]
   agent:
-    mayDependOn: [claude, clip, config, mcp, permission, prompt, schedule, sharedfile, socket, store, supervisor]
+    mayDependOn: [claude, clip, config, mcp, permission, prompt, schedule, sharedfile, socket, store, supervisor, watch]
   claude:
     mayDependOn: [clip]
   config:

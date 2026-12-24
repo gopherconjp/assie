@@ -152,3 +152,12 @@ func TestGuestsAreAnsweredUnlessTurnedOff(t *testing.T) {
 		t.Errorf("err=%v", err)
 	}
 }
+
+func TestWatchURLMustBeHTTPS(t *testing.T) {
+	for url, ok := range map[string]bool{"": true, "https://x.test/": true, "http://x.test/": false, "x.test": false} {
+		c := Config{Discord: Discord{GuildID: "g", OwnerID: "o"}, Claude: Claude{Workdir: "/w"}, Watch: Watch{URL: url}}
+		if err := c.validate(); (err == nil) != ok {
+			t.Errorf("%q: err=%v", url, err)
+		}
+	}
+}

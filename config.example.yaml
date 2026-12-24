@@ -92,4 +92,12 @@ routines:
   #   after_gap: 30m # 電源断やスリープで 30 分より長く止まっていたら、動き出したあとに 1 回動く
   #   prompt: 途中で切れた作業があれば再開して、止まっていた間のことをまとめて
 
+# 常駐プロセスの見張り（assie watch）
+watch:
+  # 様子を見る画面の URL（https://...workers.dev/）。空なら送らず、再起動と DM の知らせだけにする
+  url: ""
+  # 止まったときに launchd に登録し直す、daemon の Label と plist
+  label: jp.gophercon.assie
+  plist: ~/Library/LaunchAgents/jp.gophercon.assie.plist
+
 state_dir: ~/.local/state/assie

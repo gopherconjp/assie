@@ -225,3 +225,18 @@ func TestListenReportsBadPath(t *testing.T) {
 		t.Errorf("err=%v", err)
 	}
 }
+
+func TestCallGivesUpOnASilentServer(t *testing.T) {
+	path := tempSocket(t)
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	err = CallText(ctx, path, question{Text: "hi"}, io.Discard)
+	if _, refused := errors.AsType[Refusal](err); err == nil || refused {
+		t.Errorf("err=%v", err)
+	}
+}

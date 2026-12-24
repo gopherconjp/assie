@@ -42,7 +42,7 @@ func TestHelpShowsEveryCommandInItsGroup(t *testing.T) {
 		section string
 		want    []string
 	}{
-		{human, []string{"daemon", "deploy", "status", "version"}},
+		{human, []string{"daemon", "watch", "deploy", "status", "version"}},
 		{forAgent, []string{"board", "board resend", "board close", "ask", "ask list", "ask withdraw", "routines", "routines file", "routines add", "routines change", "routines remove", "notes", "notes edit", "fetch"}},
 		{internal, []string{"permission-mcp", "guest-mcp", "dm-mcp", "worker"}},
 	} {

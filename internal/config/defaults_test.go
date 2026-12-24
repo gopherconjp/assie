@@ -22,6 +22,7 @@ func TestApplyDefaultsFillsEmpty(t *testing.T) {
 		},
 		Reflect:  Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute},
 		Board:    Board{ExpireAfter: 72 * time.Hour},
+		Watch:    Watch{Label: "jp.gophercon.assie", Plist: "/home/x/Library/LaunchAgents/jp.gophercon.assie.plist"},
 		StateDir: "/home/x/.local/state/assie",
 	}
 	if !reflect.DeepEqual(c, want) {
@@ -40,6 +41,7 @@ func TestApplyDefaultsKeepsConfigured(t *testing.T) {
 			},
 			Reflect:  Reflect{Quiet: time.Second, MaxWait: 2 * time.Second},
 			Board:    Board{ExpireAfter: time.Hour},
+			Watch:    Watch{URL: "https://w", Label: "l", Plist: "/p"},
 			StateDir: "/s",
 		}
 	}

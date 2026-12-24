@@ -47,7 +47,7 @@ func (a *Agent) keepAlive(ctx context.Context) (stop func()) {
 }
 
 func (a *Agent) beat() {
-	now := a.now().Round(0)
+	now := a.now()
 	if err := a.st.Update(func(s *store.State) bool {
 		last := s.AliveAt
 		s.AliveAt = now

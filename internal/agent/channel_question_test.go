@@ -135,9 +135,9 @@ func TestQuestionsAreHandledOnlyWhereTheyWereAsked(t *testing.T) {
 	at := func(d Dest) *turn { return a.turns.hear(Msg{Dest: d, ID: "m"}) }
 	turns := []*turn{a.turns.begin(inDM, ""), at(ChannelDest("c9")), at(MemberDest("c9", "21")), at(MemberDest("c9", "22")), at(MemberDest("c8", "21"))}
 	for i, r := range turns {
-		q := mergeQuery("")
+		q := mergeArgs("")
 		q.Text = "質問" + strconv.Itoa(i)
-		ask(t, a, in(r, q))
+		ask(t, a, in(r, query(QueryAsk, q)))
 	}
 	qs := questions(st)
 	routine := a.turns.begin(notTalking, "monitor")
@@ -151,14 +151,12 @@ func TestQuestionsAreHandledOnlyWhereTheyWereAsked(t *testing.T) {
 			if j == own {
 				continue
 			}
-			_, unknown := a.answer(t.Context(), in(r, Query{Name: QueryWithdraw, QuestionIDs: []int{9}}))
-			_, err := a.answer(t.Context(), in(r, Query{Name: QueryWithdraw, QuestionIDs: []int{q.ID}}))
+			_, unknown := a.answer(t.Context(), in(r, query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{9}})))
+			_, err := a.answer(t.Context(), in(r, query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{q.ID}})))
 			if err == nil || strings.ReplaceAll(err.Error(), strconv.Itoa(q.ID), "9") != unknown.Error() {
 				t.Errorf("turn %d withdraws %d: %v", i, j, err)
 			}
-			replace := in(r, mergeQuery("別の件"))
-			replace.QuestionIDs = []int{q.ID}
-			if _, err := a.answer(t.Context(), replace); err == nil {
+			if _, err := a.answer(t.Context(), in(r, replacing(mergeArgs("別の件"), q.ID))); err == nil {
 				t.Errorf("turn %d replaced %d", i, j)
 			}
 		}
@@ -166,10 +164,8 @@ func TestQuestionsAreHandledOnlyWhereTheyWereAsked(t *testing.T) {
 	if got := questions(st); len(got) != len(turns) || slices.ContainsFunc(got, store.Question.Closed) {
 		t.Fatalf("questions=%+v", got)
 	}
-	replace := in(turns[2], mergeQuery("別の件"))
-	replace.QuestionIDs = []int{qs[2].ID}
-	ask(t, a, replace)
-	if out := ask(t, a, in(turns[3], Query{Name: QueryWithdraw, QuestionIDs: []int{qs[3].ID}})); strings.Contains(out, "DM") {
+	ask(t, a, in(turns[2], replacing(mergeArgs("別の件"), qs[2].ID)))
+	if out := ask(t, a, in(turns[3], query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{qs[3].ID}}))); strings.Contains(out, "DM") {
 		t.Errorf("out=%q", out)
 	}
 	if got := deleted(chat); !slices.Equal(got, []string{"q3", "q4"}) {
@@ -177,11 +173,9 @@ func TestQuestionsAreHandledOnlyWhereTheyWereAsked(t *testing.T) {
 	}
 	a.turns.end(turns[4])
 	for _, r := range []*turn{turns[4], a.turns.talk(MemberDest("c9", "21")), {}} {
-		for _, name := range []string{QueryAsk, QueryQuestions, QueryWithdraw} {
-			q := mergeQuery("")
-			q.Name = name
+		for _, q := range []Query{mergeQuery(""), {Name: QueryQuestions}, {Name: QueryWithdraw}} {
 			if _, err := a.answer(t.Context(), in(r, q)); err == nil {
-				t.Errorf("%s without a request to answer", name)
+				t.Errorf("%s without a request to answer", q.Name)
 			}
 		}
 	}

@@ -16,12 +16,21 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
-func releaseQuery() Query {
-	return Query{Name: QueryAsk, Text: " 次のリリースは\nどのバージョンにしますか ", Recommend: 2, Options: []store.Option{
+func releaseArgs() AskArgs {
+	return AskArgs{Text: " 次のリリースは\nどのバージョンにしますか ", Recommend: 2, Options: []store.Option{
 		{Label: "v0.3.0", Description: "機能を足す"},
 		{Label: " v0.2.2 ", Description: "修正\nだけ"},
 		{Label: "まだ出さない", Description: "次の週に決める"},
 	}}
+}
+
+func releaseQuery() Query {
+	return query(QueryAsk, releaseArgs())
+}
+
+func replacing(args AskArgs, ids ...int) Query {
+	args.Replace = ids
+	return query(QueryAsk, args)
 }
 
 func questions(st *store.Store) []store.Question {
@@ -308,11 +317,15 @@ func TestExpiryUsesWallClockAndSkipsAnswered(t *testing.T) {
 	}
 }
 
-func mergeQuery(then string) Query {
-	return Query{Name: QueryAsk, Text: "#12 をマージしてよいですか", Then: then, Options: []store.Option{
+func mergeArgs(then string) AskArgs {
+	return AskArgs{Text: "#12 をマージしてよいですか", Then: then, Options: []store.Option{
 		{Label: "はい", Description: "マージする"},
 		{Label: "いいえ", Description: "そのままにする"},
 	}}
+}
+
+func mergeQuery(then string) Query {
+	return query(QueryAsk, mergeArgs(then))
 }
 
 func runMonitor(t *testing.T, a *Agent, llm *RunnerMock, during func(from func(Query) Query)) string {
@@ -407,9 +420,9 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	runMonitor(t, a, llm, func(from func(Query) Query) {
 		ask(t, a, from(mergeQuery("x")))
 		ask(t, a, from(mergeQuery("#13")))
-		other := mergeQuery("x")
+		other := mergeArgs("x")
 		other.Options[1].Label = "あとで"
-		ask(t, a, from(other))
+		ask(t, a, from(query(QueryAsk, other)))
 		if _, err := a.answer(t.Context(), from(mergeQuery("x"))); err == nil || !strings.Contains(err.Error(), "同じ質問") {
 			t.Errorf("err=%v", err)
 		}
@@ -478,7 +491,7 @@ func TestReplyAnswersTheQuestion(t *testing.T) {
 			llm := replies(claude.Result{Text: "ok"}, nil)
 			a, st, chat := newAgent(t, llm)
 			update(t, st, func(s *store.State) {
-				s.Questions = []store.Question{{ID: 1, MessageID: "5", AskedAt: time.Now(), Routine: "monitor", Text: "マージしてよいですか", Then: "はいなら #12", Options: mergeQuery("").Options}}
+				s.Questions = []store.Question{{ID: 1, MessageID: "5", AskedAt: time.Now(), Routine: "monitor", Text: "マージしてよいですか", Then: "はいなら #12", Options: mergeArgs("").Options}}
 			})
 			if err := a.Converse(t.Context(), c.m); err != nil {
 				t.Fatal(err)
@@ -539,7 +552,7 @@ func numberPosts(chat *ChatMock) {
 func withdraw(a *Agent, ids ...int) (string, error) {
 	dm := a.turns.begin(inDM, "")
 	defer a.turns.end(dm)
-	return a.answer(context.Background(), in(dm, Query{Name: QueryWithdraw, QuestionIDs: ids}))
+	return a.answer(context.Background(), in(dm, query(QueryWithdraw, WithdrawArgs{QuestionIDs: ids})))
 }
 
 func TestWithdrawnQuestionIsNeverAnswered(t *testing.T) {
@@ -551,7 +564,7 @@ func TestWithdrawnQuestionIsNeverAnswered(t *testing.T) {
 	}
 	asked := questions(st)
 	for _, p := range []place{notTalking, inChannel} {
-		if _, err := a.answer(t.Context(), in(a.turns.begin(p, ""), Query{Name: QueryWithdraw, QuestionIDs: []int{asked[0].ID}})); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
+		if _, err := a.answer(t.Context(), in(a.turns.begin(p, ""), query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{asked[0].ID}}))); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
 			t.Errorf("place=%v err=%v", p, err)
 		}
 	}
@@ -615,7 +628,7 @@ func TestListWaitingQuestions(t *testing.T) {
 	now := time.Now()
 	update(t, st, func(s *store.State) {
 		s.Questions = []store.Question{
-			{ID: 1, MessageID: "m", Text: "一", AskedAt: now, Options: mergeQuery("").Options},
+			{ID: 1, MessageID: "m", Text: "一", AskedAt: now, Options: mergeArgs("").Options},
 			{ID: 2, MessageID: "m", Text: "二", AskedAt: now, Routine: "monitor"},
 			{ID: 3, MessageID: "m", AskedAt: now, AnsweredAt: now},
 			{ID: 4, MessageID: "m", AskedAt: now, WithdrawnAt: now},
@@ -638,12 +651,11 @@ func TestReplaceWithdrawsOnlyAfterTheNewQuestionIsPosted(t *testing.T) {
 	askInDM(t, a)
 	askInDM(t, a)
 	first, second := questions(st)[0].ID, questions(st)[1].ID
-	replace := in(a.turns.begin(inDM, ""), releaseQuery())
-	replace.QuestionIDs = []int{first, 9}
-	if _, err := a.answer(t.Context(), replace); err == nil || !strings.Contains(err.Error(), "質問を出しませんでした: #9 は、") || len(postedQuestions(chat)) != 2 {
+	dm := a.turns.begin(inDM, "")
+	if _, err := a.answer(t.Context(), in(dm, replacing(releaseArgs(), first, 9))); err == nil || !strings.Contains(err.Error(), "質問を出しませんでした: #9 は、") || len(postedQuestions(chat)) != 2 {
 		t.Errorf("err=%v", err)
 	}
-	replace.QuestionIDs = []int{first, second}
+	replace := in(dm, replacing(releaseArgs(), first, second))
 	post := chat.PostQuestionFunc
 	chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", errors.New("DM closed") }
 	if _, err := a.answer(t.Context(), replace); err == nil || questions(st)[0].Closed() || len(deleted(chat)) != 0 {
@@ -684,10 +696,8 @@ func TestRoutineSeesItsWithdrawnQuestion(t *testing.T) {
 	now = now.Add(time.Minute)
 	if p := runMonitor(t, a, llm, func(from func(Query) Query) {
 		ask(t, a, from(mergeQuery("x")))
-		q := from(mergeQuery("x"))
-		q.QuestionIDs = []int{questions(st)[1].ID}
 		now = now.Add(time.Second)
-		ask(t, a, q)
+		ask(t, a, from(replacing(mergeArgs("x"), questions(st)[1].ID)))
 	}); !strings.Contains(p, `"withdrawn": true`) {
 		t.Errorf("prompt=%s", p)
 	}

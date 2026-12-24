@@ -127,7 +127,7 @@ func queryCommand(name, short, long string) *cobra.Command {
 		Short: short,
 		Long:  long,
 		Args:  noArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return ask(cmd, agent.Query{Name: name}) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return ask(cmd, name, nil) },
 	}
 }
 
@@ -147,10 +147,10 @@ func routinesCommand() *cobra.Command {
 				if flags.NFlag() > 1 {
 					return errors.New("--file は単独で渡してください" + hint(cmd))
 				}
-				return ask(cmd, agent.Query{Name: agent.QueryRoutineItems})
+				return ask(cmd, agent.QueryRoutineItems, nil)
 			}
 			if flags.NFlag() == 0 {
-				return ask(cmd, agent.Query{Name: agent.QueryRoutines})
+				return ask(cmd, agent.QueryRoutines, nil)
 			}
 			return editRoutine(cmd, version, change, remove, current, add, r)
 		},
@@ -197,17 +197,16 @@ func editRoutine(cmd *cobra.Command, version, change, remove, current string, ad
 	case version == "":
 		return errors.New("--file で読んだ版を --version に渡してください" + hint(cmd))
 	case add:
-		return ask(cmd, agent.Query{Name: agent.QueryAddRoutine, Version: version, Routine: r})
+		return ask(cmd, agent.QueryAddRoutine, agent.AddRoutineArgs{Version: version, Routine: r})
 	}
 	ids, err := parseIDs(cmd, "項目", []string{number})
 	if err != nil {
 		return err
 	}
-	q := agent.Query{Name: agent.QueryChangeRoutine, Version: version, Number: ids[0], Current: current, Routine: r}
 	if remove != "" {
-		q.Name = agent.QueryRemoveRoutine
+		return ask(cmd, agent.QueryRemoveRoutine, agent.RemoveRoutineArgs{Version: version, Number: ids[0], Current: current})
 	}
-	return ask(cmd, q)
+	return ask(cmd, agent.QueryChangeRoutine, agent.ChangeRoutineArgs{Version: version, Number: ids[0], Current: current, Routine: r})
 }
 
 func notesCommand() *cobra.Command {
@@ -220,12 +219,12 @@ func notesCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			flags := cmd.Flags()
 			if flags.NFlag() == 0 {
-				return ask(cmd, agent.Query{Name: agent.QueryNotes})
+				return ask(cmd, agent.QueryNotes, nil)
 			}
 			if version == "" || !flags.Changed("old") || !flags.Changed("new") {
 				return errors.New("読むならフラグなしで、直すなら --version・--old・--new をそろえて渡してください" + hint(cmd))
 			}
-			return ask(cmd, agent.Query{Name: agent.QueryEditNotes, Version: version, Old: from, New: to})
+			return ask(cmd, agent.QueryEditNotes, agent.EditNotesArgs{Version: version, Old: from, New: to})
 		},
 	}
 	cmd.Flags().StringVar(&version, "version", "", "読んだときの `版`")
@@ -248,7 +247,7 @@ func resendCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return ask(cmd, agent.Query{Name: agent.QueryResend, All: all, ItemIDs: ids})
+			return ask(cmd, agent.QueryResend, agent.ResendArgs{ItemIDs: ids, All: all})
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "開いている項目と失敗した項目をすべて出し直す")
@@ -279,7 +278,7 @@ func closeCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 2 && strings.TrimSpace(args[1]) != "" {
 				if id, err := itemID(args[0]); err == nil {
-					return ask(cmd, agent.Query{Name: agent.QueryClose, ItemID: id, Reason: args[1]})
+					return ask(cmd, agent.QueryClose, agent.CloseArgs{ItemID: id, Reason: args[1]})
 				}
 			}
 			return errors.New("項目の番号 1 つと、何をして済んだかを引用符で囲んで渡してください" + hint(cmd))
@@ -302,26 +301,26 @@ func askCommand() *cobra.Command {
 					return errors.New("--list は単独で、--withdraw は質問の番号だけを付けて渡してください" + hint(cmd))
 				}
 				if list {
-					return ask(cmd, agent.Query{Name: agent.QueryQuestions})
+					return ask(cmd, agent.QueryQuestions, nil)
 				}
 				ids, err := parseIDs(cmd, "質問", args)
 				if err != nil {
 					return err
 				}
-				return ask(cmd, agent.Query{Name: agent.QueryWithdraw, QuestionIDs: ids})
+				return ask(cmd, agent.QueryWithdraw, agent.WithdrawArgs{QuestionIDs: ids})
 			}
 			if len(args) == 0 {
 				return errors.New("質問と選択肢を、それぞれ引用符で囲んで渡してください" + hint(cmd))
 			}
-			q := agent.Query{Name: agent.QueryAsk, Text: args[0], Recommend: recommend, Then: then, QuestionIDs: replace}
+			question := agent.AskArgs{Text: args[0], Recommend: recommend, Then: then, Replace: replace}
 			for _, arg := range args[1:] {
 				label, description, ok := strings.Cut(arg, "=")
 				if !ok {
 					return fmt.Errorf("選択肢は「ラベル=説明」の形で渡してください: %q%s", arg, hint(cmd))
 				}
-				q.Options = append(q.Options, store.Option{Label: label, Description: description})
+				question.Options = append(question.Options, store.Option{Label: label, Description: description})
 			}
-			return ask(cmd, q)
+			return ask(cmd, agent.QueryAsk, question)
 		},
 	}
 	cmd.Flags().IntVar(&recommend, "recommend", 0, "推奨する選択肢の番号 `N`（1 から。先頭に置き、推奨と付ける）")
@@ -377,7 +376,11 @@ func workerCommand() *cobra.Command {
 	return cmd
 }
 
-func ask(cmd *cobra.Command, q agent.Query) error {
+func ask(cmd *cobra.Command, name string, args any) error {
+	q, err := agent.NewQuery(name, args)
+	if err != nil {
+		return err
+	}
 	q.Turn = os.Getenv(agent.TurnEnv)
 	return agent.Ask(cmd.Context(), config.ForClient().QuerySocket(), q, cmd.OutOrStdout())
 }

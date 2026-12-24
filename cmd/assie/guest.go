@@ -45,10 +45,14 @@ type guestQuestion struct {
 func guestTools(turn string, paths config.Paths) []mcp.Tool {
 	text, number := map[string]any{"type": "string"}, map[string]any{"type": "integer"}
 	numbers := map[string]any{"type": "array", "items": number}
-	query := func(ctx context.Context, q agent.Query) (string, error) {
+	query := func(ctx context.Context, name string, args any) (string, error) {
+		q, err := agent.NewQuery(name, args)
+		if err != nil {
+			return "", err
+		}
 		q.Turn = turn
 		var out strings.Builder
-		err := agent.Ask(ctx, paths.QuerySocket(), q, &out)
+		err = agent.Ask(ctx, paths.QuerySocket(), q, &out)
 		return out.String(), err
 	}
 	return []mcp.Tool{
@@ -83,7 +87,7 @@ func guestTools(turn string, paths config.Paths) []mcp.Tool {
 				if err := decode(arguments, &in); err != nil {
 					return "", err
 				}
-				return query(ctx, agent.Query{Name: agent.QueryAsk, Text: in.Question, Options: in.Options, Recommend: in.Recommend, QuestionIDs: in.Replace})
+				return query(ctx, agent.QueryAsk, agent.AskArgs{Text: in.Question, Options: in.Options, Recommend: in.Recommend, Replace: in.Replace})
 			},
 		},
 		{
@@ -91,7 +95,7 @@ func guestTools(turn string, paths config.Paths) []mcp.Tool {
 			Description: "この会話で尋ねて、答えを待っている質問を番号付きで出す。",
 			InputSchema: mcp.Object(map[string]any{}),
 			Call: func(ctx context.Context, _ json.RawMessage) (string, error) {
-				return query(ctx, agent.Query{Name: agent.QueryQuestions})
+				return query(ctx, agent.QueryQuestions, nil)
 			},
 		},
 		{
@@ -105,7 +109,7 @@ func guestTools(turn string, paths config.Paths) []mcp.Tool {
 				if err := decode(arguments, &in); err != nil {
 					return "", err
 				}
-				return query(ctx, agent.Query{Name: agent.QueryWithdraw, QuestionIDs: in.IDs})
+				return query(ctx, agent.QueryWithdraw, agent.WithdrawArgs{QuestionIDs: in.IDs})
 			},
 		},
 	}

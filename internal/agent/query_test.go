@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,6 +19,14 @@ import (
 	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
 )
+
+func query(name string, args any) Query {
+	q, err := NewQuery(name, args)
+	if err != nil {
+		panic(err)
+	}
+	return q
+}
 
 func in(r *turn, q Query) Query {
 	q.Turn = r.key
@@ -35,7 +44,15 @@ func from(req claude.Request, q Query) Query {
 
 func ask(t *testing.T, a *Agent, q Query) string {
 	t.Helper()
-	out, err := a.answer(t.Context(), q)
+	b, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var received Query
+	if err := json.Unmarshal(b, &received); err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.answer(t.Context(), received)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +149,29 @@ func TestQueryGoesThroughSocket(t *testing.T) {
 	if err := Ask(t.Context(), path, Query{Name: QueryRoutines}, &out); err != nil || !strings.Contains(out.String(), `"routines"`) {
 		t.Fatalf("out=%q err=%v", out.String(), err)
 	}
-	if err := Ask(t.Context(), path, Query{Name: "x"}, &out); err == nil {
-		t.Error("unknown query must be an error")
+	for _, name := range []string{"x", ""} {
+		if err := Ask(t.Context(), path, Query{Name: name}, &out); err == nil || err.Error() != fmt.Sprintf("常駐プロセスが知らない問い合わせです: %q", name) {
+			t.Errorf("%q must be an unknown query: %v", name, err)
+		}
+	}
+}
+
+func TestArgumentsOfAnotherQueryAreRefused(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
+	dm := a.turns.begin(inDM, "")
+	v := versionIn(t, ask(t, a, in(dm, Query{Name: QueryNotes})))
+	for _, q := range []Query{
+		query(QueryBoard, CloseArgs{ItemID: 1}),
+		query(QueryClose, map[string]any{"item_id": 1, "reason": "送った", "all": true}),
+		query(QueryEditNotes, map[string]any{"version": v, "new": "x", "number": 1}),
+	} {
+		if _, err := a.answer(t.Context(), in(dm, q)); err == nil || !strings.Contains(err.Error(), q.Name+" の引数を読めません") {
+			t.Errorf("%s: err=%v", q.Name, err)
+		}
+	}
+	if len(a.openItems()) != 1 || versionIn(t, ask(t, a, in(dm, Query{Name: QueryNotes}))) != v {
+		t.Error("a refused query changed something")
 	}
 }
 

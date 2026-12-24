@@ -353,23 +353,23 @@ func TestBoardNotice(t *testing.T) {
 func TestAgentResends(t *testing.T) {
 	a, st, _, dm := boardOf(t, &RunnerMock{}, maxResend+2)
 	talking := a.turns.begin(inDM, "")
-	if out := ask(t, a, in(talking, Query{Name: QueryResend, ItemIDs: []int{3, 1, 3}})); !strings.HasPrefix(out, "#1、#3 を") || strings.Contains(out, "残り") || strings.Contains(out, "t1") {
+	if out := ask(t, a, in(talking, query(QueryResend, ResendArgs{ItemIDs: []int{3, 1, 3}}))); !strings.HasPrefix(out, "#1、#3 を") || strings.Contains(out, "残り") || strings.Contains(out, "t1") {
 		t.Errorf("out=%s", out)
 	}
 	if got := dm.order(); !slices.Equal(got[len(got)-3:], []int{12, 1, 3}) {
 		t.Errorf("order=%v", got)
 	}
-	if out := ask(t, a, in(talking, Query{Name: QueryResend, All: true})); !strings.Contains(out, "残りは #1、#3。") {
+	if out := ask(t, a, in(talking, query(QueryResend, ResendArgs{All: true}))); !strings.Contains(out, "残りは #1、#3。") {
 		t.Errorf("out=%s", out)
 	}
 	many := make([]int, maxResend+1)
 	for i := range many {
 		many[i] = i + 1
 	}
-	if _, err := a.answer(t.Context(), in(talking, Query{Name: QueryResend, ItemIDs: many})); err == nil {
+	if _, err := a.answer(t.Context(), in(talking, query(QueryResend, ResendArgs{ItemIDs: many}))); err == nil {
 		t.Error("want an error over the limit")
 	}
-	_, err := a.answer(t.Context(), in(talking, Query{Name: QueryResend, ItemIDs: []int{1, 99}}))
+	_, err := a.answer(t.Context(), in(talking, query(QueryResend, ResendArgs{ItemIDs: []int{1, 99}})))
 	if err == nil || !strings.Contains(err.Error(), "#1 を") || !strings.Contains(err.Error(), "#99: ") {
 		t.Errorf("err=%v", err)
 	}
@@ -379,7 +379,7 @@ func TestAgentResends(t *testing.T) {
 		}
 		return nil
 	}
-	_, err = a.answer(t.Context(), in(talking, Query{Name: QueryResend, All: true}))
+	_, err = a.answer(t.Context(), in(talking, query(QueryResend, ResendArgs{All: true})))
 	if err == nil || !strings.Contains(err.Error(), "残りは ") || !strings.Contains(err.Error(), "#2: down") {
 		t.Errorf("a failure must not hide what is left: %v", err)
 	}
@@ -387,7 +387,7 @@ func TestAgentResends(t *testing.T) {
 		t.Error("no number must not mean every item")
 	}
 	update(t, st, func(s *store.State) { s.Items = nil })
-	if out := ask(t, a, in(talking, Query{Name: QueryResend, All: true})); out != "出し直せる項目はありません。" {
+	if out := ask(t, a, in(talking, query(QueryResend, ResendArgs{All: true}))); out != "出し直せる項目はありません。" {
 		t.Errorf("out=%s", out)
 	}
 }
@@ -397,7 +397,7 @@ func TestResendOnlyWhereTheOwnerIsTheReader(t *testing.T) {
 	llm := &RunnerMock{}
 	a, _, chat, _ := boardOf(t, llm, 2)
 	llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
-		_, err := a.answer(ctx, from(req, Query{Name: QueryResend, ItemIDs: []int{1}}))
+		_, err := a.answer(ctx, from(req, query(QueryResend, ResendArgs{ItemIDs: []int{1}})))
 		errs = append(errs, err)
 		return claude.Result{Text: noReport, SessionID: "s"}, nil
 	}

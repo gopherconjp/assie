@@ -47,10 +47,11 @@ const STYLE = `
 @media(prefers-color-scheme:dark){:root{--bg:#14171a;--card:#1e2226;--text:#eceff1;--sub:#a3adb7;--line:#30363c;--good:#5fcf8c;--warn:#f0b849;--bad:#ff8a80;--quiet:#a3adb7;--info:#8ab4ff}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,sans-serif}
-main{max-width:32rem;margin:0 auto;padding:1rem;display:grid;gap:.75rem}
+header{max-width:32rem;margin:0 auto;padding:1rem 1rem 0;display:flex;justify-content:space-between;align-items:baseline;gap:1rem;font-size:.8rem}
+main{max-width:32rem;margin:0 auto;padding:.75rem 1rem 1rem;display:grid;gap:.75rem}
 section{background:var(--card);border:1px solid var(--line);border-radius:.75rem;padding:1rem}
 h1{font-size:1rem;margin:0}h2{font-size:.875rem;color:var(--sub);margin:0 0 .5rem}
-p{margin:.25rem 0 0}.state{font-size:2rem;font-weight:700;line-height:1.3}
+p{margin:.25rem 0 0}.state{font-size:2rem;font-weight:700;line-height:1.3;transition:color .9s ease-in-out}
 .good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}.quiet{color:var(--quiet)}.info{color:var(--info)}
 dl{margin:0}dl div{display:flex;justify-content:space-between;gap:1rem;padding:.25rem 0}
 dt,time{color:var(--sub)}dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
@@ -73,6 +74,6 @@ ${health ? `<section><h2>プロセス</h2>${graph(health, report.state, s.tone !
 
 export function page(entry, now) {
   return `<!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60"><title>assie の様子</title><style>${STYLE}</style></head>
-<body><main><h1>assie の様子</h1>${body(entry, now)}</main></body></html>`;
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><noscript><meta http-equiv="refresh" content="60"></noscript><script type="module" src="/live.js"></script><title>assie の様子</title><style>${STYLE}</style></head>
+<body><header><h1>assie の様子</h1><span id="stale" class="bad" hidden>画面を更新できていません</span></header><main>${body(entry, now)}</main></body></html>`;
 }

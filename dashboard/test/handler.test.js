@@ -86,7 +86,7 @@ test("報告がまだなければ、そう出す", async () => {
 test("プロセスのつながりと、それぞれの状態を出す", async () => {
   const nodes = async (deploy, state = "up", later = 0) => {
     const html = await shown({ ...REPORT, state, health: { ...REPORT.health, deploy } }, later);
-    const edges = [...html.matchAll(/<g class="edge (.*?)">/g)].map((m) => m[1]).join(" / ");
+    const edges = [...html.matchAll(/<g [^>]*class="edge (.*?)">/g)].map((m) => m[1]).join(" / ");
     return [...[...html.matchAll(/<title>(?!assie)(.*?)<\/title>/g)].map((m) => m[1]), edges];
   };
   const at = "2026-12-24T20:00:00+09:00";

@@ -20,9 +20,9 @@ const DEPLOYS = {
 
 const short = (v) => (v.length > 9 ? `${v.slice(0, 8)}…` : v);
 
-function node({ x, y, name, version, look, note = "" }) {
+function node({ key, x, y, name, version, look, note = "" }) {
   const inside = version === undefined ? EYE : `<text class="version" y="4">${esc(short(version))}</text>`;
-  return `<g class="node ${look.tone}${look.flows ? " live" : ""}" transform="translate(${x} ${y})"><title>${esc([name, version, look.label, note].filter(Boolean).join(" "))}</title><circle class="halo" r="${RADIUS}"/><circle class="ring" r="${RADIUS}"/>${inside}<text class="name" y="43">${esc(name)}</text><text class="label" y="57">${esc(look.label)}</text><text class="note" y="70">${esc(note)}</text></g>`;
+  return `<g data-key="${key}" data-version="${esc(version ?? "")}" class="node ${look.tone}${look.flows ? " live" : ""}" transform="translate(${x} ${y}) scale(1)"><title>${esc([name, version, look.label, note].filter(Boolean).join(" "))}</title><circle class="halo" r="${RADIUS}"/><circle class="ring" r="${RADIUS}"/>${inside}<text class="name" y="43">${esc(name)}</text><text class="label" y="57">${esc(look.label)}</text><text class="note" y="70">${esc(note)}</text></g>`;
 }
 
 function edge(a, b, look) {
@@ -30,28 +30,29 @@ function edge(a, b, look) {
   const to = b.x - RADIUS - 5;
   const bend = (from + to) / 2;
   const path = `M${from} ${a.y}C${bend} ${a.y} ${bend} ${b.y} ${to} ${b.y}`;
-  return `<g class="edge ${look.tone}${look.flows ? " live" : ""}"><path class="line" d="${path}"/><path class="flow" d="${path}"/><path class="tip" d="M${to - 5} ${b.y - 5}L${to + 1} ${b.y}L${to - 5} ${b.y + 5}"/></g>`;
+  return `<g data-key="${b.key}" class="edge ${look.tone}${look.flows ? " live" : ""}"><path class="line" d="${path}"/><path class="flow" d="${path}"/><path class="tip" d="M${to - 5} ${b.y - 5}L${to + 1} ${b.y}L${to - 5} ${b.y + 5}"/></g>`;
 }
 
 export function graph(health, state, reported) {
   const { deploy } = health;
   const daemon = reported ? STATES[state] : UNKNOWN;
   const alive = reported && state === "up";
-  const watch = { x: COLUMNS.watch, y: MIDDLE, name: "見張り", look: reported ? UP : { ...UNKNOWN, label: "報告なし" } };
-  const parent = { x: COLUMNS.parent, y: MIDDLE, name: "親プロセス", version: health.supervisorVersion || "不明", look: alive ? UP : UNKNOWN };
+  const watch = { key: "watch", x: COLUMNS.watch, y: MIDDLE, name: "見張り", look: reported ? UP : { ...UNKNOWN, label: "報告なし" } };
+  const parent = { key: "parent", x: COLUMNS.parent, y: MIDDLE, name: "親プロセス", version: health.supervisorVersion || "不明", look: alive ? UP : UNKNOWN };
   const workers = [
-    { x: COLUMNS.worker, y: deploy ? 34 : MIDDLE, name: deploy ? "旧ワーカー" : "ワーカー", version: health.version || "不明", look: daemon, note: `${time(health.startedAt)} 起動` },
+    { key: "worker", x: COLUMNS.worker, y: deploy ? 34 : MIDDLE, name: deploy ? "旧ワーカー" : "ワーカー", version: health.version || "不明", look: daemon, note: `${time(health.startedAt)} 起動` },
   ];
   if (deploy) {
     const known = alive || deploy.state === "failed";
     const look = known ? (DEPLOYS[deploy.state] ?? { tone: "quiet", label: deploy.state }) : UNKNOWN;
-    workers.push({ x: COLUMNS.worker, y: 150, name: "新ワーカー", version: deploy.version || "—", look, note: time(deploy.at) });
+    workers.push({ key: "next", x: COLUMNS.worker, y: 150, name: "新ワーカー", version: deploy.version || "—", look, note: time(deploy.at) });
   }
   const edges = [edge(watch, parent, daemon), ...workers.map((w) => edge(parent, w, w.look))];
-  return `<svg class="graph" viewBox="0 0 320 228" role="group" aria-label="プロセスのつながり"><defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r=".8"/></pattern></defs><rect class="canvas" width="320" height="228" rx="8"/><rect width="320" height="228" rx="8" fill="url(#dots)"/>${edges.join("")}${[watch, parent, ...workers].map(node).join("")}</svg>`;
+  return `<svg class="graph" viewBox="0 0 320 228" role="group" aria-label="プロセスのつながり"><defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r=".8"/></pattern></defs><rect class="canvas" width="320" height="228" rx="8"/><rect width="320" height="228" rx="8" fill="url(#dots)"/><g data-keyed>${edges.join("")}</g><g data-keyed>${[watch, parent, ...workers].map(node).join("")}</g></svg>`;
 }
 
 export const GRAPH_STYLE = `
+.node,.edge{transition:color .9s ease-in-out}
 .graph{display:block;width:100%;height:auto;font-size:11px;text-anchor:middle}
 .canvas{fill:var(--bg)}#dots circle{fill:var(--line)}
 .ring{fill:var(--card);stroke:currentColor;stroke-width:3}.halo{fill:currentColor;opacity:.12;transform:scale(1.2)}

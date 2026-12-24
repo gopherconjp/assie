@@ -134,6 +134,20 @@ func TestDMsWaitUntilTheHistoryIsRead(t *testing.T) {
 	})
 }
 
+func TestHandledMessagesDoNotKeepTheAgent(t *testing.T) {
+	b, _, _ := newBot(t)
+	help := message("40", "500", "owner")
+	help.Content = agent.CommandHelp
+	help.Mentions = append(help.Mentions, b.s.State.User)
+	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: help})
+	b.onMessage(t.Context(), b.s, dmFrom("owner", agent.CommandHelp))
+	left := false
+	b.owner.(*agent.Agent).LeaveWhenIdle(func() { left = true })
+	if !left {
+		t.Error("a message that was already answered keeps the agent")
+	}
+}
+
 func TestNothingIsTakenAfterLeaving(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, api, st := newBot(t)

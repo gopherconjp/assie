@@ -53,6 +53,23 @@ func TestLeavesAfterEverythingAccepted(t *testing.T) {
 	}
 }
 
+func TestBackgroundWorkKeepsTheAgentOnlyUntilItEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, _, _ := newAgent(t, &RunnerMock{})
+		end := make(chan struct{})
+		a.Go(func() { <-end })
+		left := leaving(a)
+		if left() {
+			t.Error("left while the work was running")
+		}
+		close(end)
+		synctest.Wait()
+		if !left() {
+			t.Error("did not leave after the work")
+		}
+	})
+}
+
 func TestDMHandedToTheRunningWorkKeepsTheAgent(t *testing.T) {
 	var left func() bool
 	stays := func(when string) {

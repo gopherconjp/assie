@@ -48,7 +48,7 @@ func newRoot() *cobra.Command {
 		queryCommand(agent.QueryDeploy, agent.QueryDeploy, "常駐プロセスをブルーグリーンデプロイで更新する。新しい版を今の版と並べて準備し、作業が空いたら切り替え、失敗したら前の版に戻す",
 			"入れ直した実行ファイルを使う。ダウンロードやビルドはしない。実行ファイルを入れ直すか、設定ファイルを直したあとに打つ。受け付けたらすぐ終わる。新しい版の準備ができ、動いている作業と待っている依頼がなくなったら切り替わる。待つ間も、今の版が依頼を受ける。準備や起動に失敗したら、今の版を使い続ける。\n進み具合は status の deploy に出る。state は preparing（準備中）、waiting（作業の終わりを待っている）、failed（失敗。理由は error）。切り替わると version と started_at が変わり、deploy は消える。待つ間に打ち直した入れ替えが失敗していたときは、先に準備できていた版に切り替わり、failed が残る。"),
 		queryCommand(agent.QueryStatus, agent.QueryStatus, "常駐プロセスの版・起動時刻と、今効いている設定を JSON で出す（読み取りだけ）",
-			"入れ替えを受け持つ親プロセスの版（supervisor_version）、本体のモデル（agent_model）と permission_mode、それを DM で設定ファイルの値から切り替えているか（agent_model_switched・permission_mode_switched）、確認なしで使える道具（allowed_tools）、内省役に渡す材料の名前（context_commands）、見張る対象（watch。channels が空なら読めるもの全部）。\nsupervisor_version が version と違うか空なら、親は古い版のまま動いている（空は、版を伝えない古い親）。親は deploy では新しくならないので、launchd から再起動する。"),
+			"入れ替えを受け持つ親プロセスの版（supervisor_version）、本体のモデル（agent_model）と permission_mode、それを DM で設定ファイルの値から切り替えているか（agent_model_switched・permission_mode_switched）、確認なしで使える道具（allowed_tools）、内省役に渡す材料の名前（context_commands）、見張る対象（watch。channels が空なら読めるもの全部）。\nsupervisor_version が version と違うか空なら、親は古い版のまま動いている（空は、版を伝えない古い親）。親は deploy では新しくならない。親を直した版にするときだけ、deploy が消えてから launchd から再起動する。"),
 		versionCommand(),
 	)
 	addGroup(root, "agent", "本体が使う:",

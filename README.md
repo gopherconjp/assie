@@ -87,7 +87,9 @@ assie status   # deploy に進み具合、version と started_at に今動いて
 
 - 新しい版が準備や起動に失敗したら、今の版を使い続けます。理由は `assie status` の `deploy` に出ます。
 - 切り替えには数秒かかります。その間の DM は、新しい版が拾います。その間のボタンとチャンネルでの依頼も新しい版が拾いますが、ボタンに「失敗しました」と出たら押し直してください。`!model`・`!mode` の選択肢は出し直してください。
-- `state_dir` を変えたときと、`assie deploy` のない版から上げるときは、次の再起動が要ります。入れ替えを受け持つ親プロセスは `assie deploy` では新しくならないので、`assie status` の `supervisor_version`（親の版）が `version` と違うか空なら、親も新しくするために再起動します。
+- `state_dir` を変えたときと、`assie deploy` のない版から上げるときは、次の再起動が要ります。入れ替えを受け持つ親プロセスは `assie deploy` では新しくならないので、親を直した版にするときも再起動します。
+- 親の版は `assie status` の `supervisor_version` に出ます。`version` と違うか空（版を伝えない古い親）なら、親は古い版のままです。親を直した版でなければ、違っていても再起動は要りません。
+- 再起動は、`assie status` から `deploy` が消えてから、作業のないときにします。入れ替えに失敗したまま再起動すると、入れ直した版で起動し、前の版には戻れません。
 
 ```sh
 launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie

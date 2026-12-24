@@ -70,11 +70,12 @@ func (a *Agent) beat() {
 }
 
 func (a *Agent) settled(s *store.State) bool {
-	if n := len(s.Gaps); !a.caughtUp.Load() || n == 0 || s.AliveAt.Sub(s.Gaps[n-1].Until) < settleAfter {
+	if !a.caughtUp.Load() || len(s.Gaps) == 0 {
 		return false
 	}
 	until := s.Gaps[len(s.Gaps)-1].Until
-	return !slices.ContainsFunc(s.Inbox, func(ev store.Event) bool { return ev.Attempts == 0 && !ev.Timestamp.After(until) })
+	return s.AliveAt.Sub(until) >= settleAfter &&
+		!slices.ContainsFunc(s.Inbox, func(ev store.Event) bool { return ev.Attempts == 0 && !ev.Timestamp.After(until) })
 }
 
 func (a *Agent) shareGaps(rs []registered) {

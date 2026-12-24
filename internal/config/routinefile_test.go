@@ -80,9 +80,8 @@ func TestChangeRoutineTouchesOnlyWhatIsGiven(t *testing.T) {
 			t.Fatal(err)
 		}
 		rs, _ := ParseRoutines(out)
-		got, w := rs[c.number-1], c.want
-		if len(rs) != 3 || got.Name != w.Name || got.Every != w.Every || got.AfterGap != w.AfterGap || got.At != w.At || !slices.Equal(got.Days, w.Days) || got.Prompt != w.Prompt {
-			t.Errorf("got %+v, want %+v", got, w)
+		if len(rs) != 3 || !sameRoutine(c.want, rs[c.number-1]) {
+			t.Errorf("got %+v, want %+v", rs, c.want)
 		}
 		if !strings.Contains(string(out), "# 手で書いた説明") {
 			t.Errorf("lost the comment: %s", out)

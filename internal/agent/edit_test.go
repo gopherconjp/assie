@@ -261,3 +261,14 @@ func TestEditKeepsSymlink(t *testing.T) {
 		t.Errorf("target=%q", got)
 	}
 }
+
+func TestChangeToTwoSchedulesIsRefused(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	file := "- {name: a, every: 1h, prompt: p}\n"
+	writeFile(t, a.cfg.RoutinesPath(), file)
+	for _, r := range []config.Routine{{AfterGap: time.Hour, At: "09:00"}, {Every: time.Hour, AfterGap: time.Hour}} {
+		if _, err := a.changeRoutine(Query{Version: versionOf([]byte(file)), Number: 1, Current: "a", Routine: r}); err == nil || !strings.Contains(err.Error(), "exactly one") {
+			t.Errorf("%+v: err=%v", r, err)
+		}
+	}
+}

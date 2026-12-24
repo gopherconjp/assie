@@ -39,16 +39,18 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
 	rs, skipped := a.routines()
 	a.reportSkipped(ctx, skipped)
-	if !slices.ContainsFunc(skipped, func(err error) bool { return errors.Is(err, errRoutinesFile) }) {
+	if !slices.ContainsFunc(skipped, func(err error) bool { _, ok := errors.AsType[unreadable](err); return ok }) {
 		a.shareGaps(rs)
 	}
 	for {
-		r, gaps, ok := a.firstDue(rs, now)
+		r, ok := a.firstDue(rs, now)
 		if !ok {
 			return
 		}
+		var gaps []store.Gap
 		if err := a.st.Update(func(s *store.State) bool {
 			s.RoutineLast[r.Key()] = now
+			gaps = s.OwedGaps[r.Key()]
 			delete(s.OwedGaps, r.Key())
 			return true
 		}); err != nil {
@@ -62,16 +64,16 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	}
 }
 
-func (a *Agent) firstDue(rs []registered, now time.Time) (next registered, gaps []store.Gap, ok bool) {
+func (a *Agent) firstDue(rs []registered, now time.Time) (registered, bool) {
 	var state store.State
 	a.st.View(func(s store.State) { state = s })
 	i := slices.IndexFunc(rs, func(r registered) bool {
 		return len(state.OwedGaps[r.Key()]) > 0 || schedule.Due(r.spec, state.RoutineLast[r.Key()], now)
 	})
 	if i < 0 {
-		return registered{}, nil, false
+		return registered{}, false
 	}
-	return rs[i], state.OwedGaps[rs[i].Key()], true
+	return rs[i], true
 }
 
 func (a *Agent) routinesChanging() bool {
@@ -137,11 +139,7 @@ func register(rs []registered, r config.Routine) (registered, error) {
 	return added, nil
 }
 
-var errRoutinesFile = errors.New("routines.yaml を読めません")
-
 type unreadable struct{ error }
-
-func (unreadable) Is(target error) bool { return target == errRoutinesFile }
 
 func (a *Agent) routines() ([]registered, []error) {
 	rs := []registered{}

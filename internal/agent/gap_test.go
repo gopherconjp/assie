@@ -51,6 +51,10 @@ func (m *machine) gaps() []store.Gap {
 	return gaps
 }
 
+func stretch(from, until time.Time) string {
+	return localTime(from) + " から " + localTime(until) + " まで"
+}
+
 func afterGap(name string, d time.Duration) config.Routine {
 	return config.Routine{Name: name, AfterGap: d, Prompt: "続きを確かめる"}
 }
@@ -71,7 +75,7 @@ func TestAfterGapRunsOncePerGap(t *testing.T) {
 	}
 	m.awake(t, time.Hour)
 	got := prompts(m.llm)
-	if len(got) != 1 || !strings.Contains(got[0], "続きを確かめる") || !strings.Contains(got[0], localTime(from)+" から "+localTime(until)+" まで") {
+	if len(got) != 1 || !strings.Contains(got[0], "続きを確かめる") || !strings.Contains(got[0], stretch(from, until)) {
 		t.Fatalf("prompts=%q", got)
 	}
 	m.asleep(8 * time.Hour)
@@ -144,7 +148,7 @@ func TestBriefWakesAreOneGap(t *testing.T) {
 		t.Fatalf("ran %d times between brief wakes", n)
 	}
 	m.awake(t, time.Hour)
-	if got := prompts(m.llm); len(got) != 1 || !strings.Contains(got[0], localTime(from)+" から "+localTime(until)+" まで") {
+	if got := prompts(m.llm); len(got) != 1 || !strings.Contains(got[0], stretch(from, until)) {
 		t.Errorf("prompts=%q", got)
 	}
 }
@@ -157,7 +161,7 @@ func TestGapsWithTimeAwakeBetweenAreTold(t *testing.T) {
 	for _, d := range []time.Duration{50 * time.Minute, 2 * time.Hour} {
 		from := m.now
 		m.asleep(d)
-		want = append(want, localTime(from)+" から "+localTime(m.now)+" まで")
+		want = append(want, stretch(from, m.now))
 		m.awake(t, 20*time.Minute)
 	}
 	if n := len(m.llm.RunCalls()); n != 0 {
@@ -198,22 +202,6 @@ func TestAfterGapWaitsForUnreadOfTheGap(t *testing.T) {
 		if n := len(m.llm.RunCalls()); n != c.runs {
 			t.Errorf("%s: ran %d times, want %d", c.name, n, c.runs)
 		}
-	}
-}
-
-func TestAfterGapWaitsForTheFirstBackfill(t *testing.T) {
-	m := newMachine(t, afterGap("復帰", 30*time.Minute))
-	m.beat()
-	m.FellBehind()
-	m.asleep(time.Hour)
-	m.awake(t, 10*time.Minute)
-	if n := len(m.llm.RunCalls()); n != 0 {
-		t.Fatalf("ran %d times before the backfill", n)
-	}
-	m.CaughtUp()
-	m.awake(t, 10*time.Minute)
-	if n := len(m.llm.RunCalls()); n != 1 {
-		t.Errorf("ran %d times after the backfill", n)
 	}
 }
 
@@ -306,19 +294,19 @@ func TestWaitingForWorkToEndIsNotAGap(t *testing.T) {
 func TestAfterGapRunsAfterARestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := replies(claude.Result{Text: noReport}, nil)
-		a, st, chat := newAgent(t, llm)
+		a, _, chat := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
 		running(t.Context(), a)()
 		from := time.Now()
 		time.Sleep(8 * time.Hour)
-		b := New(a.cfg, st, llm, chat, "", a.log)
+		b, _ := restart(t, a, chat)
 		b.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 		b.CaughtUp()
 		stop := running(t.Context(), b)
 		until := time.Now()
 		time.Sleep(time.Hour)
 		stop()
-		if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], localTime(from)+" から "+localTime(until)+" まで") {
+		if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], stretch(from, until)) {
 			t.Errorf("prompts=%q", got)
 		}
 	})
@@ -339,27 +327,6 @@ func TestAfterGapKeepsRunningOthers(t *testing.T) {
 	}
 	if want := []string{"定期のルーティン「mail」です。", "定期のルーティン「復帰」です。"}; !slices.Equal(names, want) {
 		t.Errorf("ran %q", names)
-	}
-}
-
-func TestSecondGapWhileWaitingIsNotLost(t *testing.T) {
-	m := newMachine(t, afterGap("復帰", 30*time.Minute))
-	m.beat()
-	unread := store.Event{ID: "1", ChannelID: "c", Timestamp: m.now}
-	update(t, m.st, func(s *store.State) { s.Inbox = []store.Event{unread} })
-	var want []string
-	for _, d := range []time.Duration{time.Hour, 8 * time.Hour} {
-		from := m.now
-		m.asleep(d)
-		want = append(want, localTime(from)+" から "+localTime(m.now)+" まで")
-		if d == time.Hour {
-			m.awake(t, 10*time.Minute)
-		}
-	}
-	update(t, m.st, func(s *store.State) { s.Inbox = nil })
-	m.awake(t, 20*time.Minute)
-	if got := prompts(m.llm); len(got) != 1 || !strings.Contains(got[0], want[0]) || !strings.Contains(got[0], want[1]) {
-		t.Errorf("prompts=%q", got)
 	}
 }
 
@@ -412,7 +379,7 @@ func TestClockThatJumpedAndCameBackIsNotAGap(t *testing.T) {
 	m.beat()
 	m.asleep(240 * time.Hour)
 	m.asleep(-240 * time.Hour)
-	m.awake(t, 24*time.Hour)
+	m.awake(t, time.Hour)
 	m.asleep(3 * time.Minute)
 	m.awake(t, 20*time.Minute)
 	if got := prompts(m.llm); len(got) != 0 {

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +25,8 @@ type Request struct {
 	Prompt          string
 	Schema          json.RawMessage
 	NoTools         bool
+	Tools           []string
+	NoSettings      bool
 	AllowedTools    []string
 	DisallowedTools []string
 	PermissionMode  string
@@ -85,6 +88,12 @@ func Args(req Request) []string {
 	if req.NoTools {
 		args = append(args, noTools...)
 	}
+	if len(req.Tools) > 0 {
+		args = append(args, "--tools", strings.Join(req.Tools, ","))
+	}
+	if req.NoSettings {
+		args = append(args, "--setting-sources", "")
+	}
 	if len(req.AllowedTools) > 0 {
 		args = append(args, "--allowed-tools", strings.Join(req.AllowedTools, ","))
 	}
@@ -107,6 +116,17 @@ func Args(req Request) []string {
 		args = append(args, "--permission-prompt-tool", req.PermissionTool)
 	}
 	return args
+}
+
+func ConfigDir() (string, error) {
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Abs(dir)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude"), nil
 }
 
 type output struct {

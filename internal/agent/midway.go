@@ -164,7 +164,11 @@ func (x *exchange) hold(res claude.Result, err error) {
 		if x.where != OwnerDM {
 			detail = "。詳しくは Bot のログにあります。"
 		}
-		o.text = "うまく動きませんでした（`!reset` で会話を新しく始められます）" + detail + x.notice
+		reset := "`!reset` で会話を新しく始められます"
+		if x.where.member != "" {
+			reset = "オーナーがこのチャンネルで `!reset` と頼むと、会話を新しく始められます"
+		}
+		o.text = "うまく動きませんでした（" + reset + "）" + detail + x.notice
 	case strings.TrimSpace(res.Text) == "":
 		o.text = "（返事が空でした）"
 	}
@@ -182,7 +186,7 @@ func (x *exchange) sendHeld() {
 func midwayPrompt(m Msg) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "作業の途中で、オーナーから次の DM が届いた。返事は <reply dm=\"%s\"> と </reply> で囲んで書く。囲んだ文だけが、書いた時点でこの DM への返信として届く（作業の途中に書くほかの文は届かない）。答えられるようになったらすぐ、1 回だけ書く。最後の返事には繰り返さない。DM で止められていなければ、元の作業を続ける。\n\n", m.ID)
-	repliedSection(&b, m)
+	repliedSection(&b, ownerReplied, m)
 	section(&b, "届いた DM", m.request())
 	return b.String()
 }

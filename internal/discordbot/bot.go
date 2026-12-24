@@ -33,6 +33,7 @@ type OwnerActions interface {
 	Superseded(id int, messageID string) bool
 	Answer(ctx context.Context, id int, messageID string, choice int) error
 	SyncQuestions(ctx context.Context)
+	Requester(turn string) string
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
 
@@ -53,6 +54,7 @@ type Bot struct {
 
 	permissions *permissionAsker
 	presses     presses
+	asked       sync.Map
 }
 
 func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
@@ -239,6 +241,10 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		}
 		return
 	}
+	if b.asksAsMember(m.Message) {
+		b.asked.Store(m.ID, nil)
+		b.converse(ctx, b.memberMsg(ctx, m.Message))
+	}
 	b.ingest <- m.Message
 }
 
@@ -345,6 +351,7 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 	if m.Thread != nil {
 		text += fmt.Sprintf("\n[スレッド: %s %s]", m.Thread.ID, m.Thread.Name)
 	}
+	_, asked := b.asked.Load(m.ID)
 	return store.Event{
 		ID:          m.ID,
 		ChannelID:   m.ChannelID,
@@ -355,6 +362,7 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 		Content:     text,
 		Link:        b.link(m),
 		Timestamp:   m.Timestamp,
+		Asked:       asked,
 	}
 }
 

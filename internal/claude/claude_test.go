@@ -69,3 +69,29 @@ func TestArgsDisallowedTools(t *testing.T) {
 		t.Errorf("disallowed tools: %v", args)
 	}
 }
+
+func TestArgsLimitedTools(t *testing.T) {
+	args := Args(Request{Tools: []string{"Read", "Bash"}, NoSettings: true, Persist: true})
+	if i := slices.Index(args, "--tools"); i < 0 || args[i+1] != "Read,Bash" {
+		t.Errorf("tools: %v", args)
+	}
+	if i := slices.Index(args, "--setting-sources"); i < 0 || args[i+1] != "" {
+		t.Errorf("setting sources: %v", args)
+	}
+	if slices.Contains(args, "--strict-mcp-config") {
+		t.Errorf("MCP servers must stay so the owner can allow them: %v", args)
+	}
+	if args := Args(Request{}); slices.Contains(args, "--setting-sources") {
+		t.Errorf("settings must be read by default: %v", args)
+	}
+}
+
+func TestConfigDir(t *testing.T) {
+	t.Setenv("HOME", "/home/u")
+	for env, want := range map[string]string{"": "/home/u/.claude", "/etc/claude": "/etc/claude"} {
+		t.Setenv("CLAUDE_CONFIG_DIR", env)
+		if got, err := ConfigDir(); got != want || err != nil {
+			t.Errorf("%q: dir=%q err=%v", env, got, err)
+		}
+	}
+}

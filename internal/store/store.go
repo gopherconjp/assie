@@ -28,6 +28,7 @@ type Event struct {
 	Blamed       int       `json:"blamed,omitempty"`
 	RetryAt      time.Time `json:"retry_at,omitzero"`
 	OthersPassed bool      `json:"others_passed,omitempty"`
+	Asked        bool      `json:"asked,omitempty"`
 }
 
 type Kind string

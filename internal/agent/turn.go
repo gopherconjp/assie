@@ -20,6 +20,7 @@ const (
 
 type turn struct {
 	key     string
+	member  string
 	mu      sync.Mutex
 	place   place
 	routine string
@@ -38,6 +39,8 @@ func (t *turn) name() string {
 	switch {
 	case routine != "":
 		return "ルーティン「" + routine + "」"
+	case t.member != "":
+		return "運営メンバー <@" + t.member + "> がチャンネルで頼んだ作業（オーナーの依頼ではない）"
 	case place == inDM:
 		return "DM の会話"
 	case place == inChannel:
@@ -95,7 +98,15 @@ type turns struct {
 }
 
 func (ts *turns) begin(p place, routine string) *turn {
-	t := &turn{key: rand.Text(), place: p, routine: routine}
+	return ts.start(&turn{place: p, routine: routine})
+}
+
+func (ts *turns) talk(where Dest) *turn {
+	return ts.start(&turn{place: where.place, member: where.member})
+}
+
+func (ts *turns) start(t *turn) *turn {
+	t.key = rand.Text()
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	if ts.running == nil {
@@ -120,7 +131,7 @@ func (ts *turns) of(key string) *turn {
 	}
 	for _, t := range ts.running {
 		if t.readByOthers() {
-			return &turn{place: inChannel}
+			return &turn{place: inChannel, member: t.member}
 		}
 	}
 	return &turn{}

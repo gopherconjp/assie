@@ -69,3 +69,22 @@ func TestArgsDisallowedTools(t *testing.T) {
 		t.Errorf("disallowed tools: %v", args)
 	}
 }
+
+func TestArgsLimitedTools(t *testing.T) {
+	args := Args(Request{Tools: []string{"Read", "Bash"}, NoSettings: true, Settings: "{}", Persist: true})
+	if i := slices.Index(args, "--tools"); i < 0 || args[i+1] != "Read,Bash" {
+		t.Errorf("tools: %v", args)
+	}
+	if i := slices.Index(args, "--setting-sources"); i < 0 || args[i+1] != "" {
+		t.Errorf("setting sources: %v", args)
+	}
+	if i := slices.Index(args, "--settings"); i < 0 || args[i+1] != "{}" {
+		t.Errorf("settings: %v", args)
+	}
+	if slices.Contains(args, "--strict-mcp-config") {
+		t.Errorf("MCP servers must stay so the owner can allow them: %v", args)
+	}
+	if args := Args(Request{}); slices.Contains(args, "--setting-sources") {
+		t.Errorf("settings must be read by default: %v", args)
+	}
+}

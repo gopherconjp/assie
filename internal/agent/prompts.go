@@ -3,6 +3,7 @@ package agent
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,6 +95,7 @@ type eventView struct {
 	Author  string `json:"author"`
 	Time    string `json:"time"`
 	Content string `json:"content"`
+	Asked   bool   `json:"asked_bot,omitempty"`
 	Link    string `json:"link,omitempty"`
 }
 
@@ -104,7 +106,7 @@ func localTime(t time.Time) string {
 func eventViews(events []store.Event) []eventView {
 	views := make([]eventView, len(events))
 	for i, e := range events {
-		views[i] = eventView{ID: e.ID, Where: where(e), Author: e.AuthorName, Time: localTime(e.Timestamp), Content: e.Content, Link: e.Link}
+		views[i] = eventView{ID: e.ID, Where: where(e), Author: e.AuthorName, Time: localTime(e.Timestamp), Content: e.Content, Asked: e.Asked, Link: e.Link}
 	}
 	return views
 }
@@ -119,6 +121,7 @@ type summaryView struct {
 	Time       string `json:"time"`
 	Summary    string `json:"summary"`
 	Suggestion string `json:"suggestion"`
+	Asked      bool   `json:"asked_bot,omitempty"`
 	Link       string `json:"link"`
 }
 
@@ -138,6 +141,7 @@ func readerPrompt(purpose, notes string, board []store.Item, before, events []st
 		section(&b, "直前の発言（文脈。判定しない）", FormatEvents(before))
 	}
 	section(&b, "発言（古い順）", FormatEvents(events))
+	explainAsked(&b, slices.Concat(before, events)...)
 	b.WriteString("すべての発言の id について判定を返してください。\n")
 	return b.String()
 }
@@ -154,11 +158,13 @@ func reflectorPrompt(purpose, notes string, board []store.Item, materials map[st
 	section(&b, "知見メモとオーナーの好み（判断の材料。記録には外部の発言から作った文も入る）", WrapExternal(notes))
 	section(&b, "ボード（開いている項目と、最近閉じた項目）", WrapExternal(boardViews(board)))
 	section(&b, "材料（読み取り専用のコマンドの出力）", WrapExternal(materials))
-	views := make([]summaryView, len(sums))
+	views, asked := make([]summaryView, len(sums)), make([]store.Event, len(sums))
 	for i, s := range sums {
-		views[i] = summaryView{Where: where(s.Event), Author: s.AuthorName, Time: localTime(s.Timestamp), Summary: s.Summary, Suggestion: s.Suggestion, Link: s.Link}
+		asked[i] = s.Event
+		views[i] = summaryView{Where: where(s.Event), Author: s.AuthorName, Time: localTime(s.Timestamp), Summary: s.Summary, Suggestion: s.Suggestion, Asked: s.Asked, Link: s.Link}
 	}
 	section(&b, "読み手の要旨", WrapExternal(views))
+	explainAsked(&b, asked...)
 	return b.String()
 }
 

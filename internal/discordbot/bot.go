@@ -33,6 +33,7 @@ type OwnerActions interface {
 	Superseded(id int, messageID string) bool
 	Answer(ctx context.Context, id int, messageID string, choice int) error
 	SyncQuestions(ctx context.Context)
+	Requester(turn string) (userID string, running bool)
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
 
@@ -53,6 +54,7 @@ type Bot struct {
 
 	permissions *permissionAsker
 	presses     presses
+	asked       sync.Map
 }
 
 func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
@@ -239,6 +241,10 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		}
 		return
 	}
+	if b.asksAsMember(m.Message) {
+		b.asked.Store(m.ID, nil)
+		b.converse(ctx, b.memberMsg(ctx, m.Message))
+	}
 	b.ingest <- m.Message
 }
 
@@ -259,25 +265,33 @@ func (b *Bot) dmMsg(m *discordgo.Message) agent.Msg {
 }
 
 func (b *Bot) channelMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
+	msg := b.mentionMsg(m)
+	msg.Recent = b.recent(ctx, m)
+	return msg
+}
+
+func (b *Bot) mentionMsg(m *discordgo.Message) agent.Msg {
 	text := m.Content
 	for _, id := range append([]string{b.s.State.User.ID}, b.roles...) {
 		for _, form := range []string{"<@" + id + ">", "<@!" + id + ">", "<@&" + id + ">"} {
 			text = strings.ReplaceAll(text, form, "")
 		}
 	}
-	msg := agent.Msg{Dest: agent.ChannelDest(m.ChannelID), ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
+	return agent.Msg{Dest: agent.ChannelDest(m.ChannelID), ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
+}
+
+func (b *Bot) recent(ctx context.Context, m *discordgo.Message) []store.Event {
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
 		b.log.Warn("channel", "err", err)
-		return msg
+		return nil
 	}
 	recent, err := b.messages(ctx, ch, 20, m.ID, "")
 	if err != nil {
 		b.log.Warn("recent messages", "err", err)
-		return msg
+		return nil
 	}
-	msg.Recent = recent
-	return msg
+	return recent
 }
 
 func (b *Bot) replied(m *discordgo.Message) *store.Event {
@@ -345,6 +359,7 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 	if m.Thread != nil {
 		text += fmt.Sprintf("\n[スレッド: %s %s]", m.Thread.ID, m.Thread.Name)
 	}
+	_, asked := b.asked.Load(m.ID)
 	return store.Event{
 		ID:          m.ID,
 		ChannelID:   m.ChannelID,
@@ -355,6 +370,7 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 		Content:     text,
 		Link:        b.link(m),
 		Timestamp:   m.Timestamp,
+		Asked:       asked,
 	}
 }
 

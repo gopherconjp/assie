@@ -204,6 +204,13 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt,
 		Env:             []string{TurnEnv + "=" + t.key},
 		Live:            live,
 	}
+	if t.member != "" {
+		cleanUp, err := a.limitToMember(&req, allowed)
+		if err != nil {
+			return claude.Result{}, err
+		}
+		defer cleanUp()
+	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
 		req.MCPConfig = permission.MCPConfig(a.self, a.cfg.PermissionSocket(), t.name())
 		req.PermissionTool = permission.PromptTool
@@ -226,8 +233,7 @@ func (a *Agent) denyRules() []string {
 	if a.cfg.Path == "" {
 		return rules
 	}
-	dir := "/" + filepath.ToSlash(filepath.Dir(a.cfg.Path)) + "/**"
-	return append(rules, "Read("+dir+")", "Edit("+dir+")")
+	return append(rules, denyDir(filepath.Dir(a.cfg.Path))...)
 }
 
 func (a *Agent) agentTools(allowed []string) []string {

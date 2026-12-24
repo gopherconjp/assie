@@ -91,7 +91,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	case CommandReset:
 		key := m.Dest.stateKey()
 		if m.Dest == OwnerDM {
-			a.waitForReset(1)
+			a.queue.waitForReset(1)
 		}
 		a.submitOrLog(untilStop, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) bool {
@@ -99,7 +99,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 				return session || handoff
 			})
 			if m.Dest == OwnerDM {
-				a.waitForReset(-1)
+				a.queue.waitForReset(-1)
 			}
 			a.send(ctx, m.Dest, m.ID, "会話を新しく始めます。")
 		})
@@ -130,23 +130,10 @@ func (a *Agent) accept(untilStop context.Context, m Msg) {
 }
 
 func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
-	a.convMu.Lock()
-	take, first := a.handOver(ctx, m)
-	if take == nil {
-		first = len(a.conv[m.Dest]) == 0
-		a.conv[m.Dest] = append(a.conv[m.Dest], m)
-		take = func() []Msg { return a.takeQueued(m.Dest) }
-	}
-	a.convMu.Unlock()
+	take, first := a.queue.add(ctx, m)
 	if first {
 		a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
 	}
-}
-
-func (a *Agent) takeQueued(where Dest) []Msg {
-	msgs := a.conv[where]
-	delete(a.conv, where)
-	return msgs
 }
 
 const dmFailed = "処理は済みましたが、結果を DM に送れませんでした。"
@@ -161,15 +148,23 @@ func (a *Agent) answerInDM(ctx context.Context, m Msg, text string) error {
 	return a.chat.Ack(ctx, m.Dest, m.ID)
 }
 
-func (a *Agent) converse(ctx context.Context, where Dest, take func() []Msg) {
-	a.convMu.Lock()
-	msgs := take()
+func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live) []Msg) {
+	var live *claude.Live
+	if where == OwnerDM {
+		live = claude.NewLive(a.cfg.Claude.Timeout)
+	}
+	msgs := take(live)
 	if len(msgs) == 0 {
-		a.convMu.Unlock()
 		return
 	}
 	x := a.newExchange(ctx, where, msgs)
-	a.convMu.Unlock()
+	if live != nil {
+		live.OnTaken = func(id string) {
+			a.queue.joined(id)
+			x.taken(id)
+		}
+		live.OnText, live.OnResult = x.said, x.finished
+	}
 	a.markDelivered(msgs)
 	key := where.stateKey()
 	var session, handoff string
@@ -180,11 +175,13 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func() []Msg) {
 	stop := a.typing(ctx, where)
 	t := a.turns.hear(msgs[len(msgs)-1])
 	prompt := conversePrompt(where != OwnerDM, handoff, msgs)
-	res, err := a.runTurn(ctx, t, x.live, prompt, session)
+	res, err := a.runTurn(ctx, t, live, prompt, session)
 	if where.member != "" && session != "" && claude.NoConversation(err) {
 		res, err = a.runTurn(ctx, t, nil, prompt, "")
 	}
-	x.close()
+	if live != nil {
+		a.queue.endTalk()
+	}
 	closed := a.turns.end(t)
 	stop()
 	a.SyncQuestions(ctx)

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,10 +46,7 @@ type Agent struct {
 	routineFile    sharedFile
 	principlesPath string
 	jobs           chan func(context.Context)
-	convMu         sync.Mutex
-	conv           map[Dest][]Msg
-	talking        *exchange
-	resets         int
+	queue          msgQueue
 	self           string
 	startedAt      time.Time
 	caughtUp       atomic.Bool
@@ -80,7 +76,6 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
-		conv:           map[Dest][]Msg{},
 		self:           self,
 		limit:          maxBatch,
 		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},

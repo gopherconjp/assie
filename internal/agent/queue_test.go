@@ -37,6 +37,21 @@ func TestDMLeftByTheWorkComesBeforeLaterOnes(t *testing.T) {
 	}
 }
 
+func TestDMHandedOverBeforeASwitchIsNotRunAgain(t *testing.T) {
+	a, _, _, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("2", "渡った"), dm("3", "渡らない"))
+		if err := a.saveSetting(settingMode, "default"); err != nil {
+			t.Error(err)
+		}
+		l.OnTaken("2")
+		return finish(l, "直しました。")
+	}, answers("残りの答え"))
+	talk(t, a, dm("1", "直して"))
+	if p := prompts(llm); !slices.Equal(p, []string{"直して", "渡らない"}) {
+		t.Errorf("prompts=%q", p)
+	}
+}
+
 func TestEveryDMSentAtOnceIsHandledOnce(t *testing.T) {
 	const senders = 40
 	llm := &RunnerMock{}

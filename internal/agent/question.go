@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/gopherconjp/assie/internal/clip"
 	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
@@ -412,7 +413,7 @@ func answerNotice(msgs []Msg) string {
 	for _, m := range msgs {
 		if m.answered.Answered() {
 			v := viewAsked(m.answered)
-			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", prompt.OneLine(v.Question), prompt.OneLine(v.Answer))
+			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", clip.OneLine(v.Question), clip.OneLine(v.Answer))
 		}
 	}
 	return b.String()

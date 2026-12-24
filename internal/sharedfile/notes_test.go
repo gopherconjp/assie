@@ -14,12 +14,12 @@ func TestAppendNotes(t *testing.T) {
 	if got := n.Read(); got != "" {
 		t.Errorf("no file: %q", got)
 	}
-	for _, l := range []string{"一件目", "二件目"} {
+	for _, l := range []string{"一\n件目", "二件目"} {
 		if err := n.Append(l, now); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got, want := n.Read(), "# 知見\n\n# 判定の記録\n\n- 01/02 一件目\n- 01/02 二件目\n"; got != want {
+	if got, want := n.Read(), "# 知見\n\n# 判定の記録\n\n- 01/02 一 件目\n- 01/02 二件目\n"; got != want {
 		t.Errorf("notes=%q", got)
 	}
 	if info, err := os.Stat(n.Path); err != nil || info.Mode().Perm() != 0o600 {

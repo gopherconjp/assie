@@ -82,15 +82,6 @@ func TestReflectorPromptShowsBoardMaterialsAndSummaries(t *testing.T) {
 	}
 }
 
-func TestOneLine(t *testing.T) {
-	limit := strings.Repeat("あ", 200)
-	for _, c := range []struct{ in, want string }{{" a\n\tb ", "a b"}, {limit, limit}, {limit + "い", limit + "…"}} {
-		if got := OneLine(c.in); got != c.want {
-			t.Errorf("OneLine(%q)=%q", c.in, got)
-		}
-	}
-}
-
 func TestAgentSystemMentionsCLIOnlyWhenKnown(t *testing.T) {
 	with, without := AgentSystem("原則", "/n.md", "/r.yaml", "/bin/assie"), AgentSystem("原則", "/n.md", "/r.yaml", "")
 	for _, want := range []string{"原則", "/n.md", "/r.yaml", NoReport} {

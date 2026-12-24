@@ -118,7 +118,7 @@ func actionOf(kind store.Kind, action, title string) string {
 
 func (a *Agent) addItem(o prompt.Op) {
 	kind := o.Kind
-	if !slices.Contains(prompt.ItemKinds, kind) {
+	if !slices.Contains(store.Kinds, kind) {
 		kind = store.KindInfo
 	}
 	o.Action = actionOf(kind, o.Action, o.Title)
@@ -306,7 +306,7 @@ func boardSummary(items []store.Item) string {
 	for _, it := range items {
 		fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, it.Status.Label(), it.Title)
 		if it.Status == store.StatusFailed && it.Result != "" {
-			fmt.Fprintf(&b, "（%s）", prompt.OneLine(it.Result))
+			fmt.Fprintf(&b, "（%s）", clip.OneLine(it.Result))
 		}
 		b.WriteString("\n")
 	}

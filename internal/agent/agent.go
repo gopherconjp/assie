@@ -223,7 +223,7 @@ func (a *Agent) principles() string {
 }
 
 func (a *Agent) AppendNote(line string) error {
-	return a.notes.Append(prompt.OneLine(line), a.now())
+	return a.notes.Append(line, a.now())
 }
 
 func (a *Agent) purpose() string {

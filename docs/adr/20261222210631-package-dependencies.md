@@ -17,7 +17,8 @@
   - `config` → schedule（読み込んだルーティンの時刻の指定を、判定に使う型に直す）、外部は yaml.v3 だけ
   - `permission` → socket（常駐プロセスの unix socket の開き方と呼び方を、fetch・agent への問い合わせと共有する）
   - `prompt` → clip・store（発言と項目を、モデルに渡す文に直す）
-  - `clip`・`schedule`・`sharedfile`・`socket`・`store`・`supervisor` → 内部のパッケージに依存しない
+  - `sharedfile` → clip（知見メモに足す文を 1 行にまとめる）
+  - `clip`・`schedule`・`socket`・`store`・`supervisor` → 内部のパッケージに依存しない
 - Discord（discordgo）を知るのは discordbot だけ。agent は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Serve` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。
 

@@ -44,3 +44,5 @@ deps:
     mayDependOn: [mcp, socket]
   prompt:
     mayDependOn: [clip, store]
+  sharedfile:
+    mayDependOn: [clip]

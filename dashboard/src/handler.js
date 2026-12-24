@@ -1,6 +1,5 @@
 import { page } from "./page.js";
 import { parseReport } from "./report.js";
-import { RANGES } from "./timeline.js";
 
 const MAX_BODY = 32 * 1024;
 
@@ -12,18 +11,15 @@ const HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 
-export async function handle(request, reports, access, now) {
+export async function handle(request, latest, access, now) {
   if (!access) {
     return new Response("Cloudflare Access を通っていません", { status: 403 });
   }
-  const url = new URL(request.url);
-  if (url.pathname !== "/") {
+  if (new URL(request.url).pathname !== "/") {
     return new Response("ありません", { status: 404 });
   }
   if (request.method === "GET") {
-    const asked = url.searchParams.get("range");
-    const range = Object.hasOwn(RANGES, asked) ? asked : "24h";
-    return new Response(page(await reports.get(now - RANGES[range].span), now, range), { headers: HEADERS });
+    return new Response(page(await latest.get(), now), { headers: HEADERS });
   }
   if (request.method !== "POST") {
     return new Response("使えないメソッドです", { status: 405, headers: { Allow: "GET, POST" } });
@@ -39,6 +35,6 @@ export async function handle(request, reports, access, now) {
   if (!report) {
     return new Response("読めない状態です", { status: 400 });
   }
-  await reports.put({ receivedAt: now, report });
+  await latest.put({ receivedAt: now, report });
   return new Response(null, { status: 204 });
 }

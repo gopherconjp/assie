@@ -5,7 +5,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "durable_objects": {
-    "bindings": [{ "name": "REPORTS", "class_name": "Reports" }]
+    "bindings": [{ "name": "LATEST", "class_name": "Latest" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reports"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Latest"] }]
 }

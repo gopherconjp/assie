@@ -30,11 +30,28 @@ func watchCommand() *cobra.Command {
 		Short: "常駐プロセスを見張り、止まったら 1 回だけ再起動して DM で知らせる",
 		Long:  "daemon とは別に launchd で動かす。1 分ごとに尋ね、Mac が起きているのに 5 分続けて応答がなければ、launchd に登録し直す。watch.url があれば、様子を見る画面に状態を送る。\ndaemon をわざと止めるときは、先に watch を止める。",
 		Args:  noArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return runWatch(cmd.Context(), path, debug) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return watchAndFollow(cmd.Context(), path, debug) },
 	}
 	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
 	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
 	return cmd
+}
+
+func watchAndFollow(ctx context.Context, path string, debug bool) error {
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
+	}
+	env := os.Environ()
+	err = runWatch(ctx, path, debug)
+	if !errors.Is(err, watch.ErrReplaced) {
+		return err
+	}
+	newLogger(debug).Info("the daemon has been replaced, starting over as the installed version")
+	if err := syscall.Exec(self, os.Args, env); err != nil {
+		return fmt.Errorf("入れ直した assie で見張りを始められません: %w", err)
+	}
+	return nil
 }
 
 func runWatch(ctx context.Context, path string, debug bool) error {

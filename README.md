@@ -130,7 +130,8 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.watch
 ```
 
 - 常駐プロセスをわざと止めるときは、先に見張りを止めます。止めないと、5 分後に見張りが起動し直します。
-- 見張りは `assie deploy` では新しくなりません。見張りを直したバージョンや、`watch` の設定を変えたときは、見張りを `bootout` して `bootstrap` し直します。
+- `assie deploy` のあと、見張りも 1 分ほどで、入れ直した実行ファイルと設定に自分で切り替わります。登録し直すのは、見張りの plist を変えたときだけです。
+- 見張りの plist の起動パスは、常駐プロセスの plist と同じにします。違うと、見張りだけ古いバージョンのまま動きます。
 - 常駐プロセスの Label や plist の場所を変えているなら、`config.yaml` の `watch` に書きます。
 
 ```sh

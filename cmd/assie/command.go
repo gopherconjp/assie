@@ -61,6 +61,7 @@ func newRoot() *cobra.Command {
 	addGroup(root, "internal", "内部用:",
 		permissionMCPCommand(),
 		guestMCPCommand(),
+		dmMCPCommand(),
 		workerCommand(),
 	)
 	return root

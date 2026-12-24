@@ -13,6 +13,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/claude"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/mcp"
 	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
 	"github.com/gopherconjp/assie/internal/supervisor"
@@ -275,9 +276,17 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt,
 		}
 		defer cleanUp()
 	}
+	servers := map[string]mcp.ServerCommand{}
+	if live != nil {
+		servers[DMMCPServer] = a.turnServer(DMMCPCommand, t.key)
+		req.AllowedTools = append(req.AllowedTools, replyTool)
+	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
-		req.MCPConfig = permission.MCPConfig(cmp.Or(a.copied, a.self), a.cfg.PermissionSocket(), t.name())
+		servers[permission.ServerName] = permission.MCPServer(cmp.Or(a.copied, a.self), a.cfg.PermissionSocket(), t.name())
 		req.PermissionTool = permission.PromptTool
+	}
+	if len(servers) > 0 {
+		req.MCPConfig = mcp.Config(servers)
 	}
 	if _, routine := t.now(); routine != "" {
 		wrap, err := a.keepCheckouts(ctx, req.Dir)

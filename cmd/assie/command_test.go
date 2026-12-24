@@ -44,7 +44,7 @@ func TestHelpShowsEveryCommandInItsGroup(t *testing.T) {
 	}{
 		{human, []string{"daemon", "deploy", "status", "version"}},
 		{forAgent, []string{"board", "board resend", "board close", "ask", "ask list", "ask withdraw", "routines", "routines file", "routines add", "routines change", "routines remove", "notes", "notes edit", "fetch"}},
-		{internal, []string{"permission-mcp", "guest-mcp", "worker"}},
+		{internal, []string{"permission-mcp", "guest-mcp", "dm-mcp", "worker"}},
 	} {
 		var got []string
 		for line := range strings.Lines(c.section) {

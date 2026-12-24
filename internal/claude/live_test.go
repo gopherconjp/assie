@@ -14,7 +14,6 @@ import (
 const scriptHead = `echo "$@" > "$(dirname "$0")/args"
 uuid() { printf %s "$1" | sed 's/.*"uuid":"\([^"]*\)".*/\1/'; }
 taken() { echo "{\"type\":\"user\",\"isReplay\":true,\"uuid\":\"$(uuid "$1")\"}"; }
-text() { echo "{\"type\":\"assistant\",\"parent_tool_use_id\":$2,\"message\":{\"content\":[{\"type\":\"thinking\"},{\"type\":\"text\",\"text\":\"$1\"}]}}"; }
 result() { echo "{\"type\":\"result\",\"result\":\"$1\",\"session_id\":\"s\"}"; }
 echo noise
 read -r first; taken "$first"
@@ -23,7 +22,6 @@ read -r first; taken "$first"
 func record(l *Live) *[]string {
 	var got []string
 	l.OnTaken = func(id string) { got = append(got, "taken "+id) }
-	l.OnText = func(text string) { got = append(got, "text "+text) }
 	l.OnResult = func(res Result, err error, more bool) {
 		got = append(got, fmt.Sprintf("result %s %v %t", res.Text, err, more))
 	}
@@ -42,18 +40,19 @@ func runLive(t *testing.T, script string, l *Live) (Result, CLI, error) {
 func TestLiveHandsOverMessagesDuringTheRun(t *testing.T) {
 	l := NewLive(20 * time.Second)
 	got := record(l)
-	l.OnText = func(text string) {
-		*got = append(*got, "text "+text)
-		if text == "作業中" && !l.Push("7", "質問\n二行目") {
+	l.OnTaken = func(id string) {
+		*got = append(*got, "taken "+id)
+		if id == "6" && !l.Push("7", "質問\n二行目") {
 			t.Error("must accept a message during the run")
 		}
 	}
-	res, cli, err := runLive(t, `text 作業中 null; text サブ '"tool"'
-read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second"; text 答え null; result 完了; cat >/dev/null`, l)
+	l.Push("6", "先の質問")
+	res, cli, err := runLive(t, `read -r before; taken "$before"
+read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second"; result 完了; cat >/dev/null`, l)
 	if err != nil || res.Text != "完了" || res.SessionID != "s" {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
-	if want := []string{"text 作業中", "taken 7", "text 答え", "result 完了 <nil> false"}; !slices.Equal(*got, want) {
+	if want := []string{"taken 6", "taken 7", "result 完了 <nil> false"}; !slices.Equal(*got, want) {
 		t.Errorf("got %q", *got)
 	}
 	if l.Push("8", "x") {
@@ -72,8 +71,9 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 func TestLiveKeepsReadingUntilEveryMessageIsAnswered(t *testing.T) {
 	l := NewLive(20 * time.Second)
 	got := record(l)
-	l.OnText = func(string) { l.Push("7", "間際"); l.Close() }
-	res, _, err := runLive(t, `text 完了 null; read -r second; result 完了; taken "$second"; result 次の答え; cat >/dev/null`, l)
+	l.Push("7", "間際")
+	l.Close()
+	res, _, err := runLive(t, `read -r second; result 完了; taken "$second"; result 次の答え; cat >/dev/null`, l)
 	if err != nil || res.Text != "次の答え" {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -90,13 +90,13 @@ func TestLiveKeepsTheLastResultOfBackgroundWork(t *testing.T) {
 }
 
 func TestLiveFailures(t *testing.T) {
-	push := func(l *Live) { l.OnText = func(string) { l.Push("7", "x") } }
+	push := func(l *Live) { l.Push("7", "x") }
 	cases := []struct {
 		name, script, want string
 		prepare            func(*Live)
 	}{
 		{"crash before a result", `echo broken >&2; exit 3`, "exit status 3: broken", nil},
-		{"crash while answering a later message", `text a null; read -r b; result 完了; taken "$b"; echo broken >&2; exit 3`, "exit status 3: broken", push},
+		{"crash while answering a later message", `read -r b; result 完了; taken "$b"; echo broken >&2; exit 3`, "exit status 3: broken", push},
 		{"reported error", `echo '{"type":"result","is_error":true,"subtype":"limit","result":"wait"}'; cat >/dev/null; exit 1`, "claude: limit: wait", nil},
 		{"no result", `:`, "parse output", nil},
 	}
@@ -120,13 +120,13 @@ func TestLiveTimesOut(t *testing.T) {
 		least        time.Duration
 	}{
 		{"before a result", `exec sleep 30`, 2 * time.Second},
-		{"after a result", `text a null; read -r b; sleep 1; result 完了; taken "$b"; exec sleep 30`, 3 * time.Second},
+		{"after a result", `read -r b; sleep 1; result 完了; taken "$b"; exec sleep 30`, 3 * time.Second},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			l := NewLive(2 * time.Second)
-			l.OnText = func(string) { l.Push("7", "x") }
+			l.Push("7", "x")
 			start := time.Now()
 			if _, _, err := runLive(t, c.script, l); err == nil {
 				t.Error("want error")
@@ -153,7 +153,10 @@ func TestLiveReadsOnWhileACallbackIsSlow(t *testing.T) {
 	l := NewLive(20 * time.Second)
 	got := record(l)
 	release := make(chan struct{})
-	l.OnText = func(string) { <-release }
+	l.OnTaken = func(id string) {
+		<-release
+		*got = append(*got, "taken "+id)
+	}
 	l.Push("7", "x")
 	read := make(chan struct{})
 	go func() {
@@ -166,7 +169,7 @@ func TestLiveReadsOnWhileACallbackIsSlow(t *testing.T) {
 		}
 	}()
 	go func() { <-read; close(release) }()
-	res, _, err := runLive(t, `read -r b; text 返事 null; taken "$b"; result 完了; cat >/dev/null`, l)
+	res, _, err := runLive(t, `read -r b; taken "$b"; result 完了; cat >/dev/null`, l)
 	if err != nil || res.Text != "完了" || !slices.Equal(*got, []string{"taken 7", "result 完了 <nil> false"}) {
 		t.Errorf("res=%+v err=%v got=%q", res, err, *got)
 	}

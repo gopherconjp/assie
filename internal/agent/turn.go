@@ -21,6 +21,7 @@ const (
 type turn struct {
 	key     string
 	request Msg
+	midway  *exchange
 	mu      sync.Mutex
 	place   place
 	routine string

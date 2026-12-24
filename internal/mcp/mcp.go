@@ -15,8 +15,8 @@ type Tool struct {
 	Call        func(ctx context.Context, arguments json.RawMessage) (string, error)
 }
 
-func Config(name string, server ServerCommand) string {
-	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{name: server}})
+func Config(servers map[string]ServerCommand) string {
+	b, _ := json.Marshal(map[string]any{"mcpServers": servers})
 	return string(b)
 }
 

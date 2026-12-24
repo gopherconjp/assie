@@ -145,6 +145,9 @@ func TestDeployWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 				s, ok := e.deployStatus()
 				return ok && s == supervisor.Deploy{}
 			})
+			if got, want := e.ask(t, agent.QueryStatus), `"supervisor_version": "`+agent.Version()+`"`; !strings.Contains(got, want) {
+				t.Errorf("no %s in %s", want, got)
+			}
 			d.stop(t, syscall.SIGTERM)
 		})
 	}

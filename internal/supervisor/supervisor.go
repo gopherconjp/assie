@@ -18,6 +18,7 @@ type Supervisor struct {
 	Source  string
 	Dir     string
 	State   string
+	Version string
 	Command func(bin string, deploy bool) *exec.Cmd
 	Log     *slog.Logger
 	Limits  Limits
@@ -332,7 +333,7 @@ func (r *run) start() {
 		r.within(r.current, r.Limits.Start)
 	}
 	r.show(r.deploy)
-	r.tell(r.current, message{Type: tellStart})
+	r.tell(r.current, message{Type: tellStart, Version: r.Version})
 }
 
 func (r *run) served() {

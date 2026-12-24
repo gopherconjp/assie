@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
 func query(name string, args any) Query {
@@ -116,7 +118,7 @@ func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"agent_model", "agent_model_switched", "allowed_tools", "context_commands", "permission_mode", "permission_mode_switched", "started_at", "version", "watch"}
+	want := []string{"agent_model", "agent_model_switched", "allowed_tools", "context_commands", "permission_mode", "permission_mode_switched", "started_at", "supervisor_version", "version", "watch"}
 	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
 		t.Errorf("keys=%q", keys)
 	}
@@ -128,6 +130,25 @@ func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
 	for _, s := range []string{"SECRET_ENV", "owner1", "secret"} {
 		if strings.Contains(out, s) {
 			t.Errorf("must not show %q: %s", s, out)
+		}
+	}
+}
+
+func TestQueryStatusShowsTheVersionOfTheSupervisor(t *testing.T) {
+	for said, want := range map[string]string{
+		`{"type":"start","version":"v0.0.1"}`: "v0.0.1",
+		`{"type":"start"}`:                    "",
+	} {
+		a, _, _ := newAgent(t, &RunnerMock{})
+		link, _ := supervisor.Connect(t.Context(), strings.NewReader(said+"\n"), io.Discard)
+		<-link.Orphaned()
+		a.RunUnder(link, "/copy/assie")
+		var got map[string]any
+		if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["supervisor_version"] != want || got["version"] != Version() {
+			t.Errorf("%s: supervisor_version=%q version=%q", said, got["supervisor_version"], got["version"])
 		}
 	}
 }

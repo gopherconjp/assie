@@ -122,18 +122,20 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 		_, _ = io.WriteString(w, `{"id":"9","guild_id":"3","name":"general"}`)
 	})
 	mux.HandleFunc("GET /channels/9/messages", func(w http.ResponseWriter, _ *http.Request) {
-		if talk, ok := f.talk.Load().(string); ok {
-			_, _ = io.WriteString(w, "["+talk+"]")
-			return
+		var messages []string
+		ids, _ := f.talk.Load().([]string)
+		for _, id := range ids {
+			messages = append(messages, talk(id))
 		}
-		_, _ = io.WriteString(w, `[]`)
+		_, _ = io.WriteString(w, "["+strings.Join(messages, ",")+"]")
 	})
 	mux.HandleFunc("GET /guilds/3/channels", func(w http.ResponseWriter, _ *http.Request) {
-		if f.talk.Load() == nil {
+		ids, ok := f.talk.Load().([]string)
+		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		_, _ = io.WriteString(w, `[{"id":"9","guild_id":"3","name":"general","type":0,"last_message_id":"71"}]`)
+		_, _ = io.WriteString(w, `[{"id":"9","guild_id":"3","name":"general","type":0,"last_message_id":"`+ids[0]+`"}]`)
 	})
 	mux.HandleFunc("GET /channels/1/messages", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, f.history.Load().(string))

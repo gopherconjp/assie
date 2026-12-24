@@ -104,12 +104,9 @@ func (b *Bot) receive(e *discordgo.Event) {
 		b.gate.turn.Unlock()
 		b.gate.arrive(arrival{event: e, at: time.Now()})
 		b.sawReady()
-		return
 	case *discordgo.MessageCreate, *discordgo.InteractionCreate:
-	default:
-		return
+		b.gate.arrive(arrival{event: e, at: time.Now()})
 	}
-	b.gate.arrive(arrival{event: e, at: time.Now()})
 }
 
 func (b *Bot) CatchUp(ctx context.Context) {

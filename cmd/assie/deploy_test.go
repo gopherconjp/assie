@@ -430,7 +430,7 @@ func TestArrivalsAfterTheOldVersionClosedRunOnceInTheNewOne(t *testing.T) {
 				_, serving := e.deployStatus()
 				return !serving
 			})
-			discord.talk.Store(talk("71") + "," + talk("70"))
+			discord.talk.Store([]string{"71", "70"})
 			discord.history.Store("[" + dm("51", "second") + "," + dm("50", "first") + "]")
 			for _, n := range c.to {
 				for _, ev := range []string{dmEvent("51", "second"), talkEvent("71"), pressEvent("60", "item:1:approve")} {
@@ -645,7 +645,7 @@ func TestMemberIsAnsweredOnceAroundADeploy(t *testing.T) {
 			} else {
 				deliver()
 			}
-			if !c.switched && slices.Contains(c.to, 1) {
+			if slices.Contains(c.to, 1) {
 				eventually(t, "the old version takes the request", func() bool { return slices.Contains(e.saved(t).Taken, "70") })
 				if got := discord.live(); !slices.Equal(got, []int64{1, 2}) {
 					t.Fatalf("taken after the swap: %v", got)

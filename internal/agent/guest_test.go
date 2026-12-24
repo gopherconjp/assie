@@ -93,6 +93,38 @@ func TestGuestConversationIsNotTheMembers(t *testing.T) {
 	}
 }
 
+func TestResetDuringAGuestRunIsNotUndone(t *testing.T) {
+	llm := &RunnerMock{}
+	a, st, _ := newAgent(t, llm)
+	llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+		if err := a.Converse(t.Context(), Msg{Dest: ChannelDest("c9"), ID: "r", Text: "!reset"}); err != nil {
+			t.Error(err)
+		}
+		(<-a.jobs)(t.Context())
+		return claude.Result{Text: "ok", SessionID: "old"}, nil
+	}
+	talk(t, a, fromGuest("m", "調べて"))
+	if id, _ := session(st, "c9/guest/99"); id != "" {
+		t.Errorf("the reset was undone: %q", id)
+	}
+}
+
+func TestGuestCannotFloodQuestions(t *testing.T) {
+	a, _, chat := newAgent(t, &RunnerMock{})
+	guest := a.turns.hear(fromGuest("m", "全部尋ねて"))
+	var refused int
+	for i := range maxGuestQuestions + 2 {
+		q := mergeQuery("")
+		q.Turn, q.Text = guest.key, strings.Repeat("?", i+1)
+		if _, err := a.answer(t.Context(), q); err != nil {
+			refused++
+		}
+	}
+	if refused != 2 || len(postedQuestions(chat)) != maxGuestQuestions {
+		t.Errorf("refused=%d posted=%d", refused, len(postedQuestions(chat)))
+	}
+}
+
 func TestOwnerDoesNotWaitForGuests(t *testing.T) {
 	a, _, _ := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
 	for _, m := range []Msg{fromGuest("1", "A"), fromMember("2", "B"), {Dest: OwnerDM, ID: "3", Text: "C"}} {
@@ -216,6 +248,12 @@ func TestAccountEmailIsHiddenOutsideTheDM(t *testing.T) {
 		if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") == c.hidden {
 			t.Errorf("%+v: sent=%q", c.m.Dest, got)
 		}
+	}
+	unknown, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
+	unknown.accountEmail = func() (string, error) { return "", errors.New("moved") }
+	talk(t, unknown, fromGuest("m", "だれ？"))
+	if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") {
+		t.Errorf("an unknown address must not be let through: %q", got)
 	}
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, _, chat := newAgent(t, llm)

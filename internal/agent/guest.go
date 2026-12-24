@@ -29,6 +29,8 @@ const (
 
 	guestWindow  = time.Hour
 	guestTimeout = 5 * time.Minute
+
+	maxGuestQuestions = 3
 )
 
 type guestUse struct {
@@ -121,21 +123,23 @@ func (a *Agent) limitToGuest(req *claude.Request, turnKey string) (cleanUp func(
 	return cleanUp, nil
 }
 
+var anyEmail = regexp.MustCompile(`[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
+
 const hiddenEmail = "（メールアドレスは伏せました）"
 
-func (a *Agent) hideAccount(where Dest, text string) string {
+func (a *Agent) accountHider(where Dest) func(string) string {
 	if where == OwnerDM {
-		return text
+		return func(text string) string { return text }
 	}
 	email, err := a.accountEmail()
 	if err != nil {
-		a.log.Warn("the account's email address is unknown, so replies are not checked for it", "err", err)
-		return text
+		a.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
 	}
-	if email == "" {
-		return text
+	written := anyEmail
+	if email != "" {
+		written = regexp.MustCompile("(?i)" + regexp.QuoteMeta(email))
 	}
-	return regexp.MustCompile("(?i)"+regexp.QuoteMeta(email)).ReplaceAllLiteralString(text, hiddenEmail)
+	return func(text string) string { return written.ReplaceAllLiteralString(text, hiddenEmail) }
 }
 
 var guestSystem = strings.TrimSpace(`

@@ -33,7 +33,7 @@ func MemberDest(channelID, userID string) Dest {
 
 func GuestDest(channelID, userID string) Dest {
 	d := MemberDest(channelID, userID)
-	d.guest = d != Dest{}
+	d.guest = d.member != ""
 	return d
 }
 

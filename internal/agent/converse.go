@@ -103,6 +103,11 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 			}
 			a.send(ctx, m.Dest, m.ID, "会話を新しく始めます。")
 		})
+		if m.Dest != OwnerDM {
+			a.submitOrLog(untilStop, a.guestJobs, func(context.Context) {
+				a.updateSession(func(s *store.State) bool { return forget(s.Sessions, key+"/guest") })
+			})
+		}
 		return nil
 	}
 	a.accept(untilStop, m)

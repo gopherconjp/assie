@@ -71,6 +71,9 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, query Query) (string,
 	if err != nil {
 		return "", err
 	}
+	if !t.mayAsk() {
+		return "", fmt.Errorf("1 回の依頼で出せる質問は %d 個までです。残りは返事に書いてください", maxGuestQuestions)
+	}
 	q.Routine, q.Then = routine, strings.TrimSpace(query.Then)
 	if routine != "" || q.Then != "" {
 		if err := checkLength("答えのあとにすること（--then）", q.Then, maxThen); err != nil {
@@ -83,9 +86,10 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, query Query) (string,
 	if where != OwnerDM {
 		q.ChannelID, q.RequestID, q.Member, q.MemberName = where.channelID, t.request.ID, where.member, t.request.From
 		q.Guest = where.guest
-		q.Text, q.Then = a.hideAccount(where, q.Text), a.hideAccount(where, q.Then)
+		hide := a.accountHider(where)
+		q.Text, q.Then = hide(q.Text), hide(q.Then)
 		for i, o := range q.Options {
-			q.Options[i] = store.Option{Label: a.hideAccount(where, o.Label), Description: a.hideAccount(where, o.Description)}
+			q.Options[i] = store.Option{Label: hide(o.Label), Description: hide(o.Description)}
 		}
 	}
 	q.AskedAt = a.now().Round(0)

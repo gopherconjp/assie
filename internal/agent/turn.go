@@ -25,6 +25,7 @@ type turn struct {
 	place   place
 	routine string
 	done    []int
+	asks    int
 	closed  []store.Item
 }
 
@@ -72,6 +73,13 @@ func (t *turn) asksIn() (where Dest, routine string, ok bool) {
 func (t *turn) readByOthers() bool {
 	place, _ := t.now()
 	return place == inChannel
+}
+
+func (t *turn) mayAsk() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.asks++
+	return !t.request.Dest.guest || t.asks <= maxGuestQuestions
 }
 
 func (t *turn) learnDone(questions []int) {

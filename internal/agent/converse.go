@@ -35,13 +35,9 @@ const (
 	CommandMode    = "!mode"
 )
 
-const removedHelp = "!help"
-
-var commands = []string{removedHelp, CommandMenu, CommandBoard, CommandReflect, CommandReset, CommandModel, CommandMode}
+var commands = []string{CommandMenu, CommandBoard, CommandReflect, CommandReset, CommandModel, CommandMode}
 
 const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- `!model` 本体のモデルを選ぶ（DM だけ）\n- `!mode` 本体の権限モードを選ぶ（DM だけ）\n- `!menu` これらをボタンで出す（DM だけ。「メニュー」「ヘルプ」とだけ送っても出る）\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
-
-const helpMoved = "`!help` は `!menu` にまとめました。`!menu` と送ってください。"
 
 const onlyInDM = "`!model` と `!mode` は、オーナーとの DM で送ってください。"
 
@@ -62,8 +58,6 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 	}
 	untilStop, ctx := ctx, context.WithoutCancel(ctx)
 	switch command := m.command(); command {
-	case removedHelp:
-		return a.chat.Send(ctx, m.Dest, m.ID, helpMoved)
 	case CommandMenu:
 		if m.Dest == OwnerDM {
 			return a.chat.PostMenu(ctx, help)

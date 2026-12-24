@@ -41,20 +41,6 @@ func TestCommandsAnswerWithoutModel(t *testing.T) {
 	}
 }
 
-func TestOldHelpCommandTellsTheNewOne(t *testing.T) {
-	llm := &RunnerMock{}
-	a, _, chat := newAgent(t, llm)
-	for _, to := range []Dest{OwnerDM, ChannelDest("c9")} {
-		talk(t, a, Msg{Dest: to, ID: "m", Text: "!Help"})
-	}
-	if got := sent(chat); len(got) != 2 || got[0] != got[1] || !strings.Contains(got[0], "`!menu`") || got[0] == help {
-		t.Errorf("sent=%q", got)
-	}
-	if len(chat.PostMenuCalls()) != 0 || len(llm.RunCalls()) != 0 {
-		t.Error("the old command must only tell the new one")
-	}
-}
-
 func TestChannelBoardAnswersInDM(t *testing.T) {
 	a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
 	if err := a.showBoard(t.Context(), Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!board"}); err != nil {

@@ -119,39 +119,6 @@ func TestCommandHelpDoesNotRunTheCommand(t *testing.T) {
 	}
 }
 
-func TestOldNamesTellTheNewOnes(t *testing.T) {
-	for _, c := range []struct {
-		want string
-		args []string
-	}{
-		{"assie board resend", []string{"resend", "3"}},
-		{"assie board resend", []string{"resend", "--all"}},
-		{"assie board resend", []string{"resend", "--help"}},
-		{"assie board close", []string{"close", "3", "送った"}},
-		{"assie board close", []string{"close"}},
-		{"assie ask list", []string{"ask", "--list"}},
-		{"assie ask withdraw", []string{"ask", "--withdraw", "1", "#2"}},
-		{"assie routines file", []string{"routines", "--file"}},
-		{"assie routines add", []string{"routines", "--version", "v", "--add", "--name", "朝", "--every", "4h", "--prompt", "p"}},
-		{"assie routines change", []string{"routines", "--version", "v", "--change", "1", "--current", "朝", "--every", "4h"}},
-		{"assie routines remove", []string{"routines", "--remove", "1", "--version", "v", "--current", "朝"}},
-		{"assie notes edit", []string{"notes", "--version", "v", "--old", "- 今の文", "--new", "- 新しい文"}},
-	} {
-		out, err := execute(t, c.args...)
-		if out != "" || err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
-			t.Errorf("%q: out=%q err=%v", c.args, out, err)
-		}
-	}
-}
-
-func TestHelpForOldNamesTellsTheNewOnes(t *testing.T) {
-	for _, name := range []string{"resend", "close"} {
-		if out, err := execute(t, "help", name); err != nil || !strings.Contains(out, "assie board "+name) {
-			t.Errorf("%s: out=%q err=%v", name, out, err)
-		}
-	}
-}
-
 func TestCommandsReachTheDaemon(t *testing.T) {
 	for _, args := range [][]string{
 		{"fetch", "1"},

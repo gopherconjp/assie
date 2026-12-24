@@ -44,7 +44,7 @@ func newRoot() *cobra.Command {
 	root.PersistentFlags().BoolP("help", "h", false, "使い方を出す")
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) { _, _ = fmt.Fprintln(cmd.OutOrStdout(), helpText(cmd)) })
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		return fmt.Errorf("フラグを読めません: %w%s%s", err, operations(cmd, err), hint(cmd))
+		return fmt.Errorf("フラグを読めません: %w%s", err, hint(cmd))
 	})
 	root.AddGroup(
 		&cobra.Group{ID: humanGroup, Title: "人が使う:"},
@@ -67,33 +67,8 @@ func newRoot() *cobra.Command {
 		permissionMCPCommand(),
 		guestMCPCommand(),
 		workerCommand(),
-		movedCommand(agent.QueryResend, resendCommand()),
-		movedCommand(agent.QueryClose, closeCommand()),
 	)
 	return root
-}
-
-func movedCommand(name string, to *cobra.Command) *cobra.Command {
-	moved := fmt.Errorf("%[1]s %[2]s は %[1]s %[3]s %[4]s に変わりました（使い方: %[1]s %[3]s %[5]s --help）", cliName, name, agent.QueryBoard, to.Use, to.Name())
-	cmd := &cobra.Command{
-		Use:                name,
-		Hidden:             true,
-		DisableFlagParsing: true,
-		RunE:               func(*cobra.Command, []string) error { return moved },
-	}
-	cmd.SetHelpFunc(func(cmd *cobra.Command, _ []string) { _, _ = fmt.Fprintln(cmd.OutOrStdout(), moved) })
-	return cmd
-}
-
-func operations(cmd *cobra.Command, err error) string {
-	if !cmd.HasParent() || !cmd.HasSubCommands() || !strings.HasPrefix(err.Error(), "unknown flag") {
-		return ""
-	}
-	paths := make([]string, len(cmd.Commands()))
-	for i, c := range cmd.Commands() {
-		paths[i] = c.CommandPath()
-	}
-	return "。操作はフラグでなくコマンドで選びます: " + strings.Join(paths, "、")
 }
 
 func helpCommand() *cobra.Command {

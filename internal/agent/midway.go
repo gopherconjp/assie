@@ -39,9 +39,15 @@ type outcome struct {
 func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchange {
 	last := msgs[len(msgs)-1].ID
 	return &exchange{
-		where:      where,
-		log:        a.log,
-		send:       func(replyTo, text string) error { return a.chat.Send(ctx, where, replyTo, text) },
+		where: where,
+		log:   a.log,
+		send: func(replyTo, text string) error {
+			err := a.chat.Send(ctx, where, replyTo, text)
+			if err != nil {
+				a.log.Error("send", "err", err)
+			}
+			return err
+		},
 		save:       func(session string) { a.saveSession(where, session) },
 		forget:     func() { a.forgetSession(where) },
 		unanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
@@ -74,9 +80,7 @@ func (x *exchange) said(text string) {
 		}
 		x.replies[id] = reply
 		x.waiting = slices.DeleteFunc(x.waiting, func(w string) bool { return w == id })
-		if err := x.send(id, reply); err != nil {
-			x.log.Error("send", "err", err)
-		}
+		_ = x.send(id, reply)
 	}
 }
 
@@ -152,9 +156,6 @@ func (x *exchange) sendHeld() {
 		return
 	}
 	err := x.send(o.to, text)
-	if err != nil {
-		x.log.Error("send", "err", err)
-	}
 	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
 		x.unanswered(o.to, failed)
 	}

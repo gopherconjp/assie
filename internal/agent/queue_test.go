@@ -57,7 +57,6 @@ func TestEveryDMSentAtOnceIsHandledOnce(t *testing.T) {
 	llm := &RunnerMock{}
 	a, _, _ := newAgent(t, llm)
 	var sending sync.WaitGroup
-	handled := map[string]int{}
 	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
 		if req.Prompt == "直して" {
 			var half sync.WaitGroup
@@ -78,20 +77,18 @@ func TestEveryDMSentAtOnceIsHandledOnce(t *testing.T) {
 			req.Live.Close()
 			return claude.Result{}, errors.New("crashed")
 		}
-		for i := range senders {
-			handled[fmt.Sprint(100+i)] += strings.Count(req.Prompt, fmt.Sprintf("依頼%d。", i))
-		}
 		return claude.Result{Text: "答え", SessionID: "s"}, nil
 	}
 	talk(t, a, dm("1", "直して"))
 	sending.Wait()
 	runJobs(a)
+	ran := strings.Join(prompts(llm), "\n")
 	for i := range senders {
 		want := 1
 		if i%4 == 0 {
 			want = 0
 		}
-		if n := handled[fmt.Sprint(100+i)]; n != want {
+		if n := strings.Count(ran, fmt.Sprintf("依頼%d。", i)); n != want {
 			t.Errorf("DM %d ran %d more times, want %d", 100+i, n, want)
 		}
 	}

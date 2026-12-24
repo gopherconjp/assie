@@ -89,7 +89,7 @@ func allowsOnly(rule, command string) bool {
 
 func (a *Agent) Requester(key string) (userID string, running bool) {
 	t := a.turns.of(key)
-	return t.member, t.key == key
+	return t.member(), t.key == key
 }
 
 func (a *Agent) tellOwnerUnanswered(ctx context.Context, to Dest, messageID string, reason error) {

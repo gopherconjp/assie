@@ -33,6 +33,11 @@ func reqs(m *RunnerMock) []claude.Request {
 	return pluck(m.RunCalls(), func(c RunnerMockRunCall) claude.Request { return c.Req })
 }
 
+func lastReq(m *RunnerMock) claude.Request {
+	all := reqs(m)
+	return all[len(all)-1]
+}
+
 func newChat() *ChatMock {
 	return &ChatMock{
 		PostItemFunc:        func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },

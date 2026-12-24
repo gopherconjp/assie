@@ -41,7 +41,6 @@ func TestMemberQuestionButtons(t *testing.T) {
 	for _, user := range []string{"21", "owner"} {
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
-			b.cfg.MemberIDs = []string{"21", "22"}
 			q := addMemberQuestion(t, st)
 			if id, err := b.PostQuestion(t.Context(), q); err != nil || id != "sent" {
 				t.Fatalf("id=%q err=%v", id, err)
@@ -65,7 +64,6 @@ func TestMemberQuestionButtons(t *testing.T) {
 func TestMemberCannotPressTheOwnersButtons(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, api, st := newBot(t)
-		b.cfg.MemberIDs = []string{"21"}
 		addQuestion(t, st)
 		addItem(t, st)
 		for _, id := range []string{"ask:1:0", "item:1:ack", "perm:k:allow", "menu:!reset:confirm", "pick:k:select", "x"} {
@@ -109,7 +107,8 @@ func TestDeletingAMessageOutOfReach(t *testing.T) {
 		`{"message":"Unknown Message","code":10008}`:    true,
 		`{"message":"Unknown Channel","code":10003}`:    true,
 		`{"message":"Thread is archived","code":50083}`: true,
-		`{"message":"Missing Access","code":50001}`:     false,
+		`{"message":"Missing Access","code":50001}`:     true,
+		`{"message":"Internal","code":0}`:               false,
 	} {
 		b, api, _ := newBot(t)
 		api.failed = map[string]string{remove: body}

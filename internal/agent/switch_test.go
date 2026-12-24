@@ -72,8 +72,7 @@ func lastRun(t *testing.T, a *Agent, llm *RunnerMock) claude.Request {
 	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
 		t.Fatal(err)
 	}
-	all := reqs(llm)
-	return all[len(all)-1]
+	return lastReq(llm)
 }
 
 func TestOwnerSwitchesModelUntilReset(t *testing.T) {

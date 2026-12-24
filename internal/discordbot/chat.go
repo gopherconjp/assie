@@ -75,7 +75,7 @@ func (b *Bot) PostPlaceholder(ctx context.Context, it store.Item) (string, error
 	return id, nil
 }
 
-var outOfReach = []int{discordgo.ErrCodeUnknownMessage, discordgo.ErrCodeUnknownChannel, discordgo.ErrCodePerformedOperationOnArchivedThread}
+var outOfReach = []int{discordgo.ErrCodeUnknownMessage, discordgo.ErrCodeUnknownChannel, discordgo.ErrCodeMissingAccess, discordgo.ErrCodePerformedOperationOnArchivedThread}
 
 func (b *Bot) DeleteMessage(ctx context.Context, to agent.Dest, messageID string) error {
 	channelID, err := to.ChannelID(b.dm)

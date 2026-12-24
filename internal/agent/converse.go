@@ -123,8 +123,7 @@ func (a *Agent) accept(untilStop context.Context, m Msg) {
 		a.log.Warn("ack", "err", err)
 	}
 	if q, ok := a.answerByReply(m); ok {
-		answer := answerMsg(q)
-		m.Text, m.ReplyTo, m.answered = answer.Text, nil, q
+		m.ReplyTo, m.answered = nil, q
 		go a.SyncQuestions(ctx)
 	}
 	a.enqueueMsg(untilStop, m)
@@ -277,6 +276,13 @@ func (m Msg) request() string {
 	return strings.TrimSpace(b.String())
 }
 
+func (m Msg) ownerRequest() string {
+	if m.answered.Answered() {
+		m.Text = ownerAnswered(m.answered)
+	}
+	return m.request()
+}
+
 func repliedSection(b *strings.Builder, title string, msgs ...Msg) {
 	var replied []store.Event
 	for _, m := range msgs {
@@ -316,15 +322,15 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	}
 	repliedSection(&b, ownerReplied, msgs...)
 	if b.Len() == 0 && len(msgs) == 1 {
-		return last.request()
+		return last.ownerRequest()
 	}
 	if len(msgs) == 1 {
-		section(&b, "オーナーからの依頼", last.request())
+		section(&b, "オーナーからの依頼", last.ownerRequest())
 		return b.String()
 	}
 	var req strings.Builder
 	for i, m := range msgs {
-		fmt.Fprintf(&req, "(%d) %s\n", i+1, m.request())
+		fmt.Fprintf(&req, "(%d) %s\n", i+1, m.ownerRequest())
 	}
 	section(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
 	return b.String()

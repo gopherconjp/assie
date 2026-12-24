@@ -204,7 +204,7 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, prompt,
 		Env:             []string{TurnEnv + "=" + t.key},
 		Live:            live,
 	}
-	if t.member != "" {
+	if t.member() != "" {
 		cleanUp, err := a.limitToMember(&req, allowed)
 		if err != nil {
 			return claude.Result{}, err

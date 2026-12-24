@@ -28,11 +28,6 @@ func asking(t *testing.T, a *Agent, llm *RunnerMock, m Msg, q Query) string {
 	return out
 }
 
-func lastReq(llm *RunnerMock) claude.Request {
-	all := reqs(llm)
-	return all[len(all)-1]
-}
-
 func TestMemberIsAskedWhereTheyCalled(t *testing.T) {
 	llm := replies(claude.Result{Text: "進めます", SessionID: "next"}, nil)
 	a, st, chat := newAgent(t, llm)
@@ -292,16 +287,6 @@ func TestPromptsSayAButtonIsNoApproval(t *testing.T) {
 	}
 }
 
-func toOwner(chat *ChatMock) []string {
-	var out []string
-	for _, c := range chat.SendCalls() {
-		if c.To == OwnerDM {
-			out = append(out, c.Text)
-		}
-	}
-	return out
-}
-
 func TestOwnerIsNotToldAboutAnsweredMembers(t *testing.T) {
 	llm := replies(claude.Result{Text: "済みました", ContextUsed: 0.9}, nil)
 	a, st, chat := newAgent(t, llm)
@@ -311,8 +296,8 @@ func TestOwnerIsNotToldAboutAnsweredMembers(t *testing.T) {
 	}
 	runJobs(a)
 	a.sweep(t.Context())
-	if got := toOwner(chat); len(got) != 0 || len(sent(chat)) != 2 || len(posted(chat)) != 0 {
-		t.Errorf("the owner's DM got %q", got)
+	if got := sentTo(chat); !slices.Equal(got, []string{"c9/m1", "c9/m1"}) || len(posted(chat)) != 0 {
+		t.Errorf("sentTo=%q", got)
 	}
 }
 

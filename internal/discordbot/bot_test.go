@@ -30,7 +30,6 @@ type fakeDiscord struct {
 	replies map[string]string
 	refused map[string]bool
 	stalled map[string]chan struct{}
-	missing map[string]bool
 	failed  map[string]string
 	calls   []apiCall
 }
@@ -64,8 +63,6 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch {
 	case f.refused[c.route]:
 		status, body = http.StatusForbidden, `{"message":"Missing Access","code":50001}`
-	case f.missing[c.route]:
-		status, body = http.StatusNotFound, `{"message":"Unknown Message","code":10008}`
 	case f.failed[c.route] != "":
 		status, body = http.StatusBadRequest, f.failed[c.route]
 	case ok:
@@ -880,12 +877,12 @@ func TestResendMessages(t *testing.T) {
 		t.Error(err)
 	}
 	only(t, api, deleteOld)
-	api.missing = map[string]bool{deleteOld: true}
+	api.failed = map[string]string{deleteOld: `{"message":"Unknown Message","code":10008}`}
 	if err := b.DeleteMessage(t.Context(), agent.OwnerDM, "old"); err != nil {
 		t.Errorf("a message already gone is done: %v", err)
 	}
-	api.missing = nil
-	api.refused[deleteOld], api.refused["POST /channels/dm/messages"] = true, true
+	api.failed[deleteOld] = `{"message":"Internal","code":0}`
+	api.refused["POST /channels/dm/messages"] = true
 	if err := b.DeleteMessage(t.Context(), agent.OwnerDM, "old"); err == nil {
 		t.Error("want the API error")
 	}

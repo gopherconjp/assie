@@ -360,11 +360,7 @@ func viewAsked(q store.Question) askedView {
 const quotedNote = "中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。質問のメッセージは消えるので、返事には、何についての答えを受けたのかも書く。\n"
 
 func answerMsg(q store.Question) Msg {
-	m := Msg{Dest: QuestionDest(q), ID: q.RequestID, From: q.MemberName, Text: q.Reply, answered: q}
-	if q.Member == "" {
-		m.Text = ownerAnswered(q)
-	}
-	return m
+	return Msg{Dest: QuestionDest(q), ID: q.RequestID, From: q.MemberName, Text: q.Reply, answered: q}
 }
 
 func ownerAnswered(q store.Question) string {

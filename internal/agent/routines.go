@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -38,12 +39,19 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
 	rs, skipped := a.routines()
 	a.reportSkipped(ctx, skipped)
+	if !slices.ContainsFunc(skipped, func(err error) bool { return errors.Is(err, errRoutinesFile) }) {
+		a.shareGaps(rs)
+	}
 	for {
-		r, gaps, ok := a.nextDue(rs, now)
+		r, gaps, ok := a.firstDue(rs, now)
 		if !ok {
 			return
 		}
-		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
+		if err := a.st.Update(func(s *store.State) bool {
+			s.RoutineLast[r.Key()] = now
+			delete(s.OwedGaps, r.Key())
+			return true
+		}); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
 		a.runRoutine(ctx, r.Routine, gaps...)
@@ -54,23 +62,16 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	}
 }
 
-func (a *Agent) nextDue(rs []registered, now time.Time) (next registered, gaps []store.Gap, ok bool) {
-	if err := a.st.Update(func(s *store.State) bool {
-		settled := a.settledGaps(s, now)
-		for _, r := range rs {
-			last := s.RoutineLast[r.Key()]
-			gaps = r.missed(settled, last)
-			if len(gaps) > 0 || schedule.Due(r.spec, last, now) {
-				next, ok = r, true
-				return false
-			}
-		}
-		s.Gaps = s.Gaps[len(settled):]
-		return len(settled) > 0
-	}); err != nil {
-		a.log.Error("forget gaps", "err", err)
+func (a *Agent) firstDue(rs []registered, now time.Time) (next registered, gaps []store.Gap, ok bool) {
+	var state store.State
+	a.st.View(func(s store.State) { state = s })
+	i := slices.IndexFunc(rs, func(r registered) bool {
+		return len(state.OwedGaps[r.Key()]) > 0 || schedule.Due(r.spec, state.RoutineLast[r.Key()], now)
+	})
+	if i < 0 {
+		return registered{}, nil, false
 	}
-	return next, gaps, ok
+	return rs[i], state.OwedGaps[rs[i].Key()], true
 }
 
 func (a *Agent) routinesChanging() bool {
@@ -136,6 +137,12 @@ func register(rs []registered, r config.Routine) (registered, error) {
 	return added, nil
 }
 
+var errRoutinesFile = errors.New("routines.yaml を読めません")
+
+type unreadable struct{ error }
+
+func (unreadable) Is(target error) bool { return target == errRoutinesFile }
+
 func (a *Agent) routines() ([]registered, []error) {
 	rs := []registered{}
 	var skipped []error
@@ -153,7 +160,7 @@ func (a *Agent) routines() ([]registered, []error) {
 	add(a.cfg.Routines, "config.yaml")
 	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
 	if err != nil {
-		skipped = append(skipped, err)
+		skipped = append(skipped, unreadable{err})
 	}
 	add(extra, "routines.yaml")
 	return rs, skipped

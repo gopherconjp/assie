@@ -138,11 +138,12 @@ func newBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 
 func newInbox(lastSeen string, cursors map[string]string) *InboxMock {
 	return &InboxMock{
-		LastSeenFunc:  func() string { return lastSeen },
-		CursorFunc:    func(channelID string) string { return cursors[channelID] },
-		SetCursorFunc: func(string, string) error { return nil },
-		EnqueueFunc:   func(...store.Event) error { return nil },
-		CaughtUpFunc:  func() {},
+		LastSeenFunc:   func() string { return lastSeen },
+		CursorFunc:     func(channelID string) string { return cursors[channelID] },
+		SetCursorFunc:  func(string, string) error { return nil },
+		EnqueueFunc:    func(...store.Event) error { return nil },
+		CaughtUpFunc:   func() {},
+		FellBehindFunc: func() {},
 	}
 }
 
@@ -1117,5 +1118,20 @@ func TestFetchReadsWatchedChannelOnly(t *testing.T) {
 		if calls := api.take(); calls[len(calls)-1].query != c.query {
 			t.Errorf("query=%q want %q", calls[len(calls)-1].query, c.query)
 		}
+	}
+}
+
+func TestDisconnectFallsBehind(t *testing.T) {
+	b, api, in := newInboxBot(t, "", nil)
+	api.replies["POST /users/@me/channels"] = `{"id":"dm1"}`
+	api.refused["GET /gateway"] = true
+	if err := b.Start(t.Context(), in, nil); err == nil {
+		t.Fatal("started without a gateway")
+	}
+	if err := b.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(in.FellBehindCalls()); n != 1 || len(in.CaughtUpCalls()) != 0 {
+		t.Errorf("fell behind %d times", n)
 	}
 }

@@ -204,6 +204,7 @@ func TestViewSharesNothing(t *testing.T) {
 		RoutineLast: map[string]time.Time{"r": time.Now()},
 		RoutineSkip: []string{"r"},
 		Gaps:        []Gap{{From: time.Now(), Until: time.Now()}},
+		OwedGaps:    map[string][]Gap{"r": {{From: time.Now(), Until: time.Now()}}},
 	}
 	s.View(func(st State) {
 		if !reflect.DeepEqual(st, s.st) {

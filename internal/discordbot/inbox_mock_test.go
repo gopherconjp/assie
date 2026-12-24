@@ -11,18 +11,20 @@ import (
 
 // InboxMock is a mock of discordbot.Inbox.
 type InboxMock struct {
-	CaughtUpFunc  func()
-	CursorFunc    func(channelID string) string
-	EnqueueFunc   func(evs ...store.Event) error
-	LastSeenFunc  func() string
-	SetCursorFunc func(channelID string, messageID string) error
+	CaughtUpFunc   func()
+	CursorFunc     func(channelID string) string
+	EnqueueFunc    func(evs ...store.Event) error
+	FellBehindFunc func()
+	LastSeenFunc   func() string
+	SetCursorFunc  func(channelID string, messageID string) error
 
-	mu             sync.Mutex
-	callsCaughtUp  []InboxMockCaughtUpCall
-	callsCursor    []InboxMockCursorCall
-	callsEnqueue   []InboxMockEnqueueCall
-	callsLastSeen  []InboxMockLastSeenCall
-	callsSetCursor []InboxMockSetCursorCall
+	mu              sync.Mutex
+	callsCaughtUp   []InboxMockCaughtUpCall
+	callsCursor     []InboxMockCursorCall
+	callsEnqueue    []InboxMockEnqueueCall
+	callsFellBehind []InboxMockFellBehindCall
+	callsLastSeen   []InboxMockLastSeenCall
+	callsSetCursor  []InboxMockSetCursorCall
 }
 
 // InboxMockCaughtUpCall is one call of Inbox.CaughtUp.
@@ -94,6 +96,30 @@ func (mock *InboxMock) Enqueue(evs ...store.Event) error {
 func (mock *InboxMock) EnqueueCalls() []InboxMockEnqueueCall {
 	mock.mu.Lock()
 	calls := append([]InboxMockEnqueueCall(nil), mock.callsEnqueue...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// InboxMockFellBehindCall is one call of Inbox.FellBehind.
+type InboxMockFellBehindCall = struct {
+}
+
+func (mock *InboxMock) FellBehind() {
+	if mock.FellBehindFunc == nil {
+		panic("mimic: InboxMock.FellBehind called, but FellBehindFunc is nil")
+	}
+	callInfo := InboxMockFellBehindCall{}
+	mock.mu.Lock()
+	mock.callsFellBehind = append(mock.callsFellBehind, callInfo)
+	mock.mu.Unlock()
+	mock.FellBehindFunc()
+}
+
+// FellBehindCalls returns the calls made to FellBehind so far.
+func (mock *InboxMock) FellBehindCalls() []InboxMockFellBehindCall {
+	mock.mu.Lock()
+	calls := append([]InboxMockFellBehindCall(nil), mock.callsFellBehind...)
 	mock.mu.Unlock()
 
 	return calls

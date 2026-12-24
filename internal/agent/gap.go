@@ -12,8 +12,12 @@ import (
 const (
 	aliveEvery   = time.Minute
 	stoppedAfter = 2 * time.Minute
-	settleAfter  = 3 * time.Minute
+	settleAfter  = 5 * time.Minute
 )
+
+func (a *Agent) FellBehind() {
+	a.caughtUp.Store(false)
+}
 
 func (a *Agent) CaughtUp() {
 	a.caughtUp.Store(true)
@@ -47,6 +51,10 @@ func (a *Agent) beat() {
 	if err := a.st.Update(func(s *store.State) bool {
 		last := s.AliveAt
 		s.AliveAt = now
+		s.Gaps = slices.DeleteFunc(s.Gaps, func(g store.Gap) bool { return g.From.After(now) })
+		if n := len(s.Gaps); n > 0 && s.Gaps[n-1].Until.After(now) {
+			s.Gaps[n-1].Until = now
+		}
 		if last.IsZero() || now.Sub(last) <= stoppedAfter {
 			return true
 		}
@@ -61,26 +69,33 @@ func (a *Agent) beat() {
 	}
 }
 
-func (a *Agent) settledGaps(s *store.State, now time.Time) []store.Gap {
-	if !a.caughtUp.Load() {
-		return nil
+func (a *Agent) settled(s *store.State) bool {
+	if n := len(s.Gaps); !a.caughtUp.Load() || n == 0 || s.AliveAt.Sub(s.Gaps[n-1].Until) < settleAfter {
+		return false
 	}
-	waiting := slices.IndexFunc(s.Gaps, func(g store.Gap) bool {
-		return g.Until.After(now) || s.AliveAt.Sub(g.Until) < settleAfter ||
-			slices.ContainsFunc(s.Inbox, func(ev store.Event) bool { return ev.Attempts == 0 && !ev.Timestamp.After(g.Until) })
-	})
-	if waiting < 0 {
-		return s.Gaps
-	}
-	return s.Gaps[:waiting]
+	until := s.Gaps[len(s.Gaps)-1].Until
+	return !slices.ContainsFunc(s.Inbox, func(ev store.Event) bool { return ev.Attempts == 0 && !ev.Timestamp.After(until) })
 }
 
-func (r registered) missed(settled []store.Gap, last time.Time) []store.Gap {
-	var gaps []store.Gap
-	for _, g := range settled {
-		if r.AfterGap > 0 && g.Until.After(last) && g.Until.Sub(g.From) > r.AfterGap {
-			gaps = append(gaps, g)
+func (a *Agent) shareGaps(rs []registered) {
+	if err := a.st.Update(func(s *store.State) bool {
+		if !a.settled(s) {
+			return false
 		}
+		owed := map[string][]store.Gap{}
+		for _, r := range rs {
+			if r.AfterGap == 0 {
+				continue
+			}
+			for _, g := range slices.Concat(s.OwedGaps[r.Key()], s.Gaps) {
+				if g.Until.Sub(g.From) > r.AfterGap {
+					owed[r.Key()] = append(owed[r.Key()], g)
+				}
+			}
+		}
+		s.OwedGaps, s.Gaps = owed, nil
+		return true
+	}); err != nil {
+		a.log.Error("share gaps", "err", err)
 	}
-	return gaps
 }

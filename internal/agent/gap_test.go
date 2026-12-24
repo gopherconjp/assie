@@ -204,7 +204,7 @@ func TestAfterGapWaitsForUnreadOfTheGap(t *testing.T) {
 func TestAfterGapWaitsForTheFirstBackfill(t *testing.T) {
 	m := newMachine(t, afterGap("復帰", 30*time.Minute))
 	m.beat()
-	m.caughtUp.Store(false)
+	m.FellBehind()
 	m.asleep(time.Hour)
 	m.awake(t, 10*time.Minute)
 	if n := len(m.llm.RunCalls()); n != 0 {
@@ -234,14 +234,24 @@ func TestGapSurvivesARestartBeforeItRuns(t *testing.T) {
 	m.beat()
 	m.asleep(8 * time.Hour)
 	m.awake(t, time.Minute)
-	update(t, m.st, func(s *store.State) { s.RoutineLast["after_gap=30m0s a"] = m.now })
+	settled := false
+	m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+		writeRoutines(t, m.Agent, "", m.now)
+		settled = true
+		return claude.Result{Text: noReport}, nil
+	}
+	for !settled {
+		m.awake(t, time.Minute)
+	}
+	writeRoutines(t, m.Agent, "", m.now.Add(-time.Hour))
+	m.llm.RunFunc = replies(claude.Result{Text: noReport}, nil).RunFunc
 	st, err := store.Open(m.cfg.StateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.Agent.st, m.st = st, st
 	m.awake(t, 10*time.Minute)
-	if got := prompts(m.llm); len(got) != 1 || !strings.Contains(got[0], "「b」") {
+	if got := prompts(m.llm); len(got) != 2 || !strings.Contains(got[0], "「a」") || !strings.Contains(got[1], "「b」") {
 		t.Errorf("prompts=%q", got)
 	}
 }
@@ -329,5 +339,94 @@ func TestAfterGapKeepsRunningOthers(t *testing.T) {
 	}
 	if want := []string{"定期のルーティン「mail」です。", "定期のルーティン「復帰」です。"}; !slices.Equal(names, want) {
 		t.Errorf("ran %q", names)
+	}
+}
+
+func TestSecondGapWhileWaitingIsNotLost(t *testing.T) {
+	m := newMachine(t, afterGap("復帰", 30*time.Minute))
+	m.beat()
+	unread := store.Event{ID: "1", ChannelID: "c", Timestamp: m.now}
+	update(t, m.st, func(s *store.State) { s.Inbox = []store.Event{unread} })
+	var want []string
+	for _, d := range []time.Duration{time.Hour, 8 * time.Hour} {
+		from := m.now
+		m.asleep(d)
+		want = append(want, localTime(from)+" から "+localTime(m.now)+" まで")
+		if d == time.Hour {
+			m.awake(t, 10*time.Minute)
+		}
+	}
+	update(t, m.st, func(s *store.State) { s.Inbox = nil })
+	m.awake(t, 20*time.Minute)
+	if got := prompts(m.llm); len(got) != 1 || !strings.Contains(got[0], want[0]) || !strings.Contains(got[0], want[1]) {
+		t.Errorf("prompts=%q", got)
+	}
+}
+
+func TestChangingTheRoutineWhileItRunsDoesNotRunItAgain(t *testing.T) {
+	m := newMachine(t, afterGap("復帰", 30*time.Minute))
+	m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+		m.cfg.Routines = []config.Routine{afterGap("復帰", time.Hour)}
+		return claude.Result{Text: noReport}, nil
+	}
+	m.beat()
+	m.asleep(8 * time.Hour)
+	m.awake(t, 20*time.Minute)
+	if n := len(m.llm.RunCalls()); n != 1 {
+		t.Errorf("ran %d times", n)
+	}
+}
+
+func TestGapIsKeptWhileTheRoutinesFileCannotBeRead(t *testing.T) {
+	m := newMachine(t)
+	old := m.now.Add(-time.Hour)
+	writeRoutines(t, m.Agent, "- {name: 復帰, after_gap: 30m, prompt: p}\n- [\n", old)
+	m.beat()
+	m.asleep(8 * time.Hour)
+	m.awake(t, 20*time.Minute)
+	writeRoutines(t, m.Agent, "- {name: 復帰, after_gap: 30m, prompt: p}\n", old)
+	m.awake(t, 20*time.Minute)
+	if n := len(m.llm.RunCalls()); n != 1 {
+		t.Errorf("ran %d times after the file was fixed", n)
+	}
+}
+
+func TestAfterGapWaitsWhileDisconnected(t *testing.T) {
+	m := newMachine(t, afterGap("復帰", 30*time.Minute))
+	m.beat()
+	m.asleep(8 * time.Hour)
+	m.FellBehind()
+	m.awake(t, 20*time.Minute)
+	if n := len(m.llm.RunCalls()); n != 0 {
+		t.Errorf("ran %d times while disconnected", n)
+	}
+	m.CaughtUp()
+	m.awake(t, 20*time.Minute)
+	if n := len(m.llm.RunCalls()); n != 1 {
+		t.Errorf("ran %d times", n)
+	}
+}
+
+func TestClockThatJumpedAndCameBackIsNotAGap(t *testing.T) {
+	m := newMachine(t, afterGap("復帰", 30*time.Minute))
+	m.beat()
+	m.asleep(240 * time.Hour)
+	m.asleep(-240 * time.Hour)
+	m.awake(t, 24*time.Hour)
+	m.asleep(3 * time.Minute)
+	m.awake(t, 20*time.Minute)
+	if got := prompts(m.llm); len(got) != 0 {
+		t.Errorf("prompts=%q", got)
+	}
+}
+
+func TestSmallClockCorrectionKeepsTheGap(t *testing.T) {
+	m := newMachine(t, afterGap("復帰", 30*time.Minute))
+	m.beat()
+	m.asleep(8 * time.Hour)
+	m.asleep(-time.Second)
+	m.awake(t, 20*time.Minute)
+	if n := len(m.llm.RunCalls()); n != 1 {
+		t.Errorf("ran %d times", n)
 	}
 }

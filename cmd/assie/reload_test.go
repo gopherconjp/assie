@@ -14,6 +14,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
 func writeExecutable(t *testing.T, path string, body []byte) {
@@ -50,18 +51,13 @@ func (e *daemonEnv) ask(t *testing.T, name string) string {
 	return out.String()
 }
 
-type reloadStatus struct {
-	State string `json:"state"`
-	Error string `json:"error"`
-}
-
-func (e *daemonEnv) reloadStatus() (reloadStatus, bool) {
+func (e *daemonEnv) reloadStatus() (supervisor.Reload, bool) {
 	var out bytes.Buffer
 	if err := agent.Ask(context.Background(), config.Paths{StateDir: e.state}.QuerySocket(), agent.Query{Name: agent.QueryStatus}, &out); err != nil {
-		return reloadStatus{}, false
+		return supervisor.Reload{}, false
 	}
 	var s struct {
-		Reload reloadStatus `json:"reload"`
+		Reload supervisor.Reload `json:"reload"`
 	}
 	return s.Reload, json.Unmarshal(out.Bytes(), &s) == nil
 }
@@ -116,7 +112,7 @@ func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 			e.ask(t, agent.QueryReload)
 			eventually(t, "the new version waits", func() bool {
 				s, ok := e.reloadStatus()
-				return ok && s.State == "waiting"
+				return ok && s.State == supervisor.Waiting
 			})
 			discord.say("51", "second")
 			if takes {
@@ -138,7 +134,7 @@ func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 			}
 			eventually(t, "the reload is over", func() bool {
 				s, ok := e.reloadStatus()
-				return ok && s == reloadStatus{}
+				return ok && s == supervisor.Reload{}
 			})
 			d.stop(t, syscall.SIGTERM)
 		})
@@ -173,7 +169,7 @@ func TestReloadKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
 	e.ask(t, agent.QueryReload)
 	eventually(t, "the failure is shown", func() bool {
 		s, ok := e.reloadStatus()
-		return ok && s.State == "failed" && strings.Contains(s.Error, "guild_id")
+		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, "guild_id")
 	})
 	if got := discord.connections.Load(); got != 1 {
 		t.Errorf("connections=%d", got)
@@ -190,7 +186,7 @@ func TestReloadRestartsTheOldVersionWhenTheNewOneFailsAtStart(t *testing.T) {
 	e.ask(t, agent.QueryReload)
 	eventually(t, "the old version is back", func() bool {
 		s, ok := e.reloadStatus()
-		return ok && s.State == "failed" && strings.Contains(s.Error, "broken")
+		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, "broken")
 	})
 	if got := discord.connections.Load(); got != 2 {
 		t.Errorf("connections=%d", got)
@@ -207,7 +203,7 @@ func TestReloadKeepsTheOldVersionWhenDiscordRefusesTheNewSettings(t *testing.T) 
 	e.ask(t, agent.QueryReload)
 	eventually(t, "the failure is shown", func() bool {
 		s, ok := e.reloadStatus()
-		return ok && s.State == "failed" && strings.Contains(s.Error, "open DM")
+		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, "open DM")
 	})
 	if got := discord.connections.Load(); got != 1 {
 		t.Errorf("connections=%d", got)

@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -42,16 +40,12 @@ func TestLeavesAtOnceWhenIdle(t *testing.T) {
 
 func TestLeavesAfterEverythingAccepted(t *testing.T) {
 	a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
-	if err := a.Converse(t.Context(), Msg{Dest: OwnerDM, ID: "1", Text: "a"}); err != nil {
-		t.Fatal(err)
-	}
+	say(t, a, dm("1", "a"))
 	left := leaving(a)
 	if left() || !a.Accept() {
 		t.Fatal("a queued request must keep the agent, and requests must still be accepted")
 	}
-	if err := a.Converse(t.Context(), Msg{Dest: ChannelDest("c"), ID: "2", Text: "b"}); err != nil {
-		t.Fatal(err)
-	}
+	say(t, a, Msg{Dest: ChannelDest("c"), ID: "2", Text: "b"})
 	a.Release()
 	runJobs(a)
 	if !left() || len(sent(chat)) != 2 {
@@ -130,7 +124,7 @@ func TestRunningWorkKeepsTheAgent(t *testing.T) {
 }
 
 func TestEachDMIsTakenOnce(t *testing.T) {
-	a, st, _ := newAgent(t, &RunnerMock{})
+	a, _, _ := newAgent(t, &RunnerMock{})
 	for _, latest := range []string{"100", "300"} {
 		if err := a.StartDMs("dm", latest); err != nil {
 			t.Fatal(err)
@@ -144,16 +138,8 @@ func TestEachDMIsTakenOnce(t *testing.T) {
 			t.Errorf("TakeDM(%s)=%v", c.id, got)
 		}
 	}
-	reopened, err := store.Open(a.cfg.StateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range []*store.Store{st, reopened} {
-		s.View(func(s store.State) {
-			if s.DMCursor != "1000" {
-				t.Errorf("cursor=%s", s.DMCursor)
-			}
-		})
+	if got := savedState(t, a).DMCursor; got != "1000" {
+		t.Errorf("cursor=%s", got)
 	}
 	if a.LastSeen() != "" {
 		t.Error("the DM cursor must not move the start of channels")
@@ -174,18 +160,13 @@ func TestAnotherDMStartsFromItsLatest(t *testing.T) {
 
 func TestStaysUntilTheStateIsSaved(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
-	blocker := filepath.Join(a.cfg.StateDir, store.FileName+".tmp")
-	if err := os.Mkdir(blocker, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	unblock := blockSaves(t, a)
 	_ = st.Update(func(s *store.State) bool { s.DMCursor = "1"; return true })
 	left := leaving(a)
 	if left() || !a.Accept() {
 		t.Fatal("left with unsaved state")
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
+	unblock()
 	a.Release()
 	if !left() {
 		t.Error("must leave once the state is saved")

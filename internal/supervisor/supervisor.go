@@ -40,12 +40,13 @@ type worker struct {
 	serving bool
 	leave   bool
 	limit   *time.Timer
+	limits  int
 }
 
 type event struct {
 	from    *worker
 	said    message
-	expired *time.Timer
+	expired int
 	exited  bool
 	err     error
 }
@@ -87,10 +88,10 @@ func (s *Supervisor) Run(ctx context.Context) error {
 				if ended, err := r.exited(e.from, e.err); ended {
 					return err
 				}
-			case e.expired != nil:
-				if e.from.limit == e.expired {
+			case e.expired != 0:
+				if e.expired == e.from.limits {
 					e.from.reason = "時間内に終わりませんでした"
-					r.kill(e.from)
+					e.from.kill()
 				}
 			default:
 				r.heard(e.from, e.said)
@@ -101,8 +102,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 
 func (r *run) close() {
 	close(r.done)
-	r.kill(r.next)
-	r.kill(r.preparing)
+	r.next.kill()
+	r.preparing.kill()
 	if err := os.RemoveAll(r.Dir); err != nil {
 		r.Log.Warn("clean worker copies", "err", err)
 	}
@@ -111,22 +112,20 @@ func (r *run) close() {
 func (r *run) stop() {
 	r.stopping = true
 	r.tell(r.current, message{Type: tellStop})
-	r.kill(r.next)
-	r.kill(r.preparing)
+	r.next.kill()
+	r.preparing.kill()
 }
 
-func (r *run) kill(w *worker) {
+func (w *worker) kill() {
 	if w != nil {
-		killGroup(w)
+		_ = syscall.Kill(-w.cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
-
-func killGroup(w *worker) { _ = syscall.Kill(-w.cmd.Process.Pid, syscall.SIGKILL) }
 
 func (r *run) launchCopy(reload bool) (*worker, error) {
 	bin, err := copyInto(r.Dir, r.Source)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("copy the executable: %w", err)
 	}
 	w, err := r.launch(bin, reload)
 	if err != nil {
@@ -139,15 +138,15 @@ func (r *run) launchCopy(reload bool) (*worker, error) {
 func copyInto(dir, source string) (bin string, err error) {
 	src, err := os.Open(source)
 	if err != nil {
-		return "", fmt.Errorf("copy the executable: %w", err)
+		return "", err
 	}
 	defer func() { _ = src.Close() }()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("copy the executable: %w", err)
+		return "", err
 	}
 	sub, err := os.MkdirTemp(dir, "")
 	if err != nil {
-		return "", fmt.Errorf("copy the executable: %w", err)
+		return "", err
 	}
 	defer func() {
 		if err != nil {
@@ -157,11 +156,11 @@ func copyInto(dir, source string) (bin string, err error) {
 	bin = filepath.Join(sub, filepath.Base(source))
 	dst, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o700)
 	if err != nil {
-		return "", fmt.Errorf("copy the executable: %w", err)
+		return "", err
 	}
 	_, err = io.Copy(dst, src)
 	if err := errors.Join(err, dst.Close()); err != nil {
-		return "", fmt.Errorf("copy the executable: %w", err)
+		return "", err
 	}
 	return bin, nil
 }
@@ -190,7 +189,7 @@ func (r *run) launch(bin string, reload bool) (*worker, error) {
 		receive(stdout, func(m message) { r.post(event{from: w, said: m}) })
 		err := w.cmd.Wait()
 		if err != nil {
-			killGroup(w)
+			w.kill()
 		}
 		r.post(event{from: w, exited: true, err: err})
 	}()
@@ -206,17 +205,12 @@ func (r *run) post(e event) {
 
 func (r *run) within(w *worker, d time.Duration) {
 	w.unlimited()
-	var timer *time.Timer
-	armed := make(chan struct{})
-	timer = time.AfterFunc(d, func() {
-		<-armed
-		r.post(event{from: w, expired: timer})
-	})
-	close(armed)
-	w.limit = timer
+	n := w.limits
+	w.limit = time.AfterFunc(d, func() { r.post(event{from: w, expired: n}) })
 }
 
 func (w *worker) unlimited() {
+	w.limits++
 	if w.limit != nil {
 		w.limit.Stop()
 		w.limit = nil
@@ -297,7 +291,7 @@ func (r *run) prepare() {
 
 func (r *run) discard(w *worker) {
 	w.unlimited()
-	r.kill(w)
+	w.kill()
 	r.remove(w.bin)
 }
 
@@ -347,17 +341,8 @@ func (r *run) forgetPrevious() {
 
 func (r *run) exited(w *worker, err error) (ended bool, _ error) {
 	w.unlimited()
-	switch w {
-	case r.current:
-	case r.preparing:
-		r.preparing = nil
+	if w != r.current {
 		r.dropped(w, err)
-		return false, nil
-	case r.next:
-		r.next = nil
-		r.dropped(w, err)
-		return false, nil
-	default:
 		return false, nil
 	}
 	if r.stopping {
@@ -393,6 +378,14 @@ func (r *run) exited(w *worker, err error) (ended bool, _ error) {
 }
 
 func (r *run) dropped(w *worker, err error) {
+	switch w {
+	case r.preparing:
+		r.preparing = nil
+	case r.next:
+		r.next = nil
+	default:
+		return
+	}
 	r.remove(w.bin)
 	if !r.stopping {
 		r.fail(w, err)

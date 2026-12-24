@@ -47,7 +47,14 @@ func TestStateIsKeptUntilTheNewWorkerSettles(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o640 {
 		t.Errorf("info=%v err=%v", info, err)
 	}
+	state := filepath.Join(f.dir, "state")
+	if !Swapping(state) {
+		t.Error("the new worker has not settled yet")
+	}
 	f.waitMissing(keptState)
+	if Swapping(state) {
+		t.Error("the new worker has settled")
+	}
 	if got := f.read("state"); got != "v1\nv2\n" {
 		t.Errorf("state=%q", got)
 	}

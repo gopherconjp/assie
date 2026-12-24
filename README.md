@@ -114,9 +114,44 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.plist
 | コマンド | 中身 |
 | --- | --- |
 | `assie daemon` | 常駐して Discord を見張る。`--config` で設定ファイル、`--debug` で詳しいログ |
+| `assie watch` | 常駐プロセスを見張り、止まったら 1 回だけ再起動して DM で知らせる。`daemon` とは別に launchd で動かす。`--config` と `--debug` は `daemon` と同じ |
 | `assie deploy` | ブルーグリーンデプロイで、動いている作業を切らずに、常駐プロセスを新しい版と設定に入れ替える。入れ直した実行ファイルを使い、ダウンロードやビルドはしない |
 | `assie status` | 版・親プロセスの版（`supervisor_version`）・起動時刻と、今効いている `agent_model`・`permission_mode`（DM で切り替えているかどうかも）・`allowed_tools`・`context_commands` の名前・見張る対象。入れ替えの途中か失敗したときは、その状態と理由（`deploy`） |
 | `assie version` | この実行ファイルの版。常駐が止まっていても、設定がなくても使える。動いている常駐の版は `assie status` で見る |
+
+#### 止まったときに気づく
+
+`assie watch` は、常駐プロセスを別のプロセスから見張ります（[ADR](docs/adr/20261224210000-watch-daemon.md)）。Mac が起きているのに 5 分続けて応答がなければ、launchd に登録し直す再起動を 1 回だけ試し、結果を DM で知らせます。戻らないと知らせたあとに復旧したら、それも知らせます。
+
+[docs/launchd.watch.plist.example](docs/launchd.watch.plist.example) を `~/Library/LaunchAgents/jp.gophercon.assie.watch.plist` に置いて登録します。
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.watch.plist
+```
+
+- 常駐プロセスをわざと止めるときは、先に見張りを止めます。止めないと、5 分後に見張りが起動し直します。
+- `assie deploy` のあと、見張りも 1 分ほどで、入れ直した実行ファイルと設定に自分で切り替わります。登録し直すのは、見張りの plist を変えたときだけです。
+- 見張りの plist の起動パスは、常駐プロセスの plist と同じにします。違うと、見張りだけ古いバージョンのまま動きます。
+- 常駐プロセスの Label や plist の場所を変えているなら、`config.yaml` の `watch` に書きます。
+
+```sh
+launchctl bootout gui/$(id -u)/jp.gophercon.assie.watch   # 見張りを止める
+launchctl bootout gui/$(id -u)/jp.gophercon.assie         # 常駐プロセスを止める
+```
+
+#### 様子を画面で見る
+
+生死・バージョン・件数・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 1 分ごとに状態を送ります。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
+
+1. [assie-dashboard](https://github.com/rin2yh/assie-dashboard) の README に沿って、画面を自分の Cloudflare に載せ、Access とサービストークンを用意する。
+2. トークンを `~/.config/assie/env` に、画面の URL を `config.yaml` の `watch.url` に書き、見張りを登録し直す。
+
+```sh
+ASSIE_WATCH_CLIENT_ID=<Client ID>
+ASSIE_WATCH_CLIENT_SECRET=<Client Secret>
+```
+
+画面が「状態不明」になったら、見張りからの報告が 3 分より長く途切れています。Mac のスリープか電源断、または見張りの停止です。このときは DM では知らせません。サービストークンには期限があるので、切れたときも「状態不明」になります。
 
 本体が使うもの（手元の端末からも打てる。使える場所は中身の欄のとおり）:
 
@@ -234,6 +269,7 @@ macOS では、ルーティンは `claude.workdir` とその下にある git の
 | --- | --- |
 | `state.json` | ボード・答えを待っている質問・ルーティンが最近出した質問と答え・未処理の通知・チャンネルと DM のカーソル・本体の会話 ID と引き継ぎ・DM で切り替えたモデルと権限モード・最後に動いていた時刻と、止まっていた時間 |
 | `supervisor.lock`・`daemon.lock` | 同じ `state_dir` で `assie daemon` とその子プロセスを2つ動かさないためのロック。残っていても次の起動は妨げない |
+| `watch.lock`・`watch.json` | 見張りを2つ動かさないためのロックと、見張りの記録（最後に応答があった時刻・再起動を試したか・まだ送れていない知らせ・最近のエラーの時刻と種類） |
 | `worker/` | 動いている版の実行ファイルの写し。入れ替えに失敗したときに戻すために使う |
 | `state.json.previous` | 入れ替えの直前の `state.json` の控え。新しい版が落ち着いたら消える。戻した古い版が `state.json` を読めないときだけ使う |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |

@@ -12,6 +12,11 @@ const (
 	restoredState  = "state.json を読めないので、入れ替える前の控えに戻しました。そのあとに届いた DM や動いたルーティンを、もう一度動かすことがあります"
 )
 
+func Swapping(state string) bool {
+	_, err := os.Stat(state + previousSuffix)
+	return err == nil
+}
+
 func (r *run) keepState() error {
 	kept := r.State + previousSuffix
 	info, err := os.Stat(r.State)

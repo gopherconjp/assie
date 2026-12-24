@@ -77,6 +77,7 @@ type RemoveRoutineArgs struct {
 const (
 	QueryRoutines  = "routines"
 	QueryStatus    = "status"
+	QueryHealth    = "health"
 	QueryDeploy    = "deploy"
 	QueryBoard     = "board"
 	QueryResend    = "resend"
@@ -118,6 +119,7 @@ type answerFunc func(ctx context.Context, a *Agent, t *turn, q Query) (string, e
 var answerers = map[string]answerFunc{
 	QueryRoutines:  withoutArgs(func(a *Agent, _ *turn) (string, error) { return indented(a.routineList()) }),
 	QueryStatus:    withoutArgs(func(a *Agent, _ *turn) (string, error) { return indented(a.status()) }),
+	QueryHealth:    withoutArgs(func(a *Agent, _ *turn) (string, error) { return indented(a.health()) }),
 	QueryDeploy:    withoutArgs(func(a *Agent, _ *turn) (string, error) { return a.requestDeploy() }),
 	QueryBoard:     withoutArgs((*Agent).openBoard),
 	QueryQuestions: withoutArgs((*Agent).waitingQuestions),

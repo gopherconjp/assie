@@ -15,10 +15,13 @@ mise run test   # go test -race ./...
 mise run lint   # nocomment 入りの golangci-lint・go-arch-lint check・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
 mise run mutation  # origin/main から変わったファイルで mutation testing（gomu）を動かし、結果を bin/mutation/comment.md に書く
+mise run mutation:package internal/clip  # 1 つのパッケージだけ mutation testing を動かす
 mise run e2e    # 本物の claude で、権限の確認・作業中に届いた DM への返事・メンバーの依頼の制限を通す（利用枠を使う）
 mise run eval   # tools/eval/cases/*.yaml の場面で読み手・内省役を動かし、LLM が期待どおりか採点する（利用枠を使う）
 mise run generate  # mimic でモックを作り直す
 ```
+
+様子を見る画面は [assie-dashboard](https://github.com/rin2yh/assie-dashboard) にある。見張りが送る状態の見本は `internal/watch/testdata/report.json` で、`assie-dashboard` の `test/report.json` と同じ中身にする。形を変えるときは両方を直す。
 
 ## リリース
 
@@ -38,6 +41,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 | `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
 | `internal/store` | `state.json` の読み書きと、発言の順序・項目の種類と状態の表示名 |
 | `internal/supervisor` | 常駐の親プロセス（子の起動・入れ替え・巻き戻し）と、子とのやり取り |
+| `internal/watch` | 常駐プロセスの見張り（停止の判定・再起動・知らせ・画面への送信）と、見張りに渡す状態の型 |
 | `internal/schedule` | ルーティンの時刻判定 |
 | `internal/sharedfile` | 会話とルーティンが同時に書く `notes.md` と `routines.yaml` の読み書き（版を確かめてから置き換える） |
 | `internal/clip` | 文字数で切る処理。`Fit` は印も含めて n 字に収め、`CutAndMark` は n 字で切ったあとに印を足す。`OneLine` は空白を詰めて 1 行にし、200 字で切る |

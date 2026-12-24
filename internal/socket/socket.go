@@ -3,7 +3,6 @@ package socket
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -75,6 +74,7 @@ func Call[Req, Res any](ctx context.Context, path string, req Req) (Res, error) 
 		return res, fmt.Errorf("dial %s: %w", path, err)
 	}
 	defer func() { _ = conn.Close() }()
+	defer context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })()
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return res, fmt.Errorf("send: %w", err)
 	}
@@ -105,13 +105,17 @@ func ServeText[Req any](ctx context.Context, l *Listener, answer func(context.Co
 	}, log)
 }
 
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
 func CallText[Req any](ctx context.Context, path string, req Req, w io.Writer) error {
 	res, err := Call[Req, textReply](ctx, path, req)
 	if err != nil {
 		return fmt.Errorf("常駐プロセスに頼めません: %w", err)
 	}
 	if res.Error != "" {
-		return errors.New(res.Error)
+		return Refusal(res.Error)
 	}
 	_, err = fmt.Fprintln(w, res.Output)
 	return err

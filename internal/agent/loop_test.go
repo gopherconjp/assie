@@ -168,6 +168,9 @@ func TestSubmitGivesUpWhenQueueIsFullAtShutdown(t *testing.T) {
 		if a.submit(ctx, a.jobs, job) {
 			t.Error("accepted into a full queue")
 		}
+		if h := a.health(); h.Waiting != cap(a.jobs) {
+			t.Errorf("waiting=%d", h.Waiting)
+		}
 	})
 }
 

@@ -69,6 +69,9 @@ type Agent struct {
 	link           *supervisor.Link
 	copied         string
 	keepCheckouts  func(ctx context.Context, dir string) ([]string, error)
+	waiting        atomic.Int64
+	running        atomic.Int64
+	sources        HealthSources
 }
 
 func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self string, log *slog.Logger) *Agent {
@@ -117,14 +120,19 @@ func (a *Agent) submit(untilStop context.Context, queue chan<- func(context.Cont
 	if untilStop.Err() != nil || !a.load.enter() {
 		return false
 	}
+	a.waiting.Add(1)
 	counted := func(ctx context.Context) {
 		defer a.load.exit()
+		a.waiting.Add(-1)
+		a.running.Add(1)
+		defer a.running.Add(-1)
 		job(ctx)
 	}
 	select {
 	case queue <- counted:
 		return true
 	case <-untilStop.Done():
+		a.waiting.Add(-1)
 		a.load.exit()
 		return false
 	}

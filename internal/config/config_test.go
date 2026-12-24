@@ -152,3 +152,25 @@ func TestGuestsAreAnsweredUnlessTurnedOff(t *testing.T) {
 		t.Errorf("err=%v", err)
 	}
 }
+
+func TestWatchURLMustBeHTTPS(t *testing.T) {
+	for url, ok := range map[string]bool{"": true, "https://x.test/": true, "http://x.test/": false, "x.test": false} {
+		c := Config{Discord: Discord{GuildID: "g", OwnerID: "o"}, Claude: Claude{Workdir: "/w"}, Watch: Watch{URL: url}}
+		if err := c.validate(); (err == nil) != ok {
+			t.Errorf("%q: err=%v", url, err)
+		} else if err != nil && !strings.Contains(err.Error(), "watch.url") {
+			t.Errorf("%q: the setting to fix is missing: %v", url, err)
+		}
+	}
+}
+
+func TestLoadReadsWatch(t *testing.T) {
+	t.Setenv("HOME", "/home/x")
+	c, err := Load(write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w}\nwatch: {url: 'https://x.test/', label: l, plist: ~/l.plist}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Watch{URL: "https://x.test/", Label: "l", Plist: "/home/x/l.plist"}); c.Watch != want {
+		t.Errorf("watch=%+v", c.Watch)
+	}
+}

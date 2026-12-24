@@ -20,30 +20,82 @@ dir = "tools/nocomment"
 run = "go test ./..."
 
 [tasks.mutation]
-description = "Run mutation testing on the files changed since MUTATION_BASE (default origin/main) and write the PR comment to bin/mutation/comment.md"
+description = "Run mutation testing on the packages changed since MUTATION_BASE (default origin/main) one by one and write the PR comment to bin/mutation/comment.md"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+rm -rf bin/mutation
+mise run --quiet mutation:packages | jq -r '.[]' | while read -r package; do
+  mise run mutation:package "$package" < /dev/null
+done
+mise run mutation:comment
+'''
+
+[tasks."mutation:packages"]
+description = "Print the packages with Go code changed since MUTATION_BASE as a JSON array"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
+git diff --name-only --diff-filter=d "$base" HEAD -- '*.go' ':!*_test.go' ':!tools/' |
+  jq -Rnc '[inputs | sub("/[^/]*$"; "")] | unique'
+'''
+
+[tasks."mutation:package"]
+description = "Run mutation testing on the changed files of one package: mise run mutation:package internal/clip"
+usage = 'arg "<package>"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+package=$usage_package
+out=bin/mutation/${package//\//-}
+rm -rf "$out"
+mkdir -p "$out"
+base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
+rm -f mutation-report.json
+home=$(mktemp -d)
+only=$package/.gomuignore
+if [ -e "$only" ]; then
+  echo "$only already exists" >&2
+  exit 1
+fi
+trap 'rm -rf "$home" "$only"' EXIT
+{
+  echo '*.go'
+  git diff --name-only --diff-filter=d "$base" HEAD -- ":(glob)$package/*.go" ':!*_test.go' | sed 's|.*/|!|'
+} > "$only"
+GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE) GOPATH=$(go env GOPATH) \
+  HOME=$home XDG_CONFIG_HOME=$home/.config ASSIE_STATE_DIR=$home/state DISCORD_TOKEN= ASSIE_E2E= \
+  go tool gomu run "./$package" --base-sha "$base" --fail-on-gate=false --output json
+if [ -f mutation-report.json ]; then
+  go tool gomu survivors --format json |
+    jq --arg package "$package/" 'map(select(.file | startswith($package)))' > "$out/survivors.json"
+  mv mutation-report.json "$out/report.json"
+else
+  echo '[]' > "$out/survivors.json"
+  echo '{}' > "$out/report.json"
+fi
+'''
+
+[tasks."mutation:comment"]
+description = "Write bin/mutation/comment.md from the results of mutation:package"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 out=bin/mutation
-rm -rf "$out"
 mkdir -p "$out"
-echo '{}' > "$out/report.json"
-echo '[]' > "$out/survivors.json"
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
-rm -f mutation-report.json
-home=$(mktemp -d)
-trap 'rm -rf "$home"' EXIT
-GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE) GOPATH=$(go env GOPATH) \
-  HOME=$home XDG_CONFIG_HOME=$home/.config ASSIE_STATE_DIR=$home/state DISCORD_TOKEN= ASSIE_E2E= \
-  go tool gomu run . --base-sha "$base" --fail-on-gate=false --output json
-if [ -f mutation-report.json ]; then
-  mv mutation-report.json "$out/report.json"
-  go tool gomu survivors --format json > "$out/survivors.json"
-fi
+packages=$(mise run --quiet mutation:packages)
+missing=$(jq -r '.[]' <<< "$packages" | while read -r package; do
+  [ -f "$out/${package//\//-}/report.json" ] || echo "$package"
+done)
 changed=$(git diff -U0 "$base" HEAD -- '*.go' |
   awk '/^\+\+\+ b\// { f = substr($2, 3) } /^@@/ { n = split(substr($3, 2), a, ",") < 2 ? 1 : a[2]; for (i = 0; i < n; i++) print f ":" a[1] + i }')
-jq -rn -f tools/mutation-comment.jq --arg root "$PWD" --arg blob "${MUTATION_BLOB_URL:-}" --arg changed "$changed" \
-  --slurpfile report "$out/report.json" --slurpfile survivors "$out/survivors.json" > "$out/comment.md"
+shopt -s nullglob
+reports=("$out"/*/report.json)
+survivors=("$out"/*/survivors.json)
+jq -rn -f tools/mutation-comment.jq --arg root "$PWD" --arg blob "${MUTATION_BLOB_URL:-}" --arg changed "$changed" --arg missing "$missing" \
+  --slurpfile report <(cat /dev/null "${reports[@]}") --slurpfile survivors <(cat /dev/null "${survivors[@]}") > "$out/comment.md"
 '''
 
 [tasks.e2e]

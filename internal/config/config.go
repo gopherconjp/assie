@@ -22,6 +22,7 @@ type Config struct {
 	Purpose         string           `yaml:"purpose"`
 	ContextCommands []ContextCommand `yaml:"context_commands"`
 	Routines        []Routine        `yaml:"routines"`
+	Watch           Watch            `yaml:"watch"`
 	Paths           `yaml:",inline"`
 	Path            string `yaml:"-"`
 }
@@ -72,6 +73,12 @@ type Reflect struct {
 
 type Board struct {
 	ExpireAfter time.Duration `yaml:"expire_after"`
+}
+
+type Watch struct {
+	URL   string `yaml:"url"`
+	Label string `yaml:"label"`
+	Plist string `yaml:"plist"`
 }
 
 type ContextCommand struct {
@@ -173,6 +180,13 @@ func (c *Config) ApplyDefaults() {
 	if c.StateDir == "" {
 		c.StateDir = defaultStateDir
 	}
+	if c.Watch.Label == "" {
+		c.Watch.Label = "jp.gophercon.assie"
+	}
+	if c.Watch.Plist == "" {
+		c.Watch.Plist = "~/Library/LaunchAgents/" + c.Watch.Label + ".plist"
+	}
+	c.Watch.Plist = absolute(c.Watch.Plist)
 	c.StateDir = absolute(c.StateDir)
 	c.Claude.Workdir = expandHome(c.Claude.Workdir)
 }
@@ -199,6 +213,9 @@ func (c *Config) validate() error {
 	}
 	if c.Claude.Workdir == "" {
 		errs = append(errs, errors.New("claude.workdir is required"))
+	}
+	if u := c.Watch.URL; u != "" && !strings.HasPrefix(u, "https://") {
+		errs = append(errs, fmt.Errorf("watch.url: %q must start with https://", u))
 	}
 	for _, cc := range c.ContextCommands {
 		if cc.Name == "" || len(cc.Run) == 0 {
@@ -269,6 +286,11 @@ func LoadRoutines(path string) ([]Routine, error) {
 	}
 	return rs, nil
 }
+
+const (
+	WatchClientIDEnv     = "ASSIE_WATCH_CLIENT_ID"
+	WatchClientSecretEnv = "ASSIE_WATCH_CLIENT_SECRET"
+)
 
 const (
 	StateDirEnv     = "ASSIE_STATE_DIR"

@@ -13,6 +13,7 @@ var ErrLocked = errors.New("state dir is locked by another process")
 const (
 	DaemonLock     = "daemon.lock"
 	SupervisorLock = "supervisor.lock"
+	WatchLock      = "watch.lock"
 )
 
 func LockUntilExit(dir, name string) error {

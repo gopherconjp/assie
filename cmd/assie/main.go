@@ -21,6 +21,7 @@ import (
 	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
 	"github.com/gopherconjp/assie/internal/supervisor"
+	"github.com/gopherconjp/assie/internal/watch"
 )
 
 func main() {
@@ -126,7 +127,8 @@ func runWorker(ctx context.Context, opts workerOptions) error {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log := newLogger(opts.debug)
+	failures := watch.NewFailureLog(newLogger(opts.debug).Handler())
+	log := slog.New(failures)
 	link, ctx := supervisor.Connect(ctx, os.Stdin, os.Stdout)
 	go func() {
 		<-link.Orphaned()
@@ -134,7 +136,7 @@ func runWorker(ctx context.Context, opts workerOptions) error {
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
 		}
 	}()
-	err := serve(ctx, opts, link, log)
+	err := serve(ctx, opts, link, log, failures)
 	if err != nil {
 		if err := link.Fail(err, errors.Is(err, store.ErrUnreadable)); err != nil {
 			log.Warn("report the failure", "err", err)
@@ -143,7 +145,7 @@ func runWorker(ctx context.Context, opts workerOptions) error {
 	return err
 }
 
-func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *slog.Logger) error {
+func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *slog.Logger, failures *watch.FailureLog) error {
 	path := opts.config
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
 		return err
@@ -157,6 +159,9 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	}
 	token, err := takeToken(cfg.Discord.TokenEnv)
 	if err != nil {
+		return err
+	}
+	if _, err := takeServiceToken(); err != nil {
 		return err
 	}
 	if err := os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
@@ -200,6 +205,7 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	}
 	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.self, log)
 	a.RunUnder(link, copied)
+	a.ShowHealth(agent.HealthSources{Failures: failures.Failures, Permissions: bot.WaitingPermissions})
 	if err := a.Recover(); err != nil {
 		return fmt.Errorf("前回の途中で止まった作業を復旧できませんでした: %w", err)
 	}

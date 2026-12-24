@@ -28,9 +28,9 @@ const DEPLOYS = { preparing: "準備中", waiting: "待機中", failed: "失敗"
 const NEXT = { preparing: ["warn", "起動中"], waiting: ["good", "切り替え待ち"], failed: ["bad off", "停止"] };
 
 const STATES = {
-  up: { tone: "good", label: "動作中", note: "" },
-  silent: { tone: "warn", label: "応答なし", note: "停止かどうかを確かめています。" },
-  down: { tone: "bad", label: "停止中", note: "見張りが再起動を試しました。結果は DM に届きます。" },
+  up: { tone: "good", label: "動作中", note: "応答しています" },
+  silent: { tone: "warn", label: "応答なし", note: "停止かどうかを確認中です" },
+  down: { tone: "bad", label: "停止中", note: "再起動の結果は DM に届きます" },
 };
 
 function life(entry, now) {
@@ -38,7 +38,7 @@ function life(entry, now) {
   return {
     tone: "quiet",
     label: "状態不明",
-    note: `見張りからの報告が途切れています。Mac のスリープか電源断、または見張りの停止です。最後の報告では「${STATES[entry.report.state].label}」でした。`,
+    note: `報告がありません（最後は${STATES[entry.report.state].label}）`,
   };
 }
 
@@ -66,7 +66,7 @@ function details(h, alive) {
 }
 
 function errors(list) {
-  if (list.length === 0) return "<p>ありません。</p>";
+  if (list.length === 0) return "<ul><li>ありません</li></ul>";
   return `<ul>${list
     .toReversed()
     .map((e) => `<li><time>${esc(time(e.at))}</time> ${esc(e.kind)}</li>`)
@@ -97,7 +97,7 @@ function body(entry, now) {
   if (!entry) return "<section><p>見張りからの報告は、まだ届いていません。</p></section>";
   const s = life(entry, now);
   const { report, receivedAt } = entry;
-  return `<section><div class="state ${s.tone}">${esc(s.label)}</div>${s.note ? `<p>${esc(s.note)}</p>` : ""}
+  return `<section><div class="state ${s.tone}">${esc(s.label)}</div><p>${esc(s.note)}</p>
 <dl>${row("最後の報告", `${time(receivedAt)}（${ago(now - receivedAt)}）`)}${row("最後の応答", time(report.lastAlive))}</dl></section>
 ${details(report.health, s.tone === "good")}
 <section><h2>最近のエラー</h2>${errors(report.errors)}</section>`;

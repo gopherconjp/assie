@@ -186,3 +186,12 @@ func TestRunningDaemonAnswersItsHealth(t *testing.T) {
 	})
 	d.stop(t, syscall.SIGTERM)
 }
+
+func TestWatchReadsTheGivenConfig(t *testing.T) {
+	cmd := watchCommand()
+	missing := filepath.Join(t.TempDir(), "other.yaml")
+	cmd.SetArgs([]string{"--debug", "--config", missing})
+	if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), missing) {
+		t.Errorf("err=%v", err)
+	}
+}

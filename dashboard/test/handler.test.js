@@ -43,6 +43,7 @@ test("報告が途切れたら、動作中とは出さない", async () => {
   assert.ok((await shown(REPORT, 3 * 60000)).includes('state good">動作中'));
   const html = await shown(REPORT, 3 * 60000 + 1);
   assert.ok(html.includes('state quiet">状態不明'));
+  assert.ok(html.includes("報告がありません（最後は動作中）"));
   assert.ok(html.includes("3 分前"));
 });
 

@@ -24,7 +24,7 @@ function ago(ms) {
   return `${Math.floor(minutes / 1440)} 日前`;
 }
 
-const DEPLOYS = { preparing: "準備中", waiting: "作業の終わりを待っている", failed: "失敗" };
+const DEPLOYS = { preparing: "準備中", waiting: "待機中", failed: "失敗" };
 
 const STATES = {
   up: { tone: "good", label: "動作中", note: "" },

@@ -34,7 +34,7 @@ test("Access を通らない要求は、読みも書きも断る", async () => {
 
 test("送られた状態を出す", async () => {
   const html = await shown(REPORT);
-  for (const want of ["動作中", "v0.8.0", "v0.7.4", "作業の終わりを待っている・v0.9.0", "<dd>1</dd>", "<dd>2</dd>", "<dd>3</dd>", "12/24 18:30", "reflect"]) {
+  for (const want of ["動作中", "v0.8.0", "v0.7.4", "待機中・v0.9.0", "<dd>1</dd>", "<dd>2</dd>", "<dd>3</dd>", "12/24 18:30", "reflect"]) {
     assert.ok(html.includes(want), want);
   }
 });

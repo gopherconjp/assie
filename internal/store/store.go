@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -134,6 +135,11 @@ type Outage struct {
 	Until     time.Time `json:"until,omitzero"`
 }
 
+type Gap struct {
+	From  time.Time `json:"from"`
+	Until time.Time `json:"until"`
+}
+
 type State struct {
 	Inbox       []Event              `json:"inbox"`
 	Skipped     []string             `json:"skipped,omitempty"`
@@ -146,6 +152,9 @@ type State struct {
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`
 	RoutineLast map[string]time.Time `json:"routine_last"`
 	RoutineSkip []string             `json:"routine_skip,omitempty"`
+	AliveAt     time.Time            `json:"alive_at,omitzero"`
+	Gaps        []Gap                `json:"gaps,omitempty"`
+	OwedGaps    map[string][]Gap     `json:"owed_gaps,omitempty"`
 
 	AgentModel     string `json:"agent_model,omitempty"`
 	PermissionMode string `json:"permission_mode,omitempty"`
@@ -212,6 +221,11 @@ func (s State) clone() State {
 	s.Handoffs = maps.Clone(s.Handoffs)
 	s.RoutineLast = maps.Clone(s.RoutineLast)
 	s.RoutineSkip = slices.Clone(s.RoutineSkip)
+	s.Gaps = slices.Clone(s.Gaps)
+	s.OwedGaps = maps.Clone(s.OwedGaps)
+	for key, gaps := range s.OwedGaps {
+		s.OwedGaps[key] = slices.Clone(gaps)
+	}
 	return s
 }
 
@@ -284,13 +298,25 @@ func (s *Store) save() error {
 		return fmt.Errorf("encode state: %w", err)
 	}
 	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := writeSynced(tmp, b); err != nil {
 		return fmt.Errorf("write state: %w", err)
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
 		return fmt.Errorf("replace state: %w", err)
 	}
 	return nil
+}
+
+func writeSynced(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = syscall.Fsync(int(f.Fd()))
+	}
+	return errors.Join(err, f.Close())
 }
 
 const (

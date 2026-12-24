@@ -302,6 +302,7 @@ func TestOutageKeepsEventsUncounted(t *testing.T) {
 }
 
 func TestPoisonEventIsSkippedWithoutHoldingOthers(t *testing.T) {
+	t.Parallel()
 	for model, bad := range map[string]string{"haiku": "壊れた", "sonnet": "要旨17"} {
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, poisoned(t, model, bad))
@@ -345,6 +346,7 @@ func TestPoisonEventIsSkippedWithoutHoldingOthers(t *testing.T) {
 }
 
 func TestLoneEventSurvivesLongOutage(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
@@ -537,6 +539,7 @@ func TestRequestDuringReflectIsKept(t *testing.T) {
 }
 
 func TestNothingIsSkippedUntilAnotherEventPasses(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
@@ -661,6 +664,7 @@ func TestBlameContinuesAfterRestart(t *testing.T) {
 }
 
 func TestOnePassDuringOutageDropsNothing(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if isProbe(req) || req.Model == "sonnet" {
@@ -880,6 +884,7 @@ func TestRoutineKeysMatchSavedState(t *testing.T) {
 		want string
 	}{
 		{config.Routine{Name: "at=09:00 a", Every: 4 * time.Hour}, "every=4h0m0s at=09:00 a"},
+		{config.Routine{Name: "復帰", AfterGap: 30 * time.Minute}, "after_gap=30m0s 復帰"},
 		{config.Routine{Name: "確認", At: "9:05"}, "at=09:05 確認"},
 		{config.Routine{Name: "確認", At: "23:59", Days: []int{5, 1, 0, 1}}, "at=23:59,days=0.1.5 確認"},
 	}
@@ -901,7 +906,7 @@ func TestSkippedReasonListsEveryMistake(t *testing.T) {
 	a, _, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
 	a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, At: "later", Days: []int{7, -1}}}
 	want := `config.yaml: routine "a": name and prompt are required
-routine "a": set exactly one of every or at
+routine "a": set exactly one of every, at or after_gap
 routine "a": every must be at least 5m
 routine "a": at must be HH:MM
 routine "a": days must be 0 (Sunday) to 6 (Saturday), got 7

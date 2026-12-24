@@ -23,6 +23,8 @@ type Inbox interface {
 	Cursor(channelID string) string
 	SetCursor(channelID, messageID string) error
 	Enqueue(evs ...store.Event) error
+	FellBehind()
+	CaughtUp()
 }
 
 type OwnerActions interface {
@@ -79,6 +81,8 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 	b.s.AddHandler(b.onReady)
 	b.s.AddHandler(func(s *discordgo.Session, m *discordgo.MessageCreate) { b.onMessage(ctx, s, m) })
 	b.s.AddHandler(func(s *discordgo.Session, i *discordgo.InteractionCreate) { b.onInteraction(ctx, s, i) })
+	b.s.AddHandler(func(*discordgo.Session, *discordgo.Disconnect) { b.inbox.FellBehind() })
+	b.s.AddHandler(func(*discordgo.Session, *discordgo.Resumed) { b.inbox.CaughtUp() })
 	if err := b.s.Open(); err != nil {
 		return fmt.Errorf("discord open: %w", err)
 	}
@@ -94,6 +98,7 @@ func (b *Bot) ingestLoop() {
 		case m := <-b.ingest:
 			if m == nil {
 				b.backfill()
+				b.inbox.CaughtUp()
 				continue
 			}
 			if err := b.enqueue(m); err != nil {

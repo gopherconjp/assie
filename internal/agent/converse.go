@@ -21,7 +21,7 @@ type Msg struct {
 	Files   []string
 	ReplyTo *store.Event
 	Recent  []store.Event
-	Done    func()
+	Done    func(answered bool)
 
 	answered store.Question
 }
@@ -39,10 +39,16 @@ const help = "使えるコマンド:\n- `!board` 開いている項目を、ボ�
 
 const onlyInDM = "`!model` と `!mode` は、オーナーとの DM で送ってください。"
 
-func (m Msg) finish() {
+func (m Msg) finish(answered bool) {
 	if m.Done != nil {
-		m.Done()
+		m.Done(answered)
 	}
+}
+
+func (a *Agent) answerCommand(ctx context.Context, m Msg, text string) error {
+	err := a.chat.Send(ctx, m.Dest, m.ID, text)
+	m.finish(err == nil)
+	return err
 }
 
 func (m Msg) command() string {
@@ -63,15 +69,13 @@ func (a *Agent) Converse(untilStop context.Context, m Msg) error {
 	}
 	switch command := m.command(); command {
 	case CommandMenu:
-		defer m.finish()
 		if m.Dest == OwnerDM {
 			return a.chat.PostMenu(ctx, help)
 		}
-		return a.chat.Send(ctx, m.Dest, m.ID, help)
+		return a.answerCommand(ctx, m, help)
 	case CommandModel, CommandMode:
 		if m.Dest != OwnerDM {
-			defer m.finish()
-			return a.chat.Send(ctx, m.Dest, m.ID, onlyInDM)
+			return a.answerCommand(ctx, m, onlyInDM)
 		}
 		k := settingModel
 		if command == CommandMode {
@@ -85,10 +89,11 @@ func (a *Agent) Converse(untilStop context.Context, m Msg) error {
 		return nil
 	case CommandBoard:
 		a.Go(func() {
-			defer m.finish()
-			if err := a.showBoard(ctx, m); err != nil {
+			err := a.showBoard(ctx, m)
+			if err != nil {
 				a.log.Error("board", "err", err)
 			}
+			m.finish(err == nil)
 		})
 		return nil
 	}
@@ -182,7 +187,7 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	}
 	x.end(res, err, closedNotice(closed))
 	for _, m := range msgs {
-		m.finish()
+		m.finish(x.answered)
 	}
 	if err == nil && res.ContextUsed >= a.cfg.Claude.RotateAt {
 		a.rotate(ctx, where, res.SessionID)

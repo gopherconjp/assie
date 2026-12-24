@@ -31,6 +31,8 @@ type exchange struct {
 	isNew   bool
 	counted bool
 	held    *outcome
+
+	answered bool
 }
 
 type outcome struct {
@@ -168,6 +170,7 @@ func (x *exchange) sendHeld() {
 		return
 	}
 	err := x.send(o.to, text)
+	x.answered = x.answered || err == nil
 	if tells && err == nil {
 		x.isNew = false
 		x.told()

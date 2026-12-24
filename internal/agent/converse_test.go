@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -276,8 +277,8 @@ func TestRequestIsDoneOnlyAfterItIsAnswered(t *testing.T) {
 				var want []string
 				for i, text := range c.texts {
 					id := strconv.Itoa(i + 1)
-					want = append(want, id)
-					say(t, a, Msg{Dest: ChannelDest("c"), ID: id, Text: text, Done: func() { done = append(done, id) }})
+					want = append(want, id+" true")
+					say(t, a, Msg{Dest: ChannelDest("c"), ID: id, Text: text, Done: func(answered bool) { done = append(done, fmt.Sprintf("%s %v", id, answered)) }})
 				}
 				synctest.Wait()
 				runJobs(a)
@@ -293,9 +294,27 @@ func TestDroppedRequestIsNotDone(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	m := Msg{Dest: ChannelDest("c"), ID: "1", Text: "直して", Done: func() { t.Error("done without an answer") }}
+	m := Msg{Dest: ChannelDest("c"), ID: "1", Text: "直して", Done: func(bool) { t.Error("done without an answer") }}
 	if err := a.Converse(ctx, m); err != nil {
 		t.Fatal(err)
 	}
 	runJobs(a)
+}
+
+func TestRequestWithoutADeliveredAnswerIsNotAnswered(t *testing.T) {
+	for _, text := range []string{"直して", CommandMenu, CommandModel, CommandBoard} {
+		t.Run(text, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, _, chat := newAgent(t, replies(claude.Result{Text: "済みました"}, nil))
+				chat.SendFunc = func(context.Context, Dest, string, string) error { return errors.New("forbidden") }
+				var done []bool
+				_ = a.Converse(t.Context(), Msg{Dest: ChannelDest("c"), ID: "1", Text: text, Done: func(answered bool) { done = append(done, answered) }})
+				synctest.Wait()
+				runJobs(a)
+				if !slices.Equal(done, []bool{false}) {
+					t.Errorf("done=%v", done)
+				}
+			})
+		})
+	}
 }

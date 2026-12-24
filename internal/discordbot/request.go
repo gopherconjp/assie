@@ -1,7 +1,7 @@
 package discordbot
 
 import (
-	"context"
+	"errors"
 	"slices"
 	"sync"
 
@@ -11,8 +11,8 @@ import (
 )
 
 type request struct {
-	id, channelID string
-	done          bool
+	message *discordgo.Message
+	done    bool
 }
 
 type requests struct {
@@ -23,75 +23,67 @@ type requests struct {
 func (r *requests) add(m *discordgo.Message) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.kept = append(r.kept, request{id: m.ID, channelID: m.ChannelID})
+	r.kept = append(r.kept, request{message: m})
 }
 
 func (r *requests) has(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.ContainsFunc(r.kept, func(q request) bool { return q.id == id })
+	return slices.ContainsFunc(r.kept, func(q request) bool { return q.message.ID == id })
 }
 
-func (r *requests) finish(m *discordgo.Message) (upTo string) {
+func (r *requests) finish(id string, answered bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	running := ""
-	for i := range r.kept {
-		q := &r.kept[i]
-		if q.id == m.ID {
-			q.done = true
-		}
-		if q.channelID == m.ChannelID && !q.done && (running == "" || store.CompareMessageIDs(q.id, running) < 0) {
-			running = q.id
-		}
+	i := slices.IndexFunc(r.kept, func(q request) bool { return q.message.ID == id })
+	switch {
+	case i < 0:
+	case answered:
+		r.kept[i].done = true
+	default:
+		r.kept = slices.Delete(r.kept, i, i+1)
 	}
-	for _, q := range r.kept {
-		if q.channelID == m.ChannelID && q.done && (running == "" || store.CompareMessageIDs(q.id, running) < 0) && store.CompareMessageIDs(upTo, q.id) < 0 {
-			upTo = q.id
-		}
-	}
-	return upTo
 }
 
-func (r *requests) forget(channelID, upTo string) {
+func (r *requests) finished() []*discordgo.Message {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.kept = slices.DeleteFunc(r.kept, func(q request) bool {
-		return q.channelID == channelID && q.done && store.CompareMessageIDs(q.id, upTo) <= 0
-	})
+	kept := slices.SortedFunc(slices.Values(r.kept), func(a, b request) int { return store.CompareMessageIDs(a.message.ID, b.message.ID) })
+	running := map[string]bool{}
+	var out []*discordgo.Message
+	for _, q := range kept {
+		if !q.done {
+			running[q.message.ChannelID] = true
+		} else if !running[q.message.ChannelID] {
+			out = append(out, q.message)
+		}
+	}
+	return out
 }
 
-func (b *Bot) finishRequest(m *discordgo.Message) error {
-	upTo := b.requests.finish(m)
-	if upTo == "" {
-		return nil
+func (r *requests) forget(id string) {
+	r.finish(id, false)
+}
+
+func (b *Bot) settleRequests() error {
+	var errs []error
+	for _, m := range b.requests.finished() {
+		if err := b.settleRequest(m); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		b.requests.forget(m.ID)
 	}
-	ch, err := b.channel(m.ChannelID)
-	if err != nil {
+	return errors.Join(errs...)
+}
+
+func (b *Bot) settleRequest(m *discordgo.Message) error {
+	if err := b.ingestCtx.Err(); err != nil {
 		return err
 	}
-	if b.reads(m, ch) {
-		ctx, cancel := context.WithTimeout(context.Background(), closeWithin)
-		defer cancel()
-		if err := b.readUnread(ctx, ch, b.parentName(ch), b.inbox.LastSeen(), upTo); err != nil {
-			return err
-		}
+	ch, err := b.channel(m.ChannelID)
+	if err != nil || !b.reads(m, ch) {
+		return err
 	}
-	b.requests.forget(m.ChannelID, upTo)
-	return nil
-}
-
-func (b *Bot) finishRequestsLeft() {
-	for {
-		select {
-		case in := <-b.ingest:
-			if in, ok := in.(finished); ok {
-				if err := b.finishRequest(in.message); err != nil {
-					b.log.Error("finish a request", "err", err)
-				}
-			}
-		default:
-			return
-		}
-	}
+	return b.readUnread(ch, b.parentName(ch), b.inbox.LastSeen(), m.ID)
 }

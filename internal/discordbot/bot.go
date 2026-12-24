@@ -53,7 +53,10 @@ type (
 	missed   struct{}
 	arrived  struct{ message *discordgo.Message }
 	passedOn struct{ message *discordgo.Message }
-	finished struct{ message *discordgo.Message }
+	finished struct {
+		message  *discordgo.Message
+		answered bool
+	}
 )
 
 func (missed) intake()   {}
@@ -77,6 +80,8 @@ type Bot struct {
 
 	ingestCtx  context.Context
 	stopIngest context.CancelFunc
+	leaving    context.Context
+	leave      context.CancelFunc
 	ingesting  sync.WaitGroup
 
 	permissions *permissionAsker
@@ -99,10 +104,12 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
 	s.SyncEvents = true
 	ingestCtx, stopIngest := context.WithCancel(context.Background())
+	leaving, leave := context.WithCancel(context.Background())
 	ready, sawReady := context.WithCancel(context.Background())
 	b := &Bot{
 		cfg: cfg, s: s, log: log, permissions: newPermissionAsker(s, log),
 		ingest: make(chan intake, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
+		leaving: leaving, leave: leave,
 		pass:  func(json.RawMessage) error { return nil },
 		ready: ready, sawReady: sawReady,
 	}
@@ -184,39 +191,58 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 	return nil
 }
 
+func (b *Bot) nextIntake() (in intake, ok bool) {
+	select {
+	case in = <-b.ingest:
+		return in, true
+	default:
+	}
+	select {
+	case <-b.leaving.Done():
+		return nil, false
+	case <-b.ingestCtx.Done():
+		return nil, false
+	case in = <-b.ingest:
+		return in, true
+	}
+}
+
 func (b *Bot) ingestLoop() {
-	defer b.finishRequestsLeft()
 	for b.ingestCtx.Err() == nil {
-		select {
-		case <-b.ingestCtx.Done():
+		in, ok := b.nextIntake()
+		if !ok {
 			return
-		case in := <-b.ingest:
-			var err error
-			switch in := in.(type) {
-			case missed:
-				if !b.owner.Accept() {
-					return
-				}
-				b.backfill()
-				b.inbox.CaughtUp()
-				b.owner.Release()
-			case arrived:
-				err = b.enqueue(in.message)
-			case passedOn:
-				err = b.catchUpTo(in.message)
-			case finished:
-				err = b.finishRequest(in.message)
+		}
+		var err error
+		switch in := in.(type) {
+		case missed:
+			if b.leaving.Err() != nil || !b.owner.Accept() {
+				return
 			}
-			if err != nil {
-				b.log.Error("enqueue", "err", err)
-			}
+			b.backfill()
+			err = b.settleRequests()
+			b.inbox.CaughtUp()
+			b.owner.Release()
+		case arrived:
+			err = b.enqueue(in.message)
+		case passedOn:
+			err = b.catchUpTo(in.message)
+		case finished:
+			b.requests.finish(in.message.ID, in.answered)
+			err = b.settleRequests()
+		}
+		if err != nil {
+			b.log.Error("enqueue", "err", err)
 		}
 	}
 }
 
 func (b *Bot) Close() error {
-	b.stopIngest()
+	b.leave()
+	giveUp := time.AfterFunc(closeWithin, b.stopIngest)
 	b.ingesting.Wait()
+	giveUp.Stop()
+	b.stopIngest()
 
 	closed := make(chan error, 1)
 	go func() { closed <- b.s.Close() }()
@@ -262,18 +288,18 @@ func (b *Bot) backfill() {
 const backfillLimit = 100
 
 func (b *Bot) newest(channelID string) ([]*discordgo.Message, error) {
-	return b.newestBefore(b.ingestCtx, channelID, "")
+	return b.newestBefore(channelID, "")
 }
 
-func (b *Bot) newestBefore(ctx context.Context, channelID, before string) ([]*discordgo.Message, error) {
-	return b.s.ChannelMessages(channelID, backfillLimit, before, "", "", discordgo.WithContext(ctx))
+func (b *Bot) newestBefore(channelID, before string) ([]*discordgo.Message, error) {
+	return b.s.ChannelMessages(channelID, backfillLimit, before, "", "", discordgo.WithContext(b.ingestCtx))
 }
 
 func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) error {
-	return b.readUnread(b.ingestCtx, ch, parent, lastSeen, "")
+	return b.readUnread(ch, parent, lastSeen, "")
 }
 
-func (b *Bot) readUnread(ctx context.Context, ch *discordgo.Channel, parent, lastSeen, answered string) error {
+func (b *Bot) readUnread(ch *discordgo.Channel, parent, lastSeen, answered string) error {
 	after := b.inbox.Cursor(ch.ID)
 	if after == "" {
 		after = lastSeen
@@ -286,9 +312,9 @@ func (b *Bot) readUnread(ctx context.Context, ch *discordgo.Channel, parent, las
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
 	if store.CompareMessageIDs(after, latest) >= 0 {
-		return nil
+		return b.moveCursor(ch, answered)
 	}
-	msgs, err := b.newestBefore(ctx, ch.ID, answered)
+	msgs, err := b.newestBefore(ch.ID, answered)
 	if err != nil {
 		return err
 	}
@@ -301,8 +327,15 @@ func (b *Bot) readUnread(ctx context.Context, ch *discordgo.Channel, parent, las
 			evs = append(evs, ev)
 		}
 	}
-	if err := b.inbox.Enqueue(evs...); err != nil || answered == "" {
+	if err := b.inbox.Enqueue(evs...); err != nil {
 		return err
+	}
+	return b.moveCursor(ch, answered)
+}
+
+func (b *Bot) moveCursor(ch *discordgo.Channel, answered string) error {
+	if answered == "" {
+		return nil
 	}
 	return b.inbox.SetCursor(ch.ID, answered)
 }
@@ -384,7 +417,7 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		}
 		b.requests.add(m.Message)
 		msg := b.channelMsg(ctx, m.Message)
-		msg.Done = func() { b.ingest <- finished{m.Message} }
+		msg.Done = func(answered bool) { b.ingest <- finished{m.Message, answered} }
 		b.converse(ctx, msg)
 		return
 	}

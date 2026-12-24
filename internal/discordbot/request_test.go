@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -74,7 +75,7 @@ func TestOnlyUnfinishedRequestsAreReadAfterARestart(t *testing.T) {
 				b, api, st, held := newRequestBot(t, c.history...)
 				b.ask(t, c.asks...)
 				for _, id := range c.finishes {
-					held[id].Done()
+					held[id].Done(true)
 				}
 				b.ingestAll()
 				if got := b.inbox.Cursor("500"); got != c.cursor {
@@ -94,7 +95,7 @@ func TestFinishedRequestReadsOnlyWhatCameBeforeIt(t *testing.T) {
 		b, api, _, held := newRequestBot(t, "40")
 		b.ask(t, "41")
 		api.take()
-		held["41"].Done()
+		held["41"].Done(true)
 		b.ingestAll()
 		var queries []string
 		for _, c := range api.take() {
@@ -125,7 +126,7 @@ func TestUnreadMessagesAreNotSkippedWhenTheyCannotBeRead(t *testing.T) {
 		b, api, st, held := newRequestBot(t, "41", "40")
 		b.ask(t, "41")
 		api.refused[coreHistory] = true
-		held["41"].Done()
+		held["41"].Done(true)
 		b.ingesting.Go(b.ingestLoop)
 		synctest.Wait()
 		if got := b.inbox.Cursor("500"); got != "10" {
@@ -136,27 +137,103 @@ func TestUnreadMessagesAreNotSkippedWhenTheyCannotBeRead(t *testing.T) {
 		synctest.Wait()
 		b.stopIngest()
 		b.ingesting.Wait()
-		if got := eventIDs(inboxOf(st)); got != "40" {
-			t.Errorf("inbox=%s", got)
+		if got := eventIDs(inboxOf(st)); got != "40" || b.inbox.Cursor("500") != "41" {
+			t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("500"))
 		}
 	})
 }
 
-func TestRequestFinishedWhileStoppingIsNotReadAgain(t *testing.T) {
+func TestClosingFinishesWhatIsLeftInOrder(t *testing.T) {
+	for name, c := range map[string]struct {
+		before        []intake
+		inbox, cursor string
+	}{
+		"only the request":            {nil, "", "41"},
+		"after a message in a thread": {[]intake{arrived{message("35", "600", "alice")}}, "35", "41"},
+		"after a missed reconnect":    {[]intake{missed{}}, "", "10"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, api, st, held := newRequestBot(t, "41")
+				api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
+				b.ask(t, "41")
+				for _, in := range c.before {
+					b.ingest <- in
+				}
+				held["41"].Done(true)
+				b.leave()
+				b.ingesting.Go(b.ingestLoop)
+				if err := b.Close(); err != nil {
+					t.Error(err)
+				}
+				if got := eventIDs(inboxOf(st)); got != c.inbox || b.inbox.Cursor("500") != c.cursor {
+					t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("500"))
+				}
+			})
+		})
+	}
+}
+
+func TestClosingDoesNotWaitForAStuckRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		b, api, st, held := newRequestBot(t, "41")
+		b, api, _, held := newRequestBot(t, "41")
 		b.ask(t, "41")
-		b.ingest <- arrived{message("50", "500", "alice")}
-		held["41"].Done()
-		b.stopIngest()
+		api.stalled = map[string]chan struct{}{coreHistory: make(chan struct{})}
+		held["41"].Done(true)
 		b.ingesting.Go(b.ingestLoop)
-		b.ingesting.Wait()
+		start := time.Now()
+		if err := b.Close(); err != nil {
+			t.Error(err)
+		}
+		if took := time.Since(start); took != closeWithin || b.inbox.Cursor("500") != "10" {
+			t.Errorf("took=%s cursor=%s", took, b.inbox.Cursor("500"))
+		}
+	})
+}
+
+func TestSlowReadStillFinishesTheRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, _, held := newRequestBot(t, "41")
+		b.ask(t, "41")
+		wait := make(chan struct{})
+		api.stalled = map[string]chan struct{}{coreHistory: wait}
+		held["41"].Done(true)
+		b.ingesting.Go(b.ingestLoop)
+		time.Sleep(2 * closeWithin)
+		close(wait)
+		synctest.Wait()
 		if got := b.inbox.Cursor("500"); got != "41" {
 			t.Errorf("cursor=%s", got)
 		}
-		b.restarted(t, api).backfill()
-		if got := eventIDs(inboxOf(st)); got != "" {
-			t.Errorf("inbox=%s", got)
+		b.stopIngest()
+		b.ingesting.Wait()
+	})
+}
+
+func TestUnansweredRequestIsReadAsANotification(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, _, st, held := newRequestBot(t, "41")
+		b.ask(t, "41", "42")
+		held["41"].Done(false)
+		held["42"].Done(true)
+		b.ingestAll()
+		if got := eventIDs(inboxOf(st)); got != "41" || b.inbox.Cursor("500") != "42" {
+			t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("500"))
+		}
+	})
+}
+
+func TestFinishedForumPostGetsACursorBehindTheLastSeen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, _ := newBot(t)
+		if err := b.inbox.SetCursor("500", "650"); err != nil {
+			t.Fatal(err)
+		}
+		api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
+		b.onMessage(t.Context(), b.s, said(t, "600", "600", "g", agent.CommandMenu).Struct.(*discordgo.MessageCreate))
+		b.ingestAll()
+		if got := b.inbox.Cursor("600"); got != "600" {
+			t.Errorf("cursor=%s", got)
 		}
 	})
 }
@@ -165,7 +242,7 @@ func TestFinishedRequestsAreForgotten(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, _, _, held := newRequestBot(t, "42")
 		b.ask(t, "41", "42")
-		held["41"].Done()
+		held["41"].Done(true)
 		b.ingestAll()
 		if b.requests.has("41") || !b.requests.has("42") {
 			t.Errorf("kept=%+v", b.requests.kept)

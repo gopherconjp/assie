@@ -92,7 +92,7 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 	dir := t.TempDir()
 	cfg := &config.Config{
 		StateDir: dir,
-		Discord:  config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}},
+		Discord:  config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}},
 		Claude:   config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5},
 		Reflect:  config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute},
 		Board:    config.Board{ExpireAfter: 72 * time.Hour},
@@ -103,6 +103,7 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 	}
 	chat := newChat()
 	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a.accountEmail = func() (string, error) { return "", nil }
 	a.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 	return a, st, chat
 }
@@ -129,6 +130,8 @@ func runJobs(a *Agent) {
 	for {
 		select {
 		case job := <-a.jobs:
+			job(context.Background())
+		case job := <-a.guestJobs:
 			job(context.Background())
 		default:
 			return

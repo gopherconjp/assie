@@ -1,0 +1,5 @@
+{
+  "name": "assie-hide-account",
+  "version": "0.1.0",
+  "description": "Keep the signed-in account's email address out of the context"
+}

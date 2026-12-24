@@ -15,7 +15,7 @@ func TestApplyDefaultsFillsEmpty(t *testing.T) {
 	var c Config
 	c.ApplyDefaults()
 	want := Config{
-		Discord: Discord{TokenEnv: "DISCORD_TOKEN"},
+		Discord: Discord{TokenEnv: "DISCORD_TOKEN", Guests: Guests{PerPerson: 10, Total: 30}},
 		Claude: Claude{
 			Bin: "claude", ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus",
 			PermissionMode: "default", Timeout: 20 * time.Minute, RotateAt: 0.5,
@@ -33,7 +33,7 @@ func TestApplyDefaultsKeepsConfigured(t *testing.T) {
 	t.Setenv("HOME", "/home/x")
 	configured := func() Config {
 		return Config{
-			Discord: Discord{TokenEnv: "T"},
+			Discord: Discord{TokenEnv: "T", Guests: Guests{Answer: new(false), PerPerson: 1, Total: 2}},
 			Claude: Claude{
 				Bin: "b", ReaderModel: "r", ReflectorModel: "f", AgentModel: "a", Workdir: "/w",
 				PermissionMode: "plan", Timeout: time.Second, AskPermission: new(false), RotateAt: 0.9,

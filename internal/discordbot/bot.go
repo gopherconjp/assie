@@ -41,6 +41,7 @@ type OwnerActions interface {
 	Superseded(id int, messageID string) bool
 	Answer(ctx context.Context, userID string, id int, messageID string, choice int) error
 	SyncQuestions(ctx context.Context)
+	AdmitGuest(ctx context.Context, m agent.Msg) bool
 	Requester(turn string) (userID string, running bool)
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
@@ -227,11 +228,11 @@ func (b *Bot) Close() error {
 
 func (b *Bot) learnRoles(r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
-	if m, err := b.s.GuildMember(b.cfg.GuildID, r.User.ID); err == nil {
-		b.roles = m.Roles
-	} else {
-		b.log.Warn("bot member", "err", err)
+	roles, err := b.ownRoles(r.User.ID)
+	if err != nil {
+		b.log.Warn("own roles", "err", err)
 	}
+	b.roles = roles
 }
 
 func (b *Bot) onReady() {
@@ -572,6 +573,7 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 	if m.Thread != nil {
 		text += fmt.Sprintf("\n[スレッド: %s %s]", m.Thread.ID, m.Thread.Name)
 	}
+	who := b.asked.who(m.ID)
 	return store.Event{
 		ID:          m.ID,
 		ChannelID:   m.ChannelID,
@@ -582,7 +584,8 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 		Content:     text,
 		Link:        b.link(m),
 		Timestamp:   m.Timestamp,
-		Asked:       b.asked.has(m.ID),
+		Asked:       who != notRequesting,
+		Guest:       who == guest,
 	}
 }
 

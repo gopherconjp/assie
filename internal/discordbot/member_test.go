@@ -44,6 +44,7 @@ func TestOnlyChosenMembersAreAnswered(t *testing.T) {
 	} {
 		b, api, _ := newBot(t)
 		api.replies["GET /channels/500"] = coreChannel
+		b.cfg.Guests.Answer = new(false)
 		b.cfg.MemberIDs, b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = c.members, c.ignoreChannels, c.ignoreAuthors
 		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: c.m})
 		if got := slices.Contains(routes(api.take()), "PUT /channels/500/messages/510/reactions/👀/@me"); got != c.answered {
@@ -83,7 +84,7 @@ func TestMemberMsgNamesWhoAsked(t *testing.T) {
 	b, _, _ := newBot(t)
 	m := calling(with(message("510", "500", "21"), "<@bot> 調べて"))
 	m.Member = &discordgo.Member{Nick: "alice"}
-	got := b.memberMsg(t.Context(), m)
+	got := b.memberMsg(m)
 	if got.Dest != agent.MemberDest("500", "21") || got.From != "alice" || got.Text != "調べて" || got.ID != "510" {
 		t.Errorf("msg=%+v", got)
 	}
@@ -127,11 +128,18 @@ func TestMarkStaysAfterTheMentionIsTakenIn(t *testing.T) {
 
 func TestOldMarksAreForgotten(t *testing.T) {
 	var k marks
-	for i := range keepMarks + 1 {
-		k.add(fmt.Sprint(i))
+	k.add("0", listedMember)
+	k.add("1", guest)
+	for i := range keepMarks - 1 {
+		k.add(fmt.Sprint(i+2), listedMember)
 	}
-	if k.has("0") || !k.has("1") || !k.has(fmt.Sprint(keepMarks)) || len(k.ids) != keepMarks {
-		t.Errorf("kept %d marks from %s", len(k.ids), k.ids[0])
+	for id, want := range map[string]requester{"0": notRequesting, "1": guest, fmt.Sprint(keepMarks): listedMember} {
+		if got := k.who(id); got != want {
+			t.Errorf("%s: %v, want %v", id, got, want)
+		}
+	}
+	if len(k.kept) != keepMarks {
+		t.Errorf("kept %d marks", len(k.kept))
 	}
 }
 
@@ -203,8 +211,8 @@ func TestMemberWithoutHistoryGetsNoRecentMessages(t *testing.T) {
 		letRead(api, permissions)
 		api.replies["GET /channels/500"] = coreChannel
 		api.replies["GET /channels/500/messages"] = messagesJSON("890")
-		if got := b.memberMsg(t.Context(), calling(message("510", "500", "21"))); len(got.Recent) != want {
-			t.Errorf("permissions=%d recent=%+v", permissions, got.Recent)
+		if got := b.recentFor(t.Context(), calling(message("510", "500", "21"))); len(got) != want {
+			t.Errorf("permissions=%d recent=%+v", permissions, got)
 		}
 	}
 }

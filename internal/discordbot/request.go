@@ -32,17 +32,18 @@ func (r *requests) has(id string) bool {
 	return slices.ContainsFunc(r.kept, func(q request) bool { return q.message.ID == id })
 }
 
-func (r *requests) finish(id string, answered bool) {
+func (r *requests) finish(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	i := slices.IndexFunc(r.kept, func(q request) bool { return q.message.ID == id })
-	switch {
-	case i < 0:
-	case answered:
+	if i := slices.IndexFunc(r.kept, func(q request) bool { return q.message.ID == id }); i >= 0 {
 		r.kept[i].done = true
-	default:
-		r.kept = slices.Delete(r.kept, i, i+1)
 	}
+}
+
+func (r *requests) forget(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.kept = slices.DeleteFunc(r.kept, func(q request) bool { return q.message.ID == id })
 }
 
 func (r *requests) finished() []*discordgo.Message {
@@ -59,10 +60,6 @@ func (r *requests) finished() []*discordgo.Message {
 		}
 	}
 	return out
-}
-
-func (r *requests) forget(id string) {
-	r.finish(id, false)
 }
 
 func (b *Bot) settleRequests() error {
@@ -85,5 +82,8 @@ func (b *Bot) settleRequest(m *discordgo.Message) error {
 	if err != nil || !b.reads(m, ch) {
 		return err
 	}
-	return b.readUnread(ch, b.parentName(ch), b.inbox.LastSeen(), m.ID)
+	if err := b.readUnread(ch, b.parentName(ch), b.inbox.LastSeen(), m.ID); err != nil {
+		return err
+	}
+	return b.inbox.SetCursor(ch.ID, m.ID)
 }

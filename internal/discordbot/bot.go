@@ -228,7 +228,11 @@ func (b *Bot) ingestLoop() {
 		case passedOn:
 			err = b.catchUpTo(in.message)
 		case finished:
-			b.requests.finish(in.message.ID, in.answered)
+			if in.answered {
+				b.requests.finish(in.message.ID)
+			} else {
+				b.requests.forget(in.message.ID)
+			}
 			err = b.settleRequests()
 		}
 		if err != nil {
@@ -287,11 +291,7 @@ func (b *Bot) backfill() {
 
 const backfillLimit = 100
 
-func (b *Bot) newest(channelID string) ([]*discordgo.Message, error) {
-	return b.newestBefore(channelID, "")
-}
-
-func (b *Bot) newestBefore(channelID, before string) ([]*discordgo.Message, error) {
+func (b *Bot) newest(channelID, before string) ([]*discordgo.Message, error) {
 	return b.s.ChannelMessages(channelID, backfillLimit, before, "", "", discordgo.WithContext(b.ingestCtx))
 }
 
@@ -299,12 +299,12 @@ func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) er
 	return b.readUnread(ch, parent, lastSeen, "")
 }
 
-func (b *Bot) readUnread(ch *discordgo.Channel, parent, lastSeen, answered string) error {
+func (b *Bot) readUnread(ch *discordgo.Channel, parent, lastSeen, before string) error {
 	after := b.inbox.Cursor(ch.ID)
 	if after == "" {
 		after = lastSeen
 	}
-	latest := cmp.Or(answered, ch.LastMessageID, ch.ID)
+	latest := cmp.Or(before, ch.LastMessageID, ch.ID)
 	if after == "" {
 		if b.cfg.BackfillHours <= 0 {
 			return b.inbox.SetCursor(ch.ID, latest)
@@ -312,9 +312,9 @@ func (b *Bot) readUnread(ch *discordgo.Channel, parent, lastSeen, answered strin
 		after = snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 	}
 	if store.CompareMessageIDs(after, latest) >= 0 {
-		return b.moveCursor(ch, answered)
+		return nil
 	}
-	msgs, err := b.newestBefore(ch.ID, answered)
+	msgs, err := b.newest(ch.ID, before)
 	if err != nil {
 		return err
 	}
@@ -327,17 +327,7 @@ func (b *Bot) readUnread(ch *discordgo.Channel, parent, lastSeen, answered strin
 			evs = append(evs, ev)
 		}
 	}
-	if err := b.inbox.Enqueue(evs...); err != nil {
-		return err
-	}
-	return b.moveCursor(ch, answered)
-}
-
-func (b *Bot) moveCursor(ch *discordgo.Channel, answered string) error {
-	if answered == "" {
-		return nil
-	}
-	return b.inbox.SetCursor(ch.ID, answered)
+	return b.inbox.Enqueue(evs...)
 }
 
 func (b *Bot) catchUpTo(m *discordgo.Message) error {
@@ -455,7 +445,7 @@ func (b *Bot) readDMs(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	msgs, err := b.newest(b.dm)
+	msgs, err := b.newest(b.dm, "")
 	if err != nil {
 		b.log.Error("catch up on DMs", "err", err)
 		return

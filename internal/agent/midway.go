@@ -31,8 +31,6 @@ type exchange struct {
 	isNew   bool
 	counted bool
 	held    *outcome
-
-	answered bool
 }
 
 type outcome struct {
@@ -111,7 +109,7 @@ func (x *exchange) finished(res claude.Result, err error, more bool) {
 	}
 }
 
-func (x *exchange) end(res claude.Result, err error, closed string) {
+func (x *exchange) end(res claude.Result, err error, closed string) (answered bool) {
 	switch {
 	case x.next:
 		if err != nil {
@@ -128,7 +126,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) {
 		x.hold(res, err)
 	}
 	x.held.text += closed
-	x.sendHeld()
+	return x.sendHeld()
 }
 
 func (x *exchange) hold(res claude.Result, err error) {
@@ -158,7 +156,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 	x.waiting, x.held = nil, o
 }
 
-func (x *exchange) sendHeld() {
+func (x *exchange) sendHeld() (sent bool) {
 	o := x.held
 	x.held = nil
 	tells := x.isNew && o.err == nil
@@ -167,10 +165,9 @@ func (x *exchange) sendHeld() {
 	}
 	text := strings.TrimSpace(o.text)
 	if text == "" {
-		return
+		return false
 	}
 	err := x.send(o.to, text)
-	x.answered = x.answered || err == nil
 	if tells && err == nil {
 		x.isNew = false
 		x.told()
@@ -178,6 +175,7 @@ func (x *exchange) sendHeld() {
 	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
 		x.unanswered(o.to, failed)
 	}
+	return err == nil
 }
 
 func midwayPrompt(m Msg) string {

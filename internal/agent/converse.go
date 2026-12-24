@@ -185,9 +185,9 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
-	x.end(res, err, closedNotice(closed))
+	answered := x.end(res, err, closedNotice(closed))
 	for _, m := range msgs {
-		m.finish(x.answered)
+		m.finish(answered)
 	}
 	if err == nil && res.ContextUsed >= a.cfg.Claude.RotateAt {
 		a.rotate(ctx, where, res.SessionID)

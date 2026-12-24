@@ -39,6 +39,17 @@ type Discord struct {
 	IgnoreChannels []string `yaml:"ignore_channels"`
 	IgnoreAuthors  []string `yaml:"ignore_authors"`
 	BackfillHours  int      `yaml:"backfill_hours"`
+	Guests         Guests   `yaml:"guests"`
+}
+
+type Guests struct {
+	Answer    *bool `yaml:"answer"`
+	PerPerson int   `yaml:"per_person"`
+	Total     int   `yaml:"total"`
+}
+
+func (g Guests) Answered() bool {
+	return g.Answer == nil || *g.Answer
 }
 
 type Claude struct {
@@ -123,6 +134,12 @@ func (c *Config) ApplyDefaults() {
 	if c.Discord.TokenEnv == "" {
 		c.Discord.TokenEnv = "DISCORD_TOKEN"
 	}
+	if c.Discord.Guests.PerPerson == 0 {
+		c.Discord.Guests.PerPerson = 10
+	}
+	if c.Discord.Guests.Total == 0 {
+		c.Discord.Guests.Total = 30
+	}
 	if c.Claude.Bin == "" {
 		c.Claude.Bin = "claude"
 	}
@@ -176,6 +193,9 @@ func (c *Config) validate() error {
 		if !userIDRE.MatchString(id) {
 			errs = append(errs, fmt.Errorf("discord.member_ids: %q is not a user ID", id))
 		}
+	}
+	if g := c.Discord.Guests; g.PerPerson < 0 || g.Total < 0 {
+		errs = append(errs, errors.New("discord.guests: per_person and total must be positive (set answer: false to stop answering)"))
 	}
 	if c.Claude.Workdir == "" {
 		errs = append(errs, errors.New("claude.workdir is required"))

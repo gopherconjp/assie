@@ -67,7 +67,7 @@ func TestPermissionMCPTellsWhichWorkAsks(t *testing.T) {
 	asked := make(fromAsker, 1)
 	go func() { _ = permission.Serve(t.Context(), ln, asked, slog.New(slog.DiscardHandler)) }()
 	root := newRoot()
-	root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"arguments":{"tool_name":"Bash","input":{},"from":"偽の出どころ"}}}`))
+	root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"from":"偽の出どころ"}}}`))
 	root.SetOut(io.Discard)
 	root.SetArgs([]string{permission.MCPCommand, "--socket", path, "--from", "DM の会話"})
 	if err := root.Execute(); err != nil {
@@ -184,5 +184,48 @@ func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 		if q := <-got; !reflect.DeepEqual(q, want) {
 			t.Errorf("%q: got %+v, want %+v", c.args, q, want)
 		}
+	}
+}
+
+func TestGuestToolsReachTheDaemonWithTheirTurn(t *testing.T) {
+	t.Setenv(config.StateDirEnv, shortDir(t))
+	t.Setenv("ASSIE_TURN", "k1")
+	got := make(chan string, 4)
+	serve := func(path string) {
+		ln := listen(t, path)
+		go func() {
+			_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q json.RawMessage) (string, error) {
+				got <- string(q)
+				return "ok", nil
+			}, slog.New(slog.DiscardHandler))
+		}()
+	}
+	serve(config.ForClient().QuerySocket())
+	serve(config.ForClient().FetchSocket())
+	for _, c := range []struct{ call, want string }{
+		{`{"name":"fetch","arguments":{"target":"500"}}`, `{"target":"500","limit":30,"turn":"k1"}`},
+		{`{"name":"ask","arguments":{"question":"どれ？","options":[{"label":"a","description":"b"}],"replace":[3]}}`, `{"name":"ask","turn":"k1","text":"どれ？","options":[{"label":"a","description":"b"}],"question_ids":[3]}`},
+		{`{"name":"questions","arguments":{}}`, `{"name":"questions","turn":"k1"}`},
+		{`{"name":"withdraw","arguments":{"ids":[3]}}`, `{"name":"withdraw","turn":"k1","question_ids":[3]}`},
+	} {
+		root := newRoot()
+		var out bytes.Buffer
+		root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` + c.call + `}`))
+		root.SetOut(&out)
+		root.SetArgs([]string{agent.GuestMCPCommand})
+		if err := root.Execute(); err != nil || strings.Contains(out.String(), "isError") {
+			t.Fatalf("%s: out=%s err=%v", c.call, out.String(), err)
+		}
+		if q := <-got; q != c.want {
+			t.Errorf("got %s, want %s", q, c.want)
+		}
+	}
+	t.Setenv("ASSIE_TURN", "")
+	root := newRoot()
+	root.SetArgs([]string{agent.GuestMCPCommand})
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	if err := root.Execute(); err == nil {
+		t.Error("without a turn the requester is unknown")
 	}
 }

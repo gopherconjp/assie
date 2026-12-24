@@ -33,6 +33,8 @@ type Request struct {
 	Persist         bool
 	Dir             string
 	MCPConfig       string
+	OnlyMCPConfig   bool
+	PluginDir       string
 	PermissionTool  string
 	Env             []string
 	KeepEnv         []string
@@ -115,6 +117,12 @@ func Args(req Request) []string {
 	}
 	if req.MCPConfig != "" {
 		args = append(args, "--mcp-config", req.MCPConfig)
+	}
+	if req.OnlyMCPConfig {
+		args = append(args, "--strict-mcp-config")
+	}
+	if req.PluginDir != "" {
+		args = append(args, "--plugin-dir", req.PluginDir)
 	}
 	if req.PermissionTool != "" {
 		args = append(args, "--permission-prompt-tool", req.PermissionTool)

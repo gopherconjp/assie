@@ -82,7 +82,7 @@ func toJSON(v any) string {
 	if err != nil {
 		return `"（外部データを読めませんでした）"`
 	}
-	return s
+	return strings.ReplaceAll(s, "@", `\u0040`)
 }
 
 func WrapExternal(v any) string {
@@ -96,6 +96,7 @@ type eventView struct {
 	Time    string `json:"time"`
 	Content string `json:"content"`
 	Asked   bool   `json:"asked_bot,omitempty"`
+	Guest   bool   `json:"asked_by_guest,omitempty"`
 	Link    string `json:"link,omitempty"`
 }
 
@@ -106,7 +107,7 @@ func localTime(t time.Time) string {
 func eventViews(events []store.Event) []eventView {
 	views := make([]eventView, len(events))
 	for i, e := range events {
-		views[i] = eventView{ID: e.ID, Where: where(e), Author: e.AuthorName, Time: localTime(e.Timestamp), Content: e.Content, Asked: e.Asked, Link: e.Link}
+		views[i] = eventView{ID: e.ID, Where: where(e), Author: e.AuthorName, Time: localTime(e.Timestamp), Content: e.Content, Asked: e.Asked, Guest: e.Guest, Link: e.Link}
 	}
 	return views
 }
@@ -122,6 +123,7 @@ type summaryView struct {
 	Summary    string `json:"summary"`
 	Suggestion string `json:"suggestion"`
 	Asked      bool   `json:"asked_bot,omitempty"`
+	Guest      bool   `json:"asked_by_guest,omitempty"`
 	Link       string `json:"link"`
 }
 
@@ -161,7 +163,7 @@ func reflectorPrompt(purpose, notes string, board []store.Item, materials map[st
 	views, asked := make([]summaryView, len(sums)), make([]store.Event, len(sums))
 	for i, s := range sums {
 		asked[i] = s.Event
-		views[i] = summaryView{Where: where(s.Event), Author: s.AuthorName, Time: localTime(s.Timestamp), Summary: s.Summary, Suggestion: s.Suggestion, Asked: s.Asked, Link: s.Link}
+		views[i] = summaryView{Where: where(s.Event), Author: s.AuthorName, Time: localTime(s.Timestamp), Summary: s.Summary, Suggestion: s.Suggestion, Asked: s.Asked, Guest: s.Guest, Link: s.Link}
 	}
 	section(&b, "読み手の要旨", WrapExternal(views))
 	explainAsked(&b, asked...)

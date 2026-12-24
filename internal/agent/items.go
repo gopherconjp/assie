@@ -274,7 +274,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 			a.log.Error("note", "err", err)
 		}
 	}
-	if it.Status == store.StatusRunning && !a.submit(ctx, func(ctx context.Context) { a.execute(ctx, it) }) {
+	if it.Status == store.StatusRunning && !a.submit(ctx, a.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
 	return nil

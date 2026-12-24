@@ -535,7 +535,7 @@ func askPermission(t *testing.T, path string, discord *fakeDiscord) string {
 	replied := make(chan string, 1)
 	go func() {
 		var out bytes.Buffer
-		in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"arguments":{"tool_name":"Bash","input":{"command":"true"}}}}`)
+		in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"true"}}}}`)
 		_ = permission.ServeMCP(t.Context(), in, &out, path, "DM の会話")
 		replied <- out.String()
 	}()

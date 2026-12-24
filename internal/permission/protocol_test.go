@@ -85,12 +85,12 @@ func TestToolSchemaMatchesRequest(t *testing.T) {
 }
 
 func TestCallDeniesWhenOwnerCannotBeAsked(t *testing.T) {
-	call := `{"id":1,"method":"tools/call","params":{"arguments":{"tool_name":"Bash","input":{}}}}`
+	call := `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{}}}}`
 	down := answer(t, serve(t, filepath.Join(t.TempDir(), "none"), call)[0])
 	if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
 		t.Errorf("socket down: %+v", down)
 	}
-	unreadable := answer(t, serve(t, "", `{"id":1,"method":"tools/call","params":[]}`)[0])
+	unreadable := answer(t, serve(t, "", `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":[]}}`)[0])
 	if unreadable.Behavior != "deny" || !strings.Contains(unreadable.Message, "読めませんでした") {
 		t.Errorf("bad params: %+v", unreadable)
 	}

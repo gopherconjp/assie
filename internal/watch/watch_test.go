@@ -240,6 +240,74 @@ func TestWaitsLongerWhileSwapping(t *testing.T) {
 	}
 }
 
+func TestEndsWhenTheDaemonIsReplaced(t *testing.T) {
+	old := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name     string
+		before   *Health
+		after    *Health
+		swapping bool
+		ends     bool
+	}{
+		{"deployed", &Health{StartedAt: old}, &Health{StartedAt: old.Add(time.Hour)}, false, true},
+		{"back to an earlier start", &Health{StartedAt: old}, &Health{StartedAt: old.Add(-time.Hour)}, false, true},
+		{"in the middle of a deploy", &Health{StartedAt: old}, &Health{StartedAt: old.Add(time.Hour)}, true, false},
+		{"same daemon in another zone", &Health{StartedAt: old}, &Health{StartedAt: old.In(time.FixedZone("JST", 9*60*60))}, false, false},
+		{"from a version without health", nil, &Health{StartedAt: old}, false, false},
+		{"to a version without health", &Health{StartedAt: old}, nil, false, false},
+		{"to a version without the start time", &Health{StartedAt: old}, &Health{Version: "v2"}, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := &daemon{health: c.before}
+				path := filepath.Join(t.TempDir(), "watch.json")
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan error, 1)
+				go func() { done <- d.watcher(path).Run(ctx) }()
+				time.Sleep(every + every/2)
+				d.mu.Lock()
+				if len(d.reports) != 2 {
+					t.Errorf("reports=%d before the change", len(d.reports))
+				}
+				d.health, d.swapping = c.after, c.swapping
+				d.mu.Unlock()
+				time.Sleep(every)
+				synctest.Wait()
+				if len(done) == 1 != c.ends {
+					t.Errorf("ended=%v", len(done) == 1)
+				}
+				if len(d.reports) != 3 {
+					t.Errorf("reports=%d, the change must be reported first", len(d.reports))
+				}
+				cancel()
+				if err := <-done; errors.Is(err, ErrReplaced) != c.ends || !c.ends && err != nil {
+					t.Errorf("err=%v", err)
+				}
+			})
+		})
+	}
+}
+
+func TestEndsOnceTheDeployIsDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		d := &daemon{health: &Health{StartedAt: at}}
+		done := make(chan error, 1)
+		go func() { done <- d.watcher(filepath.Join(t.TempDir(), "watch.json")).Run(t.Context()) }()
+		time.Sleep(every / 2)
+		d.mu.Lock()
+		d.health, d.swapping = &Health{StartedAt: at.Add(time.Hour)}, true
+		d.mu.Unlock()
+		time.Sleep(3 * every)
+		d.mu.Lock()
+		d.swapping = false
+		d.mu.Unlock()
+		if err := <-done; !errors.Is(err, ErrReplaced) {
+			t.Errorf("err=%v", err)
+		}
+	})
+}
+
 func TestNoticeIsKeptUntilItIsSent(t *testing.T) {
 	d := &daemon{mute: true}
 	watching(t, d, func(_ string, restart func()) {

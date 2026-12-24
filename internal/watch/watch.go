@@ -23,6 +23,8 @@ const (
 	stoppedKind = "常駐プロセスの停止"
 )
 
+var ErrReplaced = errors.New("the daemon has been replaced")
+
 type State string
 
 const (
@@ -51,6 +53,7 @@ type Watcher struct {
 	health    *Health
 	silent    time.Time
 	lastProbe time.Time
+	first     time.Time
 }
 
 type record struct {
@@ -67,12 +70,25 @@ func (w *Watcher) Run(ctx context.Context) error {
 	}
 	for {
 		w.check(ctx)
+		if w.replaced() {
+			return ErrReplaced
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(every):
 		}
 	}
+}
+
+func (w *Watcher) replaced() bool {
+	if w.health == nil || w.health.StartedAt.IsZero() {
+		return false
+	}
+	if w.first.IsZero() {
+		w.first = w.health.StartedAt
+	}
+	return !w.health.StartedAt.Equal(w.first) && !w.Swapping()
 }
 
 func (w *Watcher) load() error {

@@ -93,55 +93,14 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, args AskArgs) (string
 			q.Options[i] = store.Option{Label: hide(o.Label), Description: hide(o.Description)}
 		}
 	}
-	q.AskedAt = a.now()
-	q.ID = int(q.AskedAt.UnixNano())
-	asked := false
-	var gone []int
-	if err := a.st.Update(func(s *store.State) bool {
-		var open []int
-		for _, p := range s.Questions {
-			if !p.Closed() && QuestionDest(p) == where {
-				open = append(open, p.ID)
-			}
-		}
-		gone = without(args.Replace, open)
-		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
-			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !t.knowsDone(p.ID) && a.shownBy(routine, p) && !slices.Contains(args.Replace, p.ID)
-		})
-		if asked || len(gone) > 0 {
-			return false
-		}
-		s.Questions = append(s.Questions, q)
-		return true
-	}); err != nil {
-		return "", fmt.Errorf("質問を出しませんでした: %w", err)
-	}
-	if len(gone) > 0 {
-		return "", fmt.Errorf("質問を出しませんでした: %s%s", numbers(gone), notWaiting)
-	}
-	if asked {
-		return "", errors.New("質問を出しませんでした: 同じ質問が、もうオーナーの答えを待っているか、このルーティンが動いている間に済みました")
-	}
-	messageID, err := a.chat.PostQuestion(ctx, q)
+	id, replaced, err := a.questions.post(ctx, q, args.Replace, t.knowsDone)
 	if err != nil {
-		return "", fmt.Errorf("質問を出せませんでした: %w", err)
+		return "", err
 	}
-	var replaced []int
-	a.updateQuestions(func(p *store.Question) bool {
-		if p.ID == q.ID {
-			p.MessageID = messageID
-			return true
-		}
-		if !a.withdrawIfAsked(where, p, args.Replace) {
-			return false
-		}
-		replaced = append(replaced, p.ID)
-		return true
-	})
 	t.learnDone(replaced)
-	posted := fmt.Sprintf("質問を出しました（番号 %d）。", q.ID)
+	posted := fmt.Sprintf("質問を出しました（番号 %d）。", id)
 	if len(args.Replace) > 0 {
-		a.syncQuestions(ctx)
+		a.questions.sync(ctx)
 		if left := without(args.Replace, replaced); len(left) > 0 {
 			posted += numbers(left) + notWaiting + "。新しい質問が要らなくなったら、取り下げてください。"
 		}
@@ -154,40 +113,25 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, args AskArgs) (string
 
 const notWaiting = " は、答えを待っている質問ではありません（先に答えが届いたか、もう終わっています。届いた答えは、次の依頼として会話に渡ります）"
 
-func (a *Agent) withdrawIfAsked(where Dest, q *store.Question, ids []int) bool {
-	if q.Closed() || QuestionDest(*q) != where || !slices.Contains(ids, q.ID) {
-		return false
-	}
-	q.WithdrawnAt = a.now()
-	return true
-}
-
-func without(ids, drop []int) []int {
-	return slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return slices.Contains(drop, id) })
-}
-
 func (a *Agent) withdraw(ctx context.Context, t *turn, args WithdrawArgs) (string, error) {
 	where, _, ok := t.asksIn()
 	if !ok {
 		return "", errors.New("質問を取り下げられるのは、依頼を受けた会話の間と、ルーティンの実行中だけです")
 	}
+	withdrawn, err := a.questions.withdraw(where, args.QuestionIDs)
 	var done []int
 	var next strings.Builder
-	err := a.changeQuestions(func(q *store.Question) bool {
-		if !a.withdrawIfAsked(where, q, args.QuestionIDs) {
-			return false
-		}
+	for _, q := range withdrawn {
 		done = append(done, q.ID)
 		if q.Then != "" {
 			fmt.Fprintf(&next, "\n#%d の%s: %s", q.ID, thenLabel, prompt.ToJSON(q.Then))
 		}
-		return true
-	})
+	}
 	t.learnDone(done)
 	if err != nil && len(done) > 0 {
 		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。1分ごとに保存をやり直し、保存できるまで、メッセージは残ります: %w%s", numbers(done), err, next.String())
 	}
-	a.syncQuestions(ctx)
+	a.questions.sync(ctx)
 	out := ""
 	if len(done) > 0 {
 		out = numbers(done) + " を取り下げました。メッセージは消します。" + next.String() + "\n"
@@ -215,84 +159,23 @@ func (a *Agent) waitingQuestions(t *turn) (string, error) {
 		where = OwnerDM
 	}
 	waiting := []waitingView{}
-	a.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if QuestionDest(q) == where && !q.Closed() && q.MessageID != "" && !a.overdue(q) {
-				v := waitingView{ID: q.ID, Question: q.Text, AskedAt: prompt.LocalTime(q.AskedAt), Routine: q.Routine}
-				for _, o := range q.Options {
-					v.Options = append(v.Options, o.Label)
-				}
-				waiting = append(waiting, v)
-			}
+	for _, q := range a.questions.waiting(where) {
+		v := waitingView{ID: q.ID, Question: q.Text, AskedAt: prompt.LocalTime(q.AskedAt), Routine: q.Routine}
+		for _, o := range q.Options {
+			v.Options = append(v.Options, o.Label)
 		}
-	})
+		waiting = append(waiting, v)
+	}
 	return prompt.WrapExternal(waiting), nil
-}
-
-func sameLabel(a, b store.Option) bool {
-	return a.Label == b.Label
 }
 
 func hidden(r rune) bool {
 	return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf)
 }
 
-func (a *Agent) shownBy(routine string, q store.Question) bool {
-	return routine != "" && q.Routine == routine && q.MessageID != "" && !a.overdue(q)
-}
-
-func (a *Agent) doneQuestions() []int {
-	var ids []int
-	a.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if q.Done() {
-				ids = append(ids, q.ID)
-			}
-		}
-	})
-	return ids
-}
-
-func (a *Agent) askedBy(routine string) []prompt.Asked {
-	var out []prompt.Asked
-	a.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if a.shownBy(routine, q) {
-				v := viewAsked(q)
-				v.Then, v.Withdrawn = q.Then, q.Withdrawn()
-				if !q.Delivered {
-					v.Answer, v.Description = "", ""
-				}
-				out = append(out, v)
-			}
-		}
-	})
-	return out
-}
-
-func (a *Agent) updateQuestions(fn func(*store.Question) bool) {
-	if err := a.changeQuestions(fn); err != nil {
-		a.log.Error("save questions", "err", err)
-	}
-}
-
-func (a *Agent) changeQuestions(fn func(*store.Question) bool) error {
-	return a.st.Update(func(s *store.State) bool {
-		changed := false
-		for i := range s.Questions {
-			changed = fn(&s.Questions[i]) || changed
-		}
-		if !changed {
-			return false
-		}
-		s.DropFinishedQuestions(a.now().Add(-a.cfg.Board.ExpireAfter))
-		return true
-	})
-}
-
 func (a *Agent) Answer(untilStop context.Context, userID string, id int, messageID string, choice int) error {
 	var refused error
-	q, ok := a.settle(messageID, func(q store.Question) bool {
+	q, ok := a.questions.settle(messageID, func(q store.Question) bool {
 		if q.ID != id || choice < 0 || choice >= len(q.Options) {
 			return false
 		}
@@ -334,26 +217,7 @@ func (a *Agent) answerByReply(m Msg) (store.Question, bool) {
 	if m.ReplyTo == nil || text == "" {
 		return store.Question{}, false
 	}
-	return a.settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && QuestionDest(q) == m.Dest }, func(q *store.Question) { q.Reply = text })
-}
-
-func (a *Agent) settle(messageID string, match func(store.Question) bool, answer func(*store.Question)) (store.Question, bool) {
-	var q store.Question
-	a.updateQuestions(func(p *store.Question) bool {
-		if p.Closed() || !match(*p) {
-			return false
-		}
-		p.MessageID = messageID
-		if a.overdue(*p) {
-			p.Expired = true
-			return true
-		}
-		answer(p)
-		p.AnsweredAt = a.now()
-		q = *p
-		return true
-	})
-	return q, q.Answered()
+	return a.questions.settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && QuestionDest(q) == m.Dest }, func(q *store.Question) { q.Reply = text })
 }
 
 func viewAsked(q store.Question) prompt.Asked {
@@ -394,17 +258,19 @@ func askedContext(q store.Question) string {
 }
 
 func (a *Agent) recoverAnswers() {
-	var msgs []Msg
-	a.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if q.Answered() && !q.Delivered {
-				msgs = append(msgs, answerMsg(q))
-			}
-		}
-	})
-	for _, m := range msgs {
-		a.enqueueMsg(context.Background(), m)
+	for _, q := range a.questions.undelivered() {
+		a.enqueueMsg(context.Background(), answerMsg(q))
 	}
+}
+
+func (a *Agent) markDelivered(msgs []Msg) {
+	var ids []int
+	for _, m := range msgs {
+		if m.answered.Answered() {
+			ids = append(ids, m.answered.ID)
+		}
+	}
+	a.questions.markDelivered(ids)
 }
 
 func answerNotice(msgs []Msg) string {
@@ -418,69 +284,6 @@ func answerNotice(msgs []Msg) string {
 	return b.String()
 }
 
-func (a *Agent) markDelivered(msgs []Msg) {
-	a.updateQuestions(func(q *store.Question) bool {
-		if !slices.ContainsFunc(msgs, func(m Msg) bool { return m.answered.ID == q.ID }) {
-			return false
-		}
-		q.Delivered = true
-		return true
-	})
-}
-
-func (a *Agent) overdue(q store.Question) bool {
-	return a.now().Sub(q.UpdatedAt()) >= a.cfg.Board.ExpireAfter
-}
-
-func (a *Agent) expireQuestions() {
-	a.updateQuestions(func(q *store.Question) bool {
-		if q.Closed() || !a.overdue(*q) {
-			return false
-		}
-		q.Expired = true
-		return true
-	})
-}
-
 func (a *Agent) SyncQuestions(untilStop context.Context) {
-	a.syncQuestions(context.WithoutCancel(untilStop))
-}
-
-func (a *Agent) syncQuestions(ctx context.Context) {
-	a.cards.syncing.Lock()
-	defer a.cards.syncing.Unlock()
-	var todo []store.Question
-	a.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if q.MessageID != "" && (q.Done() && !q.Deleted || q.Answered() && !q.Delivered && !q.Synced) {
-				todo = append(todo, q)
-			}
-		}
-	})
-	if len(todo) == 0 {
-		return
-	}
-	if err := a.st.Flush(); err != nil {
-		a.log.Error("save questions before closing messages", "err", err)
-		return
-	}
-	for _, q := range todo {
-		var err error
-		if q.Done() {
-			err = a.chat.DeleteMessage(ctx, QuestionDest(q), q.MessageID)
-		} else {
-			err = a.chat.UpdateQuestion(ctx, q)
-		}
-		if err != nil {
-			a.log.Error("sync question message", "id", q.ID, "err", err)
-			continue
-		}
-		a.updateQuestions(func(p *store.Question) bool {
-			if p.ID != q.ID {
-				return false
-			}
-			p.Synced, p.Deleted = true, q.Done()
-			return true
-		})
-	}
+	a.questions.sync(context.WithoutCancel(untilStop))
 }

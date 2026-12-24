@@ -312,7 +312,7 @@ func TestExpiryUsesWallClockAndSkipsAnswered(t *testing.T) {
 	if got := questions(st); !got[1].Expired || got[2].Expired {
 		t.Errorf("questions=%+v", got)
 	}
-	a.expireQuestions()
+	a.questions.expire()
 	if got := questions(st); len(got) != 3 || got[0].Expired || !got[2].Expired {
 		t.Errorf("questions=%+v", got)
 	}
@@ -443,7 +443,7 @@ func TestRoutineSeesWhatItAskedUntilOverdue(t *testing.T) {
 	}
 	runJobs(a)
 	now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
-	a.expireQuestions()
+	a.questions.expire()
 	a.SyncQuestions(t.Context())
 	if p := runMonitor(t, a, llm, idle); !strings.Contains(p, `"answer": "いいえ"`) {
 		t.Errorf("the answer must stay visible: %s", p)
@@ -498,7 +498,7 @@ func TestReplyAnswersTheQuestion(t *testing.T) {
 				t.Fatal(err)
 			}
 			synctest.Wait()
-			if got := a.askedBy("monitor"); len(got) != 1 || got[0].Answer != "" {
+			if got := a.questions.askedBy("monitor"); len(got) != 1 || got[0].Answer != "" {
 				t.Errorf("an answer not yet handed over must look unanswered: %+v", got)
 			}
 			runJobs(a)
@@ -515,7 +515,7 @@ func TestReplyAnswersTheQuestion(t *testing.T) {
 			if !c.want {
 				continue
 			}
-			if got := a.askedBy("monitor"); len(got) != 1 || got[0].Answer != "来週まで待って" {
+			if got := a.questions.askedBy("monitor"); len(got) != 1 || got[0].Answer != "来週まで待って" {
 				t.Errorf("asked=%+v", got)
 			}
 			talk(t, a, Msg{Dest: OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})

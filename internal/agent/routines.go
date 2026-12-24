@@ -171,8 +171,8 @@ func (a *Agent) routines() ([]registered, []error) {
 
 func (a *Agent) runRoutine(ctx context.Context, r config.Routine, gaps ...store.Gap) {
 	t := a.turns.begin(notTalking, r.Name)
-	t.learnDone(a.doneQuestions())
-	res, err := a.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, a.askedBy(r.Name)), "")
+	t.learnDone(a.questions.done())
+	res, err := a.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, a.questions.askedBy(r.Name)), "")
 	a.turns.end(t)
 	var text, unsent string
 	if err != nil {

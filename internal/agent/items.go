@@ -168,7 +168,7 @@ func (a *Agent) syncItem(ctx context.Context, it store.Item) (store.Item, error)
 	if err != nil || it.OldMessageID == "" {
 		return it, err
 	}
-	if err := a.chat.DeleteMessage(ctx, it.OldMessageID); err != nil {
+	if err := a.chat.DeleteMessage(ctx, OwnerDM, it.OldMessageID); err != nil {
 		a.log.Error("delete old item message", "id", it.ID, "err", err)
 		return it, nil
 	}

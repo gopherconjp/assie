@@ -21,7 +21,7 @@ type Chat interface {
 	PostItem(ctx context.Context, it store.Item) (string, error)
 	UpdateItem(ctx context.Context, it store.Item) error
 	PostPlaceholder(ctx context.Context, it store.Item) (string, error)
-	DeleteMessage(ctx context.Context, messageID string) error
+	DeleteMessage(ctx context.Context, to Dest, messageID string) error
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
 	PostMenu(ctx context.Context, text string) error

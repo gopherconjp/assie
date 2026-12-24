@@ -38,7 +38,7 @@ func newChat() *ChatMock {
 		PostItemFunc:        func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
 		UpdateItemFunc:      func(context.Context, store.Item) error { return nil },
 		PostPlaceholderFunc: func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
-		DeleteMessageFunc:   func(context.Context, string) error { return nil },
+		DeleteMessageFunc:   func(context.Context, Dest, string) error { return nil },
 		PostQuestionFunc:    func(context.Context, store.Question) (string, error) { return "question", nil },
 		UpdateQuestionFunc:  func(context.Context, store.Question) error { return nil },
 		PostMenuFunc:        func(context.Context, string) error { return nil },
@@ -87,6 +87,7 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 	dir := t.TempDir()
 	cfg := &config.Config{
 		StateDir: dir,
+		Discord:  config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}},
 		Claude:   config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5},
 		Reflect:  config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute},
 		Board:    config.Board{ExpireAfter: 72 * time.Hour},

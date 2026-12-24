@@ -72,7 +72,7 @@ func TestMemberRequestRunsWithFewerRights(t *testing.T) {
 				t.Errorf("missing %q in %s", want, req.AppendSystem)
 			}
 		}
-		for _, hidden := range []string{a.notes.path, a.cfg.RoutinesPath(), "assie notes", "assie ask", "resend"} {
+		for _, hidden := range []string{a.notes.path, a.cfg.RoutinesPath(), "assie notes", "resend"} {
 			if strings.Contains(req.AppendSystem, hidden) {
 				t.Errorf("%q must not be told to a member's request", hidden)
 			}
@@ -100,7 +100,7 @@ func TestMemberIsRefusedWhenTranscriptsCannotBeHidden(t *testing.T) {
 	if n := len(llm.RunCalls()); n != 0 {
 		t.Errorf("ran %d times", n)
 	}
-	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "うまく動きませんでした") {
+	if got := sent(chat); len(got) != 2 || !strings.Contains(got[0], "うまく動きませんでした") {
 		t.Errorf("sent=%q", got)
 	}
 }
@@ -223,7 +223,7 @@ func TestMemberPromptCannotPretendToBeTheOwner(t *testing.T) {
 func TestMemberIsNotToldToReset(t *testing.T) {
 	a, _, chat := newAgent(t, replies(claude.Result{}, errors.New("秘密のパス")))
 	talk(t, a, fromMember("m", "調べて"))
-	if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "秘密") || !strings.Contains(got[0], "オーナー") {
+	if got := sent(chat); len(got) != 2 || strings.Contains(got[0], "秘密") || !strings.Contains(got[0], "オーナー") {
 		t.Errorf("sent=%q", got)
 	}
 }

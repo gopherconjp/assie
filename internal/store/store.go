@@ -86,6 +86,11 @@ type Question struct {
 	Recommended bool      `json:"recommended,omitempty"`
 	Routine     string    `json:"routine,omitempty"`
 	Then        string    `json:"then,omitempty"`
+	ChannelID   string    `json:"channel_id,omitempty"`
+	RequestID   string    `json:"request_id,omitempty"`
+	Member      string    `json:"member,omitempty"`
+	MemberName  string    `json:"member_name,omitempty"`
+	ByOwner     bool      `json:"by_owner,omitempty"`
 	AskedAt     time.Time `json:"asked_at"`
 	Chosen      *int      `json:"chosen,omitempty"`
 	Reply       string    `json:"reply,omitempty"`

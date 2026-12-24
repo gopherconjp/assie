@@ -119,7 +119,7 @@ func (b *Bot) PostPicker(ctx context.Context, p agent.Picker) error {
 }
 
 func (b *Bot) UpdatePicker(ctx context.Context, messageID string, p agent.Picker) error {
-	if err := b.editCard(ctx, messageID, pickerEmbed(p), []discordgo.MessageComponent{}); err != nil {
+	if err := b.editCard(ctx, agent.OwnerDM, messageID, pickerEmbed(p), []discordgo.MessageComponent{}); err != nil {
 		return fmt.Errorf("edit picker: %w", err)
 	}
 	return nil

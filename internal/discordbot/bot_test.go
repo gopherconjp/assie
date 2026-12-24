@@ -31,6 +31,7 @@ type fakeDiscord struct {
 	refused map[string]bool
 	stalled map[string]chan struct{}
 	missing map[string]bool
+	failed  map[string]string
 	calls   []apiCall
 }
 
@@ -65,6 +66,8 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		status, body = http.StatusForbidden, `{"message":"Missing Access","code":50001}`
 	case f.missing[c.route]:
 		status, body = http.StatusNotFound, `{"message":"Unknown Message","code":10008}`
+	case f.failed[c.route] != "":
+		status, body = http.StatusBadRequest, f.failed[c.route]
 	case ok:
 	case r.Method == http.MethodGet:
 		status, body = http.StatusNotFound, `{"message":"Unknown","code":10003}`
@@ -131,7 +134,7 @@ func newBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := agent.New(&config.Config{StateDir: dir, Board: config.Board{ExpireAfter: time.Hour}}, st, nil, b, "", b.log)
+	a := agent.New(&config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}}, Board: config.Board{ExpireAfter: time.Hour}}, st, nil, b, "", b.log)
 	b.inbox, b.owner = a, a
 	return b, api, st
 }
@@ -873,17 +876,17 @@ func TestResendMessages(t *testing.T) {
 	if c := only(t, api, "POST /channels/dm/messages", `"title":"#7 題"`, "出し直しています"); strings.Contains(c.body, "custom_id") {
 		t.Errorf("a placeholder must not have buttons: %s", c.body)
 	}
-	if err := b.DeleteMessage(t.Context(), "old"); err != nil {
+	if err := b.DeleteMessage(t.Context(), agent.OwnerDM, "old"); err != nil {
 		t.Error(err)
 	}
 	only(t, api, deleteOld)
 	api.missing = map[string]bool{deleteOld: true}
-	if err := b.DeleteMessage(t.Context(), "old"); err != nil {
+	if err := b.DeleteMessage(t.Context(), agent.OwnerDM, "old"); err != nil {
 		t.Errorf("a message already gone is done: %v", err)
 	}
 	api.missing = nil
 	api.refused[deleteOld], api.refused["POST /channels/dm/messages"] = true, true
-	if err := b.DeleteMessage(t.Context(), "old"); err == nil {
+	if err := b.DeleteMessage(t.Context(), agent.OwnerDM, "old"); err == nil {
 		t.Error("want the API error")
 	}
 	if id, err := b.PostPlaceholder(t.Context(), store.Item{}); err == nil || id != "" {

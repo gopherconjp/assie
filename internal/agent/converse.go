@@ -178,7 +178,7 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func() []Msg) {
 		handoff = ""
 	}
 	stop := a.typing(ctx, where)
-	t := a.turns.talk(where)
+	t := a.turns.hear(msgs[len(msgs)-1])
 	res, err := a.runTurn(ctx, t, x.live, conversePrompt(where != OwnerDM, handoff, msgs), session)
 	x.close()
 	closed := a.turns.end(t)

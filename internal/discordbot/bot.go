@@ -31,7 +31,7 @@ type OwnerActions interface {
 	Converse(ctx context.Context, m agent.Msg) error
 	Decide(ctx context.Context, id int, act agent.Action, reason string) error
 	Superseded(id int, messageID string) bool
-	Answer(ctx context.Context, id int, messageID string, choice int) error
+	Answer(ctx context.Context, userID string, id int, messageID string, choice int) error
 	SyncQuestions(ctx context.Context)
 	Requester(turn string) string
 	Pick(ctx context.Context, messageID, key string, n int) error

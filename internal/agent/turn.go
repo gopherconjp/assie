@@ -21,6 +21,7 @@ const (
 type turn struct {
 	key     string
 	member  string
+	request Msg
 	mu      sync.Mutex
 	place   place
 	routine string
@@ -52,6 +53,17 @@ func (t *turn) name() string {
 func (t *turn) withOwner() (routine string, ok bool) {
 	place, routine := t.now()
 	return routine, place == inDM || routine != ""
+}
+
+func (t *turn) asksIn() (where Dest, routine string, ok bool) {
+	routine, ok = t.withOwner()
+	if ok {
+		return OwnerDM, routine, true
+	}
+	if t.readByOthers() && t.request.ID != "" {
+		return t.request.Dest, "", true
+	}
+	return Dest{}, "", false
 }
 
 func (t *turn) readByOthers() bool {
@@ -103,6 +115,10 @@ func (ts *turns) begin(p place, routine string) *turn {
 
 func (ts *turns) talk(where Dest) *turn {
 	return ts.start(&turn{place: where.place, member: where.member})
+}
+
+func (ts *turns) hear(m Msg) *turn {
+	return ts.start(&turn{place: m.Dest.place, member: m.Dest.member, request: m})
 }
 
 func (ts *turns) start(t *turn) *turn {

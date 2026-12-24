@@ -216,11 +216,11 @@ func (b *Bot) Close() error {
 
 func (b *Bot) learnRoles(r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
-	if m, err := b.s.GuildMember(b.cfg.GuildID, r.User.ID); err == nil {
-		b.roles = m.Roles
-	} else {
-		b.log.Warn("bot member", "err", err)
+	roles, err := b.ownRoles(r.User.ID)
+	if err != nil {
+		b.log.Warn("own roles", "err", err)
 	}
+	b.roles = roles
 }
 
 func (b *Bot) onReady() {

@@ -25,6 +25,8 @@ type Inbox interface {
 	Cursor(channelID string) string
 	SetCursor(channelID, messageID string) error
 	Enqueue(evs ...store.Event) error
+	FellBehind()
+	CaughtUp()
 }
 
 type OwnerActions interface {
@@ -157,10 +159,12 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 	if err := b.owner.StartDMs(dm.ID, cmp.Or(dm.LastMessageID, snowflakeAt(time.Now()))); err != nil {
 		return fmt.Errorf("save dm cursor: %w", err)
 	}
+	b.s.AddHandler(func(*discordgo.Session, *discordgo.Disconnect) { b.inbox.FellBehind() })
 	b.refresh()
 	if err := b.connect(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
+	b.s.AddHandler(func(*discordgo.Session, *discordgo.Resumed) { b.inbox.CaughtUp() })
 	b.gate.open(func(a arrival) { b.handle(ctx, a) })
 	b.catchUpDMs(ctx)
 	b.ingesting.Go(b.ingestLoop)
@@ -178,6 +182,7 @@ func (b *Bot) ingestLoop() {
 					return
 				}
 				b.backfill()
+				b.inbox.CaughtUp()
 				b.owner.Release()
 				continue
 			}

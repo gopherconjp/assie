@@ -11,6 +11,7 @@ func TestSpecKey(t *testing.T) {
 		want string
 	}{
 		{Spec{Every: 4 * time.Hour}, "every=4h0m0s"},
+		{Spec{AfterGap: 30 * time.Minute}, "after_gap=30m0s"},
 		{Spec{}, "at=00:00"},
 		{Spec{Hour: 9, Minute: 5}, "at=09:05"},
 		{Spec{Hour: 21, Days: []time.Weekday{6}}, "at=21:00,days=6"},
@@ -38,6 +39,7 @@ func TestDue(t *testing.T) {
 		{"every first run", Spec{Every: time.Hour}, time.Time{}, at(22, 9, 0), true},
 		{"every too soon", Spec{Every: time.Hour}, at(22, 9, 0), at(22, 9, 59), false},
 		{"every elapsed", Spec{Every: time.Hour}, at(22, 9, 0), at(22, 10, 0), true},
+		{"after a gap is not a time", Spec{AfterGap: time.Hour}, time.Time{}, at(22, 0, 0), false},
 		{"at before time", Spec{Hour: 9}, time.Time{}, at(22, 8, 59), false},
 		{"at on time", Spec{Hour: 9}, time.Time{}, at(22, 9, 0), true},
 		{"at catch up", Spec{Hour: 9}, at(21, 9, 0), at(22, 9, 50), true},

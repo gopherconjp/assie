@@ -92,6 +92,13 @@ func TestRoutineScheduleReportsMistakes(t *testing.T) {
 		{"no prompt", Routine{Name: "a", Every: time.Hour}, "name and prompt"},
 		{"neither", Routine{Name: "a", Prompt: "p"}, "exactly one"},
 		{"both", Routine{Name: "a", Prompt: "p", Every: time.Hour, At: "09:00"}, "exactly one"},
+		{"after_gap", Routine{Name: "a", Prompt: "p", AfterGap: 5 * time.Minute}, ""},
+		{"after_gap too short", Routine{Name: "a", Prompt: "p", AfterGap: 5*time.Minute - 1}, "after_gap must be at least 5m"},
+		{"negative after_gap", Routine{Name: "a", Prompt: "p", AfterGap: -time.Hour}, "after_gap must be at least 5m"},
+		{"after_gap with every", Routine{Name: "a", Prompt: "p", AfterGap: time.Hour, Every: time.Hour}, "exactly one of every, at or after_gap"},
+		{"after_gap with at", Routine{Name: "a", Prompt: "p", AfterGap: time.Hour, At: "09:00"}, "exactly one"},
+		{"all three", Routine{Name: "a", Prompt: "p", AfterGap: time.Hour, Every: time.Hour, At: "09:00"}, "exactly one"},
+		{"days on after_gap", Routine{Name: "a", Prompt: "p", AfterGap: time.Hour, Days: []int{1}}, `"a": days needs at`},
 		{"too often", Routine{Name: "a", Prompt: "p", Every: 5*time.Minute - 1}, "at least 5m"},
 		{"negative", Routine{Name: "a", Prompt: "p", Every: -time.Hour}, "at least 5m"},
 		{"bad time", Routine{Name: "a", Prompt: "p", At: "9 o'clock"}, "HH:MM"},
@@ -120,6 +127,7 @@ func TestRoutineSchedule(t *testing.T) {
 		want schedule.Spec
 	}{
 		{Routine{Every: time.Hour}, schedule.Spec{Every: time.Hour}},
+		{Routine{AfterGap: time.Hour}, schedule.Spec{AfterGap: time.Hour}},
 		{Routine{At: "9:05"}, schedule.Spec{Hour: 9, Minute: 5}},
 		{Routine{At: "23:30", Days: []int{0, 6}}, schedule.Spec{Hour: 23, Minute: 30, Days: []time.Weekday{time.Sunday, time.Saturday}}},
 	}

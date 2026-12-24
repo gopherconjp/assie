@@ -551,3 +551,22 @@ func askPermission(t *testing.T, path string, discord *fakeDiscord) string {
 		return got
 	}
 }
+
+func TestDaemonRecordsHowLongItWasStopped(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	from := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	e.writeState(t, `{"alive_at":"`+from.Format(time.RFC3339)+`"}`)
+	for range 2 {
+		e.startReady(t, newFakeDiscord(t)).stop(t, syscall.SIGTERM)
+	}
+	st, err := store.Open(e.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.View(func(s store.State) {
+		if len(s.Gaps) != 1 || !s.Gaps[0].From.Equal(from) || time.Since(s.Gaps[0].Until) > time.Minute || s.AliveAt.Before(s.Gaps[0].Until) {
+			t.Errorf("alive=%v gaps=%+v", s.AliveAt, s.Gaps)
+		}
+	})
+}

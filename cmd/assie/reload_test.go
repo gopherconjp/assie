@@ -16,6 +16,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/store"
 	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
@@ -260,6 +261,17 @@ func pressEvent(id, customID string) string {
 	return `{"op":0,"s":3,"t":"INTERACTION_CREATE","d":{"id":"` + id + `","token":"t","type":3,"user":{"id":"4"},"message":{"id":"100","channel_id":"1"},"data":{"custom_id":"` + customID + `","component_type":2}}}`
 }
 
+func (e *daemonEnv) saved(t *testing.T) store.State {
+	t.Helper()
+	st, err := store.Open(e.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved store.State
+	st.View(func(s store.State) { saved = s })
+	return saved
+}
+
 func (e *daemonEnv) waitForReload(t *testing.T, discord *fakeDiscord) {
 	t.Helper()
 	e.ask(t, agent.QueryReload)
@@ -397,4 +409,47 @@ func TestDaemonWaitsForReadyBeforeItHandlesMessages(t *testing.T) {
 	d := e.startReady(t, discord)
 	eventually(t, "the early request runs", func() bool { return strings.Contains(prompts(), "early") })
 	d.stop(t, syscall.SIGTERM)
+}
+
+func TestWaitingVersionDoesNotRecordThatItIsAlive(t *testing.T) {
+	t.Parallel()
+	e := newInstalledEnv(t)
+	prompts, finish := e.blockingClaude(t, true)
+	discord := newFakeDiscord(t)
+	d := e.startBusy(t, discord, prompts)
+	before := e.saved(t).AliveAt
+	e.waitForReload(t, discord)
+	time.Sleep(300 * time.Millisecond)
+	if got := e.saved(t).AliveAt; before.IsZero() || !got.Equal(before) {
+		t.Errorf("alive_at moved from %v to %v while the new version waits", before, got)
+	}
+	finish()
+	eventually(t, "the swap is over", func() bool { return slices.Equal(discord.live(), []int64{2}) && e.saved(t).AliveAt.After(before) })
+	if got := e.saved(t).Gaps; len(got) != 0 {
+		t.Errorf("the swap was recorded as a gap: %v", got)
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
+func TestGapIsMeasuredFromTheKeptState(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	from := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	path := e.writeState(t, `{"items":"broken","alive_at":"`+time.Now().UTC().Format(time.RFC3339)+`"}`)
+	if err := os.WriteFile(path+".previous", []byte(`{"alive_at":"`+from.Format(time.RFC3339)+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.startReady(t, newFakeDiscord(t)).stop(t, syscall.SIGTERM)
+	if got := e.saved(t).Gaps; len(got) != 1 || !got[0].From.Equal(from) {
+		t.Errorf("gaps=%v", got)
+	}
+}
+
+func TestSwapThatFailsIsShorterThanTheShortestGap(t *testing.T) {
+	t.Parallel()
+	const shortest = 5 * time.Minute
+	l := supervisor.DefaultLimits
+	if down := l.Leave + l.Start + l.Settle; down >= shortest {
+		t.Errorf("a failed swap may take %s and run after_gap routines", down)
+	}
 }

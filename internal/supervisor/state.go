@@ -9,7 +9,7 @@ import (
 
 const (
 	previousSuffix = ".previous"
-	restoredState  = "state.json を読めないので、入れ替える前の控えに戻しました。そのあとに届いた DM を、もう一度動かすことがあります"
+	restoredState  = "state.json を読めないので、入れ替える前の控えに戻しました。そのあとに届いた DM や動いたルーティンを、もう一度動かすことがあります"
 )
 
 func (r *run) keepState() error {

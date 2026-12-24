@@ -78,6 +78,7 @@ func (a *Agent) shouldReflect() bool {
 }
 
 func (a *Agent) Run(ctx context.Context) {
+	defer a.keepAlive(ctx)()
 	var wg sync.WaitGroup
 	wg.Go(func() { a.work(ctx) })
 	wg.Go(func() { a.workRoutines(ctx) })

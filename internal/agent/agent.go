@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
@@ -52,6 +53,7 @@ type Agent struct {
 	resets         int
 	self           string
 	startedAt      time.Time
+	caughtUp       atomic.Bool
 	turns          turns
 	cards          cards
 	limit          int

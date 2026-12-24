@@ -57,7 +57,8 @@ func TestAddRoutineKeepsWhatIsWritten(t *testing.T) {
 }
 
 func TestChangeRoutineTouchesOnlyWhatIsGiven(t *testing.T) {
-	names := []string{"朝の確認", "監視"}
+	names := []string{"朝の確認", "監視", "復帰"}
+	file := handWritten + "- {name: 復帰, after_gap: 1h, prompt: 続き}\n"
 	for _, c := range []struct {
 		number int
 		change Routine
@@ -67,16 +68,20 @@ func TestChangeRoutineTouchesOnlyWhatIsGiven(t *testing.T) {
 		{1, Routine{At: "10:00"}, Routine{Name: "朝の確認", At: "10:00", Days: []int{1, 5}, Prompt: "予定を見る\n済み: 3\n"}},
 		{1, Routine{Every: 4 * time.Hour}, Routine{Name: "朝の確認", Every: 4 * time.Hour, Prompt: "予定を見る\n済み: 3\n"}},
 		{2, Routine{Every: 5*time.Minute + 30*time.Second}, Routine{Name: "監視", Every: 5*time.Minute + 30*time.Second, Prompt: "CI を見る"}},
+		{1, Routine{AfterGap: 30 * time.Minute}, Routine{Name: "朝の確認", AfterGap: 30 * time.Minute, Prompt: "予定を見る\n済み: 3\n"}},
+		{2, Routine{AfterGap: 30 * time.Minute}, Routine{Name: "監視", AfterGap: 30 * time.Minute, Prompt: "CI を見る"}},
+		{3, Routine{Every: time.Hour}, Routine{Name: "復帰", Every: time.Hour, Prompt: "続き"}},
+		{3, Routine{At: "10:00"}, Routine{Name: "復帰", At: "10:00", Prompt: "続き"}},
+		{3, Routine{Prompt: "まとめ"}, Routine{Name: "復帰", AfterGap: time.Hour, Prompt: "まとめ"}},
 		{2, Routine{Name: "見張り", At: "12:30", Days: []int{2}}, Routine{Name: "見張り", At: "12:30", Days: []int{2}, Prompt: "CI を見る"}},
 	} {
-		out, err := ChangeRoutine([]byte(handWritten), c.number, names[c.number-1], c.change)
+		out, err := ChangeRoutine([]byte(file), c.number, names[c.number-1], c.change)
 		if err != nil {
 			t.Fatal(err)
 		}
 		rs, _ := ParseRoutines(out)
-		got, w := rs[c.number-1], c.want
-		if len(rs) != 2 || got.Name != w.Name || got.Every != w.Every || got.At != w.At || !slices.Equal(got.Days, w.Days) || got.Prompt != w.Prompt {
-			t.Errorf("got %+v, want %+v", got, w)
+		if len(rs) != 3 || !sameRoutine(c.want, rs[c.number-1]) {
+			t.Errorf("got %+v, want %+v", rs, c.want)
 		}
 		if !strings.Contains(string(out), "# 手で書いた説明") {
 			t.Errorf("lost the comment: %s", out)

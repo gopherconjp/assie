@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -38,15 +39,24 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	now := a.now()
 	rs, skipped := a.routines()
 	a.reportSkipped(ctx, skipped)
+	if !slices.ContainsFunc(skipped, func(err error) bool { _, ok := errors.AsType[unreadable](err); return ok }) {
+		a.shareGaps(rs)
+	}
 	for {
 		r, ok := a.firstDue(rs, now)
 		if !ok {
 			return
 		}
-		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
+		var gaps []store.Gap
+		if err := a.st.Update(func(s *store.State) bool {
+			s.RoutineLast[r.Key()] = now
+			gaps = s.OwedGaps[r.Key()]
+			delete(s.OwedGaps, r.Key())
+			return true
+		}); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
-		a.runRoutine(ctx, r.Routine)
+		a.runRoutine(ctx, r.Routine, gaps...)
 		if a.routinesChanging() {
 			return
 		}
@@ -55,9 +65,11 @@ func (a *Agent) runRoutines(ctx context.Context) {
 }
 
 func (a *Agent) firstDue(rs []registered, now time.Time) (registered, bool) {
-	var last map[string]time.Time
-	a.st.View(func(s store.State) { last = s.RoutineLast })
-	i := slices.IndexFunc(rs, func(r registered) bool { return schedule.Due(r.spec, last[r.Key()], now) })
+	var state store.State
+	a.st.View(func(s store.State) { state = s })
+	i := slices.IndexFunc(rs, func(r registered) bool {
+		return len(state.OwedGaps[r.Key()]) > 0 || schedule.Due(r.spec, state.RoutineLast[r.Key()], now)
+	})
 	if i < 0 {
 		return registered{}, false
 	}
@@ -127,6 +139,8 @@ func register(rs []registered, r config.Routine) (registered, error) {
 	return added, nil
 }
 
+type unreadable struct{ error }
+
 func (a *Agent) routines() ([]registered, []error) {
 	rs := []registered{}
 	var skipped []error
@@ -144,16 +158,16 @@ func (a *Agent) routines() ([]registered, []error) {
 	add(a.cfg.Routines, "config.yaml")
 	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
 	if err != nil {
-		skipped = append(skipped, err)
+		skipped = append(skipped, unreadable{err})
 	}
 	add(extra, "routines.yaml")
 	return rs, skipped
 }
 
-func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
+func (a *Agent) runRoutine(ctx context.Context, r config.Routine, gaps ...store.Gap) {
 	t := a.turns.begin(notTalking, r.Name)
 	t.learnDone(a.doneQuestions())
-	res, err := a.runTurn(ctx, t, nil, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
+	res, err := a.runTurn(ctx, t, nil, routinePrompt(r.Name, r.Prompt, gaps, a.askedBy(r.Name)), "")
 	a.turns.end(t)
 	text := strings.TrimSpace(res.Text)
 	if err != nil {

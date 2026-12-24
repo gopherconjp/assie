@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.7.4](https://github.com/gopherconjp/assie/compare/v0.7.3...v0.7.4) - 2026-12-24
+
+- 作業の途中で届いた DM への返事が届かないことがあるのを直す by @rin2yh in https://github.com/gopherconjp/assie/pull/140
+- 入れ替えの間に、届いたイベントを親を通じて渡し合うのをやめる by @rin2yh in https://github.com/gopherconjp/assie/pull/139
+
 ## [v0.7.3](https://github.com/gopherconjp/assie/compare/v0.7.2...v0.7.3) - 2026-12-24
 
 - 続けられない会話を Bot が自分で始め直し、!reset と !reflect をなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/130

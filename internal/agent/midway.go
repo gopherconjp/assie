@@ -51,11 +51,8 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg, isNew b
 			}
 			return err
 		},
-		save: func(session string) { a.saveSession(where, session) },
-		failed: func(err error) bool {
-			a.dropIfBroken(where, causeOf(err))
-			return a.continues(where)
-		},
+		save:       func(session string) { a.saveSession(where, session) },
+		failed:     func(err error) bool { return a.dropIfBroken(where, claude.CauseOf(err)) },
 		told:       func() { a.toldNew(where) },
 		isNew:      isNew,
 		unanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },

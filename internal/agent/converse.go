@@ -135,13 +135,15 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	var session, handoff string
 	var lost bool
 	a.st.View(func(s store.State) { session, handoff, lost = s.Sessions[key], s.Handoffs[key], s.Lost[key] })
-	if session != "" || lost {
-		handoff = lostConversation(handoff)
-	}
-	fresh := conversePrompt(where != OwnerDM, handoff, msgs)
-	prompt := fresh
-	if session != "" {
-		prompt = conversePrompt(where != OwnerDM, "", msgs)
+	ask := func(handoff string) string { return conversePrompt(where != OwnerDM, handoff, msgs) }
+	var prompt string
+	switch {
+	case session != "":
+		prompt = ask("")
+	case lost:
+		prompt = ask(lostConversation(handoff))
+	default:
+		prompt = ask(handoff)
 	}
 	x := a.newExchange(ctx, where, msgs, lost)
 	if live != nil {
@@ -158,7 +160,7 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 		a.log.Warn("asking again in a new conversation", "where", key, "err", err)
 		a.dropIfBroken(where, claude.CauseConversation)
 		x.isNew = true
-		res, err = a.runTurn(ctx, t, nil, fresh, "")
+		res, err = a.runTurn(ctx, t, nil, ask(lostConversation(handoff)), "")
 	}
 	if live != nil {
 		a.queue.endTalk()
@@ -183,13 +185,6 @@ func (a *Agent) saveSession(where Dest, id string) {
 		}
 		s.Sessions[key] = id
 		delete(s.Failures, key)
-		return true
-	})
-}
-
-func (a *Agent) forgetSession(where Dest) {
-	a.updateSession(func(s *store.State) bool {
-		delete(s.Sessions, where.stateKey())
 		return true
 	})
 }
@@ -226,11 +221,14 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
 func (a *Agent) rotate(ctx context.Context, where Dest, session string) {
+	key := where.stateKey()
 	if where.guest {
-		a.forgetSession(where)
+		a.updateSession(func(s *store.State) bool {
+			delete(s.Sessions, key)
+			return true
+		})
 		return
 	}
-	key := where.stateKey()
 	t := &turn{}
 	if where != OwnerDM {
 		t = a.turns.talk(where)

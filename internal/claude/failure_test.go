@@ -59,13 +59,16 @@ func TestFailureCause(t *testing.T) {
 }
 
 func TestTimeoutIsNotTheConversation(t *testing.T) {
-	for _, live := range []*Live{nil, NewLive(500 * time.Millisecond)} {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		defer cancel()
-		_, err := stub(t, `exec sleep 30`).Run(ctx, Request{Dir: t.TempDir(), Live: live})
-		if f, ok := errors.AsType[Failure](err); !ok || f.Cause != CauseElsewhere {
-			t.Errorf("failure=%+v err=%v", f, err)
-		}
+	for name, live := range map[string]*Live{"json": nil, "live": NewLive(500 * time.Millisecond)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			_, err := stub(t, `exec sleep 30`).Run(ctx, Request{Dir: t.TempDir(), Live: live})
+			if f, ok := errors.AsType[Failure](err); !ok || f.Cause != CauseElsewhere {
+				t.Errorf("failure=%+v err=%v", f, err)
+			}
+		})
 	}
 }
 

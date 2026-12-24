@@ -63,20 +63,16 @@ func TestBrokenConversationIsAskedAgainInANewOne(t *testing.T) {
 }
 
 func TestAnswerSaysOnceThatTheConversationIsNew(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-		if req.Resume == "old" {
-			return claude.Result{}, failure(claude.CauseConversation, false)
-		}
-		return claude.Result{Text: "答え", SessionID: "new"}, nil
-	}}
-	a, st, chat := newAgent(t, llm)
+	a, st, chat, llm := working(t, func(*Agent, *claude.Live) (string, error) {
+		return "", failure(claude.CauseConversation, false)
+	}, answers("答え"), answers("答え"))
 	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
 	talk(t, a, dm("1", "調べて"))
 	talk(t, a, dm("2", "続けて"))
 	if got := sent(chat); !slices.Equal(got, []string{"答え\n\n" + startedOver, "答え"}) {
 		t.Errorf("sent=%q", got)
 	}
-	if got := resumed(llm); !slices.Equal(got, []string{"old", "", "new"}) {
+	if got := resumed(llm); !slices.Equal(got, []string{"old", "", "s"}) {
 		t.Errorf("resumed=%q", got)
 	}
 }

@@ -28,6 +28,13 @@ func (f Failure) Error() string { return f.Err.Error() }
 
 func (f Failure) Unwrap() error { return f.Err }
 
+func CauseOf(err error) Cause {
+	if f, ok := errors.AsType[Failure](err); ok {
+		return f.Cause
+	}
+	return CauseElsewhere
+}
+
 const noConversation = "No conversation found with session ID"
 
 var brokenConversation = []string{"prompt_too_long", "request_too_large", "tool_history_mismatch"}
@@ -46,10 +53,9 @@ func (o output) cause() Cause {
 	return CauseUnknown
 }
 
-var (
-	stopSignals = []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGKILL, syscall.SIGTERM}
-	stopCodes   = []int{129, 130, 137, 143}
-)
+const exitedBySignal = 128
+
+var stopSignals = []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGKILL, syscall.SIGTERM}
 
 func exitCause(err error, stderr string) Cause {
 	if strings.Contains(stderr, noConversation) {
@@ -59,8 +65,8 @@ func exitCause(err error, stderr string) Cause {
 	if !ok {
 		return CauseElsewhere
 	}
-	status, ok := exit.Sys().(syscall.WaitStatus)
-	if slices.Contains(stopCodes, exit.ExitCode()) || (ok && status.Signaled() && slices.Contains(stopSignals, status.Signal())) {
+	status, _ := exit.Sys().(syscall.WaitStatus)
+	if slices.Contains(stopSignals, syscall.Signal(exit.ExitCode()-exitedBySignal)) || slices.Contains(stopSignals, status.Signal()) {
 		return CauseElsewhere
 	}
 	return CauseUnknown

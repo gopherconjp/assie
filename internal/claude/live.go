@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -161,7 +160,7 @@ func (o *liveOutput) handle(line []byte) {
 	case m.Type == "result":
 		o.last = bytes.Clone(line)
 		res, err := Parse(line)
-		if f, ok := errors.AsType[Failure](err); ok && f.Cause == CauseConversation {
+		if CauseOf(err) == CauseConversation {
 			o.broken = true
 			o.stop()
 			return

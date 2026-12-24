@@ -18,14 +18,12 @@ const (
 	staleHandoff = "\n前の会話の始めに渡した引き継ぎ（古い）:\n"
 )
 
-func (a *Agent) dropIfBroken(where Dest, cause claude.Cause) {
-	if cause == claude.CauseElsewhere {
-		return
-	}
+func (a *Agent) dropIfBroken(where Dest, cause claude.Cause) (continues bool) {
 	key := where.stateKey()
 	dropped := false
 	a.updateSession(func(s *store.State) bool {
-		if s.Sessions[key] == "" {
+		continues = s.Sessions[key] != ""
+		if !continues || cause == claude.CauseElsewhere {
 			return false
 		}
 		s.Failures[key]++
@@ -34,30 +32,19 @@ func (a *Agent) dropIfBroken(where Dest, cause claude.Cause) {
 		}
 		delete(s.Sessions, key)
 		delete(s.Failures, key)
-		s.Lost[key], dropped = true, true
+		s.Lost[key] = true
+		continues, dropped = false, true
 		return true
 	})
 	if dropped {
 		a.log.Warn("dropped a conversation that cannot continue", "where", key)
 	}
-}
-
-func causeOf(err error) claude.Cause {
-	if f, ok := errors.AsType[claude.Failure](err); ok {
-		return f.Cause
-	}
-	return claude.CauseElsewhere
+	return continues
 }
 
 func brokeBeforeActing(err error) bool {
-	f, ok := errors.AsType[claude.Failure](err)
-	return ok && f.Cause == claude.CauseConversation && !f.Acted
-}
-
-func (a *Agent) continues(where Dest) bool {
-	var session string
-	a.st.View(func(s store.State) { session = s.Sessions[where.stateKey()] })
-	return session != ""
+	f, _ := errors.AsType[claude.Failure](err)
+	return f.Cause == claude.CauseConversation && !f.Acted
 }
 
 func (a *Agent) toldNew(where Dest) {

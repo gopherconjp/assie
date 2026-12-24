@@ -16,9 +16,7 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
-const (
-	postDM = "POST /channels/dm/messages"
-)
+const postDM = "POST /channels/dm/messages"
 
 func dmFrom(user, text string) *discordgo.MessageCreate {
 	return &discordgo.MessageCreate{Message: &discordgo.Message{ID: "1", ChannelID: "dm", Content: text, Author: &discordgo.User{ID: user}}}
@@ -126,9 +124,9 @@ func TestMenuShowsEveryButton(t *testing.T) {
 }
 
 func TestMenuPressRunsTheCommandOnce(t *testing.T) {
-	cases := []struct{ command, response, effect, body string }{
-		{agent.CommandBoard, `"type":6`, postDM, "開いている項目はありません"},
-		{agent.CommandMode, `"type":6`, postDM, "本体の権限モード"},
+	cases := []struct{ command, body string }{
+		{agent.CommandBoard, "開いている項目はありません"},
+		{agent.CommandMode, "本体の権限モード"},
 	}
 	for _, c := range cases {
 		t.Run(c.command, func(t *testing.T) {
@@ -138,7 +136,7 @@ func TestMenuPressRunsTheCommandOnce(t *testing.T) {
 				for range 2 {
 					interact(b, press("owner", id))
 					calls := api.take()
-					if len(calls) != 2 || !called(calls, respond, c.response) || !called(calls, c.effect, c.body) {
+					if len(calls) != 2 || !called(calls, respond, `"type":6`) || !called(calls, postDM, c.body) {
 						t.Errorf("calls=%q", calls)
 					}
 					interact(b, press("owner", id))

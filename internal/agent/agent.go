@@ -16,6 +16,7 @@ import (
 	"github.com/gopherconjp/assie/internal/mcp"
 	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/prompt"
+	"github.com/gopherconjp/assie/internal/sharedfile"
 	"github.com/gopherconjp/assie/internal/store"
 	"github.com/gopherconjp/assie/internal/supervisor"
 )
@@ -44,8 +45,8 @@ type Agent struct {
 	log  *slog.Logger
 	now  func() time.Time
 
-	notes          noteFile
-	routineFile    sharedFile
+	notes          sharedfile.Notes
+	routineFile    sharedfile.File
 	principlesPath string
 	jobs           chan func(context.Context)
 	queue          msgQueue
@@ -77,8 +78,8 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		chat:           chat,
 		log:            log,
 		now:            func() time.Time { return time.Now().Round(0) },
-		notes:          noteFile{sharedFile{path: filepath.Join(cfg.StateDir, "notes.md")}},
-		routineFile:    sharedFile{path: cfg.RoutinesPath()},
+		notes:          sharedfile.Notes{File: sharedfile.File{Path: filepath.Join(cfg.StateDir, "notes.md")}},
+		routineFile:    sharedfile.File{Path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		jobs:           make(chan func(context.Context), 100),
 		guestJobs:      make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
@@ -222,7 +223,7 @@ func (a *Agent) principles() string {
 }
 
 func (a *Agent) AppendNote(line string) error {
-	return a.notes.append(line, a.now)
+	return a.notes.Append(line, a.now())
 }
 
 func (a *Agent) purpose() string {
@@ -251,7 +252,7 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, r
 	mode, _ = a.effective(settingMode, mode)
 	req := claude.Request{
 		Model:           model,
-		AppendSystem:    prompt.AgentSystem(a.principles(), a.notes.path, a.cfg.RoutinesPath(), a.self),
+		AppendSystem:    prompt.AgentSystem(a.principles(), a.notes.Path, a.cfg.RoutinesPath(), a.self),
 		Prompt:          text,
 		AllowedTools:    a.agentTools(allowed),
 		PermissionMode:  mode,
@@ -301,7 +302,7 @@ func (a *Agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, r
 
 func (a *Agent) denyRules() []string {
 	var rules []string
-	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.notes.path, a.routineFile.path} {
+	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.notes.Path, a.routineFile.Path} {
 		rules = append(rules, "Edit(/"+filepath.ToSlash(path)+"*)")
 	}
 	if a.cfg.Path == "" {

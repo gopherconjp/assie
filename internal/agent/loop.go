@@ -150,7 +150,7 @@ func (a *Agent) Reflect(untilStop context.Context) error {
 	if len(batch) == 0 {
 		return nil
 	}
-	notes := a.notes.read()
+	notes := a.notes.Read()
 	read, err := a.readInContext(untilStop, notes, open, bad, batch)
 	if err != nil {
 		return a.failed(untilStop, ctx, err, batch, false, func() error {

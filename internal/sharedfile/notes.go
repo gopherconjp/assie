@@ -1,4 +1,4 @@
-package agent
+package sharedfile
 
 import (
 	"fmt"
@@ -8,12 +8,12 @@ import (
 	"github.com/gopherconjp/assie/internal/clip"
 )
 
-type noteFile struct {
-	sharedFile
+type Notes struct {
+	File
 }
 
-func (n *noteFile) read() string {
-	b, err := n.current()
+func (n *Notes) Read() string {
+	b, err := n.Current()
 	if err != nil {
 		return ""
 	}
@@ -25,10 +25,10 @@ func (n *noteFile) read() string {
 	return string(r[:head]) + "\n…（中略）…\n" + string(r[len(r)-tail:])
 }
 
-func (n *noteFile) append(line string, now func() time.Time) error {
+func (n *Notes) Append(line string, now time.Time) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	f, err := os.OpenFile(n.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(n.Path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("open notes: %w", err)
 	}
@@ -42,7 +42,7 @@ func (n *noteFile) append(line string, now func() time.Time) error {
 			return fmt.Errorf("write notes: %w", err)
 		}
 	}
-	_, err = fmt.Fprintf(f, "- %s %s\n", now().Format("01/02"), clip.OneLine(line))
+	_, err = fmt.Fprintf(f, "- %s %s\n", now.Format("01/02"), clip.OneLine(line))
 	if err != nil {
 		return fmt.Errorf("write notes: %w", err)
 	}

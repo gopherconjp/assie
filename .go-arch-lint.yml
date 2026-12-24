@@ -18,6 +18,7 @@ components:
   permission: { in: internal/permission }
   prompt: { in: internal/prompt }
   schedule: { in: internal/schedule }
+  sharedfile: { in: internal/sharedfile }
   socket: { in: internal/socket }
   store: { in: internal/store }
   supervisor: { in: internal/supervisor }
@@ -33,7 +34,7 @@ deps:
     mayDependOn: [agent, clip, config, permission, prompt, socket, store]
     canUse: [discordgo]
   agent:
-    mayDependOn: [claude, clip, config, mcp, permission, prompt, schedule, socket, store, supervisor]
+    mayDependOn: [claude, clip, config, mcp, permission, prompt, schedule, sharedfile, socket, store, supervisor]
   claude:
     mayDependOn: [clip]
   config:
@@ -43,3 +44,5 @@ deps:
     mayDependOn: [mcp, socket]
   prompt:
     mayDependOn: [clip, store]
+  sharedfile:
+    mayDependOn: [clip]

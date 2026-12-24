@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/sharedfile"
 )
 
 func versionIn(t *testing.T, out string) string {
@@ -43,21 +44,21 @@ func TestEditNotes(t *testing.T) {
 		{"- 好み: 普通\n", "", "# 知見\n"},
 	} {
 		v = versionIn(t, ask(t, a, query(QueryEditNotes, EditNotesArgs{Version: v, Old: c.old, New: c.new})))
-		if got := readBack(t, a.notes.path); got != c.want {
+		if got := readBack(t, a.notes.Path); got != c.want {
 			t.Errorf("notes=%q want %q", got, c.want)
 		}
 	}
 	if out := ask(t, a, Query{Name: QueryNotes}); versionIn(t, out) != v || !strings.HasSuffix(out, "# 知見\n") {
 		t.Errorf("out=%q", out)
 	}
-	writeFile(t, a.notes.path, "同じ\n同じ\n")
+	writeFile(t, a.notes.Path, "同じ\n同じ\n")
 	v = versionIn(t, ask(t, a, Query{Name: QueryNotes}))
 	for _, c := range []struct{ old, new string }{{"同じ", "x"}, {"ない", "x"}, {"", ""}} {
 		if _, err := a.answer(t.Context(), query(QueryEditNotes, EditNotesArgs{Version: v, Old: c.old, New: c.new})); err == nil {
 			t.Errorf("%q must be refused", c.old)
 		}
 	}
-	if got := readBack(t, a.notes.path); got != "同じ\n同じ\n" {
+	if got := readBack(t, a.notes.Path); got != "同じ\n同じ\n" {
 		t.Errorf("notes=%q", got)
 	}
 }
@@ -83,7 +84,7 @@ func TestEditsFromAnOldVersionAreRefused(t *testing.T) {
 			t.Errorf("%s: err=%v", q.Name, err)
 		}
 	}
-	if got := readBack(t, a.notes.path); !strings.Contains(got, "判定") || strings.Contains(got, "x") {
+	if got := readBack(t, a.notes.Path); !strings.Contains(got, "判定") || strings.Contains(got, "x") {
 		t.Errorf("notes=%q", got)
 	}
 	if got := readBack(t, a.cfg.RoutinesPath()); got != routines {
@@ -129,7 +130,7 @@ func TestConcurrentWritesKeepEveryChange(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	notes, routines := readBack(t, a.notes.path), readBack(t, a.cfg.RoutinesPath())
+	notes, routines := readBack(t, a.notes.Path), readBack(t, a.cfg.RoutinesPath())
 	for i := range n {
 		id := fmt.Sprintf("番号%02d", i)
 		if !strings.Contains(notes, "判定"+id) || !strings.Contains(notes, "好み"+id) || !strings.Contains(routines, id) {
@@ -220,7 +221,7 @@ func TestBrokenRoutineDoesNotBlockOthers(t *testing.T) {
 
 func TestUnreadableFilesAreReported(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
-	a.notes.path = t.TempDir()
+	a.notes.Path = t.TempDir()
 	writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
 	for _, name := range []string{QueryNotes, QueryRoutineItems} {
 		if out, err := a.answer(t.Context(), Query{Name: name}); err == nil {
@@ -251,7 +252,7 @@ func TestEditKeepsSymlink(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	target := filepath.Join(t.TempDir(), "real.md")
 	writeFile(t, target, "前\n")
-	if err := os.Symlink(target, a.notes.path); err != nil {
+	if err := os.Symlink(target, a.notes.Path); err != nil {
 		t.Fatal(err)
 	}
 	v := versionIn(t, ask(t, a, Query{Name: QueryNotes}))
@@ -266,7 +267,7 @@ func TestChangeToTwoSchedulesIsRefused(t *testing.T) {
 	file := "- {name: a, every: 1h, prompt: p}\n"
 	writeFile(t, a.cfg.RoutinesPath(), file)
 	for _, r := range []config.Routine{{AfterGap: time.Hour, At: "09:00"}, {Every: time.Hour, AfterGap: time.Hour}} {
-		if _, err := a.changeRoutine(ChangeRoutineArgs{Version: versionOf([]byte(file)), Number: 1, Current: "a", Routine: r}); err == nil || !strings.Contains(err.Error(), "exactly one") {
+		if _, err := a.changeRoutine(ChangeRoutineArgs{Version: sharedfile.Version([]byte(file)), Number: 1, Current: "a", Routine: r}); err == nil || !strings.Contains(err.Error(), "exactly one") {
 			t.Errorf("%+v: err=%v", r, err)
 		}
 	}

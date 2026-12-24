@@ -51,6 +51,7 @@ type Agent struct {
 	resets         int
 	self           string
 	startedAt      time.Time
+	caughtUp       atomic.Bool
 	turns          turns
 	cards          cards
 	limit          int
@@ -59,7 +60,6 @@ type Agent struct {
 	materials      materialCommands
 	pickers        pickers
 	permissions    permissionFile
-	caughtUp       atomic.Bool
 	keepCheckouts  func(ctx context.Context, dir string) ([]string, error)
 }
 

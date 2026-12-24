@@ -62,16 +62,16 @@ func checkLength(name, s string, limit int) error {
 	return nil
 }
 
-func (a *Agent) postQuestion(ctx context.Context, t *turn, query Query) (string, error) {
+func (a *Agent) postQuestion(ctx context.Context, t *turn, args AskArgs) (string, error) {
 	where, routine, ok := t.asksIn()
 	if !ok {
 		return "", errors.New("選択肢で尋ねられるのは、依頼を受けた会話の間と、ルーティンの実行中だけです")
 	}
-	q, err := newQuestion(query.Text, query.Options, query.Recommend)
+	q, err := newQuestion(args.Text, args.Options, args.Recommend)
 	if err != nil {
 		return "", err
 	}
-	q.Routine, q.Then = routine, strings.TrimSpace(query.Then)
+	q.Routine, q.Then = routine, strings.TrimSpace(args.Then)
 	if routine != "" || q.Then != "" {
 		if err := checkLength("答えのあとにすること（--then）", q.Then, maxThen); err != nil {
 			return "", err
@@ -94,9 +94,9 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, query Query) (string,
 				open = append(open, p.ID)
 			}
 		}
-		gone = without(query.QuestionIDs, open)
+		gone = without(args.Replace, open)
 		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
-			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !t.knowsDone(p.ID) && a.shownBy(routine, p) && !slices.Contains(query.QuestionIDs, p.ID)
+			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !t.knowsDone(p.ID) && a.shownBy(routine, p) && !slices.Contains(args.Replace, p.ID)
 		})
 		if asked || len(gone) > 0 {
 			return false
@@ -122,7 +122,7 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, query Query) (string,
 			p.MessageID = messageID
 			return true
 		}
-		if !a.withdrawIfAsked(where, p, query.QuestionIDs) {
+		if !a.withdrawIfAsked(where, p, args.Replace) {
 			return false
 		}
 		replaced = append(replaced, p.ID)
@@ -130,9 +130,9 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, query Query) (string,
 	})
 	t.learnDone(replaced)
 	posted := fmt.Sprintf("質問を出しました（番号 %d）。", q.ID)
-	if len(query.QuestionIDs) > 0 {
+	if len(args.Replace) > 0 {
 		a.SyncQuestions(ctx)
-		if left := without(query.QuestionIDs, replaced); len(left) > 0 {
+		if left := without(args.Replace, replaced); len(left) > 0 {
 			posted += numbers(left) + notWaiting + "。新しい質問が要らなくなったら、取り下げてください。"
 		}
 	}
@@ -156,7 +156,7 @@ func without(ids, drop []int) []int {
 	return slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return slices.Contains(drop, id) })
 }
 
-func (a *Agent) withdraw(ctx context.Context, t *turn, ids []int) (string, error) {
+func (a *Agent) withdraw(ctx context.Context, t *turn, args WithdrawArgs) (string, error) {
 	where, _, ok := t.asksIn()
 	if !ok {
 		return "", errors.New("質問を取り下げられるのは、依頼を受けた会話の間と、ルーティンの実行中だけです")
@@ -164,7 +164,7 @@ func (a *Agent) withdraw(ctx context.Context, t *turn, ids []int) (string, error
 	var done []int
 	var next strings.Builder
 	err := a.changeQuestions(func(q *store.Question) bool {
-		if !a.withdrawIfAsked(where, q, ids) {
+		if !a.withdrawIfAsked(where, q, args.QuestionIDs) {
 			return false
 		}
 		done = append(done, q.ID)
@@ -182,7 +182,7 @@ func (a *Agent) withdraw(ctx context.Context, t *turn, ids []int) (string, error
 	if len(done) > 0 {
 		out = numbers(done) + " を取り下げました。メッセージは消します。" + next.String() + "\n"
 	}
-	if left := without(ids, done); len(left) > 0 {
+	if left := without(args.QuestionIDs, done); len(left) > 0 {
 		return "", errors.New(out + numbers(left) + notWaiting)
 	}
 	return strings.TrimSpace(out), nil

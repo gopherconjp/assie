@@ -84,6 +84,14 @@ func TestPermissionMCPTellsWhichWorkAsks(t *testing.T) {
 	}
 }
 
+func query(name string, args any) agent.Query {
+	q, err := agent.NewQuery(name, args)
+	if err != nil {
+		panic(err)
+	}
+	return q
+}
+
 func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 	t.Setenv(config.StateDirEnv, shortDir(t))
 	t.Setenv("ASSIE_TURN", "k1")
@@ -100,33 +108,33 @@ func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 		want agent.Query
 	}{
 		{[]string{"notes"}, agent.Query{Name: agent.QueryNotes}},
-		{[]string{"notes", "--version", "v", "--old", "- a", "--new", ""}, agent.Query{Name: agent.QueryEditNotes, Version: "v", Old: "- a"}},
+		{[]string{"notes", "--version", "v", "--old", "- a", "--new", ""}, query(agent.QueryEditNotes, agent.EditNotesArgs{Version: "v", Old: "- a"})},
 		{[]string{"routines", "--file"}, agent.Query{Name: agent.QueryRoutineItems}},
 		{
 			[]string{"routines", "--version", "v", "--add", "--name", "朝", "--at", "09:00", "--days", "0,5", "--prompt", "- p\n- q"},
-			agent.Query{Name: agent.QueryAddRoutine, Version: "v", Routine: config.Routine{Name: "朝", At: "09:00", Days: []int{0, 5}, Prompt: "- p\n- q"}},
+			query(agent.QueryAddRoutine, agent.AddRoutineArgs{Version: "v", Routine: config.Routine{Name: "朝", At: "09:00", Days: []int{0, 5}, Prompt: "- p\n- q"}}),
 		},
 		{
 			[]string{"routines", "--version", "v", "--change", "2", "--current", "朝", "--every", "90m"},
-			agent.Query{Name: agent.QueryChangeRoutine, Version: "v", Number: 2, Current: "朝", Routine: config.Routine{Every: 90 * time.Minute}},
+			query(agent.QueryChangeRoutine, agent.ChangeRoutineArgs{Version: "v", Number: 2, Current: "朝", Routine: config.Routine{Every: 90 * time.Minute}}),
 		},
 		{
 			[]string{"routines", "--version", "v", "--change", "2", "--current", "朝", "--after-gap", "30m"},
-			agent.Query{Name: agent.QueryChangeRoutine, Version: "v", Number: 2, Current: "朝", Routine: config.Routine{AfterGap: 30 * time.Minute}},
+			query(agent.QueryChangeRoutine, agent.ChangeRoutineArgs{Version: "v", Number: 2, Current: "朝", Routine: config.Routine{AfterGap: 30 * time.Minute}}),
 		},
-		{[]string{"routines", "--version", "v", "--remove", "#3", "--current", "朝"}, agent.Query{Name: agent.QueryRemoveRoutine, Version: "v", Number: 3, Current: "朝"}},
+		{[]string{"routines", "--version", "v", "--remove", "#3", "--current", "朝"}, query(agent.QueryRemoveRoutine, agent.RemoveRoutineArgs{Version: "v", Number: 3, Current: "朝"})},
 		{[]string{"routines"}, agent.Query{Name: agent.QueryRoutines}},
 		{[]string{"status"}, agent.Query{Name: agent.QueryStatus}},
 		{[]string{"board"}, agent.Query{Name: agent.QueryBoard}},
 		{[]string{"deploy"}, agent.Query{Name: agent.QueryDeploy}},
-		{[]string{"resend", "3", "#1"}, agent.Query{Name: agent.QueryResend, ItemIDs: []int{3, 1}}},
-		{[]string{"resend", "--all"}, agent.Query{Name: agent.QueryResend, All: true}},
-		{[]string{"close", "#2", "送った"}, agent.Query{Name: agent.QueryClose, ItemID: 2, Reason: "送った"}},
+		{[]string{"resend", "3", "#1"}, query(agent.QueryResend, agent.ResendArgs{ItemIDs: []int{3, 1}})},
+		{[]string{"resend", "--all"}, query(agent.QueryResend, agent.ResendArgs{All: true})},
+		{[]string{"close", "#2", "送った"}, query(agent.QueryClose, agent.CloseArgs{ItemID: 2, Reason: "送った"})},
 		{[]string{"ask", "--list"}, agent.Query{Name: agent.QueryQuestions}},
-		{[]string{"ask", "--withdraw", "7", "8"}, agent.Query{Name: agent.QueryWithdraw, QuestionIDs: []int{7, 8}}},
+		{[]string{"ask", "--withdraw", "7", "8"}, query(agent.QueryWithdraw, agent.WithdrawArgs{QuestionIDs: []int{7, 8}})},
 		{
 			[]string{"ask", "--recommend", "2", "--then", "直す", "--replace", "7,8", "どれ", "A=a=b", "B="},
-			agent.Query{Name: agent.QueryAsk, Text: "どれ", Recommend: 2, Then: "直す", QuestionIDs: []int{7, 8}, Options: []store.Option{{Label: "A", Description: "a=b"}, {Label: "B"}}},
+			query(agent.QueryAsk, agent.AskArgs{Text: "どれ", Recommend: 2, Then: "直す", Replace: []int{7, 8}, Options: []store.Option{{Label: "A", Description: "a=b"}, {Label: "B"}}}),
 		},
 	} {
 		root := newRoot()

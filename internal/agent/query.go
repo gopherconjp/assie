@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -17,25 +18,55 @@ import (
 )
 
 type Query struct {
-	Name      string         `json:"name"`
-	Turn      string         `json:"turn,omitempty"`
-	ItemID    int            `json:"item_id,omitempty"`
-	ItemIDs   []int          `json:"item_ids,omitempty"`
-	All       bool           `json:"all,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
-	Text      string         `json:"text,omitempty"`
-	Options   []store.Option `json:"options,omitempty"`
+	Name string          `json:"name"`
+	Turn string          `json:"turn,omitempty"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+type ResendArgs struct {
+	ItemIDs []int `json:"item_ids,omitempty"`
+	All     bool  `json:"all,omitempty"`
+}
+
+type CloseArgs struct {
+	ItemID int    `json:"item_id"`
+	Reason string `json:"reason"`
+}
+
+type AskArgs struct {
+	Text      string         `json:"text"`
+	Options   []store.Option `json:"options"`
 	Recommend int            `json:"recommend,omitempty"`
 	Then      string         `json:"then,omitempty"`
+	Replace   []int          `json:"replace,omitempty"`
+}
 
-	QuestionIDs []int `json:"question_ids,omitempty"`
+type WithdrawArgs struct {
+	QuestionIDs []int `json:"question_ids"`
+}
 
-	Version string         `json:"version,omitempty"`
-	Old     string         `json:"old,omitempty"`
-	New     string         `json:"new,omitempty"`
-	Number  int            `json:"number,omitempty"`
-	Current string         `json:"current,omitempty"`
-	Routine config.Routine `json:"routine,omitzero"`
+type EditNotesArgs struct {
+	Version string `json:"version"`
+	Old     string `json:"old"`
+	New     string `json:"new"`
+}
+
+type AddRoutineArgs struct {
+	Version string         `json:"version"`
+	Routine config.Routine `json:"routine"`
+}
+
+type ChangeRoutineArgs struct {
+	Version string         `json:"version"`
+	Number  int            `json:"number"`
+	Current string         `json:"current"`
+	Routine config.Routine `json:"routine"`
+}
+
+type RemoveRoutineArgs struct {
+	Version string `json:"version"`
+	Number  int    `json:"number"`
+	Current string `json:"current"`
 }
 
 const (
@@ -57,6 +88,17 @@ const (
 	QueryRemoveRoutine = "remove-routine"
 )
 
+func NewQuery(name string, args any) (Query, error) {
+	if args == nil {
+		return Query{Name: name}, nil
+	}
+	b, err := json.Marshal(args)
+	if err != nil {
+		return Query{}, fmt.Errorf("encode %s: %w", name, err)
+	}
+	return Query{Name: name, Args: b}, nil
+}
+
 func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
 	return socket.CallText(ctx, path, q, w)
 }
@@ -65,32 +107,60 @@ func (a *Agent) ServeQueries(ctx context.Context, l *socket.Listener) error {
 	return socket.ServeText(ctx, l, a.answer, a.log)
 }
 
+type answerFunc func(ctx context.Context, a *Agent, t *turn, q Query) (string, error)
+
+var answerers = map[string]answerFunc{
+	QueryRoutines:  withoutArgs(func(a *Agent, _ *turn) (string, error) { return indented(a.routineList()) }),
+	QueryStatus:    withoutArgs(func(a *Agent, _ *turn) (string, error) { return indented(a.status()) }),
+	QueryDeploy:    withoutArgs(func(a *Agent, _ *turn) (string, error) { return a.requestDeploy() }),
+	QueryBoard:     withoutArgs((*Agent).openBoard),
+	QueryQuestions: withoutArgs((*Agent).waitingQuestions),
+	QueryResend:    withArgs((*Agent).resendFromAgent),
+	QueryClose:     withArgs((*Agent).closeFromDM),
+	QueryAsk:       withArgs((*Agent).postQuestion),
+	QueryWithdraw:  withArgs((*Agent).withdraw),
+
+	QueryNotes:         showFile((*Agent).showNotes),
+	QueryRoutineItems:  showFile((*Agent).showRoutineItems),
+	QueryEditNotes:     editFile((*Agent).editNotes),
+	QueryAddRoutine:    editFile((*Agent).addRoutine),
+	QueryChangeRoutine: editFile((*Agent).changeRoutine),
+	QueryRemoveRoutine: editFile((*Agent).removeRoutine),
+}
+
 func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
-	ctx = context.WithoutCancel(ctx)
-	t := a.turns.of(q.Turn)
-	switch q.Name {
-	case QueryRoutines:
-		return indented(a.routineList())
-	case QueryStatus:
-		return indented(a.status())
-	case QueryDeploy:
-		return a.requestDeploy()
-	case QueryBoard:
-		return a.openBoard(t)
-	case QueryResend:
-		return a.resendFromAgent(ctx, t, q.ItemIDs, q.All)
-	case QueryClose:
-		return a.closeFromDM(t, q.ItemID, q.Reason)
-	case QueryAsk:
-		return a.postQuestion(ctx, t, q)
-	case QueryQuestions:
-		return a.waitingQuestions(t)
-	case QueryWithdraw:
-		return a.withdraw(ctx, t, q.QuestionIDs)
-	case QueryNotes, QueryEditNotes, QueryRoutineItems, QueryAddRoutine, QueryChangeRoutine, QueryRemoveRoutine:
-		return a.answerFile(t, q)
+	answer, ok := answerers[q.Name]
+	if !ok {
+		return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 	}
-	return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
+	return answer(context.WithoutCancel(ctx), a, a.turns.of(q.Turn), q)
+}
+
+func withArgs[T any](answer func(*Agent, context.Context, *turn, T) (string, error)) answerFunc {
+	return func(ctx context.Context, a *Agent, t *turn, q Query) (string, error) {
+		args, err := readArgs[T](q)
+		if err != nil {
+			return "", err
+		}
+		return answer(a, ctx, t, args)
+	}
+}
+
+func withoutArgs(answer func(*Agent, *turn) (string, error)) answerFunc {
+	return withArgs(func(a *Agent, _ context.Context, t *turn, _ struct{}) (string, error) { return answer(a, t) })
+}
+
+func readArgs[T any](q Query) (T, error) {
+	var args T
+	if len(q.Args) == 0 {
+		return args, nil
+	}
+	d := json.NewDecoder(bytes.NewReader(q.Args))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&args); err != nil {
+		return args, fmt.Errorf("%s の引数を読めません: %w", q.Name, err)
+	}
+	return args, nil
 }
 
 func indented(v any) (string, error) {

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -21,14 +22,14 @@ func (a *Agent) openItems() []store.Item {
 	return open
 }
 
-func (a *Agent) closeFromDM(t *turn, id int, reason string) (string, error) {
+func (a *Agent) closeFromDM(_ context.Context, t *turn, args CloseArgs) (string, error) {
 	isDM, closed, err := t.closeInDM(func() (store.Item, bool, error) {
-		return a.updateItem(id, func(it *store.Item) bool {
+		return a.updateItem(args.ItemID, func(it *store.Item) bool {
 			if !it.Actionable() {
 				return false
 			}
 			it.Status = store.StatusDone
-			it.Result = "会話で済ませた: " + oneLine(reason)
+			it.Result = "会話で済ませた: " + oneLine(args.Reason)
 			return true
 		})
 	})
@@ -36,14 +37,14 @@ func (a *Agent) closeFromDM(t *turn, id int, reason string) (string, error) {
 		return "", errors.New("項目を閉じられるのは、オーナーとの DM の会話中だけです")
 	}
 	if !closed {
-		return "", fmt.Errorf("#%d は閉じられません（開いている項目か失敗した項目の番号を渡してください）", id)
+		return "", fmt.Errorf("#%d は閉じられません（開いている項目か失敗した項目の番号を渡してください）", args.ItemID)
 	}
 	if err != nil {
-		a.log.Error("close from conversation", "item", id, "err", err)
-		return "", fmt.Errorf("#%d は閉じましたが、まだ保存できていません。1分ごとに保存をやり直します。保存できないまま常駐プロセスが止まると、開いた状態に戻ります: %w", id, err)
+		a.log.Error("close from conversation", "item", args.ItemID, "err", err)
+		return "", fmt.Errorf("#%d は閉じましたが、まだ保存できていません。1分ごとに保存をやり直します。保存できないまま常駐プロセスが止まると、開いた状態に戻ります: %w", args.ItemID, err)
 	}
-	a.log.Info("close from conversation", "item", id, "reason", reason)
-	return fmt.Sprintf("#%d を閉じました。番号と題名は、オーナーへの返事にプログラムが書き添えます。", id), nil
+	a.log.Info("close from conversation", "item", args.ItemID, "reason", args.Reason)
+	return fmt.Sprintf("#%d を閉じました。番号と題名は、オーナーへの返事にプログラムが書き添えます。", args.ItemID), nil
 }
 
 func closedNotice(closed []store.Item) string {

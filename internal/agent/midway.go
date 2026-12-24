@@ -18,6 +18,7 @@ type exchange struct {
 	send       func(replyTo, text string) error
 	save       func(session string)
 	failed     func(error) (continues bool)
+	told       func()
 	unanswered func(messageID string, reason error)
 
 	first   string
@@ -27,6 +28,8 @@ type exchange struct {
 	targets map[string]string
 	replies map[string]string
 	next    bool
+	isNew   bool
+	counted bool
 	held    *outcome
 }
 
@@ -36,7 +39,7 @@ type outcome struct {
 	err  error
 }
 
-func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchange {
+func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg, isNew bool) *exchange {
 	last := msgs[len(msgs)-1].ID
 	return &exchange{
 		where: where,
@@ -53,6 +56,8 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchan
 			a.dropIfBroken(where, causeOf(err))
 			return a.continues(where)
 		},
+		told:       func() { a.toldNew(where) },
+		isNew:      isNew,
 		unanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
 		first:      last,
 		origin:     last,
@@ -112,9 +117,11 @@ func (x *exchange) end(res claude.Result, err error, closed string) {
 	case x.next:
 		if err != nil {
 			x.log.Error("converse", "err", err)
-			x.failed(err)
+			if !x.counted {
+				x.failed(err)
+			}
 		}
-		x.held = &outcome{to: x.origin}
+		x.held = &outcome{to: x.origin, err: err}
 	case x.held == nil:
 		x.hold(res, err)
 	case err != nil && x.held.err == nil:
@@ -126,6 +133,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) {
 }
 
 func (x *exchange) hold(res claude.Result, err error) {
+	x.counted = err != nil
 	if err == nil {
 		x.save(res.SessionID)
 	}
@@ -154,11 +162,19 @@ func (x *exchange) hold(res claude.Result, err error) {
 func (x *exchange) sendHeld() {
 	o := x.held
 	x.held = nil
+	tells := x.isNew && o.err == nil
+	if tells {
+		o.text += "\n\n" + startedOver
+	}
 	text := strings.TrimSpace(o.text)
 	if text == "" {
 		return
 	}
 	err := x.send(o.to, text)
+	if tells && err == nil {
+		x.isNew = false
+		x.told()
+	}
 	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
 		x.unanswered(o.to, failed)
 	}

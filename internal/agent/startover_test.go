@@ -50,7 +50,7 @@ func TestBrokenConversationIsAskedAgainInANewOne(t *testing.T) {
 			t.Errorf("%s: resumed=%q", key, got)
 		}
 		p := prompts(llm)
-		if strings.Contains(p[0], "前の引き継ぎ") || !strings.Contains(p[1], "前の引き継ぎ") || !strings.Contains(p[1], strings.TrimSpace(staleHandoff)) || !strings.Contains(p[1], "調べて") {
+		if strings.Contains(p[0], "前の引き継ぎ") || !strings.Contains(p[1], "前の引き継ぎ") || !strings.Contains(p[1], lostNote) || !strings.Contains(p[1], "調べて") {
 			t.Errorf("%s: prompts=%q", key, p)
 		}
 		if got := sent(chat); got[0] != "答え\n\n"+startedOver {
@@ -110,7 +110,7 @@ func TestBrokenConversationIsNotAskedAgainAfterItActed(t *testing.T) {
 			t.Errorf("%s: sent=%q", key, got)
 		}
 		talk(t, a, m)
-		if got := lastReq(llm); got.Resume != "" || !strings.Contains(got.Prompt, strings.TrimSpace(staleHandoff)) {
+		if got := lastReq(llm); got.Resume != "" || !strings.Contains(got.Prompt, lostNote) {
 			t.Errorf("%s: req=%+v", key, got)
 		}
 		if got := sent(chat); got[len(got)-1] != "答え\n\n"+startedOver {
@@ -243,5 +243,80 @@ func TestTypedOldCommandsAreRequests(t *testing.T) {
 	}
 	if got := resumed(llm); !slices.Equal(got, []string{"s", "s"}) || a.shouldReflect() {
 		t.Errorf("resumed=%q", got)
+	}
+}
+
+func TestNewConversationWithoutAHandoffKnowsWorkMayBeDone(t *testing.T) {
+	llm := failsWhileResuming(failure(claude.CauseConversation, true))
+	a, st, _ := newAgent(t, llm)
+	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
+	talk(t, a, dm("1", "Issue を作って"))
+	talk(t, a, dm("2", "Issue を作って"))
+	if p := prompts(llm); strings.Contains(p[0], lostNote) || !strings.Contains(p[1], lostNote) {
+		t.Errorf("prompts=%q", p)
+	}
+}
+
+func TestOneUnknownFailureIsCountedOnce(t *testing.T) {
+	a, st, chat, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("2", "渡らない"))
+		err := failure(claude.CauseUnknown, false)
+		l.OnResult(claude.Result{}, err, true)
+		return "", err
+	}, answers("答え"))
+	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
+	talk(t, a, dm("1", "直して"))
+	if got := resumed(llm); !slices.Equal(got, []string{"old", "old"}) {
+		t.Errorf("resumed=%q", got)
+	}
+	if got := replied(chat); len(got) != 2 || got[1] != "2: 答え" {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestFirstAnswerSaysThatTheConversationIsNew(t *testing.T) {
+	cases := []struct {
+		name string
+		run  func(*Agent, *claude.Live) (string, error)
+		want []string
+	}{
+		{"cut after the answer", func(_ *Agent, l *claude.Live) (string, error) {
+			_, _ = finish(l, "答え")
+			return "", failure(claude.CauseElsewhere, true)
+		}, []string{"1: 答え\n\n" + startedOver, "1: うまく動きませんでした（" + nextContinues + "）: 秘密のパス"}},
+		{"replaced by background work", func(_ *Agent, l *claude.Live) (string, error) {
+			_, _ = finish(l, "始めました。")
+			return finish(l, "終わりました。")
+		}, []string{"1: 終わりました。\n\n" + startedOver}},
+		{"another DM follows", func(a *Agent, l *claude.Live) (string, error) {
+			say(t, a, dm("2", "次"))
+			_, _ = finishWith(l, "答え", true)
+			l.OnTaken("2")
+			return finish(l, "次の答え")
+		}, []string{"1: 答え\n\n" + startedOver, "2: 次の答え"}},
+	}
+	for _, c := range cases {
+		a, st, chat, _ := working(t, c.run)
+		update(t, st, func(s *store.State) { s.Lost[""] = true })
+		talk(t, a, dm("1", "調べて"))
+		if got := replied(chat); !slices.Equal(got, c.want) {
+			t.Errorf("%s: replied=%q", c.name, got)
+		}
+		if savedState(t, a).Lost[""] {
+			t.Errorf("%s: the next answer would say it again", c.name)
+		}
+	}
+}
+
+func TestUnsentNoticeIsSaidWithTheNextAnswer(t *testing.T) {
+	a, st, chat := newAgent(t, replies(claude.Result{Text: "答え", SessionID: "s"}, nil))
+	update(t, st, func(s *store.State) { s.Lost[""] = true })
+	chat.SendFunc = func(context.Context, Dest, string, string) error { return errors.New("refused") }
+	talk(t, a, dm("1", "調べて"))
+	chat.SendFunc = func(context.Context, Dest, string, string) error { return nil }
+	talk(t, a, dm("2", "調べて"))
+	talk(t, a, dm("3", "調べて"))
+	if got := sent(chat); got[1] != "答え\n\n"+startedOver || got[2] != "答え" {
+		t.Errorf("sent=%q", got)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"syscall"
 	"time"
 	"uuid"
 )
@@ -181,6 +182,7 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, 
 	limit := time.AfterFunc(req.Live.timeout, cancel)
 	defer limit.Stop()
 	cmd, stderr := commandIn(ctx, req.Dir, req.environ(), argv)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000), next: func() { limit.Reset(req.Live.timeout) }, stop: cancel}
 	cmd.Stdout = out
 	stdin, err := cmd.StdinPipe()

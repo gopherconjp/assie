@@ -130,7 +130,20 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	if len(msgs) == 0 {
 		return
 	}
-	x := a.newExchange(ctx, where, msgs)
+	a.markDelivered(msgs)
+	key := where.stateKey()
+	var session, handoff string
+	var lost bool
+	a.st.View(func(s store.State) { session, handoff, lost = s.Sessions[key], s.Handoffs[key], s.Lost[key] })
+	if session != "" || lost {
+		handoff = lostConversation(handoff)
+	}
+	fresh := conversePrompt(where != OwnerDM, handoff, msgs)
+	prompt := fresh
+	if session != "" {
+		prompt = conversePrompt(where != OwnerDM, "", msgs)
+	}
+	x := a.newExchange(ctx, where, msgs, lost)
 	if live != nil {
 		live.OnTaken = func(id string) {
 			a.queue.joined(id)
@@ -138,26 +151,13 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 		}
 		live.OnText, live.OnResult = x.said, x.finished
 	}
-	a.markDelivered(msgs)
-	key := where.stateKey()
-	var session, handoff string
-	var lost bool
-	a.st.View(func(s store.State) { session, handoff, lost = s.Sessions[key], s.Handoffs[key], s.Lost[key] })
-	if handoff != "" && (session != "" || lost) {
-		handoff = staleHandoff + handoff
-	}
-	fresh := conversePrompt(where != OwnerDM, handoff, msgs)
-	prompt := fresh
-	if session != "" {
-		prompt = conversePrompt(where != OwnerDM, "", msgs)
-	}
 	stop := a.typing(ctx, where)
 	t := a.turns.hear(msgs[len(msgs)-1])
 	res, err := a.runTurn(ctx, t, live, prompt, session)
 	if session != "" && brokeBeforeActing(err) {
 		a.log.Warn("asking again in a new conversation", "where", key, "err", err)
 		a.dropIfBroken(where, claude.CauseConversation)
-		lost = true
+		x.isNew = true
 		res, err = a.runTurn(ctx, t, nil, fresh, "")
 	}
 	if live != nil {
@@ -169,11 +169,7 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
-	notice := closedNotice(closed)
-	if lost && err == nil {
-		notice += "\n\n" + startedOver
-	}
-	x.end(res, err, notice)
+	x.end(res, err, closedNotice(closed))
 	if err == nil && res.ContextUsed >= a.cfg.Claude.RotateAt {
 		a.rotate(ctx, where, res.SessionID)
 	}
@@ -182,12 +178,11 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 func (a *Agent) saveSession(where Dest, id string) {
 	key := where.stateKey()
 	a.updateSession(func(s *store.State) bool {
-		if s.Sessions[key] == id && s.Failures[key] == 0 && !s.Lost[key] {
+		if s.Sessions[key] == id && s.Failures[key] == 0 {
 			return false
 		}
 		s.Sessions[key] = id
 		delete(s.Failures, key)
-		delete(s.Lost, key)
 		return true
 	})
 }

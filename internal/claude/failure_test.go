@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -33,6 +34,12 @@ func TestFailureCause(t *testing.T) {
 		{"overloaded", report(`"num_turns":1,"terminal_reason":"api_error","api_error_status":529`), CauseElsewhere, false},
 		{"login", report(`"num_turns":1,"terminal_reason":"api_error","api_error_status":401`), CauseElsewhere, false},
 		{"no connection", report(`"num_turns":1,"terminal_reason":"api_error","api_error":"connection_failed","api_error_status":null`), CauseElsewhere, false},
+		{"no credit", report(`"num_turns":1,"terminal_reason":"api_error","api_error_status":400,"result":"Credit balance is too low"`), CauseElsewhere, false},
+		{"monthly limit", report(`"num_turns":1,"terminal_reason":"api_error","api_error_status":400,"result":"API Error: 400 You have reached your specified API usage limits."`), CauseElsewhere, false},
+		{"disabled organization", report(`"num_turns":1,"terminal_reason":"api_error","api_error_status":400,"api_error":"org_disabled_credential"`), CauseElsewhere, false},
+		{"compaction met an outage", report(`"num_turns":1,"terminal_reason":"prompt_too_long","api_error_status":400,"result":"Prompt is too long · automatic compaction failed: API Error: 529 Overloaded."`), CauseElsewhere, false},
+		{"compaction met the limit", report(`"num_turns":1,"terminal_reason":"prompt_too_long","api_error_status":400,"result":"Prompt is too long · automatic compaction failed: API Error: Request rejected (429) · wait"`), CauseElsewhere, false},
+		{"compaction was refused", report(`"num_turns":1,"terminal_reason":"prompt_too_long","api_error_status":400,"result":"Prompt is too long · automatic compaction failed: API Error: 400 blocked"`), CauseUnknown, false},
 		{"stopped by a signal", `kill -TERM $$`, CauseElsewhere, false},
 		{"stopped and exited", `exit 143`, CauseElsewhere, false},
 		{"bad request", report(`"num_turns":1,"terminal_reason":"api_error","api_error_status":400`), CauseUnknown, false},
@@ -100,5 +107,16 @@ func TestLiveStopsAtABrokenConversation(t *testing.T) {
 				t.Errorf("took %s", d)
 			}
 		})
+	}
+}
+
+func TestBrokenLiveConversationLetsClaudeCleanUp(t *testing.T) {
+	l := NewLive(20 * time.Second)
+	_, cli, err := runLive(t, `trap 'echo done > "$(dirname "$0")/cleaned"; exit 143' TERM; echo '`+tooLong+`'; while :; do sleep 0.1; done`, l)
+	if err == nil {
+		t.Error("want error")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(cli.Bin), "cleaned")); err != nil {
+		t.Error(err)
 	}
 }

@@ -32,7 +32,7 @@ flowchart LR
 - 内省役が受け取るのは読み手の要旨だけで、こちらも道具を持たない。ボードへの反映はプログラムが行う。
 - 外へ手を動かすのは、オーナーが「する」を押した項目と、オーナーの依頼（DM・メンション）・ルーティンだけ。ほかの人のメンションにも本体が返事をするが、使えるのは発言の読み取りと検索だけにする。`discord.member_ids` で選んだメンバーなら、作業ディレクトリと `gh` も読める。`allowed_tools` にない道具は、使う前に DM で許可を尋ねる。
 - 本体は `assie fetch` で Discord の発言を読める（読み取りだけ）。fetch は常駐プロセスに socket で頼んで読み、bot トークンは常駐プロセスだけが持つ。承認された項目は、実行の前に根拠のスレッドを読み直し、済んでいないかを確かめる。
-- 「しない」の理由・「不要」は `notes.md`（知見メモ）に残り、次から読み手と内省役の判断材料になる。本体も、DM の会話やルーティンの中で `assie notes` を使ってこのメモを書き直せる。
+- 「しない」の理由・「不要」は `notes.md`（知見メモ）に残り、次から読み手と内省役の判断材料になる。本体も、DM の会話やルーティンの中で `assie notes edit` を使ってこのメモを書き直せる。
 - 発言は 15 秒静かになったら（続いていても 5 分たったら）まとめて消化する。止まっていた間の発言は、起動時にチャンネルごとのカーソルから取り込む。
 - 消化に失敗したら、発言のせいか障害のせいかを Bot が見分ける。障害なら発言を残して直るのを待ち、発言のせいで失敗が続き、ほかの発言は通るものだけを飛ばして、リンクを DM で知らせる。障害が 30 分以上続いたら、止まっていることを DM で一度だけ知らせ、直ったらそれも知らせる。
 
@@ -101,40 +101,55 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 
 ## コマンド
 
-常駐も、常駐プロセスに尋ねる道具も `assie` のサブコマンドです。使い方は `assie --help` と `assie <コマンド> --help` で見られます。
+常駐も、常駐プロセスに尋ねる道具も `assie` のサブコマンドです。一覧は `assie --help`、コマンドごとの説明は `assie <コマンド> --help` で見られます。
+
+人が使うもの:
 
 | コマンド | 中身 |
 | --- | --- |
 | `assie daemon` | 常駐して Discord を見張る。`--config` で設定ファイル、`--debug` で詳しいログ |
 | `assie deploy` | ブルーグリーンデプロイで、動いている作業を切らずに、常駐プロセスを新しい版と設定に入れ替える。入れ直した実行ファイルを使い、ダウンロードやビルドはしない |
-| `assie fetch` | 常駐プロセスに頼んで Discord の発言を読む（本体が使う） |
-| `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない）。`--file` は `routines.yaml` の版と項目を `prompt` も含めて出し、`--version <版>` に `--add`・`--change <番号>`・`--remove <番号>`（この 2 つは `--current '<今の名前>'` も）を付けると項目ごとに直す |
-| `assie notes` | 知見メモを版と一緒に出す。`--version <版> --old '<今の文>' --new '<新しい文>'` で一部を直す |
 | `assie status` | 版・起動時刻と、今効いている `agent_model`・`permission_mode`（DM で切り替えているかどうかも）・`allowed_tools`・`context_commands` の名前・見張る対象。入れ替えの途中か失敗したときは、その状態と理由（`deploy`） |
-| `assie board` | ボードの開いている項目 |
-| `assie resend` | 開いている項目と失敗した項目を、ボタン付きのまま DM の一番下に出し直す。番号を渡すとその項目だけ、`--all` なら全部（一度に 10 件まで）。オーナーとの DM の会話中と、ルーティンの実行中だけ使える |
-| `assie close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
-| `assie ask` | 質問と 2〜5 個の選択肢を、ボタン付きで出す。DM の会話とルーティンではオーナーの DM に、チャンネルの依頼ではその依頼への返信に出る。それ以外では使えない。ルーティンでは、答えのあとにすること（`--then`）も付ける。`--list` は答えを待っている質問を番号と選択肢付きで出し、`--withdraw <番号>...` は質問を取り下げて消す。`--replace <番号>` を付けて尋ねると、新しい質問を出せてから前の質問を取り下げる。どれも、同じ場所に出した質問だけが対象になる |
 | `assie version` | この実行ファイルの版。常駐が止まっていても、設定がなくても使える。動いている常駐の版は `assie status` で見る |
 
-`notes` と、`routines` の `--file`・書き換えは、チャンネルの会話では使えません。読んだあとにファイルが変わっていたら書かずに断るので、読み直してやり直します。
+本体が使うもの（手元の端末からも打てる。使える場所は中身の欄のとおり）:
+
+| コマンド | 中身 |
+| --- | --- |
+| `assie board` | ボードの開いている項目 |
+| `assie board resend` | 開いている項目と失敗した項目を、ボタン付きのまま DM の一番下に出し直す。番号を渡すとその項目だけ、`--all` なら全部（一度に 10 件まで）。オーナーとの DM の会話中と、ルーティンの実行中だけ使える |
+| `assie board close` | 済んだ項目を番号で閉じる。オーナーとの DM の会話中だけ使える |
+| `assie ask` | 質問と 2〜5 個の選択肢を、ボタン付きで出す。DM の会話とルーティンではオーナーの DM に、チャンネルの依頼ではその依頼への返信に出る。それ以外では使えない。ルーティンでは、答えのあとにすること（`--then`）も付ける。`--replace <番号>` を付けて尋ねると、新しい質問を出せてから、同じ場所に出した前の質問を取り下げる |
+| `assie ask list` | 答えを待っている質問を番号と選択肢付きで出す。同じ場所に出した質問だけ |
+| `assie ask withdraw` | 番号を渡した質問を取り下げて消す。同じ場所に出した質問だけ |
+| `assie routines` | 登録済みのルーティンの名前・時刻・前回の実行時刻・登録先（`prompt` は出さない） |
+| `assie routines file` | `routines.yaml` の版と、番号を付けた項目を `prompt` も含めて出す |
+| `assie routines add`・`change`・`remove` | 読んだ版を `--version` に渡して、`routines.yaml` の項目を足す・変える・消す。`change` と `remove` には、番号と今の名前（`--current`）も渡す |
+| `assie notes` | 知見メモを版と一緒に出す |
+| `assie notes edit` | `--version <版> --old '<今の文>' --new '<新しい文>'` で、知見メモの一部を直す |
+| `assie fetch` | 常駐プロセスに頼んで Discord の発言を読む |
+
+`notes` と `notes edit`、`routines` の `file`・`add`・`change`・`remove` は、チャンネルの会話では使えません。読んだあとにファイルが変わっていたら書かずに断るので、読み直してやり直します。
 
 本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
 
 ```yaml
     - Bash(/Users/you/go/bin/assie --help)
     - Bash(/Users/you/go/bin/assie routines)
-    - Bash(/Users/you/go/bin/assie routines --file)
+    - Bash(/Users/you/go/bin/assie routines file)
+    - Bash(/Users/you/go/bin/assie routines add --help)
+    - Bash(/Users/you/go/bin/assie routines change --help)
+    - Bash(/Users/you/go/bin/assie routines remove --help)
     - Bash(/Users/you/go/bin/assie notes)
-    - Bash(/Users/you/go/bin/assie notes *)
+    - Bash(/Users/you/go/bin/assie notes edit *)
     - Bash(/Users/you/go/bin/assie status)
     - Bash(/Users/you/go/bin/assie board)
-    - Bash(/Users/you/go/bin/assie resend *)
-    - Bash(/Users/you/go/bin/assie close *)
+    - Bash(/Users/you/go/bin/assie board resend *)
+    - Bash(/Users/you/go/bin/assie board close *)
     - Bash(/Users/you/go/bin/assie ask *)
 ```
 
-ルーティンの質問や、メンバーの依頼からの質問をボタンで出させるなら、`ask` を足します。足さないと、質問を出す許可にあなたが答えるまで本体が止まり、答えないまま `claude.timeout` が来るとそのルーティンは失敗します。ルーティンでボードを知らせるなら、同じ理由で `resend` も足します。`notes` も同じです。会話の引き継ぎでも本体が知見メモに書くことがあるので、足さないと、許可にあなたが答えるまで会話の列が止まることがあります。
+ルーティンの質問や、メンバーの依頼からの質問をボタンで出させるなら、`ask` を足します。足さないと、質問を出す許可にあなたが答えるまで本体が止まり、答えないまま `claude.timeout` が来るとそのルーティンは失敗します。ルーティンでボードを知らせるなら、同じ理由で `board resend` も足します。`notes` と `notes edit` も同じです。会話の引き継ぎでも本体が知見メモに書くことがあるので、足さないと、許可にあなたが答えるまで会話の列が止まることがあります。
 
 `assie routines *` を足すと、ルーティンの登録・変更・削除も確認なしになります。書く前に尋ねさせるなら足しません。
 
@@ -153,7 +168,7 @@ launchctl kickstart -k gui/$(id -u)/jp.gophercon.assie
 | 項目のボタンが流れたら | `!board` と送るか、本体に頼む。開いている項目が、ボタン付きのまま DM の一番下に出し直される。古いメッセージは消え、閉じるまでの期間は変わらない。一度に 10 件までで、残りは一覧で出る。もう一度送ると続きから出る |
 | 本体のモデルを変えたいとき | DM で `!model` と送り、セレクトで選ぶ。claude が挙げたモデルが並び、選んだものを1回動かしてから切り替える。動かなければ元のまま、理由が出る。`config.yaml` の `agent_model` を直したときは、再起動するまで起動時の値を使う |
 | 本体の権限モードを変えたいとき | DM で `!mode` と送り、セレクトで選ぶ。確認をすべてなくすモードは出ない。`auto` にすると、ルーティンの登録も含めて、許可を尋ねることはほとんどなくなる（代わりに claude の分類器が確かめる） |
-| コマンド | DM で「メニュー」か「ヘルプ」（`menu`・`help`・`!menu`・`!help` も同じ）とだけ送ると、ボタンで出る。手で打つなら `!board`（開いている項目を出し直す）・`!model`・`!mode`。`!board` は、チャンネルで送っても DM に出る。`!model` と `!mode` は DM だけ |
+| コマンド | DM で「メニュー」か「ヘルプ」（`menu`・`help`・`!menu` も同じ）とだけ送ると、ボタンで出る。手で打つなら `!board`（開いている項目を出し直す）・`!model`・`!mode`。`!board` は、チャンネルで送っても DM に出る。`!model` と `!mode` は DM だけ |
 
 モデルと権限モードの切り替えは次の作業から効き、再起動しても残ります。「設定ファイルの値に戻す」を選ぶまで、`config.yaml` の値より優先します。
 
@@ -202,7 +217,7 @@ macOS では、ルーティンは `claude.workdir` とその下にある git の
 | `purpose` | 拾うものの基準。読み手と内省役に渡る |
 | `context_commands` | 内省役に渡す材料（読み取りだけのコマンド。Issue の一覧など）。すでに扱っている話を上げないために使う |
 | `routines` | `every`（5 分以上）・`at`（`HH:MM`、`days` で曜日）・`after_gap`（5 分以上）のどれか 1 つで本体に届ける指示。`after_gap: 30m` は、電源断・クラッシュ・スリープで 30 分より長く止まっていたら、動き出して数分たち、その間の未読を消化したあとに 1 回動く。いつからいつまで止まっていたかも本体に渡す（[ADR 20261224093308](docs/adr/20261224093308-routine-after-gap.md)）。報告がなければ DM は来ない。同じ名前でも時刻の指定が違えば別のルーティンとして動く。書き方に誤りのある項目は飛ばし、理由を DM で一度知らせる（ほかのルーティンは動く） |
-| `state_dir/routines.yaml` | DM で「毎朝〜して」と頼むと、本体が `assie routines` で常駐プロセスに頼み、ここにルーティンを書く（書く前に DM で許可を聞く）。手で直してもよい。毎分読み直すので再起動は要らない |
+| `state_dir/routines.yaml` | DM で「毎朝〜して」と頼むと、本体が `assie routines add` で常駐プロセスに頼み、ここにルーティンを書く（書く前に DM で許可を聞く）。手で直してもよい。毎分読み直すので再起動は要らない |
 | `claude.allowed_tools` | 本体に確認なしで許す道具。ほかの道具は `ask_permission` が真なら DM で尋ねる。`permission_mode` とともに本体を動かすたびに読み直すので、再起動は要らない |
 
 ## データの置き場所
@@ -216,7 +231,7 @@ macOS では、ルーティンは `claude.workdir` とその下にある git の
 | `worker/` | 動いている版の実行ファイルの写し。入れ替えに失敗したときに戻すために使う |
 | `state.json.previous` | 入れ替えの直前の `state.json` の控え。新しい版が落ち着いたら消える。戻した古い版が `state.json` を読めないときだけ使う |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `assie routines`・`notes`・`status`・`board`・`resend`・`close`・`ask`・`deploy` の問い合わせを受ける unix socket |
+| `query.sock` | `assie board`・`ask`・`routines`・`notes`（それぞれの操作も）・`status`・`deploy` の問い合わせを受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

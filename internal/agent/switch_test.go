@@ -334,21 +334,21 @@ func TestChannelCannotOpenPickersOrTheMenu(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := withModels()
 		a, _, chat := newAgent(t, llm)
-		for _, text := range []string{"!model", "!mode", "!menu", "!help", "メニュー"} {
+		for _, text := range []string{"!model", "!mode", "!menu", "メニュー"} {
 			talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: text})
 		}
 		synctest.Wait()
 		if len(chat.PostPickerCalls()) != 0 || len(chat.PostMenuCalls()) != 0 {
 			t.Error("channels must not get buttons")
 		}
-		if got := sent(chat); !slices.Equal(got, []string{onlyInDM, onlyInDM, help, help, "ok"}) {
+		if got := sent(chat); !slices.Equal(got, []string{onlyInDM, onlyInDM, help, "ok"}) {
 			t.Errorf("sent=%q", got)
 		}
 	})
 }
 
 func TestMenuWordsAloneOpenTheMenu(t *testing.T) {
-	menu := []string{"メニュー", "menu", " Menu\n", "ヘルプ", "HELP", "!help", "!Menu", "　ヘルプ　"}
+	menu := []string{"メニュー", "menu", " Menu\n", "ヘルプ", "HELP", "!Menu", "　ヘルプ　"}
 	requests := []Msg{{Dest: OwnerDM, Text: "メニューを直して"}, {Dest: OwnerDM, Text: "help me"}, {Dest: OwnerDM, Text: "メニュー", Files: []string{"a.png"}}, {Dest: OwnerDM, Text: "help", ReplyTo: &store.Event{ID: "1"}}}
 	llm := withModels()
 	a, _, chat := newAgent(t, llm)

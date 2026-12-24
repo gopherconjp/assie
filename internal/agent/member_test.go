@@ -163,7 +163,7 @@ func TestMemberCannotUseCommands(t *testing.T) {
 	llm := &RunnerMock{}
 	a, st, chat := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions["c9/21"] = "s" })
-	commands := []string{"!help", "!menu", "!board", "!MODEL", " !mode "}
+	commands := []string{"!menu", "!board", "!MODEL", " !mode "}
 	for _, text := range commands {
 		talk(t, a, fromMember("m", text))
 	}

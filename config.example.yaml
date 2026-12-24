@@ -46,11 +46,11 @@ claude:
     - Bash(gh project item-edit *)
     # 知見メモを確認なしで読み書きさせるなら足す。ないと、会話の引き継ぎやルーティンが許可に答えるまで止まることがある（本体は notes.md を Edit では書けない。パスは assie の絶対パス）
     # - Bash(/Users/you/go/bin/assie notes)
-    # - Bash(/Users/you/go/bin/assie notes *)
+    # - Bash(/Users/you/go/bin/assie notes edit *)
     # ルーティンの質問や、メンバーの依頼からの質問をボタンで出させるなら足す。ないと、質問を出す許可に答えるまで本体が止まる（パスは assie の絶対パス）
     # - Bash(/Users/you/go/bin/assie ask *)
     # ルーティンでボードの項目を出し直すなら足す
-    # - Bash(/Users/you/go/bin/assie resend *)
+    # - Bash(/Users/you/go/bin/assie board resend *)
   permission_mode: default   # DM の !mode で切り替えると、そちらが優先
   timeout: 20m
   # allowed_tools にない道具を使う前に、DM の「許可／断る」ボタンで尋ねる（false なら黙って断る）

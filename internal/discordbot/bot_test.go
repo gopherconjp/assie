@@ -514,7 +514,7 @@ func TestCallWithoutChannelIsLoggedAndNotAnsweredInDM(t *testing.T) {
 	b, api, _ := newBot(t)
 	var log bytes.Buffer
 	b.log = slog.New(slog.NewTextHandler(&log, nil))
-	m := with(message("900", "", "owner"), "<@bot> !help")
+	m := with(message("900", "", "owner"), "<@bot> !menu")
 	m.Mentions = []*discordgo.User{{ID: "bot"}}
 	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
 	if calls := api.take(); called(calls, postDM) {
@@ -623,7 +623,7 @@ func TestRequestsLeaveOutLinkPreviews(t *testing.T) {
 
 func TestCommandWorksWithAFile(t *testing.T) {
 	b, api, _ := newBot(t)
-	m := with(message("1", "dm", "owner"), "!help", "a.png")
+	m := with(message("1", "dm", "owner"), "!menu", "a.png")
 	m.GuildID = ""
 	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
 	only(t, api, "POST /channels/dm/messages", "使えるコマンド")

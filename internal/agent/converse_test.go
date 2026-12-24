@@ -24,7 +24,7 @@ func session(st *store.Store, where string) (id, handoff string) {
 
 func TestCommandsAnswerWithoutModel(t *testing.T) {
 	a, _, chat := newAgent(t, &RunnerMock{})
-	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: " !help\n"})
+	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: " !menu\n"})
 	if got := sent(chat); !slices.Equal(got, []string{help}) {
 		t.Errorf("sent=%q", got)
 	}
@@ -78,7 +78,7 @@ func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
 func TestMissingDestIsRefused(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
-	for _, text := range []string{"!help", "!model", "!board", "調べて"} {
+	for _, text := range []string{"!menu", "!model", "!board", "調べて"} {
 		if err := a.Converse(t.Context(), Msg{Dest: ChannelDest(""), ID: "m", Text: text}); !errors.Is(err, ErrNoDest) || !strings.Contains(err.Error(), "message m") {
 			t.Errorf("%s: err=%v", text, err)
 		}

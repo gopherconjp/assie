@@ -11,7 +11,7 @@
 - `assie version` は、動かした実行ファイルの版だけを 1 行で出す。常駐プロセスに尋ねず、設定も読まない。
 - 版は `runtime/debug` のビルド情報（`Main.Version`）から取る。`go install` ではモジュールの版、Git のチェックアウトでの `go build` と GoReleaser では、Go がタグとコミットから決めた版が入る。`-ldflags` では埋め込まない。ビルドの方法ごとに版の出どころが分かれ、食い違うため。
 - タグのないコミットは擬似バージョン、未コミットの変更があれば `+dirty` が付いたまま出す。版が入らないビルドは、Go の印の `(devel)` か `unknown` を出し、近いタグで補わない。
-- `assie --version` は足さない。`routines` と `notes` の `--version` は読んだファイルの版を渡すフラグなので、意味が紛らわしい。
+- `assie --version` は足さない。`routines add` や `notes edit` の `--version` は読んだファイルの版を渡すフラグなので、意味が紛らわしい。
 
 ## 結果
 

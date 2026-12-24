@@ -234,10 +234,10 @@ func TestTypedOldCommandsAreRequests(t *testing.T) {
 	llm := replies(claude.Result{Text: "答え", SessionID: "s"}, nil)
 	a, st, _ := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions[""] = "s" })
-	for _, text := range []string{"!reset", "!reflect"} {
+	for _, text := range []string{"!help", "!reset", "!reflect"} {
 		talk(t, a, dm("m", text))
 	}
-	if got := resumed(llm); !slices.Equal(got, []string{"s", "s"}) || a.shouldReflect() {
+	if got := resumed(llm); !slices.Equal(got, []string{"s", "s", "s"}) || a.shouldReflect() {
 		t.Errorf("resumed=%q", got)
 	}
 }

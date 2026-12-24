@@ -263,7 +263,7 @@ func TestMemberQuestionExpires(t *testing.T) {
 func TestMemberInheritsOnlyTheAskCommand(t *testing.T) {
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, _, _ := newAgent(t, llm)
-	a.permissions.allowed = []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie *)", "Bash(/bin/assie asks *)", "Bash(/bin/assie resend *)", "Bash(/other/assie ask *)"}
+	a.permissions.allowed = []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie *)", "Bash(/bin/assie asks *)", "Bash(/bin/assie board resend *)", "Bash(/other/assie ask *)"}
 	talk(t, a, fromMember("m", "調べて"))
 	if got, want := lastReq(llm).AllowedTools, []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(got, want) {
 		t.Errorf("allowed=%q", got)

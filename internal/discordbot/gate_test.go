@@ -103,8 +103,8 @@ func TestHeldEventsRunOnceInOrder(t *testing.T) {
 		b.receive(said(t, "30", "dm", "", "a"), false)
 		b.receive(pressed(t, "i3", "item:1:reject"), false)
 		b.receive(pressed(t, "i2", "item:1:reject"), true)
-		b.receive(said(t, "41", "500", "g", "!help"), false)
-		b.receive(said(t, "41", "500", "g", "!help"), true)
+		b.receive(said(t, "41", "500", "g", "!menu"), false)
+		b.receive(said(t, "41", "500", "g", "!menu"), true)
 		api.take()
 		if !b.owner.Take("i1") {
 			t.Fatal("must take")
@@ -208,7 +208,7 @@ func TestBackfillSkipsRequestsOnlyInTheSameProcess(t *testing.T) {
 	b, api, in := newInboxBot(t, "", map[string]string{"500": "10"})
 	api.replies["GET /channels/500/messages"] = messagesJSON("42", "41")
 	core := &discordgo.Channel{ID: "500", Name: "core", LastMessageID: "42"}
-	b.onMessage(t.Context(), b.s, said(t, "41", "500", "g", "!help").Struct.(*discordgo.MessageCreate))
+	b.onMessage(t.Context(), b.s, said(t, "41", "500", "g", "!menu").Struct.(*discordgo.MessageCreate))
 	if err := b.backfillChannel(core, "", ""); err != nil {
 		t.Fatal(err)
 	}

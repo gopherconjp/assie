@@ -26,14 +26,13 @@ type Msg struct {
 }
 
 const (
-	CommandHelp  = "!help"
 	CommandMenu  = "!menu"
 	CommandBoard = "!board"
 	CommandModel = "!model"
 	CommandMode  = "!mode"
 )
 
-var commands = []string{CommandHelp, CommandMenu, CommandBoard, CommandModel, CommandMode}
+var commands = []string{CommandMenu, CommandBoard, CommandModel, CommandMode}
 
 const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!model` 本体のモデルを選ぶ（DM だけ）\n- `!mode` 本体の権限モードを選ぶ（DM だけ）\n- `!menu` これらをボタンで出す（DM だけ。「メニュー」「ヘルプ」とだけ送っても出る）\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
 
@@ -56,7 +55,7 @@ func (a *Agent) Converse(untilStop context.Context, m Msg) error {
 		return a.converseWithMember(untilStop, ctx, m)
 	}
 	switch command := m.command(); command {
-	case CommandHelp, CommandMenu:
+	case CommandMenu:
 		if m.Dest == OwnerDM {
 			return a.chat.PostMenu(ctx, help)
 		}

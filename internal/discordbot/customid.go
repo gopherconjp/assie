@@ -22,7 +22,7 @@ const (
 	pickerSelect = "select"
 
 	menuPress   = "press"
-	menuConfirm = "confirm"
+	menuReflect = "reflect"
 )
 
 func joinCustomID(prefix, target, choice string) string {
@@ -124,24 +124,16 @@ func (c pickerID) String() string {
 }
 
 type menuID struct {
-	command   string
-	confirmed bool
+	command string
 }
 
 func (c menuID) String() string {
-	if c.confirmed {
-		return joinCustomID(menuPrefix, c.command, menuConfirm)
-	}
 	return joinCustomID(menuPrefix, c.command, menuPress)
 }
 
 func parseMenuID(command, choice string) fmt.Stringer {
-	c := menuID{command, choice == menuConfirm}
-	if !slices.ContainsFunc(menuButtons, func(m menuButton) bool { return m.command == command }) {
+	if choice != menuPress || !slices.ContainsFunc(menuButtons, func(m menuButton) bool { return m.command == command }) {
 		return nil
 	}
-	if choice == menuPress || (c.confirmed && command == agent.CommandReset) {
-		return c
-	}
-	return nil
+	return menuID{command}
 }

@@ -34,11 +34,6 @@ func TestCommandsAnswerWithoutModel(t *testing.T) {
 	if n := len(chat.AckCalls()); n != 0 {
 		t.Errorf("acks=%d", n)
 	}
-	enqueue(t, a, event("1", "x"))
-	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!reflect"})
-	if acks := chat.AckCalls(); len(acks) != 1 || acks[0].To != ChannelDest("c9") || acks[0].MessageID != "m" || !a.shouldReflect() {
-		t.Errorf("acks=%+v", acks)
-	}
 }
 
 func TestChannelBoardAnswersInDM(t *testing.T) {
@@ -83,7 +78,7 @@ func TestChannelLearnsOnlyThatDMFailed(t *testing.T) {
 func TestMissingDestIsRefused(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
-	for _, text := range []string{"!help", "!model", "!board", "!reflect", "!reset", "調べて"} {
+	for _, text := range []string{"!help", "!model", "!board", "調べて"} {
 		if err := a.Converse(t.Context(), Msg{Dest: ChannelDest(""), ID: "m", Text: text}); !errors.Is(err, ErrNoDest) || !strings.Contains(err.Error(), "message m") {
 			t.Errorf("%s: err=%v", text, err)
 		}
@@ -125,7 +120,7 @@ func TestSavedConversationsContinue(t *testing.T) {
 	if p := reqs(llm)[2].Prompt; !strings.Contains(p, "チャンネルの引き継ぎ") {
 		t.Errorf("prompt=%q", p)
 	}
-	if s := savedState(t, a); !maps.Equal(s.Sessions, map[string]string{"": "dm+", "c9": "ch+", "c8": "+"}) || len(s.Handoffs) != 0 {
+	if s := savedState(t, a); !maps.Equal(s.Sessions, map[string]string{"": "dm+", "c9": "ch+", "c8": "+"}) || !maps.Equal(s.Handoffs, map[string]string{"c8": "チャンネルの引き継ぎ"}) {
 		t.Errorf("sessions=%q handoffs=%q", s.Sessions, s.Handoffs)
 	}
 	writeFile(t, path, `{"sessions":{},"handoffs":{"":"DM の引き継ぎ"}}`)
@@ -133,23 +128,6 @@ func TestSavedConversationsContinue(t *testing.T) {
 	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "続けて"})
 	if p := reqs(llm)[3].Prompt; !strings.Contains(p, "DM の引き継ぎ") {
 		t.Errorf("prompt=%q", p)
-	}
-}
-
-func TestResetForgetsOnlyThatConversation(t *testing.T) {
-	a, st, chat := newAgent(t, &RunnerMock{})
-	update(t, st, func(s *store.State) {
-		s.Sessions["c9"], s.Handoffs["c9"], s.Sessions[""] = "s1", "h", "dm"
-	})
-	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!reset"})
-	if id, handoff := session(st, "c9"); id != "" || handoff != "" {
-		t.Errorf("session=%q handoff=%q", id, handoff)
-	}
-	if id, _ := session(st, ""); id != "dm" {
-		t.Errorf("dm session=%q", id)
-	}
-	if got := sent(chat); !slices.Equal(got, []string{"会話を新しく始めます。"}) {
-		t.Errorf("sent=%q", got)
 	}
 }
 
@@ -165,10 +143,9 @@ func TestStateIsWrittenOnlyWhenChanged(t *testing.T) {
 	}{
 		{"fresh event", func(s *store.State) { s.Inbox = []store.Event{{ID: "1", EnqueuedAt: time.Now()}} }, makeAllDue},
 		{"failed event", func(s *store.State) { s.Inbox = []store.Event{{ID: "1", RetryAt: time.Now()}} }, makeAllDue},
-		{"reset session", func(s *store.State) { s.Sessions[""] = "old" }, say("!reset")},
-		{"reset handoff", func(s *store.State) { s.Handoffs[""] = "h" }, say("!reset")},
 		{"new session", func(s *store.State) { s.Sessions[""] = "old" }, say("x")},
-		{"used handoff", func(s *store.State) { s.Sessions[""], s.Handoffs[""] = "s", "h" }, say("x")},
+		{"answer after a failure", func(s *store.State) { s.Sessions[""], s.Failures[""] = "s", 1 }, say("x")},
+		{"answer in a new conversation", func(s *store.State) { s.Lost[""] = true }, say("x")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,23 +162,6 @@ func TestStateIsWrittenOnlyWhenChanged(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestFailedAnswerKeepsSession(t *testing.T) {
-	llm := replies(claude.Result{SessionID: "new", ContextUsed: 1}, errors.New("timeout"))
-	a, st, chat := newAgent(t, llm)
-	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
-	chat.AckFunc = func(context.Context, Dest, string) error { return errors.New("no permission") }
-	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "調べて"})
-	if id, _ := session(st, ""); id != "old" {
-		t.Errorf("session=%q", id)
-	}
-	if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "!reset") || !strings.HasSuffix(got[0], ": timeout") {
-		t.Errorf("sent=%q", got)
-	}
-	if n := len(llm.RunCalls()); n != 1 {
-		t.Errorf("must not hand off after a failure: %d", n)
 	}
 }
 

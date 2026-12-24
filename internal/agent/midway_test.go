@@ -194,20 +194,6 @@ func TestDMAfterTheRunWaitsForTheNextOne(t *testing.T) {
 	}
 }
 
-func TestResetDuringWorkSeparatesLaterDMs(t *testing.T) {
-	a, _, chat, llm := working(t, func(a *Agent, _ *claude.Live) (string, error) {
-		say(t, a, dm("2", "渡らない"), dm("3", "!reset"), dm("4", "新しい話"))
-		return "", errors.New("crashed")
-	}, answers("前の続き"), answers("新しい答え"))
-	talk(t, a, dm("1", "直して"))
-	if got := replied(chat); len(got) != 4 || !slices.Equal(got[1:], []string{"2: 前の続き", "3: 会話を新しく始めます。", "4: 新しい答え"}) {
-		t.Errorf("replied=%q", got)
-	}
-	if got := reqs(llm); len(got) != 3 || got[1].Prompt != "渡らない" || got[2].Prompt != "新しい話" || got[2].Resume != "" {
-		t.Errorf("reqs=%+v", got)
-	}
-}
-
 func TestStopDuringWorkHandsOverNothingMore(t *testing.T) {
 	a, _, chat, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
 		ctx, stop := context.WithCancel(t.Context())
@@ -321,30 +307,6 @@ func TestEmptyEndIsReportedAfterAReply(t *testing.T) {
 	}
 }
 
-func TestDMAfterAWaitingResetStartsANewConversation(t *testing.T) {
-	a, _, chat, llm := working(t, func(a *Agent, _ *claude.Live) (string, error) {
-		say(t, a, dm("2", "A"), dm("3", "!reset"))
-		return "チャンネルの答え", nil
-	}, func(a *Agent, l *claude.Live) (string, error) {
-		say(t, a, dm("4", "B"))
-		if pushed := pushedTo(l); pushed != "" {
-			t.Errorf("joined the conversation to be reset: %s", pushed)
-		}
-		return finish(l, "A の答え")
-	}, func(a *Agent, l *claude.Live) (string, error) {
-		say(t, a, dm("5", "C"))
-		l.OnTaken("5")
-		return finish(l, "B と C の答え")
-	})
-	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "1", Text: "調べて"})
-	if got := replied(chat); !slices.Equal(got, []string{"1: チャンネルの答え", "2: A の答え", "3: 会話を新しく始めます。", "5: B と C の答え"}) {
-		t.Errorf("replied=%q", got)
-	}
-	if got := reqs(llm); len(got) != 3 || got[2].Prompt != "B" || got[2].Resume != "" {
-		t.Errorf("reqs=%+v", got)
-	}
-}
-
 func TestDMDoesNotOvertakeAWaitingAnswer(t *testing.T) {
 	a, _, _, llm := working(t, func(a *Agent, l *claude.Live) (string, error) {
 		pressFirst(t, a)
@@ -438,18 +400,6 @@ func TestRestOfTheNextAnswerGoesToItsOwnDM(t *testing.T) {
 	if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: はい。", "2: 済みました。"}) {
 		t.Errorf("replied=%q", got)
 	}
-}
-
-func TestChannelResetLetsDMsJoin(t *testing.T) {
-	a, _, _, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
-		say(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "!reset"}, dm("3", "質問"))
-		if pushed := pushedTo(l); !strings.Contains(pushed, "質問") {
-			t.Errorf("pushed=%q", pushed)
-		}
-		l.OnTaken("3")
-		return finish(l, "直しました。")
-	})
-	talk(t, a, dm("1", "直して"))
 }
 
 func TestE2EDMDuringWorkIsAnswered(t *testing.T) {

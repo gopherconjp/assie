@@ -207,13 +207,13 @@ func TestAnswerIsNeverACommand(t *testing.T) {
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, st, _ := newAgent(t, llm)
 	update(t, st, func(s *store.State) {
-		s.Questions = []store.Question{{ID: 1, AskedAt: time.Now(), Text: "q", Options: []store.Option{{Label: "!reset", Description: "x"}}}}
+		s.Questions = []store.Question{{ID: 1, AskedAt: time.Now(), Text: "q", Options: []store.Option{{Label: "!board", Description: "x"}}}}
 	})
 	if err := a.Answer(t.Context(), "owner", 1, "m", 0); err != nil {
 		t.Fatal(err)
 	}
 	runJobs(a)
-	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "!reset") {
+	if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "!board") {
 		t.Errorf("prompts=%q", got)
 	}
 }

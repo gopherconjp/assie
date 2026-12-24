@@ -28,7 +28,7 @@ func TestOwnerIsAnsweredWhileStopping(t *testing.T) {
 	}{
 		{"menu", say("メニュー"), []string{postDM}},
 		{"board", say("!board"), []string{postDM, editPosted, deleteBoard, postDM}},
-		{"reflect", say("!reflect"), []string{ack}},
+		{"reflect", pressed("menu:reflect:press"), []string{respond}},
 		{"mode", say("!mode"), []string{postDM}},
 		{"request", say("進めて"), []string{ack}},
 		{"reply to a question", func(ctx context.Context, b *Bot) {

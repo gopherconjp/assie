@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"syscall"
 	"time"
 	"uuid"
 )
@@ -17,6 +18,7 @@ type Live struct {
 	OnResult func(res Result, err error, more bool)
 
 	timeout time.Duration
+	acted   bool
 
 	mu      sync.Mutex
 	changed *sync.Cond
@@ -100,8 +102,11 @@ type liveOutput struct {
 	live *Live
 	tell chan func()
 	next func()
+	stop func()
 	rest []byte
 	last []byte
+
+	broken bool
 }
 
 func (o *liveOutput) Write(p []byte) (int, error) {
@@ -126,13 +131,14 @@ func (o *liveOutput) handle(line []byte) {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 	}
-	if json.Unmarshal(line, &m) != nil {
+	if o.broken || json.Unmarshal(line, &m) != nil {
 		return
 	}
 	switch {
 	case m.Type == "user" && m.IsReplay:
 		if id, ok := o.live.take(m.UUID); ok {
 			o.last = nil
+			o.live.acted = true
 			o.tell <- func() { o.live.OnTaken(id) }
 		}
 	case m.Type == "assistant" && m.Parent == nil:
@@ -144,17 +150,26 @@ func (o *liveOutput) handle(line []byte) {
 			return
 		}
 		for _, b := range blocks {
-			if b.Type == "text" {
+			switch b.Type {
+			case "text":
 				o.tell <- func() { o.live.OnText(b.Text) }
+			case "tool_use":
+				o.live.acted = true
 			}
 		}
 	case m.Type == "result":
 		o.last = bytes.Clone(line)
+		res, err := Parse(line)
+		if CauseOf(err) == CauseConversation {
+			o.broken = true
+			o.stop()
+			return
+		}
+		o.live.acted = true
 		more := o.live.closeIfAllTaken()
 		if more {
 			o.next()
 		}
-		res, err := Parse(line)
 		o.tell <- func() { o.live.OnResult(res, err, more) }
 	}
 }
@@ -166,7 +181,8 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, 
 	limit := time.AfterFunc(req.Live.timeout, cancel)
 	defer limit.Stop()
 	cmd, stderr := commandIn(ctx, req.Dir, req.environ(), argv)
-	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000), next: func() { limit.Reset(req.Live.timeout) }}
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000), next: func() { limit.Reset(req.Live.timeout) }, stop: cancel}
 	cmd.Stdout = out
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -189,6 +205,9 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, 
 	err = cmd.Wait()
 	close(out.tell)
 	<-told
+	if out.broken {
+		return out.last, nil
+	}
 	if err != nil && ctx.Err() != nil {
 		return nil, failure(err, stderr)
 	}

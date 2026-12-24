@@ -188,7 +188,7 @@ func TestShouldReflectWaitsForQuiet(t *testing.T) {
 	}
 	a.RequestReflect()
 	if !a.shouldReflect() {
-		t.Fatal("!reflect must override retryAt")
+		t.Fatal("a request must override retryAt")
 	}
 }
 
@@ -562,8 +562,8 @@ func TestConverseRotatesLongConversation(t *testing.T) {
 		t.Errorf("next req=%+v", next)
 	}
 	st.View(func(s store.State) {
-		if s.Handoffs[""] != "" {
-			t.Errorf("handoff must be consumed: %q", s.Handoffs[""])
+		if s.Handoffs[""] != "- #59 の PDF を作っている" {
+			t.Errorf("handoff must stay for starting over: %q", s.Handoffs[""])
 		}
 	})
 }

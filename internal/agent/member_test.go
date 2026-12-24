@@ -159,32 +159,11 @@ func TestMemberConversationsAreSeparate(t *testing.T) {
 	}
 }
 
-func TestOwnerResetForgetsMembersOfThatChannel(t *testing.T) {
-	a, st, _ := newAgent(t, &RunnerMock{})
-	update(t, st, func(s *store.State) {
-		s.Sessions = map[string]string{"": "dm", "c9": "o", "c9/21": "a", "c99/21": "x"}
-		s.Handoffs = map[string]string{"c9/22": "h"}
-	})
-	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "!reset"})
-	st.View(func(s store.State) {
-		if !maps.Equal(s.Sessions, map[string]string{"": "dm", "c99/21": "x"}) || len(s.Handoffs) != 0 {
-			t.Errorf("sessions=%q handoffs=%q", s.Sessions, s.Handoffs)
-		}
-	})
-	update(t, st, func(s *store.State) { s.Sessions["c9"] = "o" })
-	talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "!reset"})
-	st.View(func(s store.State) {
-		if !maps.Equal(s.Sessions, map[string]string{"c9": "o", "c99/21": "x"}) {
-			t.Errorf("resetting the DM must keep channels: %q", s.Sessions)
-		}
-	})
-}
-
 func TestMemberCannotUseCommands(t *testing.T) {
 	llm := &RunnerMock{}
 	a, st, chat := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions["c9/21"] = "s" })
-	commands := []string{"!help", "!menu", "!board", "!reflect", "!reset", "!MODEL", " !mode "}
+	commands := []string{"!help", "!menu", "!board", "!MODEL", " !mode "}
 	for _, text := range commands {
 		talk(t, a, fromMember("m", text))
 	}
@@ -261,43 +240,6 @@ func TestOwnerHearsOnlyAboutUnansweredMembers(t *testing.T) {
 		if !strings.Contains(last, want) {
 			t.Errorf("missing %q in %q", want, last)
 		}
-	}
-}
-
-func TestFailedMemberRequestStartsOver(t *testing.T) {
-	llm := replies(claude.Result{}, errors.New("秘密のパス"))
-	a, st, chat := newAgent(t, llm)
-	update(t, st, func(s *store.State) { s.Sessions["c9/21"], s.Sessions["c9"] = "old", "owner" })
-	talk(t, a, fromMember("m", "調べて"))
-	if got := sent(chat); len(got) != 2 || strings.Contains(got[0], "秘密") || strings.Contains(got[0], "!reset") || !strings.Contains(got[1], "秘密のパス") {
-		t.Errorf("sent=%q", got)
-	}
-	if got := sentTo(chat); !slices.Equal(got, []string{"c9/m", "/"}) {
-		t.Errorf("sentTo=%q", got)
-	}
-	if id, _ := session(st, "c9/21"); id != "" || len(llm.RunCalls()) != 1 {
-		t.Errorf("session=%q runs=%d", id, len(llm.RunCalls()))
-	}
-	if id, _ := session(st, "c9"); id != "owner" {
-		t.Errorf("the owner's session was lost: %q", id)
-	}
-}
-
-func TestLostMemberConversationIsAskedAgain(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-		if req.Resume != "" {
-			return claude.Result{}, errors.New("claude: exit status 1: No conversation found with session ID: old")
-		}
-		return claude.Result{Text: "調べました", SessionID: "new"}, nil
-	}}
-	a, st, chat := newAgent(t, llm)
-	update(t, st, func(s *store.State) { s.Sessions["c9/21"] = "old" })
-	talk(t, a, fromMember("m", "調べて"))
-	if got := sent(chat); !slices.Equal(got, []string{"調べました"}) {
-		t.Errorf("sent=%q", got)
-	}
-	if id, _ := session(st, "c9/21"); id != "new" {
-		t.Errorf("session=%q", id)
 	}
 }
 

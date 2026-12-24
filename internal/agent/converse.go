@@ -50,14 +50,14 @@ func (m Msg) command() string {
 	return text
 }
 
-func (a *Agent) Converse(ctx context.Context, m Msg) error {
+func (a *Agent) Converse(untilStop context.Context, m Msg) error {
 	if m.Dest == (Dest{}) {
 		return fmt.Errorf("message %s: %w", m.ID, ErrNoDest)
 	}
+	ctx := context.WithoutCancel(untilStop)
 	if m.Dest.member != "" {
-		return a.converseWithMember(ctx, m)
+		return a.converseWithMember(untilStop, ctx, m)
 	}
-	untilStop, ctx := ctx, context.WithoutCancel(ctx)
 	switch command := m.command(); command {
 	case CommandHelp, CommandMenu:
 		if m.Dest == OwnerDM {
@@ -73,7 +73,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 			k = settingMode
 		}
 		a.Go(func() {
-			if err := a.offer(untilStop, k); err != nil {
+			if err := a.offer(untilStop, ctx, k); err != nil {
 				a.log.Error("offer", "setting", k, "err", err)
 			}
 		})
@@ -110,7 +110,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		}
 		return nil
 	}
-	a.accept(untilStop, m)
+	a.accept(untilStop, ctx, m)
 	return nil
 }
 
@@ -122,26 +122,25 @@ func forget(conversations map[string]string, key string) bool {
 	return len(conversations) < kept
 }
 
-func (a *Agent) accept(untilStop context.Context, m Msg) {
-	ctx := context.WithoutCancel(untilStop)
+func (a *Agent) accept(untilStop, ctx context.Context, m Msg) {
 	if err := a.chat.Ack(ctx, m.Dest, m.ID); err != nil {
 		a.log.Warn("ack", "err", err)
 	}
 	if q, ok := a.answerByReply(m); ok {
 		m.ReplyTo, m.answered = nil, q
-		a.Go(func() { a.SyncQuestions(ctx) })
+		a.Go(func() { a.syncQuestions(ctx) })
 	}
 	a.enqueueMsg(untilStop, m)
 }
 
-func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
-	take, first := a.queue.add(ctx, m)
+func (a *Agent) enqueueMsg(untilStop context.Context, m Msg) {
+	take, first := a.queue.add(untilStop, m)
 	if first {
 		queue := a.jobs
 		if m.Dest.guest {
 			queue = a.guestJobs
 		}
-		a.submitOrLog(ctx, queue, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
+		a.submitOrLog(untilStop, queue, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
 	}
 }
 
@@ -193,7 +192,7 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	}
 	closed := a.turns.end(t)
 	stop()
-	a.SyncQuestions(ctx)
+	a.syncQuestions(ctx)
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
@@ -346,8 +345,8 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	return b.String()
 }
 
-func (a *Agent) submitOrLog(ctx context.Context, queue chan<- func(context.Context), job func(context.Context)) {
-	if !a.submit(ctx, queue, job) {
+func (a *Agent) submitOrLog(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) {
+	if !a.submit(untilStop, queue, job) {
 		a.log.Warn("shutting down; dropped a conversation")
 	}
 }

@@ -80,14 +80,14 @@ const guestsBusy = "いまは依頼が多く、この依頼には返事ができ
 
 var ErrGuestsBusy = errors.New("いまは依頼が多く、答えを受け取れません。1 時間ほどたってから、もう一度押してください。")
 
-func (a *Agent) AdmitGuest(ctx context.Context, m Msg) bool {
+func (a *Agent) AdmitGuest(untilStop context.Context, m Msg) bool {
 	user, now := m.Dest.member, a.now()
 	if a.guests.take(user, now, a.cfg.Discord.Guests) {
 		return true
 	}
 	a.log.Info("a guest is over the limit", "message", m.ID)
 	if a.guests.tellOnce(user, now) {
-		a.send(ctx, m.Dest, m.ID, guestsBusy)
+		a.send(context.WithoutCancel(untilStop), m.Dest, m.ID, guestsBusy)
 	}
 	return false
 }

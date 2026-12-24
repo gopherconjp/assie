@@ -24,11 +24,11 @@ type joinable struct {
 	left *batch
 }
 
-func (q *msgQueue) add(ctx context.Context, m Msg) (take func(*claude.Live) []Msg, first bool) {
+func (q *msgQueue) add(untilStop context.Context, m Msg) (take func(*claude.Live) []Msg, first bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	b := q.waiting[m.Dest]
-	joins := b == nil && q.talking != nil && m.Dest == OwnerDM && !m.answered.Answered() && ctx.Err() == nil && q.resets == 0
+	joins := b == nil && q.talking != nil && m.Dest == OwnerDM && !m.answered.Answered() && untilStop.Err() == nil && q.resets == 0
 	switch {
 	case joins && q.talking.live.Push(m.ID, midwayPrompt(m)):
 		b = q.talking.left

@@ -42,7 +42,7 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg) *exchan
 		where: where,
 		log:   a.log,
 		send: func(replyTo, text string) error {
-			err := a.chat.Send(ctx, where, replyTo, text)
+			err := a.chat.Send(ctx, where, replyTo, a.accountHider(where)(text))
 			if err != nil {
 				a.log.Error("send", "err", err)
 			}

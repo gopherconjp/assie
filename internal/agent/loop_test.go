@@ -158,13 +158,13 @@ func TestSubmitGivesUpWhenQueueIsFullAtShutdown(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		job := func(context.Context) {}
 		for range cap(a.jobs) {
-			if !a.submit(t.Context(), job) {
+			if !a.submit(t.Context(), a.jobs, job) {
 				t.Fatal("refused while there was room")
 			}
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		if a.submit(ctx, job) {
+		if a.submit(ctx, a.jobs, job) {
 			t.Error("accepted into a full queue")
 		}
 	})

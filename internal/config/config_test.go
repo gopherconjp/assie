@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func write(t *testing.T, body string) string {
@@ -135,5 +137,18 @@ func TestMemberIDsAreUserIDs(t *testing.T) {
 		if _, err := load(`, member_ids: ["21", "` + bad + `"]`); err == nil || !strings.Contains(err.Error(), "discord.member_ids") {
 			t.Errorf("%q: err=%v", bad, err)
 		}
+	}
+}
+
+func TestGuestsAreAnsweredUnlessTurnedOff(t *testing.T) {
+	for given, want := range map[string]bool{"": true, "answer: true": true, "answer: false": false} {
+		var c Config
+		if err := yaml.Unmarshal([]byte("discord: {guests: {"+given+"}}"), &c); err != nil || c.Discord.Guests.Answered() != want {
+			t.Errorf("%q: answered=%v err=%v", given, c.Discord.Guests.Answered(), err)
+		}
+	}
+	c := Config{Discord: Discord{GuildID: "g", OwnerID: "o", Guests: Guests{PerPerson: -1}}, Claude: Claude{Workdir: "/w"}}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "discord.guests") {
+		t.Errorf("err=%v", err)
 	}
 }

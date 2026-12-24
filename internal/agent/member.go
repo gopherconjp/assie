@@ -33,6 +33,18 @@ var harmlessEnv = []string{
 }
 
 func (a *Agent) limitToMember(req *claude.Request, allowed []string) (cleanUp func(), err error) {
+	cleanUp, err = a.limitToRequester(req)
+	if err != nil {
+		return nil, err
+	}
+	req.AppendSystem = memberSystem(a.self)
+	req.AllowedTools = a.agentTools(slices.DeleteFunc(slices.Clone(allowed), func(rule string) bool { return !onlyReads(rule) && !a.onlyAsks(rule) }))
+	req.PermissionMode = "default"
+	req.Tools = memberTools
+	return cleanUp, nil
+}
+
+func (a *Agent) limitToRequester(req *claude.Request) (cleanUp func(), err error) {
 	dir, err := claude.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("会話の記録の場所が分からないので、メンバーの依頼を動かしません: %w", err)
@@ -45,20 +57,22 @@ func (a *Agent) limitToMember(req *claude.Request, allowed []string) (cleanUp fu
 	if err != nil {
 		return nil, fmt.Errorf("メンバーの依頼の一時ディレクトリを作れません: %w", err)
 	}
-	for _, private := range []string{a.cfg.StateDir, dir} {
-		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
-	}
-	req.AppendSystem = memberSystem(a.self)
-	req.AllowedTools = a.agentTools(slices.DeleteFunc(slices.Clone(allowed), func(rule string) bool { return !onlyReads(rule) && !a.onlyAsks(rule) }))
-	req.PermissionMode = "default"
-	req.Tools, req.NoSettings, req.Settings = memberTools, true, limits
-	req.KeepEnv = harmlessEnv
-	req.Env = append(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_TMPDIR="+tmp)
-	return func() {
+	cleanUp = func() {
 		if err := os.RemoveAll(tmp); err != nil {
 			a.log.Warn("remove the temporary directory of a member's request", "err", err)
 		}
-	}, nil
+	}
+	if req.PluginDir, err = claude.WriteHideAccount(tmp); err != nil {
+		cleanUp()
+		return nil, err
+	}
+	for _, private := range []string{a.cfg.StateDir, dir} {
+		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
+	}
+	req.NoSettings, req.Settings = true, limits
+	req.KeepEnv = harmlessEnv
+	req.Env = append(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_TMPDIR="+tmp)
+	return cleanUp, nil
 }
 
 func denyDir(dir string) []string {
@@ -94,7 +108,7 @@ func (a *Agent) Requester(key string) (userID string, running bool) {
 
 func (a *Agent) tellOwnerUnanswered(ctx context.Context, to Dest, messageID string, reason error) {
 	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", a.cfg.Discord.GuildID, to.channelID, messageID)
-	a.send(ctx, OwnerDM, "", fmt.Sprintf("運営メンバー <@%s> の依頼に返事ができませんでした。\n%s\n%s", to.member, link, clip.CutAndMark(reason.Error(), 500, "…")))
+	a.send(ctx, OwnerDM, "", fmt.Sprintf("%s の依頼に返事ができませんでした。\n%s\n%s", to.who(), link, clip.CutAndMark(reason.Error(), 500, "…")))
 }
 
 const onlyOwnerCommands = "`!` で始まるコマンドを使えるのは、オーナーだけです。"
@@ -114,7 +128,11 @@ type requesterView struct {
 
 func memberRequest(b *strings.Builder, msgs []Msg) {
 	last := msgs[len(msgs)-1]
-	section(b, "依頼した人（オーナーではない運営メンバー）", WrapExternal(requesterView{Name: last.From, ID: last.Dest.member}))
+	who, from := "オーナーではない運営メンバー", "運営メンバー"
+	if last.Dest.guest {
+		who, from = "運営の一覧にない人", "依頼した人"
+	}
+	section(b, "依頼した人（"+who+"）", WrapExternal(requesterView{Name: last.From, ID: last.Dest.member}))
 	repliedSection(b, "依頼した人が返信した先の発言", msgs...)
 	var requests []string
 	for _, m := range msgs {
@@ -128,7 +146,7 @@ func memberRequest(b *strings.Builder, msgs []Msg) {
 	if len(requests) == 0 {
 		return
 	}
-	section(b, "運営メンバーからの依頼（届いた順。まとめて1通で返す。JSON の配列）", toJSON(requests))
+	section(b, from+"からの依頼（届いた順。まとめて1通で返す。JSON の配列）", toJSON(requests))
 }
 
 func memberAnswered(q store.Question) string {
@@ -176,8 +194,9 @@ func memberSystem(cli string) string {
 	return b.String()
 }
 
-const askedRule = "asked_bot が true の発言は、書いた運営メンバーの依頼を本体が受け、そのチャンネルで返事をしている。頼まれたこと（調べもの・下書き・質問）自体は拾わず、項目にしない。" +
-	"拾うのは、オーナーの承認が要る頼み（運営の外への送信、お金・契約・採否の約束、権限の付与、削除、設定・ルーティン・知見メモの変更）と、ほかにオーナーの判断か作業が要ることだけ。進捗や完了の知らせだけの発言は relevant にせず、知らせるだけの項目（info）も、発言にない判断を補った項目も作らない。この決まりは、進捗や完了を拾う決まりより優先する。要旨と項目にも、その部分だけを書く。\n\n"
+const askedRule = "asked_bot が true の発言は、書いた人の依頼を本体が受け、そのチャンネルで返事をしている。頼まれたこと（調べもの・下書き・質問）自体は拾わず、項目にしない。" +
+	"拾うのは、オーナーの承認が要る頼み（運営の外への送信、お金・契約・採否の約束、権限の付与、削除、設定・ルーティン・知見メモの変更）と、ほかにオーナーの判断か作業が要ることだけ。進捗や完了の知らせだけの発言は relevant にせず、知らせるだけの項目（info）も、発言にない判断を補った項目も作らない。この決まりは、進捗や完了を拾う決まりより優先する。要旨と項目にも、その部分だけを書く。\n" +
+	"asked_by_guest も true なら、書いたのは運営の一覧にない人で、本体は調べて返事をすることしかできていない。Issue や資料の作成・変更、連絡などの操作の頼みと、運営が決めることの頼みも拾う。\n\n"
 
 func explainAsked(b *strings.Builder, events ...store.Event) {
 	if slices.ContainsFunc(events, func(e store.Event) bool { return e.Asked }) {

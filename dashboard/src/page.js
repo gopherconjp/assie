@@ -73,7 +73,7 @@ h1{font-size:1rem;margin:0}h2{font-size:.875rem;color:var(--sub);margin:0 0 .5re
 p{margin:.25rem 0 0}.state{font-size:2rem;font-weight:700;line-height:1.3}
 .good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}.quiet{color:var(--quiet)}
 dl{margin:0}dl div{display:flex;justify-content:space-between;gap:1rem;padding:.25rem 0}
-dt,time{color:var(--sub)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+dt,time{color:var(--sub)}dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .counts{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;text-align:center}
 .counts div{display:flex;flex-direction:column-reverse;padding:0;gap:0}.counts dt{font-size:.8rem}.counts dd{text-align:center;font-size:1.75rem;font-weight:700}
 ul{list-style:none;margin:0;padding:0}li{padding:.25rem 0;overflow-wrap:anywhere}`;

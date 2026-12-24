@@ -63,7 +63,7 @@ func outageNotice(since time.Time, err error) string {
 }
 
 func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
-	now := a.now().Round(0)
+	now := a.now()
 	var o store.Outage
 	err := a.st.Update(func(s *store.State) bool {
 		if s.Outage == nil || (!s.Outage.Notified && now.Sub(s.Outage.Last) > a.outageGap()) {
@@ -82,7 +82,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	if o.Notified || o.Failures < outageMinFailures || now.Sub(o.Since) < outageNotifyAfter {
 		return
 	}
-	if err := a.chat.Send(context.WithoutCancel(ctx), OwnerDM, "", outageNotice(o.Since, cause)); err != nil {
+	if err := a.chat.Send(ctx, OwnerDM, "", outageNotice(o.Since, cause)); err != nil {
 		a.log.Error("send outage notice", "err", err)
 		return
 	}
@@ -91,7 +91,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	}
 }
 
-func (a *Agent) reflectorPasses(ctx context.Context, try func(context.Context) error) bool {
+func (a *Agent) reflectorPasses(untilStop, ctx context.Context, try func() error) bool {
 	o := a.outage()
 	if !o.Reflector || !o.Until.IsZero() {
 		return true
@@ -99,8 +99,8 @@ func (a *Agent) reflectorPasses(ctx context.Context, try func(context.Context) e
 	if a.now().Sub(o.Last) < a.cfg.Reflect.MaxWait {
 		return false
 	}
-	err := try(ctx)
-	if err != nil && ctx.Err() == nil {
+	err := try()
+	if err != nil && untilStop.Err() == nil {
 		a.log.Error("reflector still down", "err", err)
 		a.outageFailed(ctx, err, true)
 	}
@@ -118,7 +118,7 @@ func (a *Agent) outage() store.Outage {
 }
 
 func (a *Agent) outageOver(ctx context.Context) {
-	now := a.now().Round(0)
+	now := a.now()
 	err := a.st.Update(func(s *store.State) bool {
 		switch {
 		case s.Outage == nil || !s.Outage.Until.IsZero():

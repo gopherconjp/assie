@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -176,4 +177,173 @@ func TestStopCutsModelCalls(t *testing.T) {
 			t.Errorf("took %s", d)
 		}
 	})
+}
+
+func TestRunningWorkIsReportedAndNothingNewIsTakenAfterStop(t *testing.T) {
+	cases := []struct {
+		name  string
+		start func(context.Context, *Agent) error
+		want  string
+	}{
+		{"conversation", func(ctx context.Context, a *Agent) error { return a.Converse(ctx, dm("1", "直して")) }, "1: 済みました"},
+		{"approved item", func(ctx context.Context, a *Agent) error { return a.Decide(ctx, 1, ActionApprove, "") }, "m1: 反映しました: 済みました"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				llm := &RunnerMock{}
+				a, st, chat := newAgent(t, llm)
+				for _, title := range []string{"a", "b"} {
+					addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: title})
+				}
+				chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error { return ctx.Err() }
+				ctx, stop := context.WithCancel(t.Context())
+				llm.RunFunc = func(runCtx context.Context, _ claude.Request) (claude.Result, error) {
+					stop()
+					if err := a.Converse(ctx, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "止めたあとの依頼"}); err != nil {
+						t.Error(err)
+					}
+					if err := a.Decide(ctx, 2, ActionApprove, ""); err == nil {
+						t.Error("approved after the stop signal")
+					}
+					return claude.Result{Text: "済みました"}, runCtx.Err()
+				}
+				if err := c.start(ctx, a); err != nil {
+					t.Fatal(err)
+				}
+				a.Run(ctx)
+				if got := replied(chat); !slices.Equal(got, []string{c.want}) {
+					t.Errorf("replied=%q", got)
+				}
+				if n := len(llm.RunCalls()); n != 1 || len(a.jobs) != 0 {
+					t.Errorf("runs=%d jobs=%d", n, len(a.jobs))
+				}
+				if it := itemOf(st, 2); it.Status != store.StatusOpen {
+					t.Errorf("item=%+v", it)
+				}
+			})
+		})
+	}
+}
+
+func TestStopCutsWhicheverCallReflectWaitsFor(t *testing.T) {
+	relevant := readerOutput{Events: []readEvent{{ID: "1", Relevant: true, Summary: "s"}}}
+	cases := []struct {
+		name  string
+		waits func(claude.Request) bool
+		fails string
+		read  readerOutput
+	}{
+		{name: "context"},
+		{name: "reader", waits: func(r claude.Request) bool { return r.Model == "haiku" }},
+		{name: "reader probe", waits: isProbe, fails: "haiku"},
+		{name: "reflector", waits: func(r claude.Request) bool { return r.Model == "sonnet" }, read: relevant},
+		{name: "reflector probe", waits: isProbe, fails: "sonnet", read: relevant},
+		{name: "recovery check", waits: isProbe},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, st, chat := newAgent(t, &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+					switch {
+					case c.waits != nil && c.waits(req):
+						<-ctx.Done()
+						return claude.Result{}, ctx.Err()
+					case req.Model == c.fails:
+						return claude.Result{}, errors.New("down")
+					case req.Model == "sonnet":
+						return structured(t, reflectorOutput{}), nil
+					}
+					return structured(t, c.read), nil
+				}})
+				if c.waits == nil {
+					chat.BeforeFunc = func(ctx context.Context, _, _ string, _ int) ([]store.Event, error) {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+				}
+				before := store.Outage{Since: a.now().Add(-2 * outageNotifyAfter), Last: a.now().Add(-a.cfg.Reflect.MaxWait), Failures: outageMinFailures, Reflector: true}
+				update(t, st, func(s *store.State) { s.Outage = &before })
+				enqueue(t, a, event("1", "x"))
+				ctx, stop := context.WithCancel(t.Context())
+				time.AfterFunc(time.Second, stop)
+				start := time.Now()
+				err := a.Reflect(ctx)
+				if errors.Is(err, errEvents) {
+					t.Errorf("the stop was blamed on the events: %v", err)
+				}
+				if d := time.Since(start); d != time.Second {
+					t.Errorf("took %s", d)
+				}
+				if c.waits != nil {
+					if o := outageOf(st); o == nil || o.Failures != before.Failures || len(sent(chat)) != 0 {
+						t.Errorf("the stop was counted as a failure: outage=%+v sent=%q", o, sent(chat))
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestStopCutsModelChecksButShowsTheResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := withModels()
+		a, _, chat := newAgent(t, llm)
+		p := shown(t, a, chat, "!model")
+		llm.ModelsFunc = func(ctx context.Context, _ string) ([]claude.Model, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		llm.RunFunc = func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+			<-ctx.Done()
+			return claude.Result{}, ctx.Err()
+		}
+		chat.PostPickerFunc = func(ctx context.Context, _ Picker) error { return ctx.Err() }
+		chat.UpdatePickerFunc = func(ctx context.Context, _ string, _ Picker) error { return ctx.Err() }
+		ctx, stop := context.WithCancel(t.Context())
+		if err := a.Pick(ctx, "card", p.Key, 1); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		stop()
+		synctest.Wait()
+		if err := a.Converse(ctx, dm("2", "!model")); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := chat.UpdatePickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Result, "切り替えませんでした") {
+			t.Errorf("updated=%+v", got)
+		}
+		if got := chat.PostPickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Text, "取れませんでした") {
+			t.Errorf("posted=%+v", got)
+		}
+		if got := a.switched(settingModel); got != "" {
+			t.Errorf("model=%q", got)
+		}
+		if got := sent(chat); len(got) != 0 {
+			t.Errorf("sent=%q", got)
+		}
+	})
+}
+
+func TestRefusalsAreSentWhenStopped(t *testing.T) {
+	a, _, chat := newAgent(t, &RunnerMock{})
+	a.cfg.Discord.Guests = config.Guests{}
+	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error {
+		if err := ctx.Err(); err != nil {
+			t.Error(err)
+		}
+		return nil
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if a.AdmitGuest(ctx, fromGuest("1", "調べて")) {
+		t.Error("admitted over the limit")
+	}
+	if err := a.Converse(ctx, fromMember("2", "!board")); err != nil {
+		t.Error(err)
+	}
+	if got := replied(chat); !slices.Equal(got, []string{"1: " + guestsBusy, "2: " + onlyOwnerCommands}) {
+		t.Errorf("replied=%q", got)
+	}
 }

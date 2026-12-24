@@ -136,7 +136,7 @@ func (a *Agent) syncItems(ctx context.Context) {
 	var todo []store.Item
 	a.st.View(func(s store.State) {
 		for _, it := range s.Items {
-			if (it.MessageID == "" && !it.Closed()) || (it.MessageID != "" && it.SyncedAt.Before(it.UpdatedAt)) || it.OldMessageID != "" {
+			if (it.MessageID == "" && !it.Closed()) || (it.MessageID != "" && !it.SyncedAt.Equal(it.UpdatedAt)) || it.OldMessageID != "" {
 				todo = append(todo, it)
 			}
 		}
@@ -158,7 +158,7 @@ func (a *Agent) syncItem(ctx context.Context, it store.Item) (store.Item, error)
 	msgID := it.MessageID
 	if msgID == "" {
 		msgID, err = a.chat.PostItem(ctx, it)
-	} else if it.SyncedAt.Before(it.UpdatedAt) {
+	} else if !it.SyncedAt.Equal(it.UpdatedAt) {
 		err = a.chat.UpdateItem(ctx, it)
 	}
 	if err != nil {
@@ -228,11 +228,11 @@ func (a *Agent) editItem(id int, fn func(*store.Item) bool) (store.Item, bool, e
 	return it, changed, err
 }
 
-func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) error {
-	if ctx.Err() != nil {
+func (a *Agent) Decide(untilStop context.Context, id int, act Action, reason string) error {
+	if untilStop.Err() != nil {
 		return errors.New("shutting down")
 	}
-	it, ok := a.changeItem(context.WithoutCancel(ctx), id, func(it *store.Item) bool {
+	it, ok := a.changeItem(context.WithoutCancel(untilStop), id, func(it *store.Item) bool {
 		if !it.Actionable() {
 			return false
 		}
@@ -274,7 +274,7 @@ func (a *Agent) Decide(ctx context.Context, id int, act Action, reason string) e
 			a.log.Error("note", "err", err)
 		}
 	}
-	if it.Status == store.StatusRunning && !a.submit(ctx, a.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
+	if it.Status == store.StatusRunning && !a.submit(untilStop, a.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
 	return nil

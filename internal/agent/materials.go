@@ -20,10 +20,10 @@ type materialCommands struct {
 	dir      string
 }
 
-func (m *materialCommands) run(ctx context.Context) map[string]string {
+func (m *materialCommands) run(untilStop context.Context) map[string]string {
 	out := make(map[string]string, len(m.commands))
 	for _, cc := range m.commands {
-		cctx, cancel := context.WithTimeout(ctx, materialTimeout)
+		cctx, cancel := context.WithTimeout(untilStop, materialTimeout)
 		cmd := exec.CommandContext(cctx, cc.Run[0], cc.Run[1:]...)
 		cmd.Dir = m.dir
 		cmd.WaitDelay = materialWaitDelay

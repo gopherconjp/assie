@@ -87,26 +87,6 @@ func TestGuestConversationIsNotTheMembers(t *testing.T) {
 	if id, _ := session(st, "c9/99"); id != "listed before" {
 		t.Errorf("session=%q", id)
 	}
-	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "r", Text: "!reset"})
-	if id, _ := session(st, "c9/guest/99"); id != "" {
-		t.Errorf("the owner's reset must forget guests: %q", id)
-	}
-}
-
-func TestResetDuringAGuestRunIsNotUndone(t *testing.T) {
-	llm := &RunnerMock{}
-	a, st, _ := newAgent(t, llm)
-	llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
-		if err := a.Converse(t.Context(), Msg{Dest: ChannelDest("c9"), ID: "r", Text: "!reset"}); err != nil {
-			t.Error(err)
-		}
-		(<-a.jobs)(t.Context())
-		return claude.Result{Text: "ok", SessionID: "old"}, nil
-	}
-	talk(t, a, fromGuest("m", "調べて"))
-	if id, _ := session(st, "c9/guest/99"); id != "" {
-		t.Errorf("the reset was undone: %q", id)
-	}
 }
 
 func TestGuestCannotFloodQuestions(t *testing.T) {

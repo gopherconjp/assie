@@ -39,6 +39,7 @@ func TestDue(t *testing.T) {
 		{"every first run", Spec{Every: time.Hour}, time.Time{}, at(22, 9, 0), true},
 		{"every too soon", Spec{Every: time.Hour}, at(22, 9, 0), at(22, 9, 59), false},
 		{"every elapsed", Spec{Every: time.Hour}, at(22, 9, 0), at(22, 10, 0), true},
+		{"every after the clock moved back", Spec{Every: time.Hour}, at(23, 9, 0), at(22, 9, 0), true},
 		{"after a gap is not a time", Spec{AfterGap: time.Hour}, time.Time{}, at(22, 0, 0), false},
 		{"at before time", Spec{Hour: 9}, time.Time{}, at(22, 8, 59), false},
 		{"at on time", Spec{Hour: 9}, time.Time{}, at(22, 9, 0), true},

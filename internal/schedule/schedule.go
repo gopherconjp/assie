@@ -36,7 +36,7 @@ func (s Spec) Key() string {
 
 func Due(spec Spec, last, now time.Time) bool {
 	if spec.Every > 0 {
-		return last.IsZero() || now.Sub(last) >= spec.Every
+		return last.IsZero() || last.After(now) || now.Sub(last) >= spec.Every
 	}
 	if spec.AfterGap > 0 {
 		return false

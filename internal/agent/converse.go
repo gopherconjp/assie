@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -27,17 +26,15 @@ type Msg struct {
 }
 
 const (
-	CommandMenu    = "!menu"
-	CommandBoard   = "!board"
-	CommandReflect = "!reflect"
-	CommandReset   = "!reset"
-	CommandModel   = "!model"
-	CommandMode    = "!mode"
+	CommandMenu  = "!menu"
+	CommandBoard = "!board"
+	CommandModel = "!model"
+	CommandMode  = "!mode"
 )
 
-var commands = []string{CommandMenu, CommandBoard, CommandReflect, CommandReset, CommandModel, CommandMode}
+var commands = []string{CommandMenu, CommandBoard, CommandModel, CommandMode}
 
-const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!reflect` 未処理の通知を今すぐ消化\n- `!reset` 会話を新しく始める\n- `!model` 本体のモデルを選ぶ（DM だけ）\n- `!mode` 本体の権限モードを選ぶ（DM だけ）\n- `!menu` これらをボタンで出す（DM だけ。「メニュー」「ヘルプ」とだけ送っても出る）\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
+const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!model` 本体のモデルを選ぶ（DM だけ）\n- `!mode` 本体の権限モードを選ぶ（DM だけ）\n- `!menu` これらをボタンで出す（DM だけ。「メニュー」「ヘルプ」とだけ送っても出る）\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
 
 const onlyInDM = "`!model` と `!mode` は、オーナーとの DM で送ってください。"
 
@@ -49,14 +46,14 @@ func (m Msg) command() string {
 	return text
 }
 
-func (a *Agent) Converse(ctx context.Context, m Msg) error {
+func (a *Agent) Converse(untilStop context.Context, m Msg) error {
 	if m.Dest == (Dest{}) {
 		return fmt.Errorf("message %s: %w", m.ID, ErrNoDest)
 	}
+	ctx := context.WithoutCancel(untilStop)
 	if m.Dest.member != "" {
-		return a.converseWithMember(ctx, m)
+		return a.converseWithMember(untilStop, ctx, m)
 	}
-	untilStop, ctx := ctx, context.WithoutCancel(ctx)
 	switch command := m.command(); command {
 	case CommandMenu:
 		if m.Dest == OwnerDM {
@@ -72,7 +69,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 			k = settingMode
 		}
 		a.Go(func() {
-			if err := a.offer(untilStop, k); err != nil {
+			if err := a.offer(untilStop, ctx, k); err != nil {
 				a.log.Error("offer", "setting", k, "err", err)
 			}
 		})
@@ -84,63 +81,30 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 			}
 		})
 		return nil
-	case CommandReflect:
-		a.RequestReflect()
-		return a.chat.Ack(ctx, m.Dest, m.ID)
-	case CommandReset:
-		key := m.Dest.stateKey()
-		if m.Dest == OwnerDM {
-			a.queue.waitForReset(1)
-		}
-		a.submitOrLog(untilStop, a.jobs, func(ctx context.Context) {
-			a.updateSession(func(s *store.State) bool {
-				session, handoff := forget(s.Sessions, key), forget(s.Handoffs, key)
-				return session || handoff
-			})
-			if m.Dest == OwnerDM {
-				a.queue.waitForReset(-1)
-			}
-			a.send(ctx, m.Dest, m.ID, "会話を新しく始めます。")
-		})
-		if m.Dest != OwnerDM {
-			a.submitOrLog(untilStop, a.guestJobs, func(context.Context) {
-				a.updateSession(func(s *store.State) bool { return forget(s.Sessions, key+"/guest") })
-			})
-		}
-		return nil
 	}
-	a.accept(untilStop, m)
+	a.accept(untilStop, ctx, m)
 	return nil
 }
 
-func forget(conversations map[string]string, key string) bool {
-	kept := len(conversations)
-	maps.DeleteFunc(conversations, func(k, _ string) bool {
-		return k == key || key != "" && strings.HasPrefix(k, key+"/")
-	})
-	return len(conversations) < kept
-}
-
-func (a *Agent) accept(untilStop context.Context, m Msg) {
-	ctx := context.WithoutCancel(untilStop)
+func (a *Agent) accept(untilStop, ctx context.Context, m Msg) {
 	if err := a.chat.Ack(ctx, m.Dest, m.ID); err != nil {
 		a.log.Warn("ack", "err", err)
 	}
 	if q, ok := a.answerByReply(m); ok {
 		m.ReplyTo, m.answered = nil, q
-		a.Go(func() { a.SyncQuestions(ctx) })
+		a.Go(func() { a.syncQuestions(ctx) })
 	}
 	a.enqueueMsg(untilStop, m)
 }
 
-func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
-	take, first := a.queue.add(ctx, m)
+func (a *Agent) enqueueMsg(untilStop context.Context, m Msg) {
+	take, first := a.queue.add(untilStop, m)
 	if first {
 		queue := a.jobs
 		if m.Dest.guest {
 			queue = a.guestJobs
 		}
-		a.submitOrLog(ctx, queue, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
+		a.submitOrLog(untilStop, queue, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
 	}
 }
 
@@ -165,7 +129,22 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	if len(msgs) == 0 {
 		return
 	}
-	x := a.newExchange(ctx, where, msgs)
+	a.markDelivered(msgs)
+	key := where.stateKey()
+	var session, handoff string
+	var lost bool
+	a.st.View(func(s store.State) { session, handoff, lost = s.Sessions[key], s.Handoffs[key], s.Lost[key] })
+	ask := func(handoff string) string { return conversePrompt(where != OwnerDM, handoff, msgs) }
+	var prompt string
+	switch {
+	case session != "":
+		prompt = ask("")
+	case lost:
+		prompt = ask(lostConversation(handoff))
+	default:
+		prompt = ask(handoff)
+	}
+	x := a.newExchange(ctx, where, msgs, lost)
 	if live != nil {
 		live.OnTaken = func(id string) {
 			a.queue.joined(id)
@@ -173,26 +152,21 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 		}
 		live.OnText, live.OnResult = x.said, x.finished
 	}
-	a.markDelivered(msgs)
-	key := where.stateKey()
-	var session, handoff string
-	a.st.View(func(s store.State) { session, handoff = s.Sessions[key], s.Handoffs[key] })
-	if session != "" {
-		handoff = ""
-	}
 	stop := a.typing(ctx, where)
 	t := a.turns.hear(msgs[len(msgs)-1])
-	prompt := conversePrompt(where != OwnerDM, handoff, msgs)
 	res, err := a.runTurn(ctx, t, live, prompt, session)
-	if where.member != "" && session != "" && claude.NoConversation(err) {
-		res, err = a.runTurn(ctx, t, nil, prompt, "")
+	if session != "" && brokeBeforeActing(err) {
+		a.log.Warn("asking again in a new conversation", "where", key, "err", err)
+		a.dropIfBroken(where, claude.CauseConversation)
+		x.isNew = true
+		res, err = a.runTurn(ctx, t, nil, ask(lostConversation(handoff)), "")
 	}
 	if live != nil {
 		a.queue.endTalk()
 	}
 	closed := a.turns.end(t)
 	stop()
-	a.SyncQuestions(ctx)
+	a.syncQuestions(ctx)
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
@@ -205,18 +179,12 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 func (a *Agent) saveSession(where Dest, id string) {
 	key := where.stateKey()
 	a.updateSession(func(s *store.State) bool {
-		if s.Sessions[key] == id && s.Handoffs[key] == "" {
+		if s.Sessions[key] == id && s.Failures[key] == 0 {
 			return false
 		}
 		s.Sessions[key] = id
-		delete(s.Handoffs, key)
+		delete(s.Failures, key)
 		return true
-	})
-}
-
-func (a *Agent) forgetSession(where Dest) {
-	a.updateSession(func(s *store.State) bool {
-		return forget(s.Sessions, where.stateKey())
 	})
 }
 
@@ -252,11 +220,14 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
 func (a *Agent) rotate(ctx context.Context, where Dest, session string) {
+	key := where.stateKey()
 	if where.guest {
-		a.forgetSession(where)
+		a.updateSession(func(s *store.State) bool {
+			delete(s.Sessions, key)
+			return true
+		})
 		return
 	}
-	key := where.stateKey()
 	t := &turn{}
 	if where != OwnerDM {
 		t = a.turns.talk(where)
@@ -345,8 +316,8 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	return b.String()
 }
 
-func (a *Agent) submitOrLog(ctx context.Context, queue chan<- func(context.Context), job func(context.Context)) {
-	if !a.submit(ctx, queue, job) {
+func (a *Agent) submitOrLog(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) {
+	if !a.submit(untilStop, queue, job) {
 		a.log.Warn("shutting down; dropped a conversation")
 	}
 }

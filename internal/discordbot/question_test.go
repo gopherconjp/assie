@@ -68,7 +68,7 @@ func TestMemberCannotPressTheOwnersButtons(t *testing.T) {
 		b, api, st := newBot(t)
 		addQuestion(t, st)
 		addItem(t, st)
-		for _, id := range []string{"ask:1:0", "item:1:ack", "perm:k:allow", "menu:!reset:confirm", "pick:k:select", "x"} {
+		for _, id := range []string{"ask:1:0", "item:1:ack", "perm:k:allow", "menu:reflect:press", "pick:k:select", "x"} {
 			interact(b, pressInChannel("21", id))
 			only(t, api, respond, `"type":4`, `"flags":64`, "オーナーだけ")
 		}

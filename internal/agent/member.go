@@ -113,11 +113,11 @@ func (a *Agent) tellOwnerUnanswered(ctx context.Context, to Dest, messageID stri
 
 const onlyOwnerCommands = "`!` で始まるコマンドを使えるのは、オーナーだけです。"
 
-func (a *Agent) converseWithMember(ctx context.Context, m Msg) error {
+func (a *Agent) converseWithMember(untilStop, ctx context.Context, m Msg) error {
 	if slices.Contains(commands, m.command()) {
 		return a.chat.Send(ctx, m.Dest, m.ID, onlyOwnerCommands)
 	}
-	a.accept(ctx, m)
+	a.accept(untilStop, ctx, m)
 	return nil
 }
 

@@ -74,7 +74,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		llm:            llm,
 		chat:           chat,
 		log:            log,
-		now:            time.Now,
+		now:            func() time.Time { return time.Now().Round(0) },
 		notes:          noteFile{sharedFile{path: filepath.Join(cfg.StateDir, "notes.md")}},
 		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
@@ -101,8 +101,8 @@ func (a *Agent) Recover() error {
 	return nil
 }
 
-func (a *Agent) submit(ctx context.Context, queue chan<- func(context.Context), job func(context.Context)) bool {
-	if ctx.Err() != nil || !a.load.enter() {
+func (a *Agent) submit(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) bool {
+	if untilStop.Err() != nil || !a.load.enter() {
 		return false
 	}
 	counted := func(ctx context.Context) {
@@ -112,20 +112,19 @@ func (a *Agent) submit(ctx context.Context, queue chan<- func(context.Context), 
 	select {
 	case queue <- counted:
 		return true
-	case <-ctx.Done():
+	case <-untilStop.Done():
 		a.load.exit()
 		return false
 	}
 }
 
-func (a *Agent) work(ctx context.Context, queue <-chan func(context.Context)) {
-	jctx := context.WithoutCancel(ctx)
+func (a *Agent) work(untilStop, ctx context.Context, queue <-chan func(context.Context)) {
 	for {
 		select {
-		case <-ctx.Done():
+		case <-untilStop.Done():
 			return
 		case job := <-queue:
-			job(jctx)
+			job(ctx)
 		}
 	}
 }

@@ -229,7 +229,7 @@ func TestCloseWaitsForIngest(t *testing.T) {
 			return nil
 		}
 		b.ingesting.Go(b.ingestLoop)
-		b.ingest <- intake{message: message("1", "500", "alice")}
+		b.ingest <- arrived{message("1", "500", "alice")}
 		synctest.Wait()
 		if err := b.Close(); err != nil {
 			t.Error(err)
@@ -247,8 +247,8 @@ func TestCloseDuringBackfillLeavesLaterMessagesForNextTime(t *testing.T) {
 			api.stalled = map[string]chan struct{}{"GET /guilds/g/channels": make(chan struct{})}
 			api.replies["GET /channels/500"] = coreChannel
 			b.ingesting.Go(b.ingestLoop)
-			b.ingest <- intake{}
-			b.ingest <- intake{message: message("201", "500", "alice")}
+			b.ingest <- missed{}
+			b.ingest <- arrived{message("201", "500", "alice")}
 			synctest.Wait()
 			if err := b.Close(); err != nil {
 				t.Error(err)
@@ -275,7 +275,7 @@ func TestReadyLearnsOnlyItsOwnRoleAndBackfills(t *testing.T) {
 	]`
 	b.learnRoles(ready)
 	b.onReady()
-	if !slices.Equal(b.roles, []string{"own"}) || len(b.ingest) != 1 || (<-b.ingest).message != nil {
+	if !slices.Equal(b.roles, []string{"own"}) || len(b.ingest) != 1 || <-b.ingest != (missed{}) {
 		t.Errorf("roles=%v", b.roles)
 	}
 	m := with(message("1", "500", "owner"), "<@&own> <@&staff> に連絡して")
@@ -287,7 +287,7 @@ func TestReadyLearnsOnlyItsOwnRoleAndBackfills(t *testing.T) {
 		api.refused = map[string]bool{route: true}
 		b.learnRoles(ready)
 		b.onReady()
-		if len(b.roles) != 0 || len(b.ingest) != 1 || (<-b.ingest).message != nil {
+		if len(b.roles) != 0 || len(b.ingest) != 1 || <-b.ingest != (missed{}) {
 			t.Errorf("%s: a failure must leave only the bot itself and still backfill: %v", route, b.roles)
 		}
 	}
@@ -302,13 +302,13 @@ func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 		api.replies["GET /channels/500"] = coreChannel
 		done := make(chan struct{})
 		go func() { b.ingestLoop(); close(done) }()
-		b.ingest <- intake{message: message("900", "unknown", "alice")}
-		b.ingest <- intake{message: message("901", "500", "alice")}
+		b.ingest <- arrived{message("900", "unknown", "alice")}
+		b.ingest <- arrived{message("901", "500", "alice")}
 		synctest.Wait()
 		if got := in.CaughtUpCalls(); len(got) != 0 {
 			t.Errorf("caught up %d times before the backfill", len(got))
 		}
-		b.ingest <- intake{}
+		b.ingest <- missed{}
 		synctest.Wait()
 		if got := in.CaughtUpCalls(); len(got) != 1 {
 			t.Errorf("caught up %d times", len(got))
@@ -504,7 +504,7 @@ func TestOnMessageRoutes(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
 		}
-		if got := len(b.ingest) == 1; got != c.ingested || (got && (<-b.ingest).message != c.m) {
+		if got := len(b.ingest) == 1; got != c.ingested || (got && <-b.ingest != arrived{c.m}) {
 			t.Errorf("%s: ingested=%v", c.name, got)
 		}
 	}
@@ -525,28 +525,54 @@ func TestCallWithoutChannelIsLoggedAndNotAnsweredInDM(t *testing.T) {
 	}
 }
 
-func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
-	b, api, st := newBot(t)
-	if err := b.inbox.SetCursor("seen", "400"); err != nil {
-		t.Fatal(err)
+func TestForumPostThatCalledTheBotOnlyMovesTheCursor(t *testing.T) {
+	for _, c := range []struct {
+		name                          string
+		unknown                       bool
+		ignoreChannels, ignoreAuthors []string
+		cursor                        string
+	}{
+		{"watched", false, nil, nil, "600"},
+		{"ignored channel", false, []string{"500"}, nil, ""},
+		{"ignored author", false, nil, []string{"owner"}, ""},
+		{"unknown channel", true, nil, nil, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, api, st := newBot(t)
+				b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = c.ignoreChannels, c.ignoreAuthors
+				if !c.unknown {
+					api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
+				}
+				m := calling(message("600", "600", "owner"))
+				m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}
+				b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
+				b.ingestAll()
+				if got := eventIDs(inboxOf(st)); got != "" || b.inbox.Cursor("600") != c.cursor {
+					t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("600"))
+				}
+			})
+		})
 	}
-	api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
-	api.replies["GET /guilds/g/channels"] = `[]`
-	api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":"600"}]}`
-	api.replies["GET /channels/600/messages"] = `[{"id":"600","channel_id":"600","content":"依頼","author":{"id":"owner"}}]`
-	m := message("600", "600", "owner")
-	m.Mentions = []*discordgo.User{{ID: "bot"}}
-	m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}
-	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
-	for len(b.ingest) > 0 {
-		if err := b.enqueue((<-b.ingest).message); err != nil {
+}
+
+func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		if err := b.inbox.SetCursor("seen", "400"); err != nil {
 			t.Fatal(err)
 		}
-	}
-	b.backfill()
-	if got := eventIDs(inboxOf(st)); got != "" || b.inbox.Cursor("600") != "600" {
-		t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("600"))
-	}
+		api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
+		api.replies["GET /guilds/g/channels"] = `[]`
+		api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":"600"}]}`
+		api.replies["GET /channels/600/messages"] = `[{"id":"600","channel_id":"600","content":"依頼","author":{"id":"owner"}}]`
+		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: calling(message("600", "600", "owner"))})
+		b.onReady()
+		b.ingestAll()
+		if got := eventIDs(inboxOf(st)); got != "" || b.inbox.Cursor("600") != "600" {
+			t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("600"))
+		}
+	})
 }
 
 func TestMentionedByRole(t *testing.T) {

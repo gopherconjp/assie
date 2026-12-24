@@ -202,6 +202,6 @@ func (b *Bot) takePassed(ctx context.Context, m *discordgo.Message) (done bool) 
 		return false
 	}
 	b.answerMember(ctx, m)
-	b.ingest <- intake{message: m, passed: true}
+	b.ingest <- passedOn{m}
 	return true
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -18,6 +19,34 @@ const (
 	listedMember
 	guest
 )
+
+const keepMarks = 1000
+
+type mark struct {
+	id  string
+	who requester
+}
+
+type marks struct {
+	mu   sync.Mutex
+	kept []mark
+}
+
+func (k *marks) add(id string, who requester) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.kept = append(k.kept, mark{id, who})
+	k.kept = k.kept[max(0, len(k.kept)-keepMarks):]
+}
+
+func (k *marks) who(id string) requester {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if i := slices.IndexFunc(k.kept, func(m mark) bool { return m.id == id }); i >= 0 {
+		return k.kept[i].who
+	}
+	return notRequesting
+}
 
 func (b *Bot) requester(m *discordgo.Message) requester {
 	if m.Author.Bot || m.WebhookID != "" || !b.mentioned(m) || b.ignored(m.Author.ID) {
@@ -52,7 +81,7 @@ func (b *Bot) answerMember(ctx context.Context, m *discordgo.Message) {
 			return
 		}
 	}
-	b.asked.Store(m.ID, who)
+	b.asked.add(m.ID, who)
 	msg.Recent = b.recentFor(ctx, m)
 	b.converse(ctx, msg)
 }

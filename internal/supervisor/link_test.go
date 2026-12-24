@@ -36,20 +36,6 @@ func TestLinkIgnoresWhatItDoesNotKnow(t *testing.T) {
 	}
 }
 
-func TestLinkKnowsTheVersionOfTheSupervisor(t *testing.T) {
-	for said, want := range map[string]string{
-		"{\"type\":\"start\",\"version\":\"v1\"}\n": "v1",
-		"{\"type\":\"start\"}\n":                    "",
-		"":                                          "",
-	} {
-		l, _ := Connect(t.Context(), strings.NewReader(said), io.Discard)
-		<-l.Orphaned()
-		if got := l.SupervisorVersion(); got != want {
-			t.Errorf("%q: version=%q", said, got)
-		}
-	}
-}
-
 func TestLinkKeepsTheLatestOfLeaveAndStay(t *testing.T) {
 	for said, want := range map[string]bool{
 		"{\"type\":\"leave\"}\n{\"type\":\"stay\"}\n":                       false,

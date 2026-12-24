@@ -38,7 +38,8 @@ func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.C
 		receive(in, func(m message) {
 			switch m.Type {
 			case tellStart:
-				l.supervisor.Store(&m.Version)
+				version := m.Version
+				l.supervisor.Store(&version)
 				start()
 			case tellLeave:
 				ask(true)

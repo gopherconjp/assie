@@ -162,7 +162,8 @@ func TestStopsTheWorker(t *testing.T) {
 }
 
 func TestSwapsAfterTheOldWorkerLeaves(t *testing.T) {
-	f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: "while [ ! -e go ]; do sleep 0.02; done; exit 0"}, script{})
+	const tells = `echo "$name $line" >> status` + "\n"
+	f := supervise(t, Limits{}, script{start: tells + asksDeploy.start, leave: "while [ ! -e go ]; do sleep 0.02; done; exit 0"}, script{start: tells + serving})
 	f.wait("log", "v1 leave")
 	time.Sleep(100 * time.Millisecond)
 	if strings.Contains(f.read("log"), "v2 start") {
@@ -173,19 +174,11 @@ func TestSwapsAfterTheOldWorkerLeaves(t *testing.T) {
 	}
 	f.wait("status", `v2 {"type":"deploy"}`)
 	status := f.read("status")
-	for _, want := range []string{`v1 {"type":"deploy","deploy":{"state":"preparing"`, `v2 {"type":"deploy","deploy":{"state":"waiting","version":"v2"`} {
+	for _, want := range []string{`v1 {"type":"start","version":"v0"}`, `v2 {"type":"start","version":"v0"}`, `v1 {"type":"deploy","deploy":{"state":"preparing"`, `v2 {"type":"deploy","deploy":{"state":"waiting","version":"v2"`} {
 		if !strings.Contains(status, want) {
 			t.Errorf("missing %s in %s", want, status)
 		}
 	}
-	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
-}
-
-func TestEveryWorkerLearnsTheVersionOfTheSupervisor(t *testing.T) {
-	const tells = `echo "$name $line" >> status` + "\n"
-	f := supervise(t, Limits{}, script{start: tells + asksDeploy.start}, script{start: tells + serving})
-	f.wait("status", `v1 {"type":"start","version":"v0"}`)
-	f.wait("status", `v2 {"type":"start","version":"v0"}`)
 	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
 }
 

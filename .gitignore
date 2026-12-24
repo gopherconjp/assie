@@ -1,5 +1,6 @@
 /bin/
-/dashboard/.wrangler/
+/dashboard/.cloudflare/
+/dashboard/node_modules/
 /config.yaml
 /dist/
 /.gomu/

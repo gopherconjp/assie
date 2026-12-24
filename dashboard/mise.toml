@@ -1,10 +1,47 @@
 [tools]
 node = "26"
 
+[env]
+_.path = ["{{config_root}}/node_modules/.bin"]
+
+[tasks.install]
+description = "Install the dashboard dependencies from the lockfile"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci --no-audit --no-fund"
+
+[tasks.dev]
+description = "Run the status page locally with a simulated Cloudflare Access login"
+depends = ["install"]
+run = "cf dev"
+
 [tasks.test]
 description = "Run the dashboard test suite"
-run = "node --test"
+depends = ["install"]
+run = "vitest run"
 
-[tasks.deploy]
-description = "Deploy the status page to Cloudflare Workers"
-run = "npx --yes wrangler@4.177.0 deploy"
+[tasks.build]
+description = "Build the Worker and check that it is ready to deploy"
+depends = ["install"]
+run = ["cf build", "cf deploy --prebuilt --dry-run"]
+
+[tasks.lint]
+description = "Lint, check the format and check the types of the dashboard"
+depends = ["lint:oxlint", "lint:oxfmt", "lint:types"]
+
+[tasks."lint:oxlint"]
+depends = ["install"]
+run = "oxlint"
+
+[tasks."lint:oxfmt"]
+depends = ["install"]
+run = "oxfmt --check"
+
+[tasks."lint:types"]
+depends = ["install"]
+run = ["cf workers types --quiet", "tsc"]
+
+[tasks.fmt]
+description = "Format the dashboard and apply the safe lint fixes"
+depends = ["install"]
+run = ["oxlint --fix", "oxfmt"]

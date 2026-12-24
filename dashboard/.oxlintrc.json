@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "react", "jsx-a11y", "vitest"],
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
+  "options": { "denyWarnings": true },
+  "rules": {
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "react/no-array-index-key": "off",
+    "react/react-in-jsx-scope": "off"
+  },
+  "overrides": [{ "files": ["test/**"], "rules": { "eslint/no-await-in-loop": "off" } }]
+}

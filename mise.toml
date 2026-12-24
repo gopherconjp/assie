@@ -14,8 +14,8 @@ description = "Build the assie binary"
 run = "go build -o bin/assie ./cmd/assie"
 
 [tasks.test]
-description = "Run the Go and dashboard test suites"
-depends = ["test:app", "test:nocomment", "//dashboard:test"]
+description = "Run the Go and dashboard test suites and build the dashboard"
+depends = ["test:app", "test:nocomment", "//dashboard:test", "//dashboard:build"]
 
 [tasks."test:app"]
 run = "go test -race ./..."
@@ -116,8 +116,8 @@ description = "Regenerate mocks"
 run = "go generate ./..."
 
 [tasks.lint]
-description = "Lint Go (with the nocomment plugin), check package dependencies and check for go fix modernizations"
-depends = ["lint:golangci", "lint:arch", "lint:fix"]
+description = "Lint Go (with the nocomment plugin), check package dependencies and check for go fix modernizations. Lint, format-check and type-check the dashboard"
+depends = ["lint:golangci", "lint:arch", "lint:fix", "//dashboard:lint"]
 
 [tasks."lint:golangci"]
 depends = ["lint-build"]
@@ -137,6 +137,6 @@ env = { CGO_ENABLED = "0" }
 run = "golangci-lint custom"
 
 [tasks.fmt]
-description = "Format Go and apply go fix"
-depends = ["lint-build"]
+description = "Format Go and the dashboard and apply go fix"
+depends = ["lint-build", "//dashboard:fmt"]
 run = ["go fix ./...", "bin/golangci-lint-custom fmt"]

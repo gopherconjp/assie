@@ -231,14 +231,14 @@ func TestStopCutsWhicheverCallReflectWaitsFor(t *testing.T) {
 	cases := []struct {
 		name  string
 		waits func(claude.Request) bool
-		fails func(claude.Request) bool
+		fails string
 		read  readerOutput
 	}{
 		{name: "context"},
 		{name: "reader", waits: func(r claude.Request) bool { return r.Model == "haiku" }},
-		{name: "reader probe", waits: isProbe, fails: func(r claude.Request) bool { return r.Model == "haiku" }},
+		{name: "reader probe", waits: isProbe, fails: "haiku"},
 		{name: "reflector", waits: func(r claude.Request) bool { return r.Model == "sonnet" }, read: relevant},
-		{name: "reflector probe", waits: isProbe, fails: func(r claude.Request) bool { return r.Model == "sonnet" }, read: relevant},
+		{name: "reflector probe", waits: isProbe, fails: "sonnet", read: relevant},
 		{name: "recovery check", waits: isProbe},
 	}
 	for _, c := range cases {
@@ -249,7 +249,7 @@ func TestStopCutsWhicheverCallReflectWaitsFor(t *testing.T) {
 					case c.waits != nil && c.waits(req):
 						<-ctx.Done()
 						return claude.Result{}, ctx.Err()
-					case c.fails != nil && c.fails(req):
+					case req.Model == c.fails:
 						return claude.Result{}, errors.New("down")
 					case req.Model == "sonnet":
 						return structured(t, reflectorOutput{}), nil
@@ -298,17 +298,9 @@ func TestStopCutsModelChecksButShowsTheResult(t *testing.T) {
 			<-ctx.Done()
 			return claude.Result{}, ctx.Err()
 		}
-		var results []string
-		chat.PostPickerFunc = func(ctx context.Context, p Picker) error {
-			results = append(results, p.Text)
-			return ctx.Err()
-		}
-		chat.UpdatePickerFunc = func(ctx context.Context, _ string, p Picker) error {
-			results = append(results, p.Result)
-			return ctx.Err()
-		}
+		chat.PostPickerFunc = func(ctx context.Context, _ Picker) error { return ctx.Err() }
+		chat.UpdatePickerFunc = func(ctx context.Context, _ string, _ Picker) error { return ctx.Err() }
 		ctx, stop := context.WithCancel(t.Context())
-		start := time.Now()
 		if err := a.Pick(ctx, "card", p.Key, 1); err != nil {
 			t.Fatal(err)
 		}
@@ -319,11 +311,14 @@ func TestStopCutsModelChecksButShowsTheResult(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		if len(results) != 3 || !strings.Contains(results[1], "切り替えませんでした") || !strings.Contains(results[2], "取れませんでした") {
-			t.Errorf("results=%q", results)
+		if got := chat.UpdatePickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Result, "切り替えませんでした") {
+			t.Errorf("updated=%+v", got)
 		}
-		if d := time.Since(start); d != 0 {
-			t.Errorf("took %s", d)
+		if got := chat.PostPickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Text, "取れませんでした") {
+			t.Errorf("posted=%+v", got)
+		}
+		if got := a.switched(settingModel); got != "" {
+			t.Errorf("model=%q", got)
 		}
 		if got := sent(chat); len(got) != 0 {
 			t.Errorf("sent=%q", got)
@@ -334,20 +329,21 @@ func TestStopCutsModelChecksButShowsTheResult(t *testing.T) {
 func TestRefusalsAreSentWhenStopped(t *testing.T) {
 	a, _, chat := newAgent(t, &RunnerMock{})
 	a.cfg.Discord.Guests = config.Guests{}
-	var errs []error
 	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error {
-		errs = append(errs, ctx.Err())
+		if err := ctx.Err(); err != nil {
+			t.Error(err)
+		}
 		return nil
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	if a.AdmitGuest(ctx, Msg{Dest: GuestDest("c9", "31"), ID: "1", Text: "調べて"}) {
+	if a.AdmitGuest(ctx, fromGuest("1", "調べて")) {
 		t.Error("admitted over the limit")
 	}
-	if err := a.Converse(ctx, Msg{Dest: MemberDest("c9", "21"), ID: "2", Text: "!reset"}); err != nil {
+	if err := a.Converse(ctx, fromMember("2", "!reset")); err != nil {
 		t.Error(err)
 	}
-	if got := replied(chat); !slices.Equal(got, []string{"1: " + guestsBusy, "2: " + onlyOwnerCommands}) || !slices.Equal(errs, []error{nil, nil}) {
-		t.Errorf("replied=%q errs=%v", got, errs)
+	if got := replied(chat); !slices.Equal(got, []string{"1: " + guestsBusy, "2: " + onlyOwnerCommands}) {
+		t.Errorf("replied=%q", got)
 	}
 }

@@ -152,12 +152,12 @@ func (a *Agent) Reflect(untilStop context.Context) error {
 	notes := a.notes.read()
 	read, err := a.readInContext(untilStop, notes, open, bad, batch)
 	if err != nil {
-		return a.failed(untilStop, ctx, err, batch, false, func(untilStop context.Context) error {
+		return a.failed(untilStop, ctx, err, batch, false, func() error {
 			_, err := a.read(untilStop, notes, open, nil, []store.Event{probe})
 			return err
 		})
 	}
-	tryReflector := func(untilStop context.Context) error {
+	tryReflector := func() error {
 		_, err := a.reflect(untilStop, notes, recent, []summarized{{Event: probe, Summary: probe.Content}})
 		return err
 	}
@@ -282,8 +282,8 @@ func (a *Agent) reflect(untilStop context.Context, notes string, board []store.I
 	return out.Ops, nil
 }
 
-func (a *Agent) failed(untilStop, ctx context.Context, err error, batch []store.Event, reflector bool, try func(context.Context) error) error {
-	if perr := try(untilStop); perr != nil {
+func (a *Agent) failed(untilStop, ctx context.Context, err error, batch []store.Event, reflector bool, try func() error) error {
+	if perr := try(); perr != nil {
 		if untilStop.Err() == nil {
 			a.outageFailed(ctx, perr, reflector)
 		}

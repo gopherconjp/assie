@@ -91,7 +91,7 @@ func (a *Agent) outageFailed(ctx context.Context, cause error, reflector bool) {
 	}
 }
 
-func (a *Agent) reflectorPasses(untilStop, ctx context.Context, try func(context.Context) error) bool {
+func (a *Agent) reflectorPasses(untilStop, ctx context.Context, try func() error) bool {
 	o := a.outage()
 	if !o.Reflector || !o.Until.IsZero() {
 		return true
@@ -99,7 +99,7 @@ func (a *Agent) reflectorPasses(untilStop, ctx context.Context, try func(context
 	if a.now().Sub(o.Last) < a.cfg.Reflect.MaxWait {
 		return false
 	}
-	err := try(untilStop)
+	err := try()
 	if err != nil && untilStop.Err() == nil {
 		a.log.Error("reflector still down", "err", err)
 		a.outageFailed(ctx, err, true)

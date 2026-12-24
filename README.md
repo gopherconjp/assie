@@ -130,7 +130,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/jp.gophercon.assie.watch
 ```
 
 - 常駐プロセスをわざと止めるときは、先に見張りを止めます。止めないと、5 分後に見張りが起動し直します。
-- 見張りは `assie deploy` では新しくなりません。見張りを直した版や、`watch` の設定を変えたときは、見張りを `bootout` して `bootstrap` し直します。
+- 見張りは `assie deploy` では新しくなりません。見張りを直したバージョンや、`watch` の設定を変えたときは、見張りを `bootout` して `bootstrap` し直します。
 - 常駐プロセスの Label や plist の場所を変えているなら、`config.yaml` の `watch` に書きます。
 
 ```sh
@@ -140,7 +140,7 @@ launchctl bootout gui/$(id -u)/jp.gophercon.assie         # 常駐プロセス�
 
 #### 様子を画面で見る
 
-生死・版・件数・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 1 分ごとに状態を送ります。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
+生死・バージョン・件数・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 1 分ごとに状態を送ります。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
 
 1. `mise run deploy:dashboard` で画面を載せる（Cloudflare へのログインが要る）。
 2. Cloudflare のダッシュボードで、Worker `assie-dashboard` に Access を有効にし、許可するメールアドレスを自分だけにする。有効にするまで、画面は 403 を返す。
@@ -152,7 +152,7 @@ ASSIE_WATCH_CLIENT_ID=<Client ID>
 ASSIE_WATCH_CLIENT_SECRET=<Client Secret>
 ```
 
-画面が「合図なし」になったら、見張りからの合図が 3 分より長く途切れています。Mac のスリープか電源断、または見張りの停止です。このときは DM では知らせません。サービストークンには期限があるので、切れたときも「合図なし」になります。
+画面が「状態不明」になったら、見張りからの報告が 3 分より長く途切れています。Mac のスリープか電源断、または見張りの停止です。このときは DM では知らせません。サービストークンには期限があるので、切れたときも「状態不明」になります。
 
 本体が使うもの（手元の端末からも打てる。使える場所は中身の欄のとおり）:
 

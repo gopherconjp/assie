@@ -36,8 +36,8 @@ function life(entry, now) {
   if (now - entry.receivedAt <= QUIET_AFTER) return STATES[entry.report.state];
   return {
     tone: "quiet",
-    label: "合図なし",
-    note: `Mac のスリープか電源断、または見張りの停止です。最後の合図では「${STATES[entry.report.state].label}」でした。`,
+    label: "状態不明",
+    note: `見張りからの報告が途切れています。Mac のスリープか電源断、または見張りの停止です。最後の報告では「${STATES[entry.report.state].label}」でした。`,
   };
 }
 
@@ -46,12 +46,12 @@ function row(name, value) {
 }
 
 function details(h) {
-  if (!h) return "<section><p>版と件数は、まだ届いていません。</p></section>";
+  if (!h) return "<section><p>バージョンと件数は、まだ届いていません。</p></section>";
   const deploy = h.deploy
     ? [DEPLOYS[h.deploy.state] ?? h.deploy.state, h.deploy.version, time(h.deploy.at)].filter(Boolean).join("・")
     : "なし";
   return `<section><h2>件数</h2><dl class="counts">${row("作業中", h.running)}${row("待っている依頼", h.waiting)}${row("答え待ち", h.unanswered)}</dl></section>
-<section><h2>版</h2><dl>${row("子", h.version || "不明")}${row("親", h.supervisorVersion || "不明")}${row("起動", time(h.startedAt))}${row("入れ替え", deploy)}</dl></section>`;
+<section><h2>バージョン</h2><dl>${row("子", h.version || "不明")}${row("親", h.supervisorVersion || "不明")}${row("起動", time(h.startedAt))}${row("入れ替え", deploy)}</dl></section>`;
 }
 
 function errors(list) {
@@ -79,11 +79,11 @@ dt,time{color:var(--sub)}dt{flex:none}dd{margin:0;text-align:right;overflow-wrap
 ul{list-style:none;margin:0;padding:0}li{padding:.25rem 0;overflow-wrap:anywhere}`;
 
 function body(entry, now) {
-  if (!entry) return "<section><p>見張りからの合図は、まだ届いていません。</p></section>";
+  if (!entry) return "<section><p>見張りからの報告は、まだ届いていません。</p></section>";
   const s = life(entry, now);
   const { report, receivedAt } = entry;
   return `<section><div class="state ${s.tone}">${esc(s.label)}</div>${s.note ? `<p>${esc(s.note)}</p>` : ""}
-<dl>${row("最後の合図", `${time(receivedAt)}（${ago(now - receivedAt)}）`)}${row("最後の応答", time(report.lastAlive))}</dl></section>
+<dl>${row("最後の報告", `${time(receivedAt)}（${ago(now - receivedAt)}）`)}${row("最後の応答", time(report.lastAlive))}</dl></section>
 ${details(report.health)}
 <section><h2>最近のエラー</h2>${errors(report.errors)}</section>`;
 }

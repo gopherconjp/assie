@@ -39,14 +39,14 @@ test("送られた状態を出す", async () => {
   }
 });
 
-test("合図が途切れたら、動作中とは出さない", async () => {
+test("報告が途切れたら、動作中とは出さない", async () => {
   assert.ok((await shown(REPORT, 3 * 60000)).includes('state good">動作中'));
   const html = await shown(REPORT, 3 * 60000 + 1);
-  assert.ok(html.includes('state quiet">合図なし'));
+  assert.ok(html.includes('state quiet">状態不明'));
   assert.ok(html.includes("3 分前"));
 });
 
-test("停止と応答なしを出し分け、版と件数がなくても出す", async () => {
+test("停止と応答なしを出し分け、バージョンと件数がなくても出す", async () => {
   assert.ok((await shown({ state: "down" })).includes("停止中"));
   assert.ok((await shown({ state: "silent" })).includes("応答なし"));
 });
@@ -78,6 +78,6 @@ test("読めない要求は断り、前の状態を残す", async () => {
   assert.equal(await latest.get(), before);
 });
 
-test("合図がまだなければ、そう出す", async () => {
+test("報告がまだなければ、そう出す", async () => {
   assert.ok((await (await handle(get(), memory(), ACCESS, NOW)).text()).includes("まだ届いていません"));
 });

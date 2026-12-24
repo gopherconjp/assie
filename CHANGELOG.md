@@ -5,7 +5,7 @@
 - モデルに渡す文とスキーマを internal/prompt に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/141
 - notes.md と routines.yaml の読み書きを internal/sharedfile に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/142
 - 質問の保存と同期を Agent から questionBook に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/143
-- 常駐プロセスの見張りと、様子を見る画面を足す by @rin2yh in https://github.com/gopherconjp/assie/pull/146
+- 常駐プロセスの見張りを足し、状態を画面（assie-dashboard）に送れるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/146
 
 ## [v0.7.4](https://github.com/gopherconjp/assie/compare/v0.7.3...v0.7.4) - 2026-12-24
 

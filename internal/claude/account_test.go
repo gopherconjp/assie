@@ -1,0 +1,39 @@
+package claude
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestAccountEmail(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	if _, err := AccountEmail(); err == nil {
+		t.Error("a missing file must be reported")
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"a@example.com"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := AccountEmail(); got != "a@example.com" || err != nil {
+		t.Errorf("email=%q err=%v", got, err)
+	}
+}
+
+func TestHideAccountIsWrittenWhole(t *testing.T) {
+	dir, err := WriteHideAccount(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts"} {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || len(b) == 0 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	args := strings.Join(Args(Request{PluginDir: dir, MCPConfig: "{}", OnlyMCPConfig: true}), " ")
+	if !strings.Contains(args, "--plugin-dir "+dir) || !slices.Contains(strings.Fields(args), "--strict-mcp-config") {
+		t.Errorf("args=%s", args)
+	}
+}

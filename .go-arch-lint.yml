@@ -14,6 +14,7 @@ components:
   clip: { in: internal/clip }
   config: { in: internal/config }
   discordbot: { in: internal/discordbot }
+  mcp: { in: internal/mcp }
   permission: { in: internal/permission }
   schedule: { in: internal/schedule }
   socket: { in: internal/socket }
@@ -25,17 +26,17 @@ vendors:
   yaml: { in: gopkg.in/yaml.v3 }
 deps:
   main:
-    mayDependOn: [agent, claude, config, discordbot, permission, socket, store, supervisor]
+    mayDependOn: [agent, claude, config, discordbot, mcp, permission, socket, store, supervisor]
     canUse: [cobra]
   discordbot:
     mayDependOn: [agent, clip, config, permission, socket, store]
     canUse: [discordgo]
   agent:
-    mayDependOn: [claude, clip, config, permission, schedule, socket, store, supervisor]
+    mayDependOn: [claude, clip, config, mcp, permission, schedule, socket, store, supervisor]
   claude:
     mayDependOn: [clip]
   config:
     mayDependOn: [schedule]
     canUse: [yaml]
   permission:
-    mayDependOn: [socket]
+    mayDependOn: [mcp, socket]

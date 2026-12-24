@@ -43,6 +43,7 @@ func TestOnlyChosenMembersAreAnswered(t *testing.T) {
 	} {
 		b, api, _ := newBot(t)
 		api.replies["GET /channels/500"] = coreChannel
+		b.cfg.Guests.Answer = new(false)
 		b.cfg.MemberIDs, b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = c.members, c.ignoreChannels, c.ignoreAuthors
 		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: c.m})
 		if got := slices.Contains(routes(api.take()), "PUT /channels/500/messages/510/reactions/👀/@me"); got != c.answered {
@@ -82,7 +83,7 @@ func TestMemberMsgNamesWhoAsked(t *testing.T) {
 	b, _, _ := newBot(t)
 	m := calling(with(message("510", "500", "21"), "<@bot> 調べて"))
 	m.Member = &discordgo.Member{Nick: "alice"}
-	got := b.memberMsg(t.Context(), m)
+	got := b.memberMsg(m)
 	if got.Dest != agent.MemberDest("500", "21") || got.From != "alice" || got.Text != "調べて" || got.ID != "510" {
 		t.Errorf("msg=%+v", got)
 	}
@@ -177,8 +178,8 @@ func TestMemberWithoutHistoryGetsNoRecentMessages(t *testing.T) {
 		letRead(api, permissions)
 		api.replies["GET /channels/500"] = coreChannel
 		api.replies["GET /channels/500/messages"] = messagesJSON("890")
-		if got := b.memberMsg(t.Context(), calling(message("510", "500", "21"))); len(got.Recent) != want {
-			t.Errorf("permissions=%d recent=%+v", permissions, got.Recent)
+		if got := b.recentFor(t.Context(), calling(message("510", "500", "21"))); len(got) != want {
+			t.Errorf("permissions=%d recent=%+v", permissions, got)
 		}
 	}
 }

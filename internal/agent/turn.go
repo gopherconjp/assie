@@ -25,6 +25,7 @@ type turn struct {
 	place   place
 	routine string
 	done    []int
+	asks    int
 	closed  []store.Item
 }
 
@@ -44,7 +45,7 @@ func (t *turn) name() string {
 	case routine != "":
 		return "ルーティン「" + routine + "」"
 	case t.member() != "":
-		return "運営メンバー <@" + t.member() + "> がチャンネルで頼んだ作業（オーナーの依頼ではない）"
+		return t.request.Dest.who() + " がチャンネルで頼んだ作業（オーナーの依頼ではない）"
 	case place == inDM:
 		return "DM の会話"
 	case place == inChannel:
@@ -72,6 +73,13 @@ func (t *turn) asksIn() (where Dest, routine string, ok bool) {
 func (t *turn) readByOthers() bool {
 	place, _ := t.now()
 	return place == inChannel
+}
+
+func (t *turn) mayAsk() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.asks++
+	return !t.request.Dest.guest || t.asks <= maxGuestQuestions
 }
 
 func (t *turn) learnDone(questions []int) {
@@ -149,7 +157,7 @@ func (ts *turns) of(key string) *turn {
 		return t
 	}
 	for _, t := range ts.running {
-		if t.readByOthers() {
+		if t.readByOthers() && !t.request.Dest.guest {
 			return &turn{place: inChannel, request: Msg{Dest: t.request.Dest}}
 		}
 	}

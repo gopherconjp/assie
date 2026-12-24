@@ -7,6 +7,7 @@ var ErrNoDest = errors.New("送り先のチャンネル ID がありません")
 type Dest struct {
 	place     place
 	channelID string
+	member    string
 }
 
 var OwnerDM = Dest{place: inDM}
@@ -16,6 +17,13 @@ func ChannelDest(id string) Dest {
 		return Dest{}
 	}
 	return Dest{place: inChannel, channelID: id}
+}
+
+func MemberDest(channelID, userID string) Dest {
+	if channelID == "" || userID == "" {
+		return Dest{}
+	}
+	return Dest{place: inChannel, channelID: channelID, member: userID}
 }
 
 func (d Dest) ChannelID(dm string) (string, error) {
@@ -29,5 +37,8 @@ func (d Dest) ChannelID(dm string) (string, error) {
 }
 
 func (d Dest) stateKey() string {
+	if d.member != "" {
+		return d.channelID + "/" + d.member
+	}
 	return d.channelID
 }

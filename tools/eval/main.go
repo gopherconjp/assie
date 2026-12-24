@@ -29,6 +29,7 @@ type evalCase struct {
 	Where     string       `yaml:"where"`
 	Before    string       `yaml:"before"`
 	Messages  string       `yaml:"messages"`
+	Asked     []int        `yaml:"asked"`
 	Notes     string       `yaml:"notes"`
 	Materials string       `yaml:"materials"`
 	Board     []store.Item `yaml:"board"`
@@ -193,6 +194,9 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 
 	before := events(c.Where, c.Before, 1)
 	msgs := events(c.Where, c.Messages, len(before)+1)
+	for i := range msgs {
+		msgs[i].Asked = slices.Contains(c.Asked, i+1)
+	}
 	rec := &recorder{CLI: r.cli}
 	ch := &chat{before: before}
 	a := agent.New(cfg, st, rec, ch, "", slog.New(slog.NewTextHandler(io.Discard, nil)))

@@ -165,7 +165,7 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, 
 	defer cancel()
 	limit := time.AfterFunc(req.Live.timeout, cancel)
 	defer limit.Stop()
-	cmd, stderr := commandIn(ctx, req.Dir, req.Env, argv)
+	cmd, stderr := commandIn(ctx, req.Dir, req.environ(), argv)
 	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000), next: func() { limit.Reset(req.Live.timeout) }}
 	cmd.Stdout = out
 	stdin, err := cmd.StdinPipe()

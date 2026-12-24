@@ -34,6 +34,7 @@ type Discord struct {
 	TokenEnv       string   `yaml:"token_env"`
 	GuildID        string   `yaml:"guild_id"`
 	OwnerID        string   `yaml:"owner_id"`
+	MemberIDs      []string `yaml:"member_ids"`
 	Channels       []string `yaml:"channels"`
 	IgnoreChannels []string `yaml:"ignore_channels"`
 	IgnoreAuthors  []string `yaml:"ignore_authors"`
@@ -77,7 +78,10 @@ type Routine struct {
 	broken   string
 }
 
-var lineRE = regexp.MustCompile(`^line \d+: `)
+var (
+	lineRE   = regexp.MustCompile(`^line \d+: `)
+	userIDRE = regexp.MustCompile(`^\d+$`)
+)
 
 func (r *Routine) UnmarshalYAML(n *yaml.Node) error {
 	type routine Routine
@@ -167,6 +171,11 @@ func (c *Config) validate() error {
 	}
 	if c.Discord.OwnerID == "" {
 		errs = append(errs, errors.New("discord.owner_id is required"))
+	}
+	for _, id := range c.Discord.MemberIDs {
+		if !userIDRE.MatchString(id) {
+			errs = append(errs, fmt.Errorf("discord.member_ids: %q is not a user ID", id))
+		}
 	}
 	if c.Claude.Workdir == "" {
 		errs = append(errs, errors.New("claude.workdir is required"))

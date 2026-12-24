@@ -201,6 +201,7 @@ func (b *Bot) takePassed(ctx context.Context, m *discordgo.Message) (done bool) 
 	case m.GuildID != b.cfg.GuildID || b.request(m):
 		return false
 	}
+	b.answerMember(ctx, m)
 	b.ingest <- intake{message: m, passed: true}
 	return true
 }

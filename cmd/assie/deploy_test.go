@@ -453,3 +453,65 @@ func TestSwapThatFailsIsShorterThanTheShortestGap(t *testing.T) {
 		t.Errorf("a failed swap may take %s and run after_gap routines", down)
 	}
 }
+
+const memberMention = `{"op":0,"s":4,"t":"MESSAGE_CREATE","d":{"id":"70","channel_id":"9","guild_id":"3","content":"<@2> research","author":{"id":"21"},"mentions":[{"id":"2"}]}}`
+
+func TestMemberIsAnsweredOnceAroundADeploy(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		to       []int64
+		switched bool
+	}{
+		"both while waiting":             {[]int64{1, 2}, false},
+		"only the old one while waiting": {[]int64{1}, false},
+		"only the new one while waiting": {[]int64{2}, false},
+		"during the switch":              {[]int64{2}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newInstalledEnv(t)
+			body, err := os.ReadFile(e.config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(e.config, bytes.Replace(body, []byte("owner_id: '4'"), []byte("owner_id: '4', member_ids: ['21']"), 1), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			prompts, finish := e.blockingClaude(t, true)
+			discord := newFakeDiscord(t)
+			d := e.startBusy(t, discord, prompts)
+			e.waitForDeploy(t, discord)
+			deliver := func() {
+				for _, n := range c.to {
+					discord.to(n, memberMention)
+				}
+			}
+			if c.switched {
+				discord.mu.Lock()
+				discord.onClose = func(n int64) {
+					if n == 1 {
+						deliver()
+					}
+				}
+				discord.mu.Unlock()
+			} else {
+				deliver()
+				eventually(t, "the old version takes the request", func() bool { return slices.Contains(e.saved(t).Taken, "70") })
+				if got := discord.live(); !slices.Equal(got, []int64{1, 2}) {
+					t.Fatalf("taken after the swap: %v", got)
+				}
+			}
+			finish()
+			requests := func() int { return strings.Count(prompts(), "運営メンバーからの依頼（") }
+			eventually(t, "the swap is over and the member is answered", func() bool {
+				s, ok := e.deployStatus()
+				return ok && s == supervisor.Deploy{} && slices.Equal(discord.live(), []int64{2}) && requests() > 0
+			})
+			time.Sleep(300 * time.Millisecond)
+			if got := requests(); got != 1 {
+				t.Errorf("the request ran %d times: %s", got, prompts())
+			}
+			d.stop(t, syscall.SIGTERM)
+		})
+	}
+}

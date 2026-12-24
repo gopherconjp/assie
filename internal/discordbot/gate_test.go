@@ -290,3 +290,91 @@ func TestCloseDoesNotWaitForAStuckConnection(t *testing.T) {
 		t.Error("Close is stuck")
 	}
 }
+
+func memberAsked(t *testing.T, id string) *discordgo.Event {
+	t.Helper()
+	return gatewayEvent(t, "MESSAGE_CREATE", fmt.Sprintf(`{"id":%q,"channel_id":"500","guild_id":"g","content":"調べて","author":{"id":"21"},"mentions":[{"id":"bot"}]}`, id))
+}
+
+func newMemberBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
+	t.Helper()
+	b, api, st := newBot(t)
+	b.cfg.MemberIDs = []string{"21"}
+	if err := b.inbox.SetCursor("500", "10"); err != nil {
+		t.Fatal(err)
+	}
+	api.replies["GET /channels/500"] = coreChannel
+	api.replies["GET /channels/500/messages"] = `[{"id":"41","channel_id":"500","content":"調べて","author":{"id":"21"},"mentions":[{"id":"bot"}]}]`
+	return b, api, st
+}
+
+func (b *Bot) ingestAll() {
+	b.ingesting.Go(b.ingestLoop)
+	synctest.Wait()
+	b.stopIngest()
+	b.ingesting.Wait()
+}
+
+const ackMember = "PUT /channels/500/messages/41/reactions/👀/@me"
+
+func answers(api *fakeDiscord) int {
+	return len(slices.DeleteFunc(routes(api.take()), func(r string) bool { return r != ackMember }))
+}
+
+func TestMemberIsAnsweredOnceHoweverTheMentionArrives(t *testing.T) {
+	for name, arrivals := range map[string][]bool{"own connection": {false}, "passed": {true}, "own first": {false, true}, "passed first": {true, false}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, api, st := newMemberBot(t)
+				b.openGate(t)
+				for _, passed := range arrivals {
+					b.receive(memberAsked(t, "41"), passed)
+				}
+				b.ingestAll()
+				if n := answers(api); n != 1 {
+					t.Errorf("answered %d times", n)
+				}
+				if got := inboxOf(st); len(got) != 1 || got[0].ID != "41" || !got[0].Asked {
+					t.Errorf("inbox=%+v", got)
+				}
+			})
+		})
+	}
+}
+
+func TestMemberMentionDuringTheSwitchIsAnsweredByTheNextVersion(t *testing.T) {
+	for name, takenBefore := range map[string]bool{"left by the old version": false, "answered by the old version": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				old, oldAPI, oldState := newMemberBot(t)
+				passed := passing(old)
+				old.openGate(t)
+				old.owner.(*agent.Agent).LeaveWhenIdle(func() {})
+				old.receive(memberAsked(t, "41"), false)
+				if n := answers(oldAPI); n != 0 || !slices.Equal(*passed, []string{"message 41"}) || len(takenBy(oldState)) != 0 {
+					t.Errorf("answered=%d passed=%q", n, *passed)
+				}
+
+				next, api, st := newMemberBot(t)
+				next.receive(memberAsked(t, "41"), false)
+				next.receive(memberAsked(t, "41"), true)
+				if n := answers(api); n != 0 || len(takenBy(st)) != 0 {
+					t.Errorf("the waiting version answered %d times", n)
+				}
+				want := 1
+				if takenBefore {
+					next.owner.Take("41")
+					want = 0
+				}
+				next.openGate(t)
+				next.ingestAll()
+				if n := answers(api); n != want {
+					t.Errorf("answered %d times, want %d", n, want)
+				}
+				if got := inboxOf(st); len(got) != 1 || got[0].Asked == takenBefore {
+					t.Errorf("inbox=%+v", got)
+				}
+			})
+		})
+	}
+}

@@ -24,6 +24,8 @@ type Request struct {
 	Prompt          string
 	Schema          json.RawMessage
 	NoTools         bool
+	Tools           []string
+	NoSettings      bool
 	AllowedTools    []string
 	DisallowedTools []string
 	PermissionMode  string
@@ -33,6 +35,8 @@ type Request struct {
 	MCPConfig       string
 	PermissionTool  string
 	Env             []string
+	KeepEnv         []string
+	Settings        string
 	Wrap            []string
 	Live            *Live
 }
@@ -84,6 +88,15 @@ func Args(req Request) []string {
 	}
 	if req.NoTools {
 		args = append(args, noTools...)
+	}
+	if len(req.Tools) > 0 {
+		args = append(args, "--tools", strings.Join(req.Tools, ","))
+	}
+	if req.NoSettings {
+		args = append(args, "--setting-sources", "")
+	}
+	if req.Settings != "" {
+		args = append(args, "--settings", req.Settings)
 	}
 	if len(req.AllowedTools) > 0 {
 		args = append(args, "--allowed-tools", strings.Join(req.AllowedTools, ","))
@@ -149,7 +162,7 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	if req.Live != nil {
 		stdout, exit = c.execLive(ctx, req, argv)
 	} else {
-		stdout, exit = c.exec(ctx, req.Dir, req.Env, req.Prompt, argv)
+		stdout, exit = c.exec(ctx, req.Dir, req.environ(), req.Prompt, argv)
 	}
 	res, parseErr := Parse(stdout)
 	if exit != nil && parseErr != nil {
@@ -164,6 +177,17 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
+func (r Request) environ() []string {
+	env := os.Environ()
+	if r.KeepEnv != nil {
+		env = slices.DeleteFunc(env, func(kv string) bool {
+			name, _, _ := strings.Cut(kv, "=")
+			return !slices.Contains(r.KeepEnv, name)
+		})
+	}
+	return append(env, r.Env...)
+}
+
 func command(ctx context.Context, argv ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.WaitDelay = 10 * time.Second
@@ -173,7 +197,7 @@ func command(ctx context.Context, argv ...string) *exec.Cmd {
 func commandIn(ctx context.Context, dir string, env, argv []string) (cmd *exec.Cmd, stderr *bytes.Buffer) {
 	cmd = command(ctx, argv...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = env
 	stderr = &bytes.Buffer{}
 	cmd.Stderr = stderr
 	return cmd, stderr
@@ -199,7 +223,7 @@ const initializeRequest = `{"type":"control_request","request_id":"models","requ
 
 func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
 	argv := slices.Concat([]string{c.Bin}, streamJSON, []string{"--no-session-persistence"}, noTools)
-	stdout, err := c.exec(ctx, dir, nil, initializeRequest, argv)
+	stdout, err := c.exec(ctx, dir, os.Environ(), initializeRequest, argv)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +241,10 @@ func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
 		}
 	}
 	return nil, errors.New("claude: 応答にモデルの一覧がありません")
+}
+
+func NoConversation(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "No conversation found with session ID")
 }
 
 var errUnparsed = errors.New("claude: parse output")

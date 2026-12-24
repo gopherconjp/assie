@@ -1,0 +1,77 @@
+package claude
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+type limits struct {
+	Deny []string `json:"deny,omitempty"`
+	Ask  []string `json:"ask,omitempty"`
+}
+
+type settings struct {
+	Permissions limits `json:"permissions"`
+}
+
+var rootedPath = regexp.MustCompile(`^(Read|Edit|Write|Grep|Glob|NotebookEdit)\(/([^/].*)$`)
+
+func ConfigDir() (string, error) {
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		if !filepath.IsAbs(dir) {
+			return "", fmt.Errorf("CLAUDE_CONFIG_DIR is not an absolute path: %q", dir)
+		}
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude"), nil
+}
+
+func LimitsOnly(dir string) (string, error) {
+	configDir, err := ConfigDir()
+	if err != nil {
+		return "", err
+	}
+	var kept settings
+	for _, f := range []struct{ path, root string }{
+		{filepath.Join(configDir, "settings.json"), configDir},
+		{filepath.Join(dir, ".claude", "settings.json"), dir},
+		{filepath.Join(dir, ".claude", "settings.local.json"), dir},
+	} {
+		b, err := os.ReadFile(f.path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		var s settings
+		if err := json.Unmarshal(b, &s); err != nil {
+			return "", fmt.Errorf("%s: %w", f.path, err)
+		}
+		kept.Permissions.Deny = append(kept.Permissions.Deny, absoluteRules(s.Permissions.Deny, f.root)...)
+		kept.Permissions.Ask = append(kept.Permissions.Ask, absoluteRules(s.Permissions.Ask, f.root)...)
+	}
+	b, err := json.Marshal(kept)
+	return string(b), err
+}
+
+func absoluteRules(rules []string, root string) []string {
+	out := make([]string, len(rules))
+	for i, rule := range rules {
+		out[i] = rule
+		if m := rootedPath.FindStringSubmatch(rule); m != nil {
+			out[i] = m[1] + "(/" + strings.TrimSuffix(filepath.ToSlash(root), "/") + "/" + m[2]
+		}
+	}
+	return out
+}

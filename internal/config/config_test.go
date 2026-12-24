@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,5 +118,22 @@ state_dir: state
 	t.Setenv(StateDirEnv, "state")
 	if got := ForClient().StateDir; got != want {
 		t.Errorf("client state dir: got %s, want %s", got, want)
+	}
+}
+
+func TestMemberIDsAreUserIDs(t *testing.T) {
+	load := func(discord string) (*Config, error) {
+		return Load(write(t, "discord: {guild_id: \"1\", owner_id: \"2\""+discord+"}\nclaude: {workdir: /tmp/w}\n"))
+	}
+	if c, err := load(""); err != nil || len(c.Discord.MemberIDs) != 0 {
+		t.Errorf("no one may ask by default: %+v err=%v", c, err)
+	}
+	if c, err := load(`, member_ids: ["21", 1234567890123456789]`); err != nil || !slices.Equal(c.Discord.MemberIDs, []string{"21", "1234567890123456789"}) {
+		t.Errorf("config=%+v err=%v", c, err)
+	}
+	for _, bad := range []string{"alice", "<@21>", "@everyone", ""} {
+		if _, err := load(`, member_ids: ["21", "` + bad + `"]`); err == nil || !strings.Contains(err.Error(), "discord.member_ids") {
+			t.Errorf("%q: err=%v", bad, err)
+		}
 	}
 }

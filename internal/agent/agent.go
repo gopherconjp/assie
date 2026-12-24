@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
@@ -58,6 +59,7 @@ type Agent struct {
 	materials      materialCommands
 	pickers        pickers
 	permissions    permissionFile
+	caughtUp       atomic.Bool
 	keepCheckouts  func(ctx context.Context, dir string) ([]string, error)
 }
 

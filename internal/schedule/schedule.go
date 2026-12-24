@@ -9,15 +9,19 @@ import (
 )
 
 type Spec struct {
-	Every  time.Duration
-	Hour   int
-	Minute int
-	Days   []time.Weekday
+	Every    time.Duration
+	AfterGap time.Duration
+	Hour     int
+	Minute   int
+	Days     []time.Weekday
 }
 
 func (s Spec) Key() string {
 	if s.Every > 0 {
 		return "every=" + s.Every.String()
+	}
+	if s.AfterGap > 0 {
+		return "after_gap=" + s.AfterGap.String()
 	}
 	text := fmt.Sprintf("at=%02d:%02d", s.Hour, s.Minute)
 	if days := slices.Compact(slices.Sorted(slices.Values(s.Days))); len(days) > 0 && len(days) < 7 {
@@ -33,6 +37,9 @@ func (s Spec) Key() string {
 func Due(spec Spec, last, now time.Time) bool {
 	if spec.Every > 0 {
 		return last.IsZero() || now.Sub(last) >= spec.Every
+	}
+	if spec.AfterGap > 0 {
+		return false
 	}
 	const catchUp = time.Hour
 	for back := range 2 {

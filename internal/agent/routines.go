@@ -39,14 +39,14 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	rs, skipped := a.routines()
 	a.reportSkipped(ctx, skipped)
 	for {
-		r, ok := a.firstDue(rs, now)
+		r, gaps, ok := a.nextDue(rs, now)
 		if !ok {
 			return
 		}
 		if err := a.st.Update(func(s *store.State) bool { s.RoutineLast[r.Key()] = now; return true }); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
-		a.runRoutine(ctx, r.Routine)
+		a.runRoutine(ctx, r.Routine, gaps...)
 		if a.routinesChanging() {
 			return
 		}
@@ -54,14 +54,23 @@ func (a *Agent) runRoutines(ctx context.Context) {
 	}
 }
 
-func (a *Agent) firstDue(rs []registered, now time.Time) (registered, bool) {
-	var last map[string]time.Time
-	a.st.View(func(s store.State) { last = s.RoutineLast })
-	i := slices.IndexFunc(rs, func(r registered) bool { return schedule.Due(r.spec, last[r.Key()], now) })
-	if i < 0 {
-		return registered{}, false
+func (a *Agent) nextDue(rs []registered, now time.Time) (next registered, gaps []store.Gap, ok bool) {
+	if err := a.st.Update(func(s *store.State) bool {
+		settled := a.settledGaps(s, now)
+		for _, r := range rs {
+			last := s.RoutineLast[r.Key()]
+			gaps = r.missed(settled, last)
+			if len(gaps) > 0 || schedule.Due(r.spec, last, now) {
+				next, ok = r, true
+				return false
+			}
+		}
+		s.Gaps = s.Gaps[len(settled):]
+		return len(settled) > 0
+	}); err != nil {
+		a.log.Error("forget gaps", "err", err)
 	}
-	return rs[i], true
+	return next, gaps, ok
 }
 
 func (a *Agent) routinesChanging() bool {
@@ -150,10 +159,10 @@ func (a *Agent) routines() ([]registered, []error) {
 	return rs, skipped
 }
 
-func (a *Agent) runRoutine(ctx context.Context, r config.Routine) {
+func (a *Agent) runRoutine(ctx context.Context, r config.Routine, gaps ...store.Gap) {
 	t := a.turns.begin(notTalking, r.Name)
 	t.learnDone(a.doneQuestions())
-	res, err := a.runTurn(ctx, t, nil, routinePrompt(r.Name, r.Prompt, a.askedBy(r.Name)), "")
+	res, err := a.runTurn(ctx, t, nil, routinePrompt(r.Name, r.Prompt, gaps, a.askedBy(r.Name)), "")
 	a.turns.end(t)
 	text := strings.TrimSpace(res.Text)
 	if err != nil {

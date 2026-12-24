@@ -51,7 +51,7 @@ func TestQueryRoutines(t *testing.T) {
 		t.Errorf("empty list: %s", got)
 	}
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
-	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n- name: mail\n  every: 4h\n  prompt: x\n"
+	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n- name: mail\n  every: 4h\n  prompt: x\n- name: 復帰\n  after_gap: 30m\n  prompt: x\n"
 	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +69,7 @@ func TestQueryRoutines(t *testing.T) {
 	want := []map[string]any{
 		{"name": "mail", "every": "4h0m0s", "last": "2026-12-23T05:00:00+09:00", "source": "config.yaml"},
 		{"name": "朝の確認", "at": "09:00", "days": []any{1.0, 5.0}, "source": "routines.yaml"},
+		{"name": "復帰", "after_gap": "30m0s", "source": "routines.yaml"},
 	}
 	g, _ := json.Marshal(got.Routines)
 	w, _ := json.Marshal(want)

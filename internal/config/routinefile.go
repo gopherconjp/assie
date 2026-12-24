@@ -132,10 +132,13 @@ func routineNodes(b []byte) (doc, list *yaml.Node, err error) {
 
 func (r Routine) changed(by Routine) Routine {
 	if by.Every != 0 {
-		r.Every, r.At, r.Days = by.Every, "", nil
+		r.Every, r.AfterGap, r.At, r.Days = by.Every, 0, "", nil
+	}
+	if by.AfterGap != 0 {
+		r.Every, r.AfterGap, r.At, r.Days = 0, by.AfterGap, "", nil
 	}
 	if by.At != "" {
-		r.Every, r.At = 0, by.At
+		r.Every, r.AfterGap, r.At = 0, 0, by.At
 	}
 	if len(by.Days) > 0 {
 		r.Days = by.Days
@@ -146,7 +149,7 @@ func (r Routine) changed(by Routine) Routine {
 }
 
 func sameRoutine(want, got Routine) bool {
-	return want.Name == got.Name && want.Every == got.Every && want.At == got.At && slices.Equal(want.Days, got.Days) && want.Prompt == got.Prompt
+	return want.Name == got.Name && want.Every == got.Every && want.AfterGap == got.AfterGap && want.At == got.At && slices.Equal(want.Days, got.Days) && want.Prompt == got.Prompt
 }
 
 func verified(before, after []byte, change func([]Routine) []Routine) ([]byte, error) {
@@ -166,11 +169,18 @@ func verified(before, after []byte, change func([]Routine) []Routine) ([]byte, e
 
 func setRoutine(item *yaml.Node, r Routine) error {
 	if r.Every != 0 {
+		dropField(item, "after_gap")
+		dropField(item, "at")
+		dropField(item, "days")
+	}
+	if r.AfterGap != 0 {
+		dropField(item, "every")
 		dropField(item, "at")
 		dropField(item, "days")
 	}
 	if r.At != "" {
 		dropField(item, "every")
+		dropField(item, "after_gap")
 	}
 	for _, f := range []struct {
 		key   string
@@ -179,6 +189,7 @@ func setRoutine(item *yaml.Node, r Routine) error {
 	}{
 		{"name", r.Name, r.Name != ""},
 		{"every", r.Every.String(), r.Every != 0},
+		{"after_gap", r.AfterGap.String(), r.AfterGap != 0},
 		{"at", r.At, r.At != ""},
 		{"days", r.Days, len(r.Days) > 0},
 		{"prompt", r.Prompt, r.Prompt != ""},

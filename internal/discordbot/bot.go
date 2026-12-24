@@ -23,6 +23,7 @@ type Inbox interface {
 	Cursor(channelID string) string
 	SetCursor(channelID, messageID string) error
 	Enqueue(evs ...store.Event) error
+	CaughtUp()
 }
 
 type OwnerActions interface {
@@ -94,6 +95,7 @@ func (b *Bot) ingestLoop() {
 		case m := <-b.ingest:
 			if m == nil {
 				b.backfill()
+				b.inbox.CaughtUp()
 				continue
 			}
 			if err := b.enqueue(m); err != nil {

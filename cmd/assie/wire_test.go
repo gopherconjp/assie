@@ -109,6 +109,10 @@ func TestEditsReachTheDaemonAsWritten(t *testing.T) {
 			[]string{"routines", "--version", "v", "--change", "2", "--current", "朝", "--every", "90m"},
 			agent.Query{Name: agent.QueryChangeRoutine, Version: "v", Number: 2, Current: "朝", Routine: config.Routine{Every: 90 * time.Minute}},
 		},
+		{
+			[]string{"routines", "--version", "v", "--change", "2", "--current", "朝", "--after-gap", "30m"},
+			agent.Query{Name: agent.QueryChangeRoutine, Version: "v", Number: 2, Current: "朝", Routine: config.Routine{AfterGap: 30 * time.Minute}},
+		},
 		{[]string{"routines", "--version", "v", "--remove", "#3", "--current", "朝"}, agent.Query{Name: agent.QueryRemoveRoutine, Version: "v", Number: 3, Current: "朝"}},
 	} {
 		root := newRoot()

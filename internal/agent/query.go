@@ -97,12 +97,13 @@ func indented(v any) (string, error) {
 }
 
 type routineView struct {
-	Name   string    `json:"name"`
-	Every  string    `json:"every,omitempty"`
-	At     string    `json:"at,omitempty"`
-	Days   []int     `json:"days,omitempty"`
-	Last   time.Time `json:"last,omitzero"`
-	Source string    `json:"source"`
+	Name     string    `json:"name"`
+	Every    string    `json:"every,omitempty"`
+	AfterGap string    `json:"after_gap,omitempty"`
+	At       string    `json:"at,omitempty"`
+	Days     []int     `json:"days,omitempty"`
+	Last     time.Time `json:"last,omitzero"`
+	Source   string    `json:"source"`
 }
 
 type routineList struct {
@@ -118,6 +119,9 @@ func (a *Agent) routineList() routineList {
 			v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(s.RoutineLast[r.Key()]), Source: r.source}
 			if r.Every > 0 {
 				v.Every = r.Every.String()
+			}
+			if r.AfterGap > 0 {
+				v.AfterGap = r.AfterGap.String()
 			}
 			views[i] = v
 		}

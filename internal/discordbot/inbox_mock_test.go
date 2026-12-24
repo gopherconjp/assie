@@ -11,16 +11,42 @@ import (
 
 // InboxMock is a mock of discordbot.Inbox.
 type InboxMock struct {
+	CaughtUpFunc  func()
 	CursorFunc    func(channelID string) string
 	EnqueueFunc   func(evs ...store.Event) error
 	LastSeenFunc  func() string
 	SetCursorFunc func(channelID string, messageID string) error
 
 	mu             sync.Mutex
+	callsCaughtUp  []InboxMockCaughtUpCall
 	callsCursor    []InboxMockCursorCall
 	callsEnqueue   []InboxMockEnqueueCall
 	callsLastSeen  []InboxMockLastSeenCall
 	callsSetCursor []InboxMockSetCursorCall
+}
+
+// InboxMockCaughtUpCall is one call of Inbox.CaughtUp.
+type InboxMockCaughtUpCall = struct {
+}
+
+func (mock *InboxMock) CaughtUp() {
+	if mock.CaughtUpFunc == nil {
+		panic("mimic: InboxMock.CaughtUp called, but CaughtUpFunc is nil")
+	}
+	callInfo := InboxMockCaughtUpCall{}
+	mock.mu.Lock()
+	mock.callsCaughtUp = append(mock.callsCaughtUp, callInfo)
+	mock.mu.Unlock()
+	mock.CaughtUpFunc()
+}
+
+// CaughtUpCalls returns the calls made to CaughtUp so far.
+func (mock *InboxMock) CaughtUpCalls() []InboxMockCaughtUpCall {
+	mock.mu.Lock()
+	calls := append([]InboxMockCaughtUpCall(nil), mock.callsCaughtUp...)
+	mock.mu.Unlock()
+
+	return calls
 }
 
 // InboxMockCursorCall is one call of Inbox.Cursor.

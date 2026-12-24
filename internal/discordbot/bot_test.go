@@ -142,6 +142,7 @@ func newInbox(lastSeen string, cursors map[string]string) *InboxMock {
 		CursorFunc:    func(channelID string) string { return cursors[channelID] },
 		SetCursorFunc: func(string, string) error { return nil },
 		EnqueueFunc:   func(...store.Event) error { return nil },
+		CaughtUpFunc:  func() {},
 	}
 }
 
@@ -281,8 +282,15 @@ func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 		go func() { b.ingestLoop(); close(done) }()
 		b.ingest <- message("900", "unknown", "alice")
 		b.ingest <- message("901", "500", "alice")
+		synctest.Wait()
+		if got := in.CaughtUpCalls(); len(got) != 0 {
+			t.Errorf("caught up %d times before the backfill", len(got))
+		}
 		b.ingest <- nil
 		synctest.Wait()
+		if got := in.CaughtUpCalls(); len(got) != 1 {
+			t.Errorf("caught up %d times", len(got))
+		}
 		if got := eventIDs(enqueued(in)); got != "901" {
 			t.Errorf("enqueued=%s", got)
 		}

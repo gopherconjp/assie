@@ -131,10 +131,10 @@ func routinesCommand() *cobra.Command {
 	var file, add bool
 	var r config.Routine
 	cmd := &cobra.Command{
-		Use:   agent.QueryRoutines + " [--file | --version <版> (--add | (--change <番号> | --remove <番号>) --current '<今の名前>') [--name TEXT] [--every 4h | --at HH:MM --days 1,5] [--prompt TEXT]]",
+		Use:   agent.QueryRoutines + " [--file | --version <版> (--add | (--change <番号> | --remove <番号>) --current '<今の名前>') [--name TEXT] [--every 4h | --at HH:MM --days 1,5 | --after-gap 30m] [--prompt TEXT]]",
 		Short: "登録済みのルーティンを JSON で出す。フラグを付けると routines.yaml を項目ごとに直す",
-		Long: "設定ファイル（config.yaml）と routines.yaml の両方。名前、時刻（every か at と days）、前回の実行時刻（last。なければまだ動いていない）、登録先（source）。\n今動いているルーティンの last は、今回の時刻になる。同じ名前でも、時刻の指定が違えば別のルーティン。読めない routines.yaml、書き方に誤りのある定義、名前も時刻の指定も重なる定義（後に書いた方）は動かない。その理由が skipped に出る。" +
-			"\n--file は、routines.yaml の版と、番号を付けた項目を prompt も含めて出す（読み取りだけ）。その版と番号を渡して直す。--change と --remove には、許可を尋ねる DM で何を直すかが分かるように、その項目の今の名前も渡す。番号と名前が合わなければ断る。読んだあとに変わっていたら書かずに断るので、読み直してやり直す。書けたら新しい版を返す。消したあとは番号が変わるので、読み直す。\n--add は name と prompt と、every か at のどちらかが要る。--change は渡したものだけを変える。every を渡すと at と days が消え、at を渡すと every が消える。書き方に誤りのある項目と、名前も時刻の指定も重なる項目は書かない。\n--file と書き換えは、チャンネルの会話では使えない。config.yaml のルーティンは直せない。",
+		Long: "設定ファイル（config.yaml）と routines.yaml の両方。名前、時刻（every か、at と days か、after_gap）、前回の実行時刻（last。なければまだ動いていない）、登録先（source）。\n今動いているルーティンの last は、今回の時刻になる。同じ名前でも、時刻の指定が違えば別のルーティン。読めない routines.yaml、書き方に誤りのある定義、名前も時刻の指定も重なる定義（後に書いた方）は動かない。その理由が skipped に出る。" +
+			"\n--file は、routines.yaml の版と、番号を付けた項目を prompt も含めて出す（読み取りだけ）。その版と番号を渡して直す。--change と --remove には、許可を尋ねる DM で何を直すかが分かるように、その項目の今の名前も渡す。番号と名前が合わなければ断る。読んだあとに変わっていたら書かずに断るので、読み直してやり直す。書けたら新しい版を返す。消したあとは番号が変わるので、読み直す。\n--add は name と prompt と、every・at・after_gap のどれか 1 つが要る。--change は渡したものだけを変える。every か after_gap を渡すと、ほかの時刻の指定と days が消える。at を渡すと every と after_gap が消える。after_gap は、常駐プロセスがその長さより長く止まっていたら（マシンの電源断とスリープを含む）、起動か復帰の数分後に 1 回動かす。書き方に誤りのある項目と、名前も時刻の指定も重なる項目は書かない。\n--file と書き換えは、チャンネルの会話では使えない。config.yaml のルーティンは直せない。",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			flags := cmd.Flags()
@@ -158,6 +158,7 @@ func routinesCommand() *cobra.Command {
 	cmd.Flags().StringVar(&current, "current", "", "--change か --remove で指す項目の `今の名前`（名前がなければ空）")
 	cmd.Flags().StringVar(&r.Name, "name", "", "名前 `TEXT`")
 	cmd.Flags().DurationVar(&r.Every, "every", 0, "動かす間隔 `4h`（5m 以上）")
+	cmd.Flags().DurationVar(&r.AfterGap, "after-gap", 0, "これより長く止まっていたら、動き出したあとに 1 回動かす `30m`（5m 以上）")
 	cmd.Flags().StringVar(&r.At, "at", "", "動かす時刻 `HH:MM`")
 	cmd.Flags().IntSliceVar(&r.Days, "days", nil, "at の曜日 `0〜6`（0 が日曜。カンマで区切る。毎日なら 0,1,2,3,4,5,6）")
 	cmd.Flags().StringVar(&r.Prompt, "prompt", "", "本体に届ける指示 `TEXT`（一重引用符で囲む）")
@@ -167,7 +168,7 @@ func routinesCommand() *cobra.Command {
 func editRoutine(cmd *cobra.Command, version, change, remove, current string, add bool, r config.Routine) error {
 	var empty []string
 	fields := 0
-	for _, name := range []string{"name", "every", "at", "days", "prompt"} {
+	for _, name := range []string{"name", "every", "after-gap", "at", "days", "prompt"} {
 		f := cmd.Flags().Lookup(name)
 		if !f.Changed {
 			continue

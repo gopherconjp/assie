@@ -68,12 +68,13 @@ type ContextCommand struct {
 }
 
 type Routine struct {
-	Name   string        `yaml:"name"`
-	Every  time.Duration `yaml:"every"`
-	At     string        `yaml:"at"`
-	Days   []int         `yaml:"days"`
-	Prompt string        `yaml:"prompt"`
-	broken string
+	Name     string        `yaml:"name"`
+	Every    time.Duration `yaml:"every"`
+	AfterGap time.Duration `yaml:"after_gap"`
+	At       string        `yaml:"at"`
+	Days     []int         `yaml:"days"`
+	Prompt   string        `yaml:"prompt"`
+	broken   string
 }
 
 var lineRE = regexp.MustCompile(`^line \d+: `)
@@ -182,16 +183,25 @@ func (r Routine) Schedule() (schedule.Spec, error) {
 	if r.broken != "" {
 		return schedule.Spec{}, fmt.Errorf("routine %q: %s", r.Name, r.broken)
 	}
-	spec := schedule.Spec{Every: r.Every}
+	spec := schedule.Spec{Every: r.Every, AfterGap: r.AfterGap}
 	var errs []error
 	if r.Name == "" || r.Prompt == "" {
 		errs = append(errs, fmt.Errorf("routine %q: name and prompt are required", r.Name))
 	}
-	if (r.Every == 0) == (r.At == "") {
-		errs = append(errs, fmt.Errorf("routine %q: set exactly one of every or at", r.Name))
+	given := 0
+	for _, set := range []bool{r.Every != 0, r.At != "", r.AfterGap != 0} {
+		if set {
+			given++
+		}
+	}
+	if given != 1 {
+		errs = append(errs, fmt.Errorf("routine %q: set exactly one of every, at or after_gap", r.Name))
 	}
 	if r.Every != 0 && r.Every < 5*time.Minute {
 		errs = append(errs, fmt.Errorf("routine %q: every must be at least 5m", r.Name))
+	}
+	if r.AfterGap != 0 && r.AfterGap < 5*time.Minute {
+		errs = append(errs, fmt.Errorf("routine %q: after_gap must be at least 5m", r.Name))
 	}
 	if r.At != "" {
 		at, err := time.Parse("15:04", r.At)

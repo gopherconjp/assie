@@ -134,6 +134,11 @@ type Outage struct {
 	Until     time.Time `json:"until,omitzero"`
 }
 
+type Gap struct {
+	From  time.Time `json:"from"`
+	Until time.Time `json:"until"`
+}
+
 type State struct {
 	Inbox       []Event              `json:"inbox"`
 	Skipped     []string             `json:"skipped,omitempty"`
@@ -146,6 +151,8 @@ type State struct {
 	Handoffs    map[string]string    `json:"handoffs,omitempty"`
 	RoutineLast map[string]time.Time `json:"routine_last"`
 	RoutineSkip []string             `json:"routine_skip,omitempty"`
+	AliveAt     time.Time            `json:"alive_at,omitzero"`
+	Gaps        []Gap                `json:"gaps,omitempty"`
 
 	AgentModel     string `json:"agent_model,omitempty"`
 	PermissionMode string `json:"permission_mode,omitempty"`
@@ -212,6 +219,7 @@ func (s State) clone() State {
 	s.Handoffs = maps.Clone(s.Handoffs)
 	s.RoutineLast = maps.Clone(s.RoutineLast)
 	s.RoutineSkip = slices.Clone(s.RoutineSkip)
+	s.Gaps = slices.Clone(s.Gaps)
 	return s
 }
 

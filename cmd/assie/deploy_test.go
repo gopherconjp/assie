@@ -452,7 +452,8 @@ func TestArrivalsAfterTheOldVersionClosedRunOnceInTheNewOne(t *testing.T) {
 				}
 				return strings.Join(ids, " ")
 			}
-			eventually(t, "the new version takes them", func() bool { return strings.Contains(prompts(), "second") && strings.Contains(inbox(), "71") })
+			last := c.prompts[strings.LastIndex(c.prompts, " ")+1:]
+			eventually(t, "the new version takes them", func() bool { return strings.Contains(prompts(), last) && strings.Contains(inbox(), "71") })
 			time.Sleep(500 * time.Millisecond)
 			if got := regexp.MustCompile("first|second|itemwork").FindAllString(prompts(), -1); strings.Join(got, " ") != c.prompts {
 				t.Errorf("prompts=%q", got)

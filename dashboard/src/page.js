@@ -24,8 +24,9 @@ function ago(ms) {
   return `${Math.floor(minutes / 1440)} 日前`;
 }
 
-const DEPLOYS = { preparing: "準備中", waiting: "待機中", failed: "失敗" };
-const NEXT = { preparing: ["warn", "起動中"], waiting: ["good", "切り替え待ち"], failed: ["bad off", "停止"] };
+const ERROR_ROWS = 3;
+
+const NEXT = { preparing: ["warn", "起動中"], waiting: ["good", "切り替え待ち"], failed: ["bad off", "デプロイ失敗"] };
 
 const STATES = {
   up: { tone: "good", label: "動作中", note: "応答しています" },
@@ -46,31 +47,34 @@ function row(name, value) {
   return `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`;
 }
 
-function worker(name, version, tone, label) {
-  return `<div class="worker ${tone}"><span>${esc(name)}</span><b>${esc(version)}</b><span class="lamp">${esc(label)}</span></div>`;
+function box(kind, name, version, [tone, label], more = "") {
+  return `<div class="${kind} ${tone}"><span class="name">${esc(name)}</span><b>${esc(version || "不明")}</b><span class="lamp">${esc(label)}</span>${more}</div>`;
 }
 
-function workers(h, alive) {
+function workers(h, now, alive) {
+  const started = `<time>${esc(time(h.startedAt))} 起動</time>`;
+  if (!h.deploy) return box("worker", "ワーカー", h.version, now, started);
+  const { state, version, at } = h.deploy;
+  const next = alive || state === "failed" ? (NEXT[state] ?? ["quiet", state]) : now;
+  return `${box("worker", "旧ワーカー", h.version, now, started)}<span class="arrow">→</span>${box("worker", "新ワーカー", version || "—", next, `<time>${esc(time(at))}</time>`)}`;
+}
+
+function counts(h) {
+  return `<section><h2>件数</h2><dl class="counts">${row("作業中", h.running)}${row("待っている依頼", h.waiting)}${row("答え待ち", h.unanswered)}</dl></section>`;
+}
+
+function processes(h, alive) {
   const now = alive ? ["good", "動作中"] : ["quiet", "不明"];
-  const version = h.version || "不明";
-  if (!h.deploy) return `<div class="workers">${worker("ワーカー", version, ...now)}</div>`;
-  const next = alive || h.deploy.state === "failed" ? (NEXT[h.deploy.state] ?? ["quiet", h.deploy.state]) : ["quiet", "不明"];
-  return `<div class="workers">${worker("旧ワーカー", version, ...now)}<span class="arrow">→</span>${worker("新ワーカー", h.deploy.version || "—", ...next)}</div>`;
-}
-
-function details(h, alive) {
-  if (!h) return "<section><p>バージョンと件数は、まだ届いていません。</p></section>";
-  const deploy = h.deploy ? `${DEPLOYS[h.deploy.state] ?? h.deploy.state}（${time(h.deploy.at)}）` : "なし";
-  return `<section><h2>プロセス</h2>${workers(h, alive)}<dl>${row("デプロイ", deploy)}${row("起動", time(h.startedAt))}${row("親プロセス", h.supervisorVersion || "不明")}</dl></section>
-<section><h2>件数</h2><dl class="counts">${row("作業中", h.running)}${row("待っている依頼", h.waiting)}${row("答え待ち", h.unanswered)}</dl></section>`;
+  const inside = `<div class="workers">${workers(h, now, alive)}</div>`;
+  return `<section><h2>プロセス</h2>${box("parent", "親プロセス", h.supervisorVersion, now, inside)}</section>`;
 }
 
 function errors(list) {
   if (list.length === 0) return "<ul><li>ありません</li></ul>";
-  return `<ul>${list
-    .toReversed()
-    .map((e) => `<li><time>${esc(time(e.at))}</time> ${esc(e.kind)}</li>`)
-    .join("")}</ul>`;
+  const items = list.toReversed().map((e) => `<li><time>${esc(time(e.at))}</time> ${esc(e.kind)}</li>`);
+  if (items.length <= ERROR_ROWS) return `<ul>${items.join("")}</ul>`;
+  const rest = items.splice(ERROR_ROWS - 1);
+  return `<ul>${items.join("")}</ul><details><summary>ほか ${rest.length} 件</summary><ul>${rest.join("")}</ul></details>`;
 }
 
 const STYLE = `
@@ -87,20 +91,25 @@ dl{margin:0}dl div{display:flex;justify-content:space-between;gap:1rem;padding:.
 dt,time{color:var(--sub)}dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .counts{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;text-align:center}
 .counts div{display:flex;flex-direction:column-reverse;padding:0;gap:0}.counts dt{font-size:.8rem}.counts dd{text-align:center;font-size:1.75rem;font-weight:700}
-.workers{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem}.arrow{color:var(--sub)}
-.worker{flex:1;min-width:0;display:grid;padding:.5rem .75rem;border:2px solid;border-radius:.5rem;font-size:.8rem}
-.worker b{color:var(--text);font-size:1.1rem;overflow-wrap:anywhere}.worker>:first-child{color:var(--sub)}.off{border-style:dashed}
-.lamp::before{content:"";display:inline-block;width:.6rem;height:.6rem;margin-right:.35rem;border:2px solid;border-radius:50%}.good .lamp::before,.warn .lamp::before{background:currentColor}
-ul{list-style:none;margin:0;padding:0}li{padding:.25rem 0;overflow-wrap:anywhere}`;
+.parent,.worker{border:2px solid;border-radius:.5rem;font-size:.8rem}
+.parent{display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem;padding:.5rem}.parent>.lamp{margin-left:auto}
+.workers{flex:0 0 100%;display:flex;align-items:center;gap:.35rem}.arrow{color:var(--sub)}
+.worker{flex:1;min-width:0;display:grid;padding:.5rem}.worker time{font-size:.75rem}
+.parent b{color:var(--text);font-size:1.1rem;overflow-wrap:anywhere}.name{color:var(--sub)}.off{border-style:dashed}
+.lamp::before{content:"";display:inline-block;width:.6rem;height:.6rem;margin-right:.35rem;border:2px solid;border-radius:50%}.good>.lamp::before,.warn>.lamp::before{background:currentColor}
+ul{list-style:none;margin:0;padding:0}li,summary{padding:.25rem 0;overflow-wrap:anywhere}summary{color:var(--sub);cursor:pointer}
+.errors{min-height:${ERROR_ROWS * 2.1}rem}`;
 
 function body(entry, now) {
   if (!entry) return "<section><p>見張りからの報告は、まだ届いていません。</p></section>";
   const s = life(entry, now);
   const { report, receivedAt } = entry;
+  const { health } = report;
   return `<section><div class="state ${s.tone}">${esc(s.label)}</div><p>${esc(s.note)}</p>
 <dl>${row("最後の報告", `${time(receivedAt)}（${ago(now - receivedAt)}）`)}${row("最後の応答", time(report.lastAlive))}</dl></section>
-${details(report.health, s.tone === "good")}
-<section><h2>最近のエラー</h2>${errors(report.errors)}</section>`;
+${health ? counts(health) : "<section><p>バージョンと件数は、まだ届いていません。</p></section>"}
+<section><h2>最近のエラー</h2><div class="errors">${errors(report.errors)}</div></section>
+${health ? processes(health, s.tone === "good") : ""}`;
 }
 
 export function page(entry, now) {

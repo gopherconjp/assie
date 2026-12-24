@@ -72,8 +72,7 @@ func lastRun(t *testing.T, a *Agent, llm *RunnerMock) claude.Request {
 	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
 		t.Fatal(err)
 	}
-	all := reqs(llm)
-	return all[len(all)-1]
+	return lastReq(llm)
 }
 
 func TestOwnerSwitchesModelUntilReset(t *testing.T) {
@@ -307,7 +306,7 @@ func TestAgentCannotSwitch(t *testing.T) {
 		}
 		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "聞いて"})
 		q := chat.PostQuestionCalls()[0].Q
-		if err := a.Answer(t.Context(), q.ID, "question", 0); err != nil {
+		if err := a.Answer(t.Context(), "owner", q.ID, "question", 0); err != nil {
 			t.Fatal(err)
 		}
 		runJobs(a)

@@ -1,6 +1,10 @@
 package agent
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/gopherconjp/assie/internal/store"
+)
 
 var ErrNoDest = errors.New("送り先のチャンネル ID がありません")
 
@@ -24,6 +28,16 @@ func MemberDest(channelID, userID string) Dest {
 		return Dest{}
 	}
 	return Dest{place: inChannel, channelID: channelID, member: userID}
+}
+
+func QuestionDest(q store.Question) Dest {
+	switch {
+	case q.Member != "":
+		return MemberDest(q.ChannelID, q.Member)
+	case q.ChannelID != "":
+		return ChannelDest(q.ChannelID)
+	}
+	return OwnerDM
 }
 
 func (d Dest) ChannelID(dm string) (string, error) {

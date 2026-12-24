@@ -20,7 +20,7 @@ const (
 
 type turn struct {
 	key     string
-	member  string
+	request Msg
 	mu      sync.Mutex
 	place   place
 	routine string
@@ -34,13 +34,17 @@ func (t *turn) now() (place, string) {
 	return t.place, t.routine
 }
 
+func (t *turn) member() string {
+	return t.request.Dest.member
+}
+
 func (t *turn) name() string {
 	place, routine := t.now()
 	switch {
 	case routine != "":
 		return "ルーティン「" + routine + "」"
-	case t.member != "":
-		return "運営メンバー <@" + t.member + "> がチャンネルで頼んだ作業（オーナーの依頼ではない）"
+	case t.member() != "":
+		return "運営メンバー <@" + t.member() + "> がチャンネルで頼んだ作業（オーナーの依頼ではない）"
 	case place == inDM:
 		return "DM の会話"
 	case place == inChannel:
@@ -52,6 +56,17 @@ func (t *turn) name() string {
 func (t *turn) withOwner() (routine string, ok bool) {
 	place, routine := t.now()
 	return routine, place == inDM || routine != ""
+}
+
+func (t *turn) asksIn() (where Dest, routine string, ok bool) {
+	place, routine := t.now()
+	switch {
+	case place == inDM || routine != "":
+		return OwnerDM, routine, true
+	case place == inChannel && t.request.ID != "":
+		return t.request.Dest, "", true
+	}
+	return Dest{}, "", false
 }
 
 func (t *turn) readByOthers() bool {
@@ -102,7 +117,11 @@ func (ts *turns) begin(p place, routine string) *turn {
 }
 
 func (ts *turns) talk(where Dest) *turn {
-	return ts.start(&turn{place: where.place, member: where.member})
+	return ts.hear(Msg{Dest: where})
+}
+
+func (ts *turns) hear(m Msg) *turn {
+	return ts.start(&turn{place: m.Dest.place, request: m})
 }
 
 func (ts *turns) start(t *turn) *turn {
@@ -131,7 +150,7 @@ func (ts *turns) of(key string) *turn {
 	}
 	for _, t := range ts.running {
 		if t.readByOthers() {
-			return &turn{place: inChannel, member: t.member}
+			return &turn{place: inChannel, request: Msg{Dest: t.request.Dest}}
 		}
 	}
 	return &turn{}

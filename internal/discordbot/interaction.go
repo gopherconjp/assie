@@ -14,6 +14,10 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 	if i.Member != nil {
 		user = i.Member.User
 	}
+	if q, ok := pressedQuestion(i); ok && user != nil {
+		b.answerQuestion(ctx, i, user.ID, q)
+		return
+	}
 	if user == nil || user.ID != b.cfg.OwnerID {
 		b.respondEphemeral(i, "この操作はオーナーだけができます。")
 		return
@@ -23,8 +27,6 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 		switch c := parseCustomID(i.MessageComponentData().CustomID).(type) {
 		case permissionID:
 			b.answerPermission(i, c)
-		case questionID:
-			b.answerQuestion(ctx, i, c.id, c.choice)
 		case pickerID:
 			b.pick(ctx, i, c.key)
 		case menuID:
@@ -111,8 +113,16 @@ func modalValue(data discordgo.ModalSubmitInteractionData) string {
 	return ""
 }
 
-func (b *Bot) answerQuestion(ctx context.Context, i *discordgo.InteractionCreate, id, choice int) {
-	if err := b.owner.Answer(ctx, id, i.Message.ID, choice); err != nil {
+func pressedQuestion(i *discordgo.InteractionCreate) (questionID, bool) {
+	if i.Type != discordgo.InteractionMessageComponent {
+		return questionID{}, false
+	}
+	q, ok := parseCustomID(i.MessageComponentData().CustomID).(questionID)
+	return q, ok
+}
+
+func (b *Bot) answerQuestion(ctx context.Context, i *discordgo.InteractionCreate, userID string, q questionID) {
+	if err := b.owner.Answer(ctx, userID, q.id, i.Message.ID, q.choice); err != nil {
 		b.respondEphemeral(i, err.Error())
 		return
 	}

@@ -82,7 +82,7 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 	case QueryClose:
 		return a.closeFromDM(t, q.ItemID, q.Reason)
 	case QueryAsk:
-		return a.askOwner(ctx, t, q)
+		return a.postQuestion(ctx, t, q)
 	case QueryQuestions:
 		return a.waitingQuestions(t)
 	case QueryWithdraw:

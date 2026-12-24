@@ -91,7 +91,7 @@ func TestMemberRequestRunsWithFewerRights(t *testing.T) {
 				t.Errorf("missing %q in %s", want, req.AppendSystem)
 			}
 		}
-		for _, hidden := range []string{a.notes.path, a.cfg.RoutinesPath(), "assie notes", "assie ask", "resend", "オーナーの好み"} {
+		for _, hidden := range []string{a.notes.path, a.cfg.RoutinesPath(), "assie notes", "resend", "オーナーの好み"} {
 			if strings.Contains(req.AppendSystem, hidden) {
 				t.Errorf("%q must not be told to a member's request", hidden)
 			}

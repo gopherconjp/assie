@@ -36,6 +36,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 | `internal/claude` | `claude -p --output-format json` の呼び出し（オーナーとの DM の会話は stream-json） |
 | `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
 | `internal/store` | `state.json` の読み書きと、発言の順序・項目の種類と状態の表示名 |
+| `internal/supervisor` | 常駐の親プロセス（子の起動・入れ替え・巻き戻し）と、子とのやり取り |
 | `internal/schedule` | ルーティンの時刻判定 |
 | `internal/clip` | 文字数で切る処理。`Fit` は印も含めて n 字に収め、`CutAndMark` は n 字で切ったあとに印を足す |
 

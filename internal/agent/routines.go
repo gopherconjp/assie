@@ -29,7 +29,7 @@ func (a *Agent) workRoutines(ctx context.Context) {
 			return
 		case <-tick.C:
 			if !a.routinesChanging() {
-				a.runRoutines(jctx)
+				a.load.during(func() { a.runRoutines(jctx) })
 			}
 		}
 	}

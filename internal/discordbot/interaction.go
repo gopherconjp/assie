@@ -26,11 +26,7 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 	case discordgo.InteractionMessageComponent:
 		switch c := parseCustomID(i.MessageComponentData().CustomID).(type) {
 		case permissionID:
-			if !b.permissions.answer(c.key, c.allow) {
-				b.respondEphemeral(i, "この確認はもう終わっています。")
-				return
-			}
-			b.deferUpdate(i)
+			b.answerPermission(i, c)
 		case pickerID:
 			b.pick(ctx, i, c.key)
 		case menuID:
@@ -45,7 +41,7 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 				return
 			}
 			b.deferUpdate(i)
-			go b.decide(ctx, c.id, c.act, "")
+			b.owner.Go(func() { b.decide(ctx, c.id, c.act, "") })
 		}
 	case discordgo.InteractionModalSubmit:
 		data := i.ModalSubmitData()
@@ -54,9 +50,17 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 			return
 		}
 		b.deferUpdate(i)
-		go b.decide(ctx, c.id, c.act, modalValue(data))
+		b.owner.Go(func() { b.decide(ctx, c.id, c.act, modalValue(data)) })
 	default:
 	}
+}
+
+func (b *Bot) answerPermission(i *discordgo.InteractionCreate, c permissionID) {
+	if !b.permissions.answer(c.key, c.allow) {
+		b.respondEphemeral(i, "この確認はもう終わっています。")
+		return
+	}
+	b.deferUpdate(i)
 }
 
 func (b *Bot) decide(ctx context.Context, id int, act agent.Action, reason string) {
@@ -123,5 +127,5 @@ func (b *Bot) answerQuestion(ctx context.Context, i *discordgo.InteractionCreate
 		return
 	}
 	b.deferUpdate(i)
-	go b.owner.SyncQuestions(ctx)
+	b.owner.Go(func() { b.owner.SyncQuestions(ctx) })
 }

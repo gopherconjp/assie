@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/claude"
@@ -17,6 +20,7 @@ import (
 	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
 func main() {
@@ -37,13 +41,109 @@ func takeToken(name string) (string, error) {
 	return token, nil
 }
 
-func runDaemon(ctx context.Context, path string, debug bool) error {
+func newLogger(debug bool) *slog.Logger {
 	level := slog.LevelInfo
 	if debug {
 		level = slog.LevelDebug
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+}
 
+func alreadyRunning(stateDir string) error {
+	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
+}
+
+func runDaemon(ctx context.Context, path string, debug bool) error {
+	cfg, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	if err := store.LockUntilExit(cfg.StateDir, store.SupervisorLock); errors.Is(err, store.ErrLocked) {
+		return alreadyRunning(cfg.StateDir)
+	} else if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	args := []string{workerCommandName, "--config", cfg.Path, "--state-dir", cfg.StateDir, "--self", self}
+	if debug {
+		args = append(args, "--debug")
+	}
+	s := supervisor.Supervisor{
+		Source: self,
+		Dir:    filepath.Join(cfg.StateDir, "worker"),
+		State:  filepath.Join(cfg.StateDir, store.FileName),
+		Command: func(bin string, deploy bool) *exec.Cmd {
+			cmd := exec.Command(bin, args...)
+			if deploy {
+				cmd.Args = append(cmd.Args, "--check")
+			}
+			cmd.Stderr = os.Stderr
+			return cmd
+		},
+		Log:    newLogger(debug),
+		Limits: supervisor.DefaultLimits,
+	}
+	if err := s.Run(ctx); err != nil {
+		return fmt.Errorf("常駐の子プロセスが終わりました: %w", err)
+	}
+	return nil
+}
+
+type workerOptions struct {
+	config   string
+	stateDir string
+	self     string
+	check    bool
+	debug    bool
+}
+
+const (
+	lockWait  = 10 * time.Second
+	lockEvery = 100 * time.Millisecond
+)
+
+func lockState(ctx context.Context, dir string) error {
+	deadline := time.Now().Add(lockWait)
+	for {
+		err := store.LockUntilExit(dir, store.DaemonLock)
+		if !errors.Is(err, store.ErrLocked) {
+			return err
+		}
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return alreadyRunning(dir)
+		}
+		time.Sleep(lockEvery)
+	}
+}
+
+func runWorker(ctx context.Context, opts workerOptions) error {
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log := newLogger(opts.debug)
+	link, ctx := supervisor.Connect(ctx, os.Stdin, os.Stdout)
+	go func() {
+		<-link.Orphaned()
+		if pid := os.Getpid(); syscall.Getpgrp() == pid {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+		}
+	}()
+	err := serve(ctx, opts, link, log)
+	if err != nil {
+		if err := link.Fail(err, errors.Is(err, store.ErrUnreadable)); err != nil {
+			log.Warn("report the failure", "err", err)
+		}
+	}
+	return err
+}
+
+func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *slog.Logger) error {
+	path := opts.config
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
 		return err
 	}
@@ -51,10 +151,8 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	if err != nil {
 		return err
 	}
-	if err := store.LockUntilExit(cfg.StateDir); errors.Is(err, store.ErrLocked) {
-		return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら、動いている daemon を止めてから起動してください", cfg.StateDir)
-	} else if err != nil {
-		return err
+	if cfg.StateDir != opts.stateDir {
+		return fmt.Errorf("state_dir が %s から %s に変わっています。daemon を再起動してください", opts.stateDir, cfg.StateDir)
 	}
 	token, err := takeToken(cfg.Discord.TokenEnv)
 	if err != nil {
@@ -63,25 +161,45 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	if err := os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
 		return fmt.Errorf("set %s: %w", config.StateDirEnv, err)
 	}
+	if _, err := store.Open(cfg.StateDir); err != nil {
+		return err
+	}
+	bot, err := discordbot.New(cfg.Discord, token, log)
+	if err != nil {
+		return err
+	}
+	bot.Share(link.Passed(), link.Pass)
+	closeBot := sync.OnceFunc(func() {
+		if err := bot.Close(); err != nil {
+			log.Warn("discord close", "err", err)
+		}
+	})
+	defer closeBot()
+	if opts.check {
+		if err := bot.Standby(ctx); err != nil {
+			return err
+		}
+	}
+	if start, err := link.WaitStart(ctx, agent.Version()); err != nil || !start {
+		return err
+	}
+	if err := lockState(ctx, cfg.StateDir); err != nil {
+		return err
+	}
 	st, err := store.Open(cfg.StateDir)
 	if err != nil {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	bot, err := discordbot.New(cfg.Discord, token, log)
-	if err != nil {
-		return err
-	}
-	self, err := os.Executable()
+	copied, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
 	}
-	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, self, log)
+	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.self, log)
+	a.RunUnder(link, copied)
 	if err := a.Recover(); err != nil {
 		return fmt.Errorf("前回の途中で止まった作業を復旧できませんでした: %w", err)
 	}
@@ -103,12 +221,27 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 	}
 	socks.serve(cancel)
 	log.Info("assie started", "state", cfg.StateDir)
+	if err := link.Serving(); err != nil {
+		log.Warn("report the start", "err", err)
+	}
+	go leaveWhenAsked(ctx, link, a, cancel, log)
 	a.Run(ctx)
 	err = socks.close()
-	if err := bot.Close(); err != nil {
-		log.Warn("discord close", "err", err)
-	}
+	closeBot()
 	return errors.Join(err, st.Flush())
+}
+
+func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, stop func(), log *slog.Logger) {
+	select {
+	case <-ctx.Done():
+	case <-link.LeaveAsked():
+		a.LeaveWhenIdle(func() {
+			if err := link.Leaving(); err != nil {
+				log.Warn("report leaving", "err", err)
+			}
+			stop()
+		})
+	}
 }
 
 func defaultConfigPath() string {

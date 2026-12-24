@@ -397,3 +397,42 @@ func TestSmallClockCorrectionKeepsTheGap(t *testing.T) {
 		t.Errorf("ran %d times", n)
 	}
 }
+
+func TestSwapIsNotAGapAndKeepsAnEarlierOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := replies(claude.Result{Text: noReport}, nil)
+		a, _, chat := newAgent(t, llm)
+		a.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
+		running(t.Context(), a)()
+		from := time.Now()
+		time.Sleep(8 * time.Hour)
+		next := func() (*Agent, *store.Store) {
+			b, st := restart(t, a, chat)
+			b.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
+			b.CaughtUp()
+			return b, st
+		}
+		old, _ := next()
+		until := time.Now()
+		left := make(chan struct{})
+		ctx, stop := context.WithCancel(t.Context())
+		wait := running(ctx, old)
+		time.Sleep(settleAfter - aliveEvery)
+		old.LeaveWhenIdle(func() { close(left); stop() })
+		<-left
+		wait()
+		time.Sleep(10 * time.Second)
+		b, st := next()
+		end := running(t.Context(), b)
+		time.Sleep(time.Hour)
+		end()
+		if got := prompts(llm); len(got) != 1 || strings.Count(got[0], stretch(from, until)) != 1 || strings.Count(got[0], " から ") != 1 {
+			t.Errorf("prompts=%q", got)
+		}
+		st.View(func(s store.State) {
+			if len(s.Gaps) != 0 || len(s.OwedGaps) != 0 {
+				t.Errorf("gaps=%v owed=%v", s.Gaps, s.OwedGaps)
+			}
+		})
+	})
+}

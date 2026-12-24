@@ -30,6 +30,7 @@ const (
 
 func (a *Agent) RequestReflect() {
 	a.trigger.request()
+	a.makeAllDue()
 }
 
 func (a *Agent) makeAllDue() {
@@ -91,18 +92,22 @@ func (a *Agent) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-sweepTimer.C:
-			a.sweep(context.WithoutCancel(ctx))
+			a.load.during(func() { a.sweep(context.WithoutCancel(ctx)) })
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			if !a.shouldReflect() {
-				continue
-			}
-			if err := a.Reflect(ctx); err != nil {
-				a.log.Error("reflect", "err", err)
-				if !errors.Is(err, errEvents) || a.freshFails >= maxFreshFails {
-					a.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
-				}
-			}
+			a.load.during(func() { a.reflectIfDue(ctx) })
+		}
+	}
+}
+
+func (a *Agent) reflectIfDue(ctx context.Context) {
+	if !a.shouldReflect() {
+		return
+	}
+	if err := a.Reflect(ctx); err != nil {
+		a.log.Error("reflect", "err", err)
+		if !errors.Is(err, errEvents) || a.freshFails >= maxFreshFails {
+			a.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
 		}
 	}
 }

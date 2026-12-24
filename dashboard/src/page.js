@@ -51,7 +51,7 @@ function details(h) {
     ? [DEPLOYS[h.deploy.state] ?? h.deploy.state, h.deploy.version, time(h.deploy.at)].filter(Boolean).join("・")
     : "なし";
   return `<section><h2>件数</h2><dl class="counts">${row("作業中", h.running)}${row("待っている依頼", h.waiting)}${row("答え待ち", h.unanswered)}</dl></section>
-<section><h2>バージョン</h2><dl>${row("子", h.version || "不明")}${row("親", h.supervisorVersion || "不明")}${row("起動", time(h.startedAt))}${row("入れ替え", deploy)}</dl></section>`;
+<section><h2>バージョン</h2><dl>${row("子プロセス", h.version || "不明")}${row("親プロセス", h.supervisorVersion || "不明")}${row("起動", time(h.startedAt))}${row("デプロイ", deploy)}</dl></section>`;
 }
 
 function errors(list) {

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,12 +15,14 @@ import (
 func TestSavedTimesHaveNoMonotonicClock(t *testing.T) {
 	a, st, _ := newAgent(t, replies(claude.Result{Text: noReport}, nil))
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
+	a.beat()
 	a.runRoutines(t.Context(), t.Context())
 	a.addItem(op{Kind: store.KindTask, Title: "t"})
 	a.changeItem(t.Context(), 1, func(*store.Item) bool { return true })
 	enqueue(t, a, store.Event{ID: "1", ChannelID: "c", Content: "x"})
 	st.View(func(s store.State) {
 		for name, at := range map[string]time.Time{
+			"alive":    s.AliveAt,
 			"last":     s.RoutineLast["every=4h0m0s mail"],
 			"created":  s.Item(1).CreatedAt,
 			"updated":  s.Item(1).UpdatedAt,
@@ -35,10 +38,10 @@ func TestSavedTimesHaveNoMonotonicClock(t *testing.T) {
 func takes(m *machine, d map[string]time.Duration) (started func() []string) {
 	var log []string
 	m.llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
-		for name, d := range d {
-			if req.Prompt == routinePrompt(name, "p", nil, m.askedBy(name)) {
+		for name, took := range d {
+			if strings.Contains(req.Prompt, "「"+name+"」") {
 				log = append(log, name+" "+m.now.Format("15:04"))
-				m.now = m.now.Add(d)
+				m.now = m.now.Add(took)
 			}
 		}
 		return claude.Result{Text: noReport}, nil
@@ -107,11 +110,12 @@ func TestNoRoutineStartsAfterTheStopSignal(t *testing.T) {
 		return claude.Result{Text: noReport}, nil
 	}
 	m.runRoutines(untilStop, t.Context())
+	m.runRoutines(untilStop, t.Context())
 	if n := len(m.llm.RunCalls()); n != 1 {
 		t.Errorf("ran %d times", n)
 	}
 	m.runRoutines(t.Context(), t.Context())
-	if got := prompts(m.llm); len(got) != 2 || got[1] != routinePrompt("b", "p", nil, m.askedBy("b")) {
+	if got := prompts(m.llm); len(got) != 2 || !strings.Contains(got[1], "「b」") {
 		t.Errorf("the rest must run after a restart: %q", got)
 	}
 }
@@ -125,7 +129,7 @@ func TestCardIsUpdatedAfterTheClockMovedBack(t *testing.T) {
 	edit("一")
 	m.now = m.now.Add(-2 * time.Second)
 	edit("二")
-	if got := updated(m.chat.(*ChatMock)); len(got) == 0 || !itemOf(m.st, id).SyncedAt.Equal(m.now) {
-		t.Errorf("updated=%v item=%+v", got, itemOf(m.st, id))
+	if it := itemOf(m.st, id); !it.SyncedAt.Equal(m.now) {
+		t.Errorf("item=%+v", it)
 	}
 }

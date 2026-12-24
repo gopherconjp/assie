@@ -40,10 +40,10 @@ func (a *Agent) runRoutines(untilStop, ctx context.Context) {
 	if !slices.ContainsFunc(skipped, func(err error) bool { _, ok := errors.AsType[unreadable](err); return ok }) {
 		a.shareGaps(rs)
 	}
-	waiting := map[string]bool{}
-	for {
+	due, ran := map[string]bool{}, map[string]bool{}
+	for untilStop.Err() == nil {
 		now := a.now()
-		r, ok := a.nextDue(rs, waiting, now)
+		r, ok := a.nextDue(rs, due, ran, now)
 		if !ok {
 			return
 		}
@@ -56,25 +56,24 @@ func (a *Agent) runRoutines(untilStop, ctx context.Context) {
 		}); err != nil {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
-		waiting[r.Key()] = false
+		ran[r.Key()] = true
 		a.runRoutine(ctx, r.Routine, gaps...)
-		if untilStop.Err() != nil || a.routinesChanging() {
+		if a.routinesChanging() {
 			return
 		}
 		rs, _ = a.routines()
 	}
 }
 
-func (a *Agent) nextDue(rs []registered, waiting map[string]bool, now time.Time) (registered, bool) {
+func (a *Agent) nextDue(rs []registered, due, ran map[string]bool, now time.Time) (registered, bool) {
 	var state store.State
 	a.st.View(func(s store.State) { state = s })
 	for _, r := range rs {
-		_, seen := waiting[r.Key()]
-		if !seen && (len(state.OwedGaps[r.Key()]) > 0 || schedule.Due(r.spec, state.RoutineLast[r.Key()], now)) {
-			waiting[r.Key()] = true
+		if len(state.OwedGaps[r.Key()]) > 0 || schedule.Due(r.spec, state.RoutineLast[r.Key()], now) {
+			due[r.Key()] = true
 		}
 	}
-	i := slices.IndexFunc(rs, func(r registered) bool { return waiting[r.Key()] })
+	i := slices.IndexFunc(rs, func(r registered) bool { return due[r.Key()] && !ran[r.Key()] })
 	if i < 0 {
 		return registered{}, false
 	}

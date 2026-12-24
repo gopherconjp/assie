@@ -244,16 +244,6 @@ func TestGapSurvivesARestartBeforeItRuns(t *testing.T) {
 	}
 }
 
-func TestAliveTimeHasNoMonotonicClock(t *testing.T) {
-	a, st, _ := newAgent(t, &RunnerMock{})
-	a.beat()
-	st.View(func(s store.State) {
-		if s.AliveAt.IsZero() || s.AliveAt != s.AliveAt.Round(0) {
-			t.Errorf("alive=%v", s.AliveAt)
-		}
-	})
-}
-
 func TestLongRoutineIsNotAGap(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm := slowRoutine(time.Hour)

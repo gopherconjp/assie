@@ -14,19 +14,19 @@ func TestLinkIgnoresWhatItDoesNotKnow(t *testing.T) {
 	var out bytes.Buffer
 	l, ctx := Connect(t.Context(), in, &out)
 	go func() {
-		_, _ = io.WriteString(parent, "not json\n{\"type\":\"later\",\"extra\":1}\n{\"type\":\"reload\",\"reload\":{\"state\":\"waiting\"}}\n{\"type\":\"start\"}\n{\"type\":\"start\"}\n{\"type\":\"leave\"}\n")
+		_, _ = io.WriteString(parent, "not json\n{\"type\":\"later\",\"extra\":1}\n{\"type\":\"deploy\",\"deploy\":{\"state\":\"waiting\"}}\n{\"type\":\"start\"}\n{\"type\":\"start\"}\n{\"type\":\"leave\"}\n")
 	}()
 	if ok, err := l.WaitStart(ctx, "v1"); !ok || err != nil {
 		t.Fatalf("started=%v err=%v", ok, err)
 	}
 	<-l.LeaveAsked()
-	if r := l.Reload(); r == nil || r.State != Waiting {
-		t.Errorf("reload=%+v", r)
+	if d := l.Deploy(); d == nil || d.State != Waiting {
+		t.Errorf("deploy=%+v", d)
 	}
-	if err := errors.Join(l.Serving(), l.RequestReload(), l.Leaving(), l.Fail(errors.New("x"), false)); err != nil {
+	if err := errors.Join(l.Serving(), l.RequestDeploy(), l.Leaving(), l.Fail(errors.New("x"), false)); err != nil {
 		t.Fatal(err)
 	}
-	want := "{\"type\":\"ready\",\"version\":\"v1\"}\n{\"type\":\"serving\"}\n{\"type\":\"reload\"}\n{\"type\":\"leaving\"}\n{\"type\":\"failed\",\"error\":\"x\"}\n"
+	want := "{\"type\":\"ready\",\"version\":\"v1\"}\n{\"type\":\"serving\"}\n{\"type\":\"deploy\"}\n{\"type\":\"leaving\"}\n{\"type\":\"failed\",\"error\":\"x\"}\n"
 	if out.String() != want {
 		t.Errorf("said %s", out.String())
 	}
@@ -65,7 +65,7 @@ func TestLinkReportsAClosedPipe(t *testing.T) {
 	if _, err := l.WaitStart(ctx, "v1"); !errors.Is(err, io.ErrClosedPipe) {
 		t.Errorf("err=%v", err)
 	}
-	if err := l.RequestReload(); !errors.Is(err, io.ErrClosedPipe) {
+	if err := l.RequestDeploy(); !errors.Is(err, io.ErrClosedPipe) {
 		t.Errorf("err=%v", err)
 	}
 }

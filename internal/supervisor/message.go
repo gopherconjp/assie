@@ -10,14 +10,14 @@ import (
 const (
 	saidReady   = "ready"
 	saidServing = "serving"
-	saidReload  = "reload"
+	saidDeploy  = "deploy"
 	saidLeaving = "leaving"
 	saidFailed  = "failed"
 
 	tellStart  = "start"
 	tellLeave  = "leave"
 	tellStop   = "stop"
-	tellReload = "reload"
+	tellDeploy = "deploy"
 
 	passEvent = "event"
 )
@@ -26,7 +26,7 @@ type message struct {
 	Type    string  `json:"type"`
 	Version string  `json:"version,omitempty"`
 	Error   string  `json:"error,omitempty"`
-	Reload  *Reload `json:"reload,omitempty"`
+	Deploy  *Deploy `json:"deploy,omitempty"`
 
 	StateUnreadable bool            `json:"state_unreadable,omitempty"`
 	Event           json.RawMessage `json:"event,omitempty"`
@@ -38,7 +38,7 @@ const (
 	Failed    = "failed"
 )
 
-type Reload struct {
+type Deploy struct {
 	State   string    `json:"state"`
 	Version string    `json:"version,omitempty"`
 	At      time.Time `json:"at"`

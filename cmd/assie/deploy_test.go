@@ -54,15 +54,15 @@ func (e *daemonEnv) ask(t *testing.T, name string) string {
 	return out.String()
 }
 
-func (e *daemonEnv) reloadStatus() (supervisor.Reload, bool) {
+func (e *daemonEnv) deployStatus() (supervisor.Deploy, bool) {
 	var out bytes.Buffer
 	if err := agent.Ask(context.Background(), config.Paths{StateDir: e.state}.QuerySocket(), agent.Query{Name: agent.QueryStatus}, &out); err != nil {
-		return supervisor.Reload{}, false
+		return supervisor.Deploy{}, false
 	}
 	var s struct {
-		Reload supervisor.Reload `json:"reload"`
+		Deploy supervisor.Deploy `json:"deploy"`
 	}
-	return s.Reload, json.Unmarshal(out.Bytes(), &s) == nil
+	return s.Deploy, json.Unmarshal(out.Bytes(), &s) == nil
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -112,7 +112,7 @@ func (e *daemonEnv) blockingClaude(t *testing.T, takes bool) (prompts func() str
 	}, finish
 }
 
-func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
+func TestDeployWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 	t.Parallel()
 	for name, takes := range map[string]bool{"handed over": true, "queued again": false} {
 		t.Run(name, func(t *testing.T) {
@@ -122,7 +122,7 @@ func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 			discord := newFakeDiscord(t)
 			d := e.startBusy(t, discord, prompts)
 
-			e.waitForReload(t, discord)
+			e.waitForDeploy(t, discord)
 			discord.say("51", "second")
 			if takes {
 				eventually(t, "the running job takes the DM", func() bool { return strings.Contains(prompts(), "second") })
@@ -141,9 +141,9 @@ func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 			if got := discord.connections.Load(); got != 2 {
 				t.Errorf("connections=%d", got)
 			}
-			eventually(t, "the reload is over", func() bool {
-				s, ok := e.reloadStatus()
-				return ok && s == supervisor.Reload{}
+			eventually(t, "the deploy is over", func() bool {
+				s, ok := e.deployStatus()
+				return ok && s == supervisor.Deploy{}
 			})
 			d.stop(t, syscall.SIGTERM)
 		})
@@ -167,7 +167,7 @@ func TestFirstStartDoesNotRunOldDMs(t *testing.T) {
 	d.stop(t, syscall.SIGTERM)
 }
 
-func TestReloadKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
+func TestDeployKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
 	discord := newFakeDiscord(t)
@@ -175,9 +175,9 @@ func TestReloadKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
 	if err := os.WriteFile(e.config, []byte("discord: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.ask(t, agent.QueryReload)
+	e.ask(t, agent.QueryDeploy)
 	eventually(t, "the failure is shown", func() bool {
-		s, ok := e.reloadStatus()
+		s, ok := e.deployStatus()
 		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, "guild_id")
 	})
 	if got := discord.connections.Load(); got != 1 {
@@ -205,15 +205,15 @@ func TestWorkerRefusesAChangedStateDir(t *testing.T) {
 	}
 }
 
-func TestReloadRestartsTheOldVersionWhenTheNewOneFailsAtStart(t *testing.T) {
+func TestDeployRestartsTheOldVersionWhenTheNewOneFailsAtStart(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
 	discord := newFakeDiscord(t)
 	d := e.startReady(t, discord)
 	writeExecutable(t, e.bin, []byte("#!/bin/sh\necho '{\"type\":\"ready\"}'\nread line\necho '{\"type\":\"failed\",\"error\":\"broken\"}'\nexit 1\n"))
-	e.ask(t, agent.QueryReload)
+	e.ask(t, agent.QueryDeploy)
 	eventually(t, "the old version is back", func() bool {
-		s, ok := e.reloadStatus()
+		s, ok := e.deployStatus()
 		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, "broken")
 	})
 	if got := discord.connections.Load(); got != 2 {
@@ -222,15 +222,15 @@ func TestReloadRestartsTheOldVersionWhenTheNewOneFailsAtStart(t *testing.T) {
 	d.stop(t, syscall.SIGTERM)
 }
 
-func TestReloadKeepsTheOldVersionWhenDiscordRefusesTheNewSettings(t *testing.T) {
+func TestDeployKeepsTheOldVersionWhenDiscordRefusesTheNewSettings(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
 	discord := newFakeDiscord(t)
 	d := e.startReady(t, discord)
 	discord.refuseDM.Store(true)
-	e.ask(t, agent.QueryReload)
+	e.ask(t, agent.QueryDeploy)
 	eventually(t, "the failure is shown", func() bool {
-		s, ok := e.reloadStatus()
+		s, ok := e.deployStatus()
 		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, "open DM")
 	})
 	if got := discord.connections.Load(); got != 1 {
@@ -247,7 +247,7 @@ func TestWorkerDoesNotOutliveItsParent(t *testing.T) {
 	d := e.startBusy(t, discord, prompts)
 	d.stop(t, syscall.SIGKILL)
 	eventually(t, "the worker stops", func() bool {
-		_, serving := e.reloadStatus()
+		_, serving := e.deployStatus()
 		return !serving
 	})
 }
@@ -272,11 +272,11 @@ func (e *daemonEnv) saved(t *testing.T) store.State {
 	return saved
 }
 
-func (e *daemonEnv) waitForReload(t *testing.T, discord *fakeDiscord) {
+func (e *daemonEnv) waitForDeploy(t *testing.T, discord *fakeDiscord) {
 	t.Helper()
-	e.ask(t, agent.QueryReload)
+	e.ask(t, agent.QueryDeploy)
 	eventually(t, "the new version waits", func() bool {
-		s, ok := e.reloadStatus()
+		s, ok := e.deployStatus()
 		return ok && s.State == supervisor.Waiting && len(discord.live()) == 2
 	})
 }
@@ -293,7 +293,7 @@ func TestPressWhileWaitingIsHandledByTheOldVersion(t *testing.T) {
 			prompts, finish := e.blockingClaude(t, true)
 			discord := newFakeDiscord(t)
 			d := e.startBusy(t, discord, prompts)
-			e.waitForReload(t, discord)
+			e.waitForDeploy(t, discord)
 
 			for _, n := range to {
 				discord.to(n, dmEvent("51", "second"))
@@ -306,8 +306,8 @@ func TestPressWhileWaitingIsHandledByTheOldVersion(t *testing.T) {
 			discord.history.Store("[" + dm("51", "second") + "," + dm("50", "first") + "]")
 			finish()
 			eventually(t, "the swap is over", func() bool {
-				s, ok := e.reloadStatus()
-				return ok && s == supervisor.Reload{} && slices.Equal(discord.live(), []int64{2})
+				s, ok := e.deployStatus()
+				return ok && s == supervisor.Deploy{} && slices.Equal(discord.live(), []int64{2})
 			})
 			time.Sleep(300 * time.Millisecond)
 			if got := regexp.MustCompile("first|second|itemwork").FindAllString(prompts(), -1); strings.Join(got, " ") != "first second itemwork" {
@@ -331,7 +331,7 @@ func TestPressDuringTheSwitchRunsOnce(t *testing.T) {
 			prompts, finish := e.blockingClaude(t, true)
 			discord := newFakeDiscord(t)
 			d := e.startBusy(t, discord, prompts)
-			e.waitForReload(t, discord)
+			e.waitForDeploy(t, discord)
 			next := int64(2)
 			if reconnects {
 				next = 3
@@ -371,7 +371,7 @@ func TestStopDisconnectsTheWaitingVersion(t *testing.T) {
 	prompts, finish := e.blockingClaude(t, true)
 	discord := newFakeDiscord(t)
 	d := e.startBusy(t, discord, prompts)
-	e.waitForReload(t, discord)
+	e.waitForDeploy(t, discord)
 	d.signal(t, syscall.SIGTERM)
 	eventually(t, "the new version leaves Discord", func() bool { return slices.Equal(discord.live(), []int64{1}) })
 	finish()
@@ -389,8 +389,8 @@ func TestDaemonStartsFromTheKeptStateWhenTheLatestIsUnreadable(t *testing.T) {
 	if got := e.ask(t, agent.QueryBoard); !strings.Contains(got, `"id": 1`) {
 		t.Errorf("board=%s", got)
 	}
-	if s, ok := e.reloadStatus(); !ok || s.State != supervisor.Failed || !strings.Contains(s.Error, "控えに戻しました") {
-		t.Errorf("reload=%+v", s)
+	if s, ok := e.deployStatus(); !ok || s.State != supervisor.Failed || !strings.Contains(s.Error, "控えに戻しました") {
+		t.Errorf("deploy=%+v", s)
 	}
 	if _, err := os.Stat(path + ".previous"); !os.IsNotExist(err) {
 		t.Errorf("the copy is left behind: %v", err)
@@ -418,7 +418,7 @@ func TestWaitingVersionDoesNotRecordThatItIsAlive(t *testing.T) {
 	discord := newFakeDiscord(t)
 	d := e.startBusy(t, discord, prompts)
 	before := e.saved(t).AliveAt
-	e.waitForReload(t, discord)
+	e.waitForDeploy(t, discord)
 	time.Sleep(300 * time.Millisecond)
 	if got := e.saved(t).AliveAt; before.IsZero() || !got.Equal(before) {
 		t.Errorf("alive_at moved from %v to %v while the new version waits", before, got)

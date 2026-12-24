@@ -50,7 +50,7 @@ func newLogger(debug bool) *slog.Logger {
 }
 
 func alreadyRunning(stateDir string) error {
-	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie reload を使うか、動いている daemon を止めてから起動してください", stateDir)
+	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
 }
 
 func runDaemon(ctx context.Context, path string, debug bool) error {
@@ -77,9 +77,9 @@ func runDaemon(ctx context.Context, path string, debug bool) error {
 		Source: self,
 		Dir:    filepath.Join(cfg.StateDir, "worker"),
 		State:  filepath.Join(cfg.StateDir, store.FileName),
-		Command: func(bin string, reload bool) *exec.Cmd {
+		Command: func(bin string, deploy bool) *exec.Cmd {
 			cmd := exec.Command(bin, args...)
-			if reload {
+			if deploy {
 				cmd.Args = append(cmd.Args, "--check")
 			}
 			cmd.Stderr = os.Stderr

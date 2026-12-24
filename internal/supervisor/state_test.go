@@ -13,7 +13,7 @@ const (
 	readState  = `if grep -q broken state; then echo '{"type":"failed","error":"parse state","state_unreadable":true}'; exit 1; fi
 ` + ready
 	keptState  = "state" + previousSuffix
-	reloadOnce = serving + "\nif [ -e next ]; then " + reload + "; fi"
+	deployOnce = serving + "\nif [ -e next ]; then " + deploy + "; fi"
 )
 
 func (f *fakeWorkers) put(file, body string) {
@@ -37,7 +37,7 @@ func (f *fakeWorkers) waitMissing(file string) {
 
 func TestStateIsKeptUntilTheNewWorkerSettles(t *testing.T) {
 	t.Parallel()
-	first := script{start: asksReload.start, leave: writeState + "; chmod 640 state; exit 0"}
+	first := script{start: asksDeploy.start, leave: writeState + "; chmod 640 state; exit 0"}
 	f := supervise(t, Limits{Settle: time.Second}, first, script{start: "cat " + keptState + " > seen; " + writeState + "; " + serving})
 	f.wait("state", "v1\nv2\n")
 	if got := f.read("seen"); got != "v1\n" {
@@ -55,7 +55,7 @@ func TestStateIsKeptUntilTheNewWorkerSettles(t *testing.T) {
 
 func TestGoesBackWithTheLatestState(t *testing.T) {
 	t.Parallel()
-	first := script{begin: readState, start: reloadOnce, leave: writeState + "; exit 0"}
+	first := script{begin: readState, start: deployOnce, leave: writeState + "; exit 0"}
 	f := supervise(t, Limits{}, first, script{start: writeState + "; exit 1"})
 	f.wait("log", "v2 start\nv1 begin\nv1 start")
 	f.waitMissing(keptState)
@@ -69,7 +69,7 @@ func TestGoesBackWithTheLatestState(t *testing.T) {
 
 func TestGoesBackWithTheKeptStateOnlyWhenTheLatestIsUnreadable(t *testing.T) {
 	t.Parallel()
-	first := script{begin: readState, start: reloadOnce, leave: writeState + "; exit 0"}
+	first := script{begin: readState, start: deployOnce, leave: writeState + "; exit 0"}
 	f := supervise(t, Limits{}, first, script{start: "echo broken >> state; echo '{\"type\":\"failed\",\"error\":\"crashed\",\"state_unreadable\":true}'; exit 1"})
 	f.wait("log", "v2 start\nv1 begin\nv1 begin\nv1 start")
 	f.wait("status", restoredState)
@@ -85,10 +85,10 @@ func TestGoesBackWithTheKeptStateOnlyWhenTheLatestIsUnreadable(t *testing.T) {
 
 func TestKeepsTheOldWorkerWhenTheStateCannotBeKept(t *testing.T) {
 	t.Parallel()
-	first := script{start: reloadOnce, leave: "mkdir " + keptState + ".tmp; " + writeState + "; exit 0"}
+	first := script{start: deployOnce, leave: "mkdir " + keptState + ".tmp; " + writeState + "; exit 0"}
 	f := supervise(t, Limits{}, first, script{})
 	f.wait("log", "v1 begin\nv1 start\nv2 begin\nv1 leave")
-	f.wait("status", `v1 {"type":"reload","reload":{"state":"failed","version":"v2"`)
+	f.wait("status", `v1 {"type":"deploy","deploy":{"state":"failed","version":"v2"`)
 	f.wait("status", "控えを作れない")
 	if got := f.read("log"); strings.Contains(got, "v2 start") {
 		t.Errorf("log=%s", got)
@@ -145,13 +145,13 @@ func TestEndsWhenTheStateIsUnreadableAndNothingIsKept(t *testing.T) {
 func TestEventsArePassedToTheOtherWorker(t *testing.T) {
 	t.Parallel()
 	say := func(from string) string { return `echo '{"type":"event","event":{"from":"` + from + `"}}'` }
-	first := script{start: asksReload.start, leave: say("v1") + "; while [ ! -e go ]; do sleep 0.02; done; read -r line; echo \"$name $line\" >> status; exit 0"}
+	first := script{start: asksDeploy.start, leave: say("v1") + "; while [ ! -e go ]; do sleep 0.02; done; read -r line; echo \"$name $line\" >> status; exit 0"}
 	f := supervise(t, Limits{}, first, script{begin: ready + "\nwhile ! grep -q 'v1 leave' log; do sleep 0.02; done\n" + say("v2"), start: say("alone") + "\n" + serving})
 	f.wait("status", `v2 {"type":"event","event":{"from":"v1"}}`)
 	f.put("go", "")
 	f.wait("log", "v2 start")
 	f.wait("status", `v1 {"type":"event","event":{"from":"v2"}}`)
-	f.wait("status", `v2 {"type":"reload"}`)
+	f.wait("status", `v2 {"type":"deploy"}`)
 	if got := f.read("status"); strings.Contains(got, "alone") {
 		t.Errorf("status=%s", got)
 	}
@@ -161,9 +161,9 @@ func TestWaitingWorkerStartsEvenIfTheOldOneCannotReadTheState(t *testing.T) {
 	t.Parallel()
 	first := script{
 		begin: "if [ -e back ]; then while ! grep -q leave back; do read -r line; echo \"$line\" >> back; done; fi\n" + readState,
-		start: reloadOnce, leave: writeState + "; : > back; exit 0",
+		start: deployOnce, leave: writeState + "; : > back; exit 0",
 	}
-	second := script{start: serving + "\necho broken >> state; mv later source; echo '{\"type\":\"reload\"}'; while ! grep -q 'v3 begin' log; do sleep 0.02; done; exit 1"}
+	second := script{start: serving + "\necho broken >> state; mv later source; echo '{\"type\":\"deploy\"}'; while ! grep -q 'v3 begin' log; do sleep 0.02; done; exit 1"}
 	f := supervise(t, Limits{}, first, second, script{begin: "sleep 0.5; " + ready})
 	f.wait("log", "v3 start")
 }

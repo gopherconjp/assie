@@ -192,7 +192,7 @@ func TestStaysUntilTheStateIsSaved(t *testing.T) {
 	}
 }
 
-func TestRequestedReflectSurvivesTheReload(t *testing.T) {
+func TestRequestedReflectSurvivesTheDeploy(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	enqueue(t, a, event("1", "x"))
 	a.RequestReflect()
@@ -201,33 +201,33 @@ func TestRequestedReflectSurvivesTheReload(t *testing.T) {
 	}
 }
 
-func TestReloadGoesToTheSupervisor(t *testing.T) {
+func TestDeployGoesToTheSupervisor(t *testing.T) {
 	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
-	if _, err := a.answer(t.Context(), Query{Name: QueryReload}); err == nil {
+	if _, err := a.answer(t.Context(), Query{Name: QueryDeploy}); err == nil {
 		t.Error("without a supervisor the request must fail")
 	}
 	in, parent := io.Pipe()
 	var out bytes.Buffer
 	link, _ := supervisor.Connect(t.Context(), in, &out)
 	a.RunUnder(link, "/copy/assie")
-	if got := ask(t, a, Query{Name: QueryReload}); got != reloadAccepted || out.String() != "{\"type\":\"reload\"}\n" {
+	if got := ask(t, a, Query{Name: QueryDeploy}); got != deployAccepted || out.String() != "{\"type\":\"deploy\"}\n" {
 		t.Errorf("answered %q, said %q", got, out.String())
 	}
-	if got := ask(t, a, Query{Name: QueryStatus}); strings.Contains(got, `"reload"`) {
+	if got := ask(t, a, Query{Name: QueryStatus}); strings.Contains(got, `"deploy"`) {
 		t.Errorf("status=%s", got)
 	}
-	if _, err := io.WriteString(parent, `{"type":"reload","reload":{"state":"waiting","version":"v2","at":"2026-12-23T00:00:00.5Z"}}`+"\n"); err != nil {
+	if _, err := io.WriteString(parent, `{"type":"deploy","deploy":{"state":"waiting","version":"v2","at":"2026-12-23T00:00:00.5Z"}}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); link.Reload() == nil && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(5 * time.Second); link.Deploy() == nil && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
-	var status struct{ Reload supervisor.Reload }
+	var status struct{ Deploy supervisor.Deploy }
 	if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &status); err != nil {
 		t.Fatal(err)
 	}
-	if r := status.Reload; r.State != supervisor.Waiting || r.Version != "v2" || r.At.Nanosecond() != 0 {
-		t.Errorf("reload=%+v", r)
+	if d := status.Deploy; d.State != supervisor.Waiting || d.Version != "v2" || d.At.Nanosecond() != 0 {
+		t.Errorf("deploy=%+v", d)
 	}
 	_ = parent.Close()
 	if _, err := a.runAgent(t.Context(), "p", ""); err != nil {

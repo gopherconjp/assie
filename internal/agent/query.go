@@ -41,7 +41,7 @@ type Query struct {
 const (
 	QueryRoutines  = "routines"
 	QueryStatus    = "status"
-	QueryReload    = "reload"
+	QueryDeploy    = "deploy"
 	QueryBoard     = "board"
 	QueryResend    = "resend"
 	QueryClose     = "close"
@@ -73,8 +73,8 @@ func (a *Agent) answer(ctx context.Context, q Query) (string, error) {
 		return indented(a.routineList())
 	case QueryStatus:
 		return indented(a.status())
-	case QueryReload:
-		return a.requestReload()
+	case QueryDeploy:
+		return a.requestDeploy()
 	case QueryBoard:
 		return a.openBoard(t)
 	case QueryResend:
@@ -149,7 +149,7 @@ type statusView struct {
 	ContextCommands []string  `json:"context_commands"`
 	Watch           watchView `json:"watch"`
 
-	Reload *supervisor.Reload `json:"reload,omitempty"`
+	Deploy *supervisor.Deploy `json:"deploy,omitempty"`
 }
 
 type watchView struct {
@@ -159,28 +159,28 @@ type watchView struct {
 	IgnoreAuthors  []string `json:"ignore_authors"`
 }
 
-const reloadAccepted = "入れ替えを受け付けました。新しい版の準備ができて、動いている作業と待っている依頼がなくなったら切り替わります。待たずに続けてかまいません。進み具合と失敗の理由は assie status の reload に出ます。"
+const deployAccepted = "入れ替えを受け付けました。新しい版の準備ができて、動いている作業と待っている依頼がなくなったら切り替わります。待たずに続けてかまいません。進み具合と失敗の理由は assie status の deploy に出ます。"
 
-func (a *Agent) requestReload() (string, error) {
+func (a *Agent) requestDeploy() (string, error) {
 	if a.link == nil {
 		return "", errors.New("入れ替えを受け付けられません。launchd から再起動してください")
 	}
-	if err := a.link.RequestReload(); err != nil {
+	if err := a.link.RequestDeploy(); err != nil {
 		return "", fmt.Errorf("入れ替えを受け付けられません: %w", err)
 	}
-	return reloadAccepted, nil
+	return deployAccepted, nil
 }
 
-func (a *Agent) reload() *supervisor.Reload {
+func (a *Agent) deploy() *supervisor.Deploy {
 	if a.link == nil {
 		return nil
 	}
-	r := a.link.Reload()
-	if r == nil {
+	d := a.link.Deploy()
+	if d == nil {
 		return nil
 	}
-	shown := *r
-	shown.At = localSecond(r.At)
+	shown := *d
+	shown.At = localSecond(d.At)
 	return &shown
 }
 
@@ -199,7 +199,7 @@ func (a *Agent) status() statusView {
 		AllowedTools:    a.agentTools(allowed),
 		ContextCommands: contextCommandNames(a.cfg.ContextCommands),
 		Watch:           watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},
-		Reload:          a.reload(),
+		Deploy:          a.deploy(),
 	}
 }
 

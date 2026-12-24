@@ -12,7 +12,7 @@ import (
 type Link struct {
 	mu     sync.Mutex
 	out    io.Writer
-	reload atomic.Pointer[Reload]
+	deploy atomic.Pointer[Deploy]
 	start  chan struct{}
 	leave  chan struct{}
 	orphan chan struct{}
@@ -36,8 +36,8 @@ func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.C
 				leave()
 			case tellStop:
 				cancel()
-			case tellReload:
-				l.reload.Store(m.Reload)
+			case tellDeploy:
+				l.deploy.Store(m.Deploy)
 			case passEvent:
 				select {
 				case l.events <- m.Event:
@@ -84,10 +84,10 @@ func (l *Link) Pass(event json.RawMessage) error {
 
 func (l *Link) Passed() <-chan json.RawMessage { return l.events }
 
-func (l *Link) RequestReload() error { return l.say(message{Type: saidReload}) }
+func (l *Link) RequestDeploy() error { return l.say(message{Type: saidDeploy}) }
 
 func (l *Link) LeaveAsked() <-chan struct{} { return l.leave }
 
 func (l *Link) Orphaned() <-chan struct{} { return l.orphan }
 
-func (l *Link) Reload() *Reload { return l.reload.Load() }
+func (l *Link) Deploy() *Deploy { return l.deploy.Load() }

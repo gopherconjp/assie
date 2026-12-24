@@ -41,11 +41,11 @@ func (r *run) restoreState() bool {
 		return false
 	}
 	reason := restoredState
-	if r.reload != nil && r.reload.Error != "" {
-		reason = r.reload.Error + "。" + reason
+	if r.deploy != nil && r.deploy.Error != "" {
+		reason = r.deploy.Error + "。" + reason
 	}
 	r.Log.Warn("restored state.json from before the swap", "reason", reason)
-	r.reload = &Reload{State: Failed, At: time.Now(), Error: reason}
+	r.deploy = &Deploy{State: Failed, At: time.Now(), Error: reason}
 	return true
 }
 

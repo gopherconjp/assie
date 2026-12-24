@@ -68,6 +68,7 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 		{"fetch", "1", "--limit", "5"},
 		{"routines"},
 		{"status"},
+		{"deploy"},
 		{"board"},
 		{"resend", "--all"},
 		{"resend", "3", "#4"},

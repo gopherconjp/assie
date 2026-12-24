@@ -24,7 +24,7 @@ type fakeWorkers struct {
 const (
 	ready   = `echo '{"type":"ready","version":"'$name'"}'`
 	serving = `echo '{"type":"serving"}'`
-	reload  = `mv next source; echo '{"type":"reload"}'`
+	deploy  = `mv next source; echo '{"type":"deploy"}'`
 	hang    = `exec sleep 60`
 )
 
@@ -149,7 +149,7 @@ func (f *fakeWorkers) run(limits Limits) {
 	})
 }
 
-var asksReload = script{start: serving + "\n" + reload}
+var asksDeploy = script{start: serving + "\n" + deploy}
 
 const failedStatus = `"state":"failed"`
 
@@ -160,7 +160,7 @@ func TestStopsTheWorker(t *testing.T) {
 }
 
 func TestSwapsAfterTheOldWorkerLeaves(t *testing.T) {
-	f := supervise(t, Limits{}, script{start: asksReload.start, leave: "while [ ! -e go ]; do sleep 0.02; done; exit 0"}, script{})
+	f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: "while [ ! -e go ]; do sleep 0.02; done; exit 0"}, script{})
 	f.wait("log", "v1 leave")
 	time.Sleep(100 * time.Millisecond)
 	if strings.Contains(f.read("log"), "v2 start") {
@@ -169,9 +169,9 @@ func TestSwapsAfterTheOldWorkerLeaves(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.dir, "go"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.wait("status", `v2 {"type":"reload"}`)
+	f.wait("status", `v2 {"type":"deploy"}`)
 	status := f.read("status")
-	for _, want := range []string{`v1 {"type":"reload","reload":{"state":"preparing"`, `v2 {"type":"reload","reload":{"state":"waiting","version":"v2"`} {
+	for _, want := range []string{`v1 {"type":"deploy","deploy":{"state":"preparing"`, `v2 {"type":"deploy","deploy":{"state":"waiting","version":"v2"`} {
 		if !strings.Contains(status, want) {
 			t.Errorf("missing %s in %s", want, status)
 		}
@@ -190,7 +190,7 @@ func TestKeepsTheOldWorkerWhenPreparationFails(t *testing.T) {
 		"hanging":  {script{begin: hang}, "時間内に終わりませんでした"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := supervise(t, Limits{Prepare: time.Second}, asksReload, c.next)
+			f := supervise(t, Limits{Prepare: time.Second}, asksDeploy, c.next)
 			f.wait("status", c.reason)
 			if got := f.read("status"); !strings.Contains(got, "v1 ") || !strings.Contains(got, failedStatus) {
 				t.Errorf("status=%s", got)
@@ -201,10 +201,10 @@ func TestKeepsTheOldWorkerWhenPreparationFails(t *testing.T) {
 }
 
 func TestKeepsTheOldWorkerWhenTheExecutableIsMissing(t *testing.T) {
-	f := supervise(t, Limits{}, script{start: serving + "\nrm source; echo '{\"type\":\"reload\"}'"})
+	f := supervise(t, Limits{}, script{start: serving + "\nrm source; echo '{\"type\":\"deploy\"}'"})
 	f.wait("status", failedStatus)
 	if got := f.read("status"); !strings.Contains(got, `"state":"preparing"`) {
-		t.Errorf("the reload must be shown before the executable is copied: %s", got)
+		t.Errorf("the deploy must be shown before the executable is copied: %s", got)
 	}
 	f.finish("v1 begin", "v1 start", "v1 stop")
 }
@@ -216,7 +216,7 @@ func TestGoesBackWhenTheNewWorkerFails(t *testing.T) {
 		"after serving": {start: serving + "\nsleep 0.1; exit 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			first := script{start: serving + "\nif [ -e next ]; then " + reload + "; fi"}
+			first := script{start: serving + "\nif [ -e next ]; then " + deploy + "; fi"}
 			f := supervise(t, Limits{Start: time.Second}, first, next)
 			f.wait("status", failedStatus)
 			f.wait("log", "v2 start\nv1 begin\nv1 start")
@@ -230,15 +230,15 @@ func TestEndsWithTheWorkerWhenThereIsNothingToGoBackTo(t *testing.T) {
 	if err := f.ended(); err == nil {
 		t.Error("the failure must be reported")
 	}
-	f = supervise(t, Limits{Settle: 50 * time.Millisecond}, asksReload, script{start: serving + "\nsleep 0.5; exit 1"})
+	f = supervise(t, Limits{Settle: 50 * time.Millisecond}, asksDeploy, script{start: serving + "\nsleep 0.5; exit 1"})
 	if err := f.ended(); err == nil {
 		t.Error("the failure after settling must be reported")
 	}
 }
 
-func TestReloadAgainReplacesTheWaitingWorker(t *testing.T) {
-	again := `if [ -e later ]; then mv later source; echo '{"type":"reload"}'; else exit 0; fi`
-	f := supervise(t, Limits{}, script{start: asksReload.start, leave: again}, script{}, script{})
+func TestDeployAgainReplacesTheWaitingWorker(t *testing.T) {
+	again := `if [ -e later ]; then mv later source; echo '{"type":"deploy"}'; else exit 0; fi`
+	f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: again}, script{}, script{})
 	f.wait("log", "v3 start")
 	f.stop()
 	if err := f.ended(); err != nil {
@@ -269,7 +269,7 @@ func (f *fakeWorkers) waitGone(file string) {
 
 func TestLimitsDoNotOutliveTheirStep(t *testing.T) {
 	t.Parallel()
-	first := script{start: asksReload.start, leave: "sleep 1.5; exit 0"}
+	first := script{start: asksDeploy.start, leave: "sleep 1.5; exit 0"}
 	f := supervise(t, Limits{Prepare: time.Second, Start: time.Second, Settle: 100 * time.Millisecond}, first, script{})
 	f.wait("log", "v2 start")
 	time.Sleep(1500 * time.Millisecond)
@@ -288,7 +288,7 @@ func TestReplacedWorkersAreStoppedAndRemoved(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			first := script{start: asksReload.start + "\nwhile [ ! -e pid ]; do sleep 0.02; done; mv later source; echo '{\"type\":\"reload\"}'", leave: c.leave}
+			first := script{start: asksDeploy.start + "\nwhile [ ! -e pid ]; do sleep 0.02; done; mv later source; echo '{\"type\":\"deploy\"}'", leave: c.leave}
 			f := supervise(t, Limits{}, first, script{begin: c.begin}, script{})
 			f.wait("log", "v3 start")
 			f.waitGone("pid")
@@ -301,7 +301,7 @@ func TestReplacedWorkersAreStoppedAndRemoved(t *testing.T) {
 
 func TestStopEndsTheWaitingWorker(t *testing.T) {
 	t.Parallel()
-	f := supervise(t, Limits{}, script{start: asksReload.start, leave: "true"}, script{begin: ready + "\necho $$ > pid; " + hang})
+	f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: "true"}, script{begin: ready + "\necho $$ > pid; " + hang})
 	f.wait("log", "v1 leave")
 	f.wait("pid", "\n")
 	f.stop()
@@ -311,15 +311,15 @@ func TestStopEndsTheWaitingWorker(t *testing.T) {
 	f.waitGone("pid")
 }
 
-func TestReloadAgainRestartsThePreparation(t *testing.T) {
-	first := script{start: serving + "\n" + reload + "\nwhile ! grep -q 'v2 begin' log; do sleep 0.02; done; mv later source; echo '{\"type\":\"reload\"}'"}
+func TestDeployAgainRestartsThePreparation(t *testing.T) {
+	first := script{start: serving + "\n" + deploy + "\nwhile ! grep -q 'v2 begin' log; do sleep 0.02; done; mv later source; echo '{\"type\":\"deploy\"}'"}
 	f := supervise(t, Limits{}, first, script{begin: hang}, script{})
 	f.wait("log", "v3 start")
 }
 
-func TestFailedReloadStillShowsTheWaitingWorker(t *testing.T) {
-	again := `if [ -e later ]; then mv later source; echo '{"type":"reload"}'; else exit 0; fi`
-	f := supervise(t, Limits{}, script{start: asksReload.start, leave: again}, script{}, script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`})
+func TestFailedDeployStillShowsTheWaitingWorker(t *testing.T) {
+	again := `if [ -e later ]; then mv later source; echo '{"type":"deploy"}'; else exit 0; fi`
+	f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: again}, script{}, script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`})
 	f.wait("status", "broken config")
 	lines := strings.Split(strings.TrimSpace(f.read("status")), "\n")
 	if last := lines[len(lines)-1]; !strings.Contains(last, `"state":"waiting","version":"v2"`) {
@@ -327,10 +327,10 @@ func TestFailedReloadStillShowsTheWaitingWorker(t *testing.T) {
 	}
 }
 
-func TestFailedReloadStaysInTheStatusAfterTheSwap(t *testing.T) {
-	again := `if [ -e later ]; then mv later source; echo '{"type":"reload"}'; while ! grep -q 'broken config' status; do read -r line; echo "$name $line" >> status; done; fi; exit 0`
-	f := supervise(t, Limits{}, script{start: asksReload.start, leave: again}, script{}, script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`})
-	f.wait("status", `v2 {"type":"reload","reload":{"state":"failed"`)
+func TestFailedDeployStaysInTheStatusAfterTheSwap(t *testing.T) {
+	again := `if [ -e later ]; then mv later source; echo '{"type":"deploy"}'; while ! grep -q 'broken config' status; do read -r line; echo "$name $line" >> status; done; fi; exit 0`
+	f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: again}, script{}, script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`})
+	f.wait("status", `v2 {"type":"deploy","deploy":{"state":"failed"`)
 	lines := strings.Split(strings.TrimSpace(f.read("status")), "\n")
 	if last := lines[len(lines)-1]; !strings.Contains(last, "broken config") || strings.Contains(last, `"version"`) {
 		t.Errorf("status=%s", last)
@@ -351,14 +351,14 @@ func TestCrashedWorkerLeavesNothingRunning(t *testing.T) {
 
 func TestOldWorkerComesBackWhenTheWaitingOneDies(t *testing.T) {
 	leave := "while ! grep -q failed status; do read -r line; echo \"$line\" >> status; done; exit 0"
-	first := script{start: serving + "\nif [ -e next ]; then " + reload + "; fi", leave: leave}
+	first := script{start: serving + "\nif [ -e next ]; then " + deploy + "; fi", leave: leave}
 	f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"})
 	f.wait("log", "v1 leave\nv1 begin\nv1 start")
 	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 begin", "v1 start", "v1 stop")
 }
 
 func TestSwapsEvenIfTheOldWorkerHangsWhileLeaving(t *testing.T) {
-	f := supervise(t, Limits{Leave: 100 * time.Millisecond}, script{start: asksReload.start, leave: `echo '{"type":"leaving"}'; ` + hang}, script{})
+	f := supervise(t, Limits{Leave: 100 * time.Millisecond}, script{start: asksDeploy.start, leave: `echo '{"type":"leaving"}'; ` + hang}, script{})
 	f.wait("log", "v2 start")
 	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
 }

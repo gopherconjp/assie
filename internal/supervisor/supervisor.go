@@ -18,7 +18,7 @@ type Supervisor struct {
 	Source  string
 	Dir     string
 	State   string
-	Command func(bin string, reload bool) *exec.Cmd
+	Command func(bin string, deploy bool) *exec.Cmd
 	Log     *slog.Logger
 	Limits  Limits
 }
@@ -64,7 +64,7 @@ type run struct {
 	next      *worker
 	preparing *worker
 	previous  string
-	reload    *Reload
+	deploy    *Deploy
 }
 
 func (s *Supervisor) Run(ctx context.Context) error {
@@ -133,12 +133,12 @@ func (w *worker) kill() {
 	}
 }
 
-func (r *run) launchCopy(reload bool) (*worker, error) {
+func (r *run) launchCopy(deploy bool) (*worker, error) {
 	bin, err := copyInto(r.Dir, r.Source)
 	if err != nil {
 		return nil, fmt.Errorf("copy the executable: %w", err)
 	}
-	w, err := r.launch(bin, reload)
+	w, err := r.launch(bin, deploy)
 	if err != nil {
 		r.remove(bin)
 		return nil, err
@@ -182,8 +182,8 @@ func (r *run) remove(bin string) {
 	}
 }
 
-func (r *run) launch(bin string, reload bool) (*worker, error) {
-	w := &worker{bin: bin, cmd: r.Command(bin, reload)}
+func (r *run) launch(bin string, deploy bool) (*worker, error) {
+	w := &worker{bin: bin, cmd: r.Command(bin, deploy)}
 	w.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var err error
 	if w.stdin, err = w.cmd.StdinPipe(); err != nil {
@@ -234,9 +234,9 @@ func (r *run) tell(w *worker, m message) {
 	}
 }
 
-func (r *run) show(reload *Reload) {
-	r.reload = reload
-	r.tell(r.current, message{Type: tellReload, Reload: reload})
+func (r *run) show(deploy *Deploy) {
+	r.deploy = deploy
+	r.tell(r.current, message{Type: tellDeploy, Deploy: deploy})
 }
 
 func (r *run) fail(w *worker, err error) {
@@ -248,8 +248,8 @@ func (r *run) fail(w *worker, err error) {
 }
 
 func (r *run) refuse(version, reason string) {
-	r.Log.Error("reload failed", "version", version, "reason", reason)
-	shown := Reload{State: Failed, Version: version, At: time.Now(), Error: reason}
+	r.Log.Error("deploy failed", "version", version, "reason", reason)
+	shown := Deploy{State: Failed, Version: version, At: time.Now(), Error: reason}
 	if r.next != nil {
 		shown.State, shown.Version = Waiting, r.next.version
 	}
@@ -274,7 +274,7 @@ func (r *run) heard(w *worker, m message) {
 		if w == r.current {
 			r.served()
 		}
-	case saidReload:
+	case saidDeploy:
 		if w == r.current {
 			r.prepare()
 		}
@@ -301,7 +301,7 @@ func (r *run) prepare() {
 		r.discard(r.preparing)
 		r.preparing = nil
 	}
-	r.show(&Reload{State: Preparing, At: time.Now()})
+	r.show(&Deploy{State: Preparing, At: time.Now()})
 	w, err := r.launchCopy(true)
 	if err != nil {
 		r.refuse("", err.Error())
@@ -321,8 +321,8 @@ func (r *run) offer() {
 		r.discard(r.next)
 	}
 	r.next, r.preparing = r.preparing, nil
-	r.Log.Info("reload waits for the running work", "version", r.next.version)
-	r.show(&Reload{State: Waiting, Version: r.next.version, At: time.Now()})
+	r.Log.Info("deploy waits for the running work", "version", r.next.version)
+	r.show(&Deploy{State: Waiting, Version: r.next.version, At: time.Now()})
 	r.current.leave = true
 	r.tell(r.current, message{Type: tellLeave})
 }
@@ -331,7 +331,7 @@ func (r *run) start() {
 	if r.previous != "" {
 		r.within(r.current, r.Limits.Start)
 	}
-	r.show(r.reload)
+	r.show(r.deploy)
 	r.tell(r.current, message{Type: tellStart})
 }
 
@@ -344,14 +344,14 @@ func (r *run) served() {
 	} else {
 		r.dropState()
 	}
-	if r.reload == nil || r.reload.State != Waiting || r.next != nil {
+	if r.deploy == nil || r.deploy.State != Waiting || r.next != nil {
 		return
 	}
-	if r.reload.Error == "" {
+	if r.deploy.Error == "" {
 		r.show(nil)
 		return
 	}
-	r.show(&Reload{State: Failed, At: r.reload.At, Error: r.reload.Error})
+	r.show(&Deploy{State: Failed, At: r.deploy.At, Error: r.deploy.Error})
 }
 
 func (r *run) forgetPrevious() {

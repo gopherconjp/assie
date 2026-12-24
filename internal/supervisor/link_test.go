@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,6 +33,19 @@ func TestLinkIgnoresWhatItDoesNotKnow(t *testing.T) {
 	}
 	if ctx.Err() != nil {
 		t.Error("the worker must keep running while the supervisor is there")
+	}
+}
+
+func TestLinkKeepsTheLatestOfLeaveAndStay(t *testing.T) {
+	for said, want := range map[string]bool{
+		"{\"type\":\"leave\"}\n{\"type\":\"stay\"}\n":                       false,
+		"{\"type\":\"leave\"}\n{\"type\":\"stay\"}\n{\"type\":\"leave\"}\n": true,
+	} {
+		l, _ := Connect(t.Context(), strings.NewReader(said), io.Discard)
+		<-l.Orphaned()
+		if got := <-l.LeaveAsked(); got != want {
+			t.Errorf("%s: leave=%v", said, got)
+		}
 	}
 }
 

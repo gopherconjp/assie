@@ -29,7 +29,7 @@ const (
 )
 
 type script struct {
-	begin, start, leave, stop string
+	begin, start, leave, stay, stop string
 }
 
 func (f *fakeWorkers) write(file, name string, s script) {
@@ -43,6 +43,9 @@ func (f *fakeWorkers) write(file, name string, s script) {
 	if s.leave == "" {
 		s.leave = "exit 0"
 	}
+	if s.stay == "" {
+		s.stay = "true"
+	}
 	if s.stop == "" {
 		s.stop = "exit 0"
 	}
@@ -53,6 +56,8 @@ while read -r line; do
     ` + s.start + ` ;;
   *'"leave"'*) echo $name leave >> log
     ` + s.leave + ` ;;
+  *'"stay"'*) echo $name stay >> log
+    ` + s.stay + ` ;;
   *'"stop"'*) echo $name stop >> log
     ` + s.stop + ` ;;
   *) echo "$name $line" >> status ;;
@@ -350,11 +355,39 @@ func TestCrashedWorkerLeavesNothingRunning(t *testing.T) {
 }
 
 func TestOldWorkerComesBackWhenTheWaitingOneDies(t *testing.T) {
-	leave := "while ! grep -q failed status; do read -r line; echo \"$line\" >> status; done; exit 0"
-	first := script{start: serving + "\nif [ -e next ]; then " + deploy + "; fi", leave: leave}
-	f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"})
-	f.wait("log", "v1 leave\nv1 begin\nv1 start")
-	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 begin", "v1 start", "v1 stop")
+	const (
+		leaving = `echo '{"type":"leaving"}'; : > said`
+		dropped = "while ! grep -q failed status; do read -r line; echo \"$line\" >> status; done"
+	)
+	for name, c := range map[string]struct{ leave, next string }{
+		"after it closed":  {leaving + "; " + dropped, "while [ ! -e said ]; do sleep 0.1; done; sleep 0.1; exit 1"},
+		"before it closed": {dropped + "; " + leaving, "exit 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := script{start: serving + "\nif [ -e next ]; then " + deploy + "; fi", leave: c.leave + "; exit 0"}
+			f := supervise(t, Limits{}, first, script{begin: ready + "; " + c.next})
+			f.wait("log", "v1 leave\nv1 begin\nv1 start")
+			f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 begin", "v1 start", "v1 stop")
+		})
+	}
+}
+
+func TestOldWorkerStaysWhenTheWaitingOneDies(t *testing.T) {
+	first := script{
+		start: asksDeploy.start,
+		leave: "if [ -e left ]; then exit 0; fi; : > left",
+		stay:  `mv later source; echo '{"type":"deploy"}'`,
+	}
+	f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"}, script{})
+	f.wait("log", "v3 start")
+	f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v3 begin", "v1 leave", "v3 start", "v3 stop")
+}
+
+func TestCrashAfterStayingEndsTheSupervisor(t *testing.T) {
+	f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: "true", stay: "exit 1"}, script{begin: ready + "; exit 1"})
+	if err := f.ended(); err == nil {
+		t.Error("the failure must be reported")
+	}
 }
 
 func TestSwapsEvenIfTheOldWorkerHangsWhileLeaving(t *testing.T) {

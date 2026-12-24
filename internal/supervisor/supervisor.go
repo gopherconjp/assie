@@ -41,6 +41,7 @@ type worker struct {
 	reason  string
 	serving bool
 	leave   bool
+	leaving bool
 	lost    bool
 	limit   *time.Timer
 	limits  int
@@ -279,6 +280,7 @@ func (r *run) heard(w *worker, m message) {
 			r.prepare()
 		}
 	case saidLeaving:
+		w.leaving = true
 		r.within(w, r.Limits.Leave)
 	case saidFailed:
 		w.reason, w.lost = m.Error, m.StateUnreadable
@@ -396,7 +398,7 @@ func (r *run) exited(w *worker, err error) (ended bool, _ error) {
 		r.current, r.next = r.next, nil
 		r.start()
 		return false, nil
-	case w.leave:
+	case w.leave || w.leaving:
 		return r.relaunch(w.bin)
 	case r.previous != "":
 		bin := r.previous
@@ -430,7 +432,12 @@ func (r *run) dropped(w *worker, err error) {
 		return
 	}
 	r.remove(w.bin)
-	if !r.stopping {
-		r.fail(w, err)
+	if r.stopping {
+		return
+	}
+	r.fail(w, err)
+	if r.next == nil && r.current.leave {
+		r.current.leave = false
+		r.tell(r.current, message{Type: tellStay})
 	}
 }

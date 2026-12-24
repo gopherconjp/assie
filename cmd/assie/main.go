@@ -232,15 +232,22 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 }
 
 func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, stop func(), log *slog.Logger) {
-	select {
-	case <-ctx.Done():
-	case <-link.LeaveAsked():
-		a.LeaveWhenIdle(func() {
-			if err := link.Leaving(); err != nil {
-				log.Warn("report leaving", "err", err)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case leave := <-link.LeaveAsked():
+			if !leave {
+				a.Stay()
+				continue
 			}
-			stop()
-		})
+			a.LeaveWhenIdle(func() {
+				if err := link.Leaving(); err != nil {
+					log.Warn("report leaving", "err", err)
+				}
+				stop()
+			})
+		}
 	}
 }
 

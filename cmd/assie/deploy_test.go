@@ -239,6 +239,47 @@ func TestDeployKeepsTheOldVersionWhenDiscordRefusesTheNewSettings(t *testing.T) 
 	d.stop(t, syscall.SIGTERM)
 }
 
+func TestOldVersionStaysWhenTheWaitingOneDies(t *testing.T) {
+	t.Parallel()
+	e := newInstalledEnv(t)
+	prompts, finish := e.blockingClaude(t, true)
+	discord := newFakeDiscord(t)
+	d := e.startBusy(t, discord, prompts)
+	body, err := os.ReadFile(e.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	die := filepath.Join(e.home, "die")
+	writeExecutable(t, e.bin, []byte("#!/bin/sh\necho '{\"type\":\"ready\"}'\nwhile [ ! -e '"+die+"' ]; do sleep 0.05; done\necho '{\"type\":\"failed\",\"error\":\"broken\"}'\nexit 1\n"))
+	e.ask(t, agent.QueryDeploy)
+	eventually(t, "the new version waits", func() bool {
+		s, ok := e.deployStatus()
+		return ok && s.State == supervisor.Waiting
+	})
+	if err := os.WriteFile(die, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the failure is shown", func() bool {
+		s, ok := e.deployStatus()
+		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, "broken")
+	})
+	time.Sleep(300 * time.Millisecond)
+	finish()
+	time.Sleep(time.Second)
+	discord.say("51", "second")
+	eventually(t, "the old version takes another request", func() bool { return strings.Contains(prompts(), "second") })
+	if got := discord.connections.Load(); got != 1 {
+		t.Errorf("the old version restarted: connections=%d", got)
+	}
+	writeExecutable(t, e.bin, body)
+	e.ask(t, agent.QueryDeploy)
+	eventually(t, "the swap is over", func() bool {
+		s, ok := e.deployStatus()
+		return ok && s == supervisor.Deploy{} && slices.Equal(discord.live(), []int64{2})
+	})
+	d.stop(t, syscall.SIGTERM)
+}
+
 func TestWorkerDoesNotOutliveItsParent(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)

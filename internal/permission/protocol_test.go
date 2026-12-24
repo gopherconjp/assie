@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gopherconjp/assie/internal/mcp"
 )
 
 type askFunc func(context.Context, Request) (Decision, error)
@@ -138,9 +140,9 @@ func TestQuestionEndsWhenCallerLeaves(t *testing.T) {
 	}
 }
 
-func TestMCPConfig(t *testing.T) {
+func TestMCPServer(t *testing.T) {
 	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s","--from","DM の会話"],"command":"/bin/assie"}}}`
-	if got := MCPConfig("/bin/assie", "/s", "DM の会話"); got != want {
+	if got := mcp.Config(map[string]mcp.ServerCommand{ServerName: MCPServer("/bin/assie", "/s", "DM の会話")}); got != want {
 		t.Errorf("got %s", got)
 	}
 }

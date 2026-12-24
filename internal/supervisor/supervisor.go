@@ -283,14 +283,6 @@ func (r *run) heard(w *worker, m message) {
 		r.within(w, r.Limits.Leave)
 	case saidFailed:
 		w.reason, w.lost = m.Error, m.StateUnreadable
-	case passEvent:
-		to := r.current
-		if w == r.current {
-			to = r.next
-		}
-		if to != nil {
-			r.tell(to, message{Type: passEvent, Event: m.Event})
-		}
 	}
 }
 

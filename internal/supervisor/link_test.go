@@ -15,7 +15,7 @@ func TestLinkIgnoresWhatItDoesNotKnow(t *testing.T) {
 	var out bytes.Buffer
 	l, ctx := Connect(t.Context(), in, &out)
 	go func() {
-		_, _ = io.WriteString(parent, "not json\n{\"type\":\"later\",\"extra\":1}\n{\"type\":\"deploy\",\"deploy\":{\"state\":\"waiting\"}}\n{\"type\":\"start\"}\n{\"type\":\"start\"}\n{\"type\":\"leave\"}\n")
+		_, _ = io.WriteString(parent, "not json\n{\"type\":\"later\",\"extra\":1}\n{\"type\":\"event\",\"event\":{\"t\":\"MESSAGE_CREATE\"}}\n{\"type\":\"deploy\",\"deploy\":{\"state\":\"waiting\"}}\n{\"type\":\"start\"}\n{\"type\":\"start\"}\n{\"type\":\"leave\"}\n")
 	}()
 	if ok, err := l.WaitStart(ctx, "v1"); !ok || err != nil {
 		t.Fatalf("started=%v err=%v", ok, err)

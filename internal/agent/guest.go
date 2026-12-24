@@ -113,14 +113,18 @@ func (a *Agent) limitToGuest(req *claude.Request, turnKey string) (cleanUp func(
 	}
 	req.DisallowedTools = append(req.DisallowedTools, "Read(//**)")
 	req.PermissionMode = "dontAsk"
-	req.MCPConfig = mcp.Config(GuestMCPServer, mcp.ServerCommand{
-		Command: cmp.Or(a.copied, a.self),
-		Args:    []string{GuestMCPCommand},
-		Env:     map[string]string{TurnEnv: turnKey, config.StateDirEnv: a.cfg.StateDir},
-	})
+	req.MCPConfig = mcp.Config(map[string]mcp.ServerCommand{GuestMCPServer: a.turnServer(GuestMCPCommand, turnKey)})
 	req.OnlyMCPConfig = true
 	req.Env = append(req.Env, "ENABLE_TOOL_SEARCH=false")
 	return cleanUp, nil
+}
+
+func (a *Agent) turnServer(command, turnKey string) mcp.ServerCommand {
+	return mcp.ServerCommand{
+		Command: cmp.Or(a.copied, a.self),
+		Args:    []string{command},
+		Env:     map[string]string{TurnEnv: turnKey, config.StateDirEnv: a.cfg.StateDir},
+	}
 }
 
 var anyEmail = regexp.MustCompile(`[\w.%+-]+@[\w-]+(\.[\w-]+)+`)

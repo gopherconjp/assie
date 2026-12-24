@@ -2,8 +2,6 @@ package discordbot
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -20,10 +18,9 @@ const (
 )
 
 type arrival struct {
-	event  *discordgo.Event
-	passed bool
-	held   bool
-	at     time.Time
+	event *discordgo.Event
+	held  bool
+	at    time.Time
 }
 
 func (a arrival) late() bool {
@@ -53,19 +50,18 @@ type gate struct {
 	handle func(arrival)
 }
 
-func (g *gate) arrive(a arrival) (held bool) {
+func (g *gate) arrive(a arrival) {
 	g.mu.Lock()
 	if g.handle == nil {
 		a.held = true
 		g.hold(a)
 		g.mu.Unlock()
-		return true
+		return
 	}
 	g.mu.Unlock()
 	g.turn.Lock()
 	defer g.turn.Unlock()
 	g.handle(a)
-	return false
 }
 
 func (g *gate) hold(a arrival) {
@@ -100,65 +96,20 @@ func (g *gate) open(handle func(arrival)) {
 	}
 }
 
-func decodeEvent(raw json.RawMessage) (*discordgo.Event, error) {
-	var e discordgo.Event
-	if err := json.Unmarshal(raw, &e); err != nil {
-		return nil, fmt.Errorf("decode a passed event: %w", err)
-	}
-	switch e.Type {
-	case "MESSAGE_CREATE":
-		e.Struct = &discordgo.MessageCreate{}
-	case "INTERACTION_CREATE":
-		e.Struct = &discordgo.InteractionCreate{}
-	default:
-		return &e, nil
-	}
-	if err := json.Unmarshal(e.RawData, e.Struct); err != nil {
-		return nil, fmt.Errorf("decode a passed %s: %w", e.Type, err)
-	}
-	return &e, nil
-}
-
-func (b *Bot) Share(in <-chan json.RawMessage, pass func(json.RawMessage) error) {
-	b.pass = pass
-	go func() {
-		for raw := range in {
-			e, err := decodeEvent(raw)
-			if err != nil {
-				b.log.Warn("passed event", "err", err)
-				continue
-			}
-			b.receive(e, true)
-		}
-	}()
-}
-
-func (b *Bot) receive(e *discordgo.Event, passed bool) {
+func (b *Bot) receive(e *discordgo.Event) {
 	switch ev := e.Struct.(type) {
 	case *discordgo.Ready:
 		b.gate.turn.Lock()
 		b.learnRoles(ev)
 		b.gate.turn.Unlock()
-		b.gate.arrive(arrival{event: e, passed: passed, at: time.Now()})
+		b.gate.arrive(arrival{event: e, at: time.Now()})
 		b.sawReady()
 		return
 	case *discordgo.MessageCreate, *discordgo.InteractionCreate:
 	default:
 		return
 	}
-	if b.gate.arrive(arrival{event: e, passed: passed, at: time.Now()}) && !passed {
-		b.passOn(e)
-	}
-}
-
-func (b *Bot) passOn(e *discordgo.Event) {
-	raw, err := json.Marshal(e)
-	if err == nil {
-		err = b.pass(raw)
-	}
-	if err != nil {
-		b.log.Warn("pass an event to the other version", "type", e.Type, "err", err)
-	}
+	b.gate.arrive(arrival{event: e, at: time.Now()})
 }
 
 func (b *Bot) CatchUp(ctx context.Context) {
@@ -175,38 +126,15 @@ func (b *Bot) handle(ctx context.Context, a arrival) {
 		return
 	}
 	if !b.owner.Accept() {
-		if !a.passed {
-			b.passOn(a.event)
-		}
 		return
 	}
 	defer b.owner.Release()
 	switch ev := a.event.Struct.(type) {
 	case *discordgo.MessageCreate:
-		if a.passed && b.takePassed(ctx, ev.Message) {
-			return
-		}
 		b.onMessage(ctx, b.s, ev)
 	case *discordgo.InteractionCreate:
 		if b.owner.Take(ev.ID) {
 			b.onInteraction(ctx, b.s, ev)
 		}
 	}
-}
-
-func (b *Bot) takePassed(ctx context.Context, m *discordgo.Message) (done bool) {
-	switch {
-	case m.Author == nil:
-		return true
-	case m.GuildID == "":
-		if m.Author.ID == b.cfg.OwnerID {
-			b.catchUpDMs(ctx)
-		}
-		return false
-	case m.GuildID != b.cfg.GuildID || b.request(m):
-		return false
-	}
-	b.answerMember(ctx, m)
-	b.ingest <- passedOn{m}
-	return true
 }

@@ -1,6 +1,7 @@
 package discordbot
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -59,6 +60,51 @@ func TestFailedCatchUpIsRetriedBeforeTheNextDM(t *testing.T) {
 	if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
 		t.Errorf("calls=%q", got)
 	}
+}
+
+func TestMissedDMsStayForTheNextStartAfterTheStopSignal(t *testing.T) {
+	b, api, st := newBot(t)
+	api.replies[dmHistory] = `[{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}}]`
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	b.catchUpDMs(ctx)
+	live := dmFrom("owner", "c")
+	live.ID = "32"
+	b.onMessage(ctx, b.s, live)
+	if got := routes(api.take()); slices.Contains(got, ackNew) || slices.Contains(got, ackNewer) || cursorOf(st) != "" {
+		t.Errorf("calls=%q cursor=%s", got, cursorOf(st))
+	}
+}
+
+func TestLeavingWaitsForTheBackfill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, in := newInboxBot(t, "", nil)
+		api.replies["GET /guilds/g/channels"] = `[]`
+		api.replies["GET /channels/500"] = coreChannel
+		a := b.owner.(*agent.Agent)
+		left := false
+		in.LastSeenFunc = func() string {
+			a.LeaveWhenIdle(func() { left = true })
+			if left {
+				t.Error("left in the middle of the backfill")
+			}
+			return ""
+		}
+		b.ingesting.Go(b.ingestLoop)
+		b.ingest <- nil
+		synctest.Wait()
+		if !left {
+			t.Error("did not leave after the backfill")
+		}
+		b.ingest <- nil
+		b.ingest <- message("40", "500", "alice")
+		synctest.Wait()
+		if n := len(in.LastSeenCalls()); n != 1 || len(in.EnqueueCalls()) != 0 {
+			t.Errorf("after leaving: %d backfills, enqueued %v", n, enqueued(in))
+		}
+		b.stopIngest()
+		b.ingesting.Wait()
+	})
 }
 
 func TestDMsWaitUntilTheHistoryIsRead(t *testing.T) {

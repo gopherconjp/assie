@@ -145,6 +145,23 @@ func TestReloadWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 	}
 }
 
+func TestFirstStartDoesNotRunOldDMs(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	prompts, finish := e.blockingClaude(t, false)
+	finish()
+	discord := newFakeDiscord(t)
+	discord.lastUnknown.Store(true)
+	discord.history.Store("[" + dm("50", "old") + "]")
+	d := e.startReady(t, discord)
+	discord.say("9000000000000000000", "new")
+	eventually(t, "the new request runs", func() bool { return strings.Contains(prompts(), "new") })
+	if strings.Contains(prompts(), "old") {
+		t.Errorf("prompts=%q", prompts())
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
 func TestReloadKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)

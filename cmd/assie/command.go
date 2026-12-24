@@ -49,7 +49,7 @@ func newRoot() *cobra.Command {
 	root.AddCommand(
 		daemonCommand(),
 		queryCommand(agent.QueryReload, "動いている作業を切らずに、常駐プロセスを新しい版と設定に入れ替える",
-			"実行ファイルを入れ直すか、設定ファイルを直したあとに打つ。受け付けたらすぐ終わる。新しい版の準備ができ、動いている作業と待っている依頼がなくなったら切り替わる。待つ間も、今の版が依頼を受ける。準備や起動に失敗したら、今の版を使い続ける。\n進み具合は status の reload に出る。state は preparing（準備中）、waiting（作業の終わりを待っている）、failed（失敗。理由は error）。切り替わると reload は消え、version と started_at が変わる。"),
+			"実行ファイルを入れ直すか、設定ファイルを直したあとに打つ。受け付けたらすぐ終わる。新しい版の準備ができ、動いている作業と待っている依頼がなくなったら切り替わる。待つ間も、今の版が依頼を受ける。準備や起動に失敗したら、今の版を使い続ける。\n進み具合は status の reload に出る。state は preparing（準備中）、waiting（作業の終わりを待っている）、failed（失敗。理由は error）。切り替わると version と started_at が変わり、reload は消える。待つ間に打ち直した入れ替えが失敗していたときは、先に準備できていた版に切り替わり、failed が残る。"),
 		fetchCommand(),
 		routinesCommand(),
 		notesCommand(),

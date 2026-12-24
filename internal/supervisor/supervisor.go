@@ -285,6 +285,7 @@ func (r *run) prepare() {
 		r.discard(r.preparing)
 		r.preparing = nil
 	}
+	r.show(&Reload{State: Preparing, At: time.Now()})
 	w, err := r.launchCopy(true)
 	if err != nil {
 		r.refuse("", err.Error())
@@ -292,7 +293,6 @@ func (r *run) prepare() {
 	}
 	r.preparing = w
 	r.within(w, r.Limits.Prepare)
-	r.show(&Reload{State: Preparing, At: time.Now()})
 }
 
 func (r *run) discard(w *worker) {
@@ -327,9 +327,14 @@ func (r *run) served() {
 	if r.previous != "" {
 		r.settled = time.After(r.Limits.Settle)
 	}
-	if r.reload != nil && r.reload.State == Waiting && r.next == nil {
-		r.show(nil)
+	if r.reload == nil || r.reload.State != Waiting || r.next != nil {
+		return
 	}
+	if r.reload.Error == "" {
+		r.show(nil)
+		return
+	}
+	r.show(&Reload{State: Failed, At: r.reload.At, Error: r.reload.Error})
 }
 
 func (r *run) forgetPrevious() {

@@ -44,6 +44,7 @@ type fakeDiscord struct {
 	connections atomic.Int64
 	history     atomic.Value
 	refuseDM    atomic.Bool
+	lastUnknown atomic.Bool
 	events      chan string
 	posts       chan string
 }
@@ -58,7 +59,11 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = io.WriteString(w, `{"id":"1"}`)
+		if f.lastUnknown.Load() {
+			_, _ = io.WriteString(w, `{"id":"1","last_message_id":null}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"1","last_message_id":"1"}`)
 	})
 	mux.HandleFunc("GET /channels/9", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"9","guild_id":"3","name":"general"}`)

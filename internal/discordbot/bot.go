@@ -96,7 +96,7 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 		return err
 	}
 	b.dm = dm.ID
-	if err := b.owner.StartDMs(dm.ID, cmp.Or(dm.LastMessageID, dm.ID)); err != nil {
+	if err := b.owner.StartDMs(dm.ID, cmp.Or(dm.LastMessageID, snowflakeAt(time.Now()))); err != nil {
 		return fmt.Errorf("save dm cursor: %w", err)
 	}
 	b.s.AddHandler(b.onReady)
@@ -117,7 +117,11 @@ func (b *Bot) ingestLoop() {
 			return
 		case m := <-b.ingest:
 			if m == nil {
+				if !b.owner.Accept() {
+					return
+				}
 				b.backfill()
+				b.owner.Release()
 				continue
 			}
 			if err := b.enqueue(m); err != nil {
@@ -290,17 +294,24 @@ func (b *Bot) catchUpDMs(ctx context.Context) {
 }
 
 func (b *Bot) readDMs(ctx context.Context) {
+	b.behind = true
+	if ctx.Err() != nil {
+		return
+	}
 	msgs, err := b.newest(b.dm)
-	b.behind = err != nil
 	if err != nil {
 		b.log.Error("catch up on DMs", "err", err)
 		return
 	}
 	for _, m := range slices.Backward(msgs) {
+		if ctx.Err() != nil {
+			return
+		}
 		if m.Author != nil && m.Author.ID == b.cfg.OwnerID {
 			b.takeDM(ctx, m)
 		}
 	}
+	b.behind = false
 }
 
 func (b *Bot) takeDM(ctx context.Context, m *discordgo.Message) {

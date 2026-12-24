@@ -147,7 +147,7 @@ func newInbox(lastSeen string, cursors map[string]string) *InboxMock {
 
 func newInboxBot(t *testing.T, lastSeen string, cursors map[string]string) (*Bot, *fakeDiscord, *InboxMock) {
 	t.Helper()
-	b, api := newBareBot(t)
+	b, api, _ := newBot(t)
 	in := newInbox(lastSeen, cursors)
 	b.inbox = in
 	return b, api, in

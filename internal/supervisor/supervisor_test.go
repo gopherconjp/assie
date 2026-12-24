@@ -196,6 +196,9 @@ func TestKeepsTheOldWorkerWhenPreparationFails(t *testing.T) {
 func TestKeepsTheOldWorkerWhenTheExecutableIsMissing(t *testing.T) {
 	f := supervise(t, Limits{}, script{start: serving + "\nrm source; echo '{\"type\":\"reload\"}'"})
 	f.wait("status", failedStatus)
+	if got := f.read("status"); !strings.Contains(got, `"state":"preparing"`) {
+		t.Errorf("the reload must be shown before the executable is copied: %s", got)
+	}
 	f.finish("v1 begin", "v1 start", "v1 stop")
 }
 
@@ -251,6 +254,16 @@ func TestFailedReloadStillShowsTheWaitingWorker(t *testing.T) {
 	f.wait("status", "broken config")
 	lines := strings.Split(strings.TrimSpace(f.read("status")), "\n")
 	if last := lines[len(lines)-1]; !strings.Contains(last, `"state":"waiting","version":"v2"`) {
+		t.Errorf("status=%s", last)
+	}
+}
+
+func TestFailedReloadStaysInTheStatusAfterTheSwap(t *testing.T) {
+	again := `if [ -e later ]; then mv later source; echo '{"type":"reload"}'; while ! grep -q 'broken config' status; do read -r line; echo "$name $line" >> status; done; fi; exit 0`
+	f := supervise(t, Limits{}, script{start: asksReload.start, leave: again}, script{}, script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`})
+	f.wait("status", `v2 {"type":"reload","reload":{"state":"failed"`)
+	lines := strings.Split(strings.TrimSpace(f.read("status")), "\n")
+	if last := lines[len(lines)-1]; !strings.Contains(last, "broken config") || strings.Contains(last, `"version"`) {
 		t.Errorf("status=%s", last)
 	}
 }

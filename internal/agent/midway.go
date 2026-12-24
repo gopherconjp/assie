@@ -180,7 +180,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 func (x *exchange) sendHeld() {
 	o := x.held
 	x.held = nil
-	text := strings.TrimSpace(o.text)
+	text := x.a.hideAccount(x.where, strings.TrimSpace(o.text))
 	if text == "" {
 		return
 	}

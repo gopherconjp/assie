@@ -93,7 +93,7 @@ func (a *Agent) Converse(ctx context.Context, m Msg) error {
 		if m.Dest == OwnerDM {
 			a.waitForReset(1)
 		}
-		a.submitOrLog(untilStop, func(ctx context.Context) {
+		a.submitOrLog(untilStop, a.jobs, func(ctx context.Context) {
 			a.updateSession(func(s *store.State) bool {
 				session, handoff := forget(s.Sessions, key), forget(s.Handoffs, key)
 				return session || handoff
@@ -139,7 +139,11 @@ func (a *Agent) enqueueMsg(ctx context.Context, m Msg) {
 	}
 	a.convMu.Unlock()
 	if first {
-		a.submitOrLog(ctx, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
+		queue := a.jobs
+		if m.Dest.guest {
+			queue = a.guestJobs
+		}
+		a.submitOrLog(ctx, queue, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
 	}
 }
 
@@ -247,6 +251,10 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
 func (a *Agent) rotate(ctx context.Context, where Dest, session string) {
+	if where.guest {
+		a.forgetSession(where)
+		return
+	}
 	key := where.stateKey()
 	t := &turn{}
 	if where != OwnerDM {
@@ -336,8 +344,8 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	return b.String()
 }
 
-func (a *Agent) submitOrLog(ctx context.Context, job func(context.Context)) {
-	if !a.submit(ctx, job) {
+func (a *Agent) submitOrLog(ctx context.Context, queue chan<- func(context.Context), job func(context.Context)) {
+	if !a.submit(ctx, queue, job) {
 		a.log.Warn("shutting down; dropped a conversation")
 	}
 }

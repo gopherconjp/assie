@@ -44,7 +44,7 @@ func (t *turn) name() string {
 	case routine != "":
 		return "ルーティン「" + routine + "」"
 	case t.member() != "":
-		return "運営メンバー <@" + t.member() + "> がチャンネルで頼んだ作業（オーナーの依頼ではない）"
+		return t.request.Dest.who() + " がチャンネルで頼んだ作業（オーナーの依頼ではない）"
 	case place == inDM:
 		return "DM の会話"
 	case place == inChannel:
@@ -149,7 +149,7 @@ func (ts *turns) of(key string) *turn {
 		return t
 	}
 	for _, t := range ts.running {
-		if t.readByOthers() {
+		if t.readByOthers() && !t.request.Dest.guest {
 			return &turn{place: inChannel, request: Msg{Dest: t.request.Dest}}
 		}
 	}

@@ -82,6 +82,11 @@ func (a *Agent) postQuestion(ctx context.Context, t *turn, query Query) (string,
 	}
 	if where != OwnerDM {
 		q.ChannelID, q.RequestID, q.Member, q.MemberName = where.channelID, t.request.ID, where.member, t.request.From
+		q.Guest = where.guest
+		q.Text, q.Then = a.hideAccount(where, q.Text), a.hideAccount(where, q.Then)
+		for i, o := range q.Options {
+			q.Options[i] = store.Option{Label: a.hideAccount(where, o.Label), Description: a.hideAccount(where, o.Description)}
+		}
 	}
 	q.AskedAt = a.now().Round(0)
 	q.ID = int(q.AskedAt.UnixNano())
@@ -305,6 +310,14 @@ func (a *Agent) mayAnswer(userID string, q store.Question) error {
 		return nil
 	case q.Member == "":
 		return ErrOnlyOwnerAnswers
+	case q.Guest:
+		if userID != q.Member || !a.cfg.Discord.Guests.Answered() {
+			return ErrNotAsked
+		}
+		if !a.guests.take(userID, a.now(), a.cfg.Discord.Guests) {
+			return ErrGuestsBusy
+		}
+		return nil
 	case userID == q.Member && slices.Contains(a.cfg.Discord.MemberIDs, userID):
 		return nil
 	}

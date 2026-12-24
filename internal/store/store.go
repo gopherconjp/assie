@@ -29,6 +29,7 @@ type Event struct {
 	RetryAt      time.Time `json:"retry_at,omitzero"`
 	OthersPassed bool      `json:"others_passed,omitempty"`
 	Asked        bool      `json:"asked,omitempty"`
+	Guest        bool      `json:"guest,omitempty"`
 }
 
 type Kind string
@@ -90,6 +91,7 @@ type Question struct {
 	RequestID   string    `json:"request_id,omitempty"`
 	Member      string    `json:"member,omitempty"`
 	MemberName  string    `json:"member_name,omitempty"`
+	Guest       bool      `json:"guest,omitempty"`
 	ByOwner     bool      `json:"by_owner,omitempty"`
 	AskedAt     time.Time `json:"asked_at"`
 	Chosen      *int      `json:"chosen,omitempty"`

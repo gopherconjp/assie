@@ -142,7 +142,7 @@ launchctl bootout gui/$(id -u)/jp.gophercon.assie         # 常駐プロセス�
 
 生死・バージョン・件数・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 1 分ごとに状態を送ります。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
 
-1. `mise run deploy:dashboard` で画面を載せる（Cloudflare へのログインが要る）。
+1. `mise run //dashboard:deploy` で画面を載せる（Cloudflare へのログインが要る）。
 2. Cloudflare のダッシュボードで、Worker `assie-dashboard` に Access を有効にし、許可するメールアドレスを自分だけにする。有効にするまで、画面は 403 を返す。
 3. Zero Trust の Service credentials でサービストークンを作り、2 の Access アプリケーションに、そのトークンを許す Service Auth のポリシーを足す。
 4. トークンを `~/.config/assie/env` に、画面の URL を `config.yaml` の `watch.url` に書き、見張りを登録し直す。

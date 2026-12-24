@@ -1,9 +1,13 @@
+monorepo_root = true
+
+[monorepo]
+config_roots = ["dashboard"]
+
 [tools]
 go = "1.27.5"
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = { version = "2.16.0", install_env = { CGO_ENABLED = "0" } }
 "go:github.com/fe3dback/go-arch-lint" = "1.19.3"
 "go:github.com/sivchari/mimic/cmd/mimic" = "0.1.1"
-node = "26"
 
 [tasks.build]
 description = "Build the assie binary"
@@ -11,7 +15,7 @@ run = "go build -o bin/assie ./cmd/assie"
 
 [tasks.test]
 description = "Run the Go and dashboard test suites"
-depends = ["test:app", "test:nocomment", "test:dashboard"]
+depends = ["test:app", "test:nocomment", "//dashboard:test"]
 
 [tasks."test:app"]
 run = "go test -race ./..."
@@ -19,15 +23,6 @@ run = "go test -race ./..."
 [tasks."test:nocomment"]
 dir = "tools/nocomment"
 run = "go test ./..."
-
-[tasks."test:dashboard"]
-dir = "dashboard"
-run = "node --test"
-
-[tasks."deploy:dashboard"]
-description = "Deploy the status page (dashboard/) to Cloudflare Workers"
-dir = "dashboard"
-run = "npx --yes wrangler@4.177.0 deploy"
 
 [tasks.mutation]
 description = "Run mutation testing on the packages changed since MUTATION_BASE (default origin/main) one by one and write the PR comment to bin/mutation/comment.md"

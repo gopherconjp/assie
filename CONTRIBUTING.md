@@ -19,8 +19,10 @@ mise run mutation:package internal/clip  # 1 つのパッケージだけ mutatio
 mise run e2e    # 本物の claude で、権限の確認・作業中に届いた DM への返事・メンバーの依頼の制限を通す（利用枠を使う）
 mise run eval   # tools/eval/cases/*.yaml の場面で読み手・内省役を動かし、LLM が期待どおりか採点する（利用枠を使う）
 mise run generate  # mimic でモックを作り直す
-mise run deploy:dashboard  # 様子を見る画面を Cloudflare Workers に載せる
+mise run //dashboard:deploy  # 様子を見る画面を Cloudflare Workers に載せる
 ```
+
+`dashboard` のタスクと道具は `dashboard/mise.toml` に書く。リポジトリのルートからは、mise のモノレポの書き方（`//dashboard:<タスク>`）で呼ぶ。
 
 ## リリース
 

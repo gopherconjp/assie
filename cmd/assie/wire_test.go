@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
@@ -84,37 +83,93 @@ func TestPermissionMCPTellsWhichWorkAsks(t *testing.T) {
 	}
 }
 
-func TestEditsReachTheDaemonAsWritten(t *testing.T) {
+func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 	t.Setenv(config.StateDirEnv, shortDir(t))
 	t.Setenv("ASSIE_TURN", "k1")
 	ln := listen(t, config.ForClient().QuerySocket())
-	got := make(chan agent.Query, 1)
+	got := make(chan any, 1)
 	go func() {
-		_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q agent.Query) (string, error) {
+		_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q any) (string, error) {
 			got <- q
 			return "", nil
 		}, slog.New(slog.DiscardHandler))
 	}()
 	for _, c := range []struct {
 		args []string
-		want agent.Query
+		want string
 	}{
-		{[]string{"notes"}, agent.Query{Name: agent.QueryNotes}},
-		{[]string{"notes", "--version", "v", "--old", "- a", "--new", ""}, agent.Query{Name: agent.QueryEditNotes, Version: "v", Old: "- a"}},
-		{[]string{"routines", "--file"}, agent.Query{Name: agent.QueryRoutineItems}},
+		{
+			[]string{"notes"},
+			`{"turn":"k1","name":"notes"}`,
+		},
+		{
+			[]string{"notes", "--version", "v", "--old", "- a", "--new", ""},
+			`{"turn":"k1","name":"edit-notes","version":"v","old":"- a"}`,
+		},
+		{
+			[]string{"notes", "--version", "v", "--old", "", "--new", "<b>"},
+			`{"turn":"k1","name":"edit-notes","version":"v","new":"<b>"}`,
+		},
+		{
+			[]string{"routines"},
+			`{"turn":"k1","name":"routines"}`,
+		},
+		{
+			[]string{"routines", "--file"},
+			`{"turn":"k1","name":"routine-items"}`,
+		},
 		{
 			[]string{"routines", "--version", "v", "--add", "--name", "朝", "--at", "09:00", "--days", "0,5", "--prompt", "- p\n- q"},
-			agent.Query{Name: agent.QueryAddRoutine, Version: "v", Routine: config.Routine{Name: "朝", At: "09:00", Days: []int{0, 5}, Prompt: "- p\n- q"}},
+			`{"turn":"k1","name":"add-routine","version":"v","routine":{"Name":"朝","Every":0,"AfterGap":0,"At":"09:00","Days":[0,5],"Prompt":"- p\n- q"}}`,
 		},
 		{
 			[]string{"routines", "--version", "v", "--change", "2", "--current", "朝", "--every", "90m"},
-			agent.Query{Name: agent.QueryChangeRoutine, Version: "v", Number: 2, Current: "朝", Routine: config.Routine{Every: 90 * time.Minute}},
+			`{"turn":"k1","name":"change-routine","version":"v","number":2,"current":"朝","routine":{"Name":"","Every":5400000000000,"AfterGap":0,"At":"","Days":null,"Prompt":""}}`,
 		},
 		{
 			[]string{"routines", "--version", "v", "--change", "2", "--current", "朝", "--after-gap", "30m"},
-			agent.Query{Name: agent.QueryChangeRoutine, Version: "v", Number: 2, Current: "朝", Routine: config.Routine{AfterGap: 30 * time.Minute}},
+			`{"turn":"k1","name":"change-routine","version":"v","number":2,"current":"朝","routine":{"Name":"","Every":0,"AfterGap":1800000000000,"At":"","Days":null,"Prompt":""}}`,
 		},
-		{[]string{"routines", "--version", "v", "--remove", "#3", "--current", "朝"}, agent.Query{Name: agent.QueryRemoveRoutine, Version: "v", Number: 3, Current: "朝"}},
+		{
+			[]string{"routines", "--version", "v", "--remove", "#3", "--current", "朝"},
+			`{"turn":"k1","name":"remove-routine","version":"v","number":3,"current":"朝"}`,
+		},
+		{
+			[]string{"status"},
+			`{"turn":"k1","name":"status"}`,
+		},
+		{
+			[]string{"board"},
+			`{"turn":"k1","name":"board"}`,
+		},
+		{
+			[]string{"deploy"},
+			`{"turn":"k1","name":"deploy"}`,
+		},
+		{
+			[]string{"resend", "3", "#1"},
+			`{"turn":"k1","name":"resend","item_ids":[3,1]}`,
+		},
+		{
+			[]string{"resend", "--all"},
+			`{"turn":"k1","name":"resend","all":true}`,
+		},
+		{
+			[]string{"close", "#2", "送った"},
+			`{"turn":"k1","name":"close","item_id":2,"reason":"送った"}`,
+		},
+		{
+			[]string{"ask", "--list"},
+			`{"turn":"k1","name":"questions"}`,
+		},
+		{
+			[]string{"ask", "--withdraw", "7", "8"},
+			`{"turn":"k1","name":"withdraw","question_ids":[7,8]}`,
+		},
+		{
+			[]string{"ask", "--recommend", "2", "--then", "直す", "--replace", "7,8", "どれ", "A=a=b", "B="},
+			`{"turn":"k1","name":"ask","text":"どれ","recommend":2,"then":"直す","question_ids":[7,8],"options":[{"label":"A","description":"a=b"},{"label":"B","description":""}]}`,
+		},
 	} {
 		root := newRoot()
 		root.SetOut(io.Discard)
@@ -122,9 +177,12 @@ func TestEditsReachTheDaemonAsWritten(t *testing.T) {
 		if err := root.Execute(); err != nil {
 			t.Fatalf("%q: %v", c.args, err)
 		}
-		c.want.Turn = "k1"
-		if q := <-got; !reflect.DeepEqual(q, c.want) {
-			t.Errorf("%q: got %+v, want %+v", c.args, q, c.want)
+		var want any
+		if err := json.Unmarshal([]byte(c.want), &want); err != nil {
+			t.Fatal(err)
+		}
+		if q := <-got; !reflect.DeepEqual(q, want) {
+			t.Errorf("%q: got %+v, want %+v", c.args, q, want)
 		}
 	}
 }

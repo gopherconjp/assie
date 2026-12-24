@@ -114,9 +114,9 @@ func TestGuestCannotFloodQuestions(t *testing.T) {
 	guest := a.turns.hear(fromGuest("m", "全部尋ねて"))
 	var refused int
 	for i := range maxGuestQuestions + 2 {
-		q := mergeQuery("")
-		q.Turn, q.Text = guest.key, strings.Repeat("?", i+1)
-		if _, err := a.answer(t.Context(), q); err != nil {
+		args := mergeArgs("")
+		args.Text = strings.Repeat("?", i+1)
+		if _, err := a.answer(t.Context(), in(guest, query(QueryAsk, args))); err != nil {
 			refused++
 		}
 	}
@@ -258,7 +258,7 @@ func TestAccountEmailIsHiddenOutsideTheDM(t *testing.T) {
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, _, chat := newAgent(t, llm)
 	a.accountEmail = func() (string, error) { return "owner@example.com", nil }
-	asking(t, a, llm, fromGuest("m", "だれ？"), Query{Name: QueryAsk, Text: reply, Options: []store.Option{{Label: reply, Description: reply}, {Label: "b", Description: "b"}}})
+	asking(t, a, llm, fromGuest("m", "だれ？"), query(QueryAsk, AskArgs{Text: reply, Options: []store.Option{{Label: reply, Description: reply}, {Label: "b", Description: "b"}}}))
 	q := postedQuestions(chat)[0]
 	if s := q.Text + q.Options[0].Label + q.Options[0].Description; strings.Contains(s, "Example.com") || strings.Count(s, hiddenEmail) != 3 {
 		t.Errorf("question=%+v", q)

@@ -76,7 +76,7 @@ func TestTurnsKeepTheirOwnRights(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	dm, routine := a.turns.begin(inDM, ""), a.turns.begin(notTalking, "monitor")
-	closeItem := Query{Name: QueryClose, ItemID: 1, Reason: "済んだ"}
+	closeItem := query(QueryClose, CloseArgs{ItemID: 1, Reason: "済んだ"})
 	for name, q := range map[string]Query{"ルーティン": in(routine, closeItem), "鍵なし": closeItem, "知らない鍵": in(&turn{key: "x"}, closeItem)} {
 		if _, err := a.answer(t.Context(), q); err == nil {
 			t.Errorf("%s closed an item while the owner was talking", name)
@@ -199,7 +199,7 @@ func TestRoutineCannotRepeatAQuestionWithdrawnByTheOwnersTalk(t *testing.T) {
 		}
 		q = from(mergeQuery("y"))
 		ask(t, a, q)
-		ask(t, a, from(Query{Name: QueryWithdraw, QuestionIDs: []int{questions(st)[1].ID}}))
+		ask(t, a, from(query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{questions(st)[1].ID}})))
 		ask(t, a, q)
 	})
 }
@@ -259,8 +259,7 @@ func TestRoutineMayAskAgainAfterReplacingItsOwnQuestion(t *testing.T) {
 	a, st, _ := newAgent(t, llm)
 	runMonitor(t, a, llm, func(from func(Query) Query) {
 		ask(t, a, from(mergeQuery("x")))
-		replace := from(mergeQuery("y"))
-		replace.QuestionIDs = []int{questions(st)[0].ID}
+		replace := from(replacing(mergeArgs("y"), questions(st)[0].ID))
 		ask(t, a, replace)
 		ask(t, a, from(mergeQuery("x")))
 	})

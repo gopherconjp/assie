@@ -265,13 +265,13 @@ func TestReadyLearnsOnlyItsOwnRoleAndBackfills(t *testing.T) {
 	ready := &discordgo.Ready{User: &discordgo.User{ID: "bot", Username: "assie"}}
 	api.replies["GET /guilds/g/members/bot"] = `{"roles":["staff","own","integration","booster","untagged"]}`
 	api.replies["GET /guilds/g/roles"] = `[
-		{"id":"g","managed":false},
-		{"id":"staff","managed":false},
-		{"id":"own","managed":true,"tags":{"bot_id":"application"}},
-		{"id":"other-bot","managed":true,"tags":{"bot_id":"other"}},
-		{"id":"integration","managed":true,"tags":{"integration_id":"bot"}},
-		{"id":"booster","managed":true,"tags":{"premium_subscriber":null}},
-		{"id":"untagged","managed":true}
+		{"id":"g"},
+		{"id":"staff"},
+		{"id":"own","tags":{"bot_id":"application"}},
+		{"id":"other-bot","tags":{"bot_id":"other"}},
+		{"id":"integration","tags":{"integration_id":"bot"}},
+		{"id":"booster","tags":{"premium_subscriber":null}},
+		{"id":"untagged"}
 	]`
 	b.learnRoles(ready)
 	b.onReady()

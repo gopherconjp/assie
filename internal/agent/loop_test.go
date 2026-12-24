@@ -302,6 +302,7 @@ func TestOutageKeepsEventsUncounted(t *testing.T) {
 }
 
 func TestPoisonEventIsSkippedWithoutHoldingOthers(t *testing.T) {
+	t.Parallel()
 	for model, bad := range map[string]string{"haiku": "壊れた", "sonnet": "要旨17"} {
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, poisoned(t, model, bad))
@@ -345,6 +346,7 @@ func TestPoisonEventIsSkippedWithoutHoldingOthers(t *testing.T) {
 }
 
 func TestLoneEventSurvivesLongOutage(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
@@ -537,6 +539,7 @@ func TestRequestDuringReflectIsKept(t *testing.T) {
 }
 
 func TestNothingIsSkippedUntilAnotherEventPasses(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
@@ -661,6 +664,7 @@ func TestBlameContinuesAfterRestart(t *testing.T) {
 }
 
 func TestOnePassDuringOutageDropsNothing(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if isProbe(req) || req.Model == "sonnet" {

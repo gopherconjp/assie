@@ -40,6 +40,8 @@ const (
 	KindInfo   Kind = "info"
 )
 
+var Kinds = []Kind{KindTask, KindDecide, KindInfo}
+
 type Status string
 
 const (

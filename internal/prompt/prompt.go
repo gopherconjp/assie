@@ -47,10 +47,7 @@ const (
 	OpClose  OpType = "close"
 )
 
-var (
-	opTypes   = []OpType{OpAdd, OpUpdate, OpClose}
-	ItemKinds = []store.Kind{store.KindTask, store.KindDecide, store.KindInfo}
-)
+var opTypes = []OpType{OpAdd, OpUpdate, OpClose}
 
 type ReadEvent struct {
 	ID         string `json:"id"`
@@ -183,7 +180,7 @@ type itemView struct {
 func Board(items []store.Item) string {
 	views := make([]itemView, len(items))
 	for i, it := range items {
-		views[i] = itemView{ID: it.ID, Kind: string(it.Kind), Status: string(it.Status), Title: it.Title, Detail: OneLine(it.Detail), Result: OneLine(it.Result)}
+		views[i] = itemView{ID: it.ID, Kind: string(it.Kind), Status: string(it.Status), Title: it.Title, Detail: clip.OneLine(it.Detail), Result: clip.OneLine(it.Result)}
 	}
 	return WrapExternal(views)
 }
@@ -193,10 +190,6 @@ func Section(b *strings.Builder, title, body string) {
 		body = "（なし）"
 	}
 	fmt.Fprintf(b, "## %s\n\n%s\n\n", title, strings.TrimSpace(body))
-}
-
-func OneLine(s string) string {
-	return clip.CutAndMark(strings.Join(strings.Fields(s), " "), 200, "…")
 }
 
 func AgentSystem(principles, notesPath, routinesPath, cli string) string {

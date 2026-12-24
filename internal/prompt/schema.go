@@ -3,6 +3,8 @@ package prompt
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/gopherconjp/assie/internal/store"
 )
 
 type schema struct {
@@ -66,7 +68,7 @@ func ReflectorSchema() json.RawMessage {
 		Properties: properties{
 			{"op", schema{Type: "string", Enum: opTypes}},
 			{"item_id", schema{Type: "integer"}},
-			{"kind", schema{Type: "string", Enum: ItemKinds}},
+			{"kind", schema{Type: "string", Enum: store.Kinds}},
 			{"title", schema{Type: "string"}},
 			{"detail", schema{Type: "string"}},
 			{"action", schema{Type: "string"}},

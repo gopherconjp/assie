@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/prompt"
+	"github.com/gopherconjp/assie/internal/clip"
 )
 
 type noteFile struct {
@@ -42,7 +42,7 @@ func (n *noteFile) append(line string, now func() time.Time) error {
 			return fmt.Errorf("write notes: %w", err)
 		}
 	}
-	_, err = fmt.Fprintf(f, "- %s %s\n", now().Format("01/02"), prompt.OneLine(line))
+	_, err = fmt.Fprintf(f, "- %s %s\n", now().Format("01/02"), clip.OneLine(line))
 	if err != nil {
 		return fmt.Errorf("write notes: %w", err)
 	}

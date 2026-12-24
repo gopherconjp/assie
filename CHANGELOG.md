@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.7.2](https://github.com/gopherconjp/assie/compare/v0.7.1...v0.7.2) - 2026-12-24
+
+- 取り込みの列に流す値を型で区別する by @rin2yh in https://github.com/gopherconjp/assie/pull/119
+- 会話の待ち行列を 1 つの型にまとめ、exchange から Agent を外す by @rin2yh in https://github.com/gopherconjp/assie/pull/123
+- 問い合わせの引数を、種類ごとの型に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/120
+- 止める合図で終わる ctx と終わらない ctx を引数で分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/125
+- スリープと長い見回りで、ルーティンと期限切れの時刻がずれるのを直す by @rin2yh in https://github.com/gopherconjp/assie/pull/129
+
 ## [v0.7.1](https://github.com/gopherconjp/assie/compare/v0.7.0...v0.7.1) - 2026-12-24
 
 - 説明のあとに NO_REPORT を付けたルーティンの返事を DM に送らない by @rin2yh in https://github.com/gopherconjp/assie/pull/113

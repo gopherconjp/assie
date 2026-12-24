@@ -167,7 +167,8 @@ func (x *exchange) hold(res claude.Result, err error) {
 		}
 		reset := "`!reset` で会話を新しく始められます"
 		if x.where.member != "" {
-			reset = "オーナーがこのチャンネルで `!reset` と頼むと、会話を新しく始められます"
+			reset = "もう一度頼むと、新しい会話で始めます"
+			x.a.forgetSession(x.where)
 		}
 		o.text = "うまく動きませんでした（" + reset + "）" + detail + x.notice
 	case strings.TrimSpace(res.Text) == "":
@@ -188,7 +189,7 @@ func (x *exchange) sendHeld() {
 		x.a.log.Error("send", "err", err)
 	}
 	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
-		x.a.send(x.ctx, OwnerDM, "", fmt.Sprintf("<#%s> で <@%s> が頼んだ依頼に、答えを返せませんでした: %v", x.where.channelID, x.where.member, failed))
+		x.a.tellOwnerUnanswered(x.ctx, x.where, o.to, failed)
 	}
 }
 

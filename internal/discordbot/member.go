@@ -11,16 +11,25 @@ import (
 )
 
 func (b *Bot) asksAsMember(m *discordgo.Message) bool {
-	return slices.Contains(b.cfg.MemberIDs, m.Author.ID) && !m.Author.Bot && m.WebhookID == "" && b.mentioned(m)
+	if !slices.Contains(b.cfg.MemberIDs, m.Author.ID) || m.Author.Bot || m.WebhookID != "" || !b.mentioned(m) || b.ignored(m.Author.ID) {
+		return false
+	}
+	ch, err := b.channel(m.ChannelID)
+	if err != nil {
+		b.log.Warn("channel", "err", err)
+		return false
+	}
+	return b.watched(ch)
 }
 
 func (b *Bot) memberMsg(ctx context.Context, m *discordgo.Message) agent.Msg {
-	msg := b.channelMsg(ctx, m)
+	msg := b.mentionMsg(m)
 	msg.Dest, msg.From = agent.MemberDest(m.ChannelID, m.Author.ID), displayName(m)
+	if ch, err := b.channel(m.ChannelID); err == nil && b.visibleTo(ctx, m.Author.ID, ch) {
+		msg.Recent = b.recent(ctx, m)
+	}
 	return msg
 }
-
-const canRead = discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory
 
 func (b *Bot) visibleTo(ctx context.Context, userID string, ch *discordgo.Channel) bool {
 	if ch.Type == discordgo.ChannelTypeGuildPrivateThread {
@@ -28,13 +37,35 @@ func (b *Bot) visibleTo(ctx context.Context, userID string, ch *discordgo.Channe
 			return false
 		}
 	}
-	m, err := b.s.GuildMember(b.cfg.GuildID, userID, discordgo.WithContext(ctx))
+	perms, err := b.permissionsOf(ctx, userID, cmp.Or(parentID(ch), ch.ID))
 	if err != nil {
+		b.log.Warn("member permissions", "channel", ch.ID, "err", err)
 		return false
 	}
-	if err := b.s.State.MemberAdd(m); err != nil {
-		b.log.Debug("remember member", "err", err)
+	needed := int64(discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory)
+	if ch.Type == discordgo.ChannelTypeGuildVoice || ch.Type == discordgo.ChannelTypeGuildStageVoice {
+		needed |= discordgo.PermissionVoiceConnect
 	}
-	perms, err := b.s.UserChannelPermissions(userID, cmp.Or(parentID(ch), ch.ID), discordgo.WithContext(ctx))
-	return err == nil && perms&canRead == canRead
+	return perms&needed == needed
+}
+
+func (b *Bot) permissionsOf(ctx context.Context, userID, channelID string) (int64, error) {
+	guild, err := b.s.Guild(b.cfg.GuildID, discordgo.WithContext(ctx))
+	if err != nil {
+		return 0, err
+	}
+	ch, err := b.s.Channel(channelID, discordgo.WithContext(ctx))
+	if err != nil {
+		return 0, err
+	}
+	m, err := b.s.GuildMember(b.cfg.GuildID, userID, discordgo.WithContext(ctx))
+	if err != nil {
+		return 0, err
+	}
+	ch.GuildID = b.cfg.GuildID
+	now := discordgo.NewState()
+	if err := now.GuildAdd(&discordgo.Guild{ID: b.cfg.GuildID, OwnerID: guild.OwnerID, Roles: guild.Roles, Channels: []*discordgo.Channel{ch}, Members: []*discordgo.Member{m}}); err != nil {
+		return 0, err
+	}
+	return now.UserChannelPermissions(userID, channelID)
 }

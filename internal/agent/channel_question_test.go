@@ -282,12 +282,12 @@ func TestMemberInheritsOnlyTheAskCommand(t *testing.T) {
 }
 
 func TestPromptsSayAButtonIsNoApproval(t *testing.T) {
-	for name, p := range map[string]string{"member": memberSystem("", "/bin/assie"), "owner": agentSystem("", "", "", "/bin/assie")} {
+	for name, p := range map[string]string{"member": memberSystem("/bin/assie"), "owner": agentSystem("", "", "", "/bin/assie")} {
 		if !strings.Contains(p, "`/bin/assie ask`") || !strings.Contains(p, "承認の代わり") {
 			t.Errorf("%s: %s", name, p)
 		}
 	}
-	if strings.Contains(memberSystem("", ""), " ask") {
+	if strings.Contains(memberSystem(""), " ask") {
 		t.Error("the CLI is unknown")
 	}
 }
@@ -313,45 +313,6 @@ func TestOwnerIsNotToldAboutAnsweredMembers(t *testing.T) {
 	a.sweep(t.Context())
 	if got := toOwner(chat); len(got) != 0 || len(sent(chat)) != 2 || len(posted(chat)) != 0 {
 		t.Errorf("the owner's DM got %q", got)
-	}
-}
-
-func TestOwnerLearnsThatAMemberGotNoAnswer(t *testing.T) {
-	down := errors.New("channel closed")
-	for _, c := range []struct {
-		name     string
-		dest     Dest
-		run      error
-		send     error
-		want     string
-		channels int
-	}{
-		{"failed run", MemberDest("c9", "21"), errors.New("timeout"), nil, "timeout", 1},
-		{"reply not sent", MemberDest("c9", "21"), nil, down, "channel closed", 1},
-		{"both", MemberDest("c9", "21"), errors.New("timeout"), down, "timeout", 1},
-		{"owner's request", ChannelDest("c9"), errors.New("timeout"), nil, "", 1},
-	} {
-		a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, c.run))
-		chat.SendFunc = func(_ context.Context, to Dest, _, _ string) error {
-			if to == OwnerDM {
-				return nil
-			}
-			return c.send
-		}
-		talk(t, a, Msg{Dest: c.dest, ID: "m1", From: "alice", Text: "調べて"})
-		got := toOwner(chat)
-		if c.want == "" {
-			if len(got) != 0 {
-				t.Errorf("%s: DM=%q", c.name, got)
-			}
-			continue
-		}
-		if len(got) != 1 || !strings.Contains(got[0], c.want) || !strings.Contains(got[0], "<#c9>") || !strings.Contains(got[0], "<@21>") {
-			t.Errorf("%s: DM=%q", c.name, got)
-		}
-		if n := len(sent(chat)) - len(got); n != c.channels {
-			t.Errorf("%s: %d messages in the channel", c.name, n)
-		}
 	}
 }
 

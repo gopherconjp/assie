@@ -49,7 +49,7 @@ func TestOnlyChosenMembersAreAnswered(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), "PUT /channels/500/messages/510/reactions/👀/@me"); got != c.answered {
 			t.Errorf("%s: answered=%v", c.name, got)
 		}
-		if len(b.ingest) != 1 || (<-b.ingest).message != c.m {
+		if len(b.ingest) != 1 || <-b.ingest != (arrived{message: c.m}) {
 			t.Errorf("%s: must also be read as a notification", c.name)
 		}
 		b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = nil, nil
@@ -123,6 +123,16 @@ func TestMarkStaysAfterTheMentionIsTakenIn(t *testing.T) {
 			t.Errorf("before=%+v err=%v", got, err)
 		}
 	})
+}
+
+func TestOldMarksAreForgotten(t *testing.T) {
+	var k marks
+	for i := range keepMarks + 1 {
+		k.add(fmt.Sprint(i))
+	}
+	if k.has("0") || !k.has("1") || !k.has(fmt.Sprint(keepMarks)) || len(k.ids) != keepMarks {
+		t.Errorf("kept %d marks from %s", len(k.ids), k.ids[0])
+	}
 }
 
 type memberTurn struct {

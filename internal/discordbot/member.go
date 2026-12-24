@@ -4,11 +4,32 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/agent"
 )
+
+const keepMarks = 1000
+
+type marks struct {
+	mu  sync.Mutex
+	ids []string
+}
+
+func (k *marks) add(id string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.ids = append(k.ids, id)
+	k.ids = k.ids[max(0, len(k.ids)-keepMarks):]
+}
+
+func (k *marks) has(id string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Contains(k.ids, id)
+}
 
 func (b *Bot) asksAsMember(m *discordgo.Message) bool {
 	if !slices.Contains(b.cfg.MemberIDs, m.Author.ID) || m.Author.Bot || m.WebhookID != "" || !b.mentioned(m) || b.ignored(m.Author.ID) {
@@ -24,7 +45,7 @@ func (b *Bot) asksAsMember(m *discordgo.Message) bool {
 
 func (b *Bot) answerMember(ctx context.Context, m *discordgo.Message) {
 	if b.asksAsMember(m) && b.owner.Take(m.ID) {
-		b.asked.Store(m.ID, nil)
+		b.asked.add(m.ID)
 		b.converse(ctx, b.memberMsg(ctx, m))
 	}
 }

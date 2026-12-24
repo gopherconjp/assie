@@ -117,7 +117,7 @@ func TestHeldEventsRunOnceInOrder(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("calls=%q\nwant  %q", got, want)
 		}
-		if len(b.ingest) != 1 || (<-b.ingest).message != nil {
+		if len(b.ingest) != 1 || <-b.ingest != (missed{}) {
 			t.Error("a held READY must backfill once")
 		}
 		b.receive(pressed(t, "i4", "item:1:reject"), false)

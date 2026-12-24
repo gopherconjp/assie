@@ -45,10 +45,22 @@ type OwnerActions interface {
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
 
-type intake struct {
-	message *discordgo.Message
-	passed  bool
-}
+type intake interface{ intake() }
+
+type (
+	missed struct{}
+
+	arrived struct {
+		message *discordgo.Message
+		passed  bool
+	}
+
+	cursorOnly struct{ message *discordgo.Message }
+)
+
+func (missed) intake()     {}
+func (arrived) intake()    {}
+func (cursorOnly) intake() {}
 
 type Bot struct {
 	cfg   config.Discord
@@ -70,7 +82,7 @@ type Bot struct {
 
 	permissions *permissionAsker
 	presses     presses
-	asked       sync.Map
+	asked       marks
 
 	gate     gate
 	pass     func(json.RawMessage) error
@@ -179,7 +191,7 @@ func (b *Bot) ingestLoop() {
 		case <-b.ingestCtx.Done():
 			return
 		case in := <-b.ingest:
-			if in.message == nil {
+			if _, ok := in.(missed); ok {
 				if !b.owner.Accept() {
 					return
 				}
@@ -188,15 +200,24 @@ func (b *Bot) ingestLoop() {
 				b.owner.Release()
 				continue
 			}
-			take := b.enqueue
-			if in.passed {
-				take = b.catchUpTo
-			}
-			if err := take(in.message); err != nil {
+			if err := b.takeIn(in); err != nil {
 				b.log.Error("enqueue", "err", err)
 			}
 		}
 	}
+}
+
+func (b *Bot) takeIn(in intake) error {
+	switch in := in.(type) {
+	case arrived:
+		if in.passed {
+			return b.catchUpTo(in.message)
+		}
+		return b.enqueue(in.message)
+	case cursorOnly:
+		return b.moveCursor(in.message)
+	}
+	return fmt.Errorf("unknown intake %T", in)
 }
 
 func (b *Bot) Close() error {
@@ -226,7 +247,7 @@ func (b *Bot) onReady() {
 	b.taking.Lock()
 	b.behind = true
 	b.taking.Unlock()
-	b.ingest <- intake{}
+	b.ingest <- missed{}
 }
 
 func (b *Bot) backfill() {
@@ -364,12 +385,12 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		b.requests.Store(m.ID, nil)
 		b.converse(ctx, b.channelMsg(ctx, m.Message))
 		if m.ID == m.ChannelID {
-			b.ingest <- intake{message: &discordgo.Message{ID: m.ID, ChannelID: m.ChannelID, Author: m.Author}}
+			b.ingest <- cursorOnly{m.Message}
 		}
 		return
 	}
 	b.answerMember(ctx, m.Message)
-	b.ingest <- intake{message: m.Message}
+	b.ingest <- arrived{message: m.Message}
 }
 
 func (b *Bot) onDM(ctx context.Context, m *discordgo.Message) {
@@ -532,8 +553,20 @@ func (b *Bot) enqueue(m *discordgo.Message) error {
 	return nil
 }
 
+func (b *Bot) moveCursor(m *discordgo.Message) error {
+	ch, err := b.channel(m.ChannelID)
+	if err != nil || !b.reads(m, ch) {
+		return err
+	}
+	return b.inbox.SetCursor(m.ChannelID, m.ID)
+}
+
+func (b *Bot) reads(m *discordgo.Message, ch *discordgo.Channel) bool {
+	return m.Author != nil && !b.ignored(m.Author.ID) && b.watched(ch)
+}
+
 func (b *Bot) event(m *discordgo.Message, ch *discordgo.Channel, parent string) (store.Event, bool) {
-	if m.Author == nil || b.ignored(m.Author.ID) || !b.watched(ch) {
+	if !b.reads(m, ch) {
 		return store.Event{}, false
 	}
 	return b.toEvent(m, ch, parent), true
@@ -548,7 +581,6 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 	if m.Thread != nil {
 		text += fmt.Sprintf("\n[スレッド: %s %s]", m.Thread.ID, m.Thread.Name)
 	}
-	_, asked := b.asked.Load(m.ID)
 	return store.Event{
 		ID:          m.ID,
 		ChannelID:   m.ChannelID,
@@ -559,7 +591,7 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 		Content:     text,
 		Link:        b.link(m),
 		Timestamp:   m.Timestamp,
-		Asked:       asked,
+		Asked:       b.asked.has(m.ID),
 	}
 }
 

@@ -229,7 +229,7 @@ func TestCloseWaitsForIngest(t *testing.T) {
 			return nil
 		}
 		b.ingesting.Go(b.ingestLoop)
-		b.ingest <- intake{message: message("1", "500", "alice")}
+		b.ingest <- arrived{message: message("1", "500", "alice")}
 		synctest.Wait()
 		if err := b.Close(); err != nil {
 			t.Error(err)
@@ -247,8 +247,8 @@ func TestCloseDuringBackfillLeavesLaterMessagesForNextTime(t *testing.T) {
 			api.stalled = map[string]chan struct{}{"GET /guilds/g/channels": make(chan struct{})}
 			api.replies["GET /channels/500"] = coreChannel
 			b.ingesting.Go(b.ingestLoop)
-			b.ingest <- intake{}
-			b.ingest <- intake{message: message("201", "500", "alice")}
+			b.ingest <- missed{}
+			b.ingest <- arrived{message: message("201", "500", "alice")}
 			synctest.Wait()
 			if err := b.Close(); err != nil {
 				t.Error(err)
@@ -266,7 +266,7 @@ func TestReadyLearnsRolesAndBackfills(t *testing.T) {
 	api.replies["GET /guilds/g/members/bot"] = `{"roles":["r1","r2"]}`
 	b.learnRoles(ready)
 	b.onReady()
-	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 || (<-b.ingest).message != nil {
+	if !slices.Equal(b.roles, []string{"r1", "r2"}) || len(b.ingest) != 1 || <-b.ingest != (missed{}) {
 		t.Errorf("roles=%v", b.roles)
 	}
 	api.refused["GET /guilds/g/members/bot"] = true
@@ -283,13 +283,13 @@ func TestIngestLoopHandlesMessagesAndBackfill(t *testing.T) {
 		api.replies["GET /channels/500"] = coreChannel
 		done := make(chan struct{})
 		go func() { b.ingestLoop(); close(done) }()
-		b.ingest <- intake{message: message("900", "unknown", "alice")}
-		b.ingest <- intake{message: message("901", "500", "alice")}
+		b.ingest <- arrived{message: message("900", "unknown", "alice")}
+		b.ingest <- arrived{message: message("901", "500", "alice")}
 		synctest.Wait()
 		if got := in.CaughtUpCalls(); len(got) != 0 {
 			t.Errorf("caught up %d times before the backfill", len(got))
 		}
-		b.ingest <- intake{}
+		b.ingest <- missed{}
 		synctest.Wait()
 		if got := in.CaughtUpCalls(); len(got) != 1 {
 			t.Errorf("caught up %d times", len(got))
@@ -485,7 +485,7 @@ func TestOnMessageRoutes(t *testing.T) {
 		if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 			t.Errorf("%s: talks=%v", c.name, got)
 		}
-		if got := len(b.ingest) == 1; got != c.ingested || (got && (<-b.ingest).message != c.m) {
+		if got := len(b.ingest) == 1; got != c.ingested || (got && <-b.ingest != arrived{message: c.m}) {
 			t.Errorf("%s: ingested=%v", c.name, got)
 		}
 	}

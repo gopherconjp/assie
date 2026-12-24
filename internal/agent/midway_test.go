@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
-	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/socket"
 	"github.com/gopherconjp/assie/internal/store"
 )
@@ -148,6 +147,60 @@ func TestReplyDuringBackgroundWorkIsNotToldAsUnanswered(t *testing.T) {
 	}
 }
 
+func TestDMAnsweredInTheNextRoundIsNotTold(t *testing.T) {
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("2", "A"), dm("3", "間際"))
+		l.OnTaken("2")
+		if _, err := finishWith(l, "直しました。", true); err != nil {
+			return "", err
+		}
+		l.OnTaken("3")
+		mustReply(t, a, "3", "B の答え")
+		mustReply(t, a, "2", "A の答え")
+		return finish(l, "A の答え")
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "3: B の答え", "2: A の答え"}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestProgressOfBackgroundWorkIsReplacedAfterAReply(t *testing.T) {
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("2", "進み具合は？"))
+		l.OnTaken("2")
+		mustReply(t, a, "2", "半分です。")
+		if _, err := finish(l, "始めました。"); err != nil {
+			return "", err
+		}
+		return finish(l, "終わりました。")
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 終わりました。"}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func TestPartlySentReplyIsNotRepeated(t *testing.T) {
+	a, _, chat, _ := working(t, func(a *Agent, l *claude.Live) (string, error) {
+		say(t, a, dm("2", "A"))
+		l.OnTaken("2")
+		chat := a.chat.(*ChatMock)
+		send := chat.SendFunc
+		chat.SendFunc = func(context.Context, Dest, string, string) error { return ErrPartlySent }
+		if err := reply(t, a, "2", "長い返事"); !errors.Is(err, ErrPartlySent) {
+			t.Errorf("err=%v", err)
+		}
+		chat.SendFunc = send
+		mustReply(t, a, "2", "長い返事")
+		return finish(l, "直しました。")
+	})
+	talk(t, a, dm("1", "直して"))
+	if got := replied(chat); !slices.Equal(got, []string{"2: 長い返事", "1: 直しました。"}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
 func TestDMAtTheVeryEndGetsItsOwnAnswer(t *testing.T) {
 	for _, c := range []struct{ byCommand, last string }{
 		{"", "済みました。"},
@@ -194,7 +247,7 @@ func TestResultOfBackgroundWorkReplacesOnlyItsOwnAnswer(t *testing.T) {
 	})
 	talk(t, a, dm("1", "直して"))
 	talk(t, a, dm("2", "直して"))
-	if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "2: 答えです。", "3: " + leftUnanswered, "2: 終わりました。"}) {
+	if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "2: 答えです。", "2: 終わりました。", "3: " + leftUnanswered}) {
 		t.Errorf("replied=%q", got)
 	}
 }
@@ -277,7 +330,7 @@ func TestOnlyOwnerDMsJoinTheWork(t *testing.T) {
 		return "チャンネルの答え", nil
 	}, answers("DM の答え"))
 	talk(t, a, dm("1", "直して"))
-	for _, want := range []string{"DM の続き", "a.png", "返信先の発言", "external_event", "/bin/assie reply 3 "} {
+	for _, want := range []string{"DM の続き", "a.png", "返信先の発言", "external_event", "mcp__assie-dm__reply", "dm は 3"} {
 		if !strings.Contains(strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(pushed), want) {
 			t.Errorf("missing %q in %s", want, pushed)
 		}
@@ -353,14 +406,15 @@ func TestReplyGoesOnlyToDMsHandedOver(t *testing.T) {
 }
 
 func TestReplyIsAllowedOnlyWhereDMsJoin(t *testing.T) {
-	const rule = "Bash(/bin/assie reply *)"
 	a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"))
 	talk(t, a, dm("1", "直して"))
 	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "直して"})
 	a.self = ""
 	talk(t, a, dm("3", "直して"))
-	got := pluck(reqs(llm), func(r claude.Request) []bool { return []bool{r.Live != nil, slices.Contains(r.AllowedTools, rule)} })
-	if !slices.EqualFunc(got, [][]bool{{true, true}, {false, false}, {false, false}}, slices.Equal) {
+	got := pluck(reqs(llm), func(r claude.Request) []bool {
+		return []bool{r.Live != nil, slices.Contains(r.AllowedTools, "mcp__assie-dm__reply"), strings.Contains(r.MCPConfig, `"dm-mcp"`)}
+	})
+	if !slices.EqualFunc(got, [][]bool{{true, true, true}, {false, false, false}, {false, false, false}}, slices.Equal) {
 		t.Errorf("live, allowed=%v", got)
 	}
 }
@@ -528,20 +582,19 @@ func answerDuringRealWork(t *testing.T, model string) {
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(config.StateDirEnv, dir)
 	a, _, chat := newAgent(t, claude.CLI{Bin: bin})
-	a.self, a.queue.cli = self, self
+	a.self, a.cfg.StateDir = self, dir
 	a.cfg.Claude.AskPermission = new(false)
 	a.cfg.Claude.AgentModel, a.cfg.Claude.AllowedTools = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
 	a.permissions.allowed = a.cfg.Claude.AllowedTools
-	ln, err := socket.Listen(t.Context(), config.ForClient().QuerySocket())
+	ln, err := socket.Listen(t.Context(), a.cfg.QuerySocket())
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() { _ = a.ServeQueries(t.Context(), ln) }()
 	say(t, a, dm("101", "sleep 6 を実行し、終わったら別々の呼び出しで date、uname、sleep 3 を順に実行して、最後に「作業完了」とだけ返事して。どれも前景で。"))
 	time.AfterFunc(5*time.Second, func() {
-		say(t, a, dm("102", "日本の首都はどこ？ 今の作業の進み具合も、箇条書きで教えて。"))
+		say(t, a, dm("102", "日本の首都はどこ？ 今の作業の進み具合も教えて。返事の 1 行目は「#118 への返事」、2 行目は「東京　です」のように全角スペースを入れて。"))
 	})
 	runJobs(a)
 	got := replied(chat)

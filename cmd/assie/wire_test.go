@@ -159,10 +159,6 @@ func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 			`{"turn":"k1","name":"close","item_id":2,"reason":"送った"}`,
 		},
 		{
-			[]string{"reply", "102", "- はい\n- いいえ"},
-			`{"turn":"k1","name":"reply","message_id":"102","text":"- はい\n- いいえ"}`,
-		},
-		{
 			[]string{"ask", "list"},
 			`{"turn":"k1","name":"questions"}`,
 		},
@@ -199,7 +195,7 @@ func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 	}
 }
 
-func TestGuestToolsReachTheDaemonWithTheirTurn(t *testing.T) {
+func TestMCPToolsReachTheDaemonWithTheirTurn(t *testing.T) {
 	t.Setenv(config.StateDirEnv, shortDir(t))
 	t.Setenv("ASSIE_TURN", "k1")
 	got := make(chan string, 4)
@@ -214,17 +210,18 @@ func TestGuestToolsReachTheDaemonWithTheirTurn(t *testing.T) {
 	}
 	serve(config.ForClient().QuerySocket())
 	serve(config.ForClient().FetchSocket())
-	for _, c := range []struct{ call, want string }{
-		{`{"name":"fetch","arguments":{"target":"500"}}`, `{"target":"500","limit":30,"turn":"k1"}`},
-		{`{"name":"ask","arguments":{"question":"どれ？","options":[{"label":"a","description":"b"}],"replace":[3]}}`, `{"name":"ask","turn":"k1","text":"どれ？","options":[{"label":"a","description":"b"}],"question_ids":[3]}`},
-		{`{"name":"questions","arguments":{}}`, `{"name":"questions","turn":"k1"}`},
-		{`{"name":"withdraw","arguments":{"ids":[3]}}`, `{"name":"withdraw","turn":"k1","question_ids":[3]}`},
+	for _, c := range []struct{ command, call, want string }{
+		{agent.DMMCPCommand, `{"name":"reply","arguments":{"dm":"102","text":"#118 は済み\n東京　です"}}`, `{"name":"reply","turn":"k1","message_id":"102","text":"#118 は済み\n東京　です"}`},
+		{agent.GuestMCPCommand, `{"name":"fetch","arguments":{"target":"500"}}`, `{"target":"500","limit":30,"turn":"k1"}`},
+		{agent.GuestMCPCommand, `{"name":"ask","arguments":{"question":"どれ？","options":[{"label":"a","description":"b"}],"replace":[3]}}`, `{"name":"ask","turn":"k1","text":"どれ？","options":[{"label":"a","description":"b"}],"question_ids":[3]}`},
+		{agent.GuestMCPCommand, `{"name":"questions","arguments":{}}`, `{"name":"questions","turn":"k1"}`},
+		{agent.GuestMCPCommand, `{"name":"withdraw","arguments":{"ids":[3]}}`, `{"name":"withdraw","turn":"k1","question_ids":[3]}`},
 	} {
 		root := newRoot()
 		var out bytes.Buffer
 		root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` + c.call + `}`))
 		root.SetOut(&out)
-		root.SetArgs([]string{agent.GuestMCPCommand})
+		root.SetArgs([]string{c.command})
 		if err := root.Execute(); err != nil || strings.Contains(out.String(), "isError") {
 			t.Fatalf("%s: out=%s err=%v", c.call, out.String(), err)
 		}

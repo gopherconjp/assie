@@ -21,6 +21,7 @@ type Msg struct {
 	Files   []string
 	ReplyTo *store.Event
 	Recent  []store.Event
+	Done    func(answered bool)
 
 	answered store.Question
 }
@@ -37,6 +38,18 @@ var commands = []string{CommandMenu, CommandBoard, CommandModel, CommandMode}
 const help = "使えるコマンド:\n- `!board` 開いている項目を、ボタン付きで出し直す（一度に 10 件まで）\n- `!model` 本体のモデルを選ぶ（DM だけ）\n- `!mode` 本体の権限モードを選ぶ（DM だけ）\n- `!menu` これらをボタンで出す（DM だけ。「メニュー」「ヘルプ」とだけ送っても出る）\n- それ以外は、そのままエージェントへの依頼になります（チャンネルでは bot をメンションして頼む）\n\n`!board` の結果は、チャンネルで送っても DM に届きます。"
 
 const onlyInDM = "`!model` と `!mode` は、オーナーとの DM で送ってください。"
+
+func (m Msg) finish(answered bool) {
+	if m.Done != nil {
+		m.Done(answered)
+	}
+}
+
+func (a *Agent) answerCommand(ctx context.Context, m Msg, text string) error {
+	err := a.chat.Send(ctx, m.Dest, m.ID, text)
+	m.finish(err == nil)
+	return err
+}
 
 func (m Msg) command() string {
 	text := strings.ToLower(strings.TrimSpace(m.Text))
@@ -59,10 +72,10 @@ func (a *Agent) Converse(untilStop context.Context, m Msg) error {
 		if m.Dest == OwnerDM {
 			return a.chat.PostMenu(ctx, help)
 		}
-		return a.chat.Send(ctx, m.Dest, m.ID, help)
+		return a.answerCommand(ctx, m, help)
 	case CommandModel, CommandMode:
 		if m.Dest != OwnerDM {
-			return a.chat.Send(ctx, m.Dest, m.ID, onlyInDM)
+			return a.answerCommand(ctx, m, onlyInDM)
 		}
 		k := settingModel
 		if command == CommandMode {
@@ -76,9 +89,11 @@ func (a *Agent) Converse(untilStop context.Context, m Msg) error {
 		return nil
 	case CommandBoard:
 		a.Go(func() {
-			if err := a.showBoard(ctx, m); err != nil {
+			err := a.showBoard(ctx, m)
+			if err != nil {
 				a.log.Error("board", "err", err)
 			}
+			m.finish(err == nil)
 		})
 		return nil
 	}
@@ -170,7 +185,10 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
-	x.end(res, err, closedNotice(closed))
+	answered := x.end(res, err, closedNotice(closed))
+	for _, m := range msgs {
+		m.finish(answered)
+	}
 	if err == nil && res.ContextUsed >= a.cfg.Claude.RotateAt {
 		a.rotate(ctx, where, res.SessionID)
 	}

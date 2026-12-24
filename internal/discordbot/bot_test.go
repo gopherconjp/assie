@@ -544,7 +544,7 @@ func TestForumPostThatCalledTheBotOnlyMovesTheCursor(t *testing.T) {
 				if !c.unknown {
 					api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
 				}
-				m := calling(message("600", "600", "owner"))
+				m := calling(with(message("600", "600", "owner"), agent.CommandMenu))
 				m.Attachments = []*discordgo.MessageAttachment{{Filename: "memo.txt"}}
 				b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
 				b.ingestAll()
@@ -566,7 +566,7 @@ func TestBackfillSkipsForumPostThatCalledTheBot(t *testing.T) {
 		api.replies["GET /guilds/g/channels"] = `[]`
 		api.replies["GET /guilds/g/threads/active"] = `{"threads":[{"id":"600","name":"投稿","parent_id":"500","type":11,"last_message_id":"600"}]}`
 		api.replies["GET /channels/600/messages"] = `[{"id":"600","channel_id":"600","content":"依頼","author":{"id":"owner"}}]`
-		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: calling(message("600", "600", "owner"))})
+		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: calling(with(message("600", "600", "owner"), agent.CommandMenu))})
 		b.onReady()
 		b.ingestAll()
 		if got := eventIDs(inboxOf(st)); got != "" || b.inbox.Cursor("600") != "600" {

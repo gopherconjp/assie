@@ -117,8 +117,11 @@ func TestHeldEventsRunOnceInOrder(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("calls=%q\nwant  %q", got, want)
 		}
-		if len(b.ingest) != 1 || <-b.ingest != (missed{}) {
+		if len(b.ingest) != 2 || <-b.ingest != (missed{}) {
 			t.Error("a held READY must backfill once")
+		}
+		if in, ok := (<-b.ingest).(finished); !ok || in.message.ID != "41" {
+			t.Errorf("the answered request must be finished after the backfill: %+v", in)
 		}
 		b.receive(pressed(t, "i4", "item:1:reject"), false)
 		only(t, api, callback("i4"))

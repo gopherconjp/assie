@@ -169,9 +169,11 @@ func (a *Agent) runRoutine(ctx context.Context, r config.Routine, gaps ...store.
 	t.learnDone(a.doneQuestions())
 	res, err := a.runTurn(ctx, t, nil, routinePrompt(r.Name, r.Prompt, gaps, a.askedBy(r.Name)), "")
 	a.turns.end(t)
-	text, unsent := splitReport(res.Text)
+	var text, unsent string
 	if err != nil {
-		text, unsent = "実行に失敗しました: "+err.Error(), ""
+		text = "実行に失敗しました: " + err.Error()
+	} else {
+		text, unsent = splitReport(res.Text)
 	}
 	if unsent != "" {
 		a.log.Info("routine not reported", "name", r.Name, "text", unsent)
@@ -185,16 +187,10 @@ func (a *Agent) runRoutine(ctx context.Context, r config.Routine, gaps ...store.
 }
 
 func splitReport(reply string) (report, unsent string) {
-	reply = strings.TrimSpace(reply)
-	var b strings.Builder
-	quiet := false
-	for line := range strings.Lines(reply) {
-		quiet = strings.TrimSpace(line) == noReport
-		if !quiet {
-			b.WriteString(line)
-		}
-	}
-	text := strings.TrimSpace(b.String())
+	lines := strings.Split(strings.TrimSpace(reply), "\n")
+	marker := func(line string) bool { return strings.TrimSpace(line) == noReport }
+	quiet := marker(lines[len(lines)-1])
+	text := strings.TrimSpace(strings.Join(slices.DeleteFunc(lines, marker), "\n"))
 	if quiet {
 		return "", text
 	}

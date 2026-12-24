@@ -74,7 +74,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		llm:            llm,
 		chat:           chat,
 		log:            log,
-		now:            time.Now,
+		now:            func() time.Time { return time.Now().Round(0) },
 		notes:          noteFile{sharedFile{path: filepath.Join(cfg.StateDir, "notes.md")}},
 		routineFile:    sharedFile{path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),

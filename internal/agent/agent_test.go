@@ -455,8 +455,8 @@ func TestRoutineNoReportIsSilent(t *testing.T) {
 	}}
 	a, st, chat := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
-	a.runRoutines(context.Background())
-	a.runRoutines(context.Background())
+	a.runRoutines(context.Background(), context.Background())
+	a.runRoutines(context.Background(), context.Background())
 	if len(llm.RunCalls()) != 1 {
 		t.Errorf("routine ran %d times", len(llm.RunCalls()))
 	}
@@ -617,12 +617,12 @@ func TestRoutinesFileIsReadEachTime(t *testing.T) {
 	}}
 	a, _, _ := newAgent(t, llm)
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
-	a.runRoutines(context.Background())
+	a.runRoutines(context.Background(), context.Background())
 	yaml := "- name: 朝の確認\n  every: 1h\n  prompt: 予定を見る\n- name: mail\n  every: 1h\n  prompt: 重複\n- name: 壊れた\n  every: 1m\n  prompt: x\n"
 	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a.runRoutines(context.Background())
+	a.runRoutines(context.Background(), context.Background())
 	var prompts []string
 	for _, r := range reqs(llm) {
 		prompts = append(prompts, r.Prompt)

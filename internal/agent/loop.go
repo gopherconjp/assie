@@ -314,7 +314,7 @@ func (a *Agent) failed(untilStop, ctx context.Context, err error, batch []store.
 		changed := false
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.ID == ev.ID {
-				if e.RetryAt = a.now().Round(0); e.Attempts > 0 {
+				if e.RetryAt = a.now(); e.Attempts > 0 {
 					e.RetryAt = e.RetryAt.Add(a.cfg.Reflect.MaxWait << min(e.Attempts-1, maxBackoff))
 				}
 				if e.Attempts++; e.OthersPassed {

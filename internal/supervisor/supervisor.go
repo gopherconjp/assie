@@ -426,6 +426,9 @@ func (r *run) dropped(w *worker, err error) {
 		r.preparing = nil
 	case r.next:
 		r.next = nil
+		if !r.stopping {
+			r.tell(r.current, message{Type: tellStay})
+		}
 	default:
 		return
 	}

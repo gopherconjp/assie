@@ -55,6 +55,28 @@ func TestLeavesAfterEverythingAccepted(t *testing.T) {
 	}
 }
 
+func TestStaysWhenLeavingIsCalledOff(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	if !a.Accept() {
+		t.Fatal("must accept")
+	}
+	left := leaving(a)
+	a.Stay()
+	a.Release()
+	if left() || !a.Accept() {
+		t.Fatal("must keep accepting requests after the work")
+	}
+	left = leaving(a)
+	a.Release()
+	if !left() {
+		t.Error("must leave when asked again")
+	}
+	a.Stay()
+	if a.Accept() {
+		t.Error("nothing may be accepted after leaving")
+	}
+}
+
 func TestBackgroundWorkKeepsTheAgentOnlyUntilItEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})

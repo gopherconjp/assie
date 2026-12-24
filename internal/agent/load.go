@@ -57,6 +57,8 @@ func (a *Agent) Go(fn func()) {
 	}()
 }
 
+func (a *Agent) Stay() { a.load.closeWhenIdle(nil) }
+
 func (a *Agent) LeaveWhenIdle(leave func()) {
 	a.load.closeWhenIdle(func() bool {
 		if err := a.st.Flush(); err != nil {

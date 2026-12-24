@@ -161,6 +161,11 @@ func (b *Bot) passOn(e *discordgo.Event) {
 	}
 }
 
+func (b *Bot) CatchUp(ctx context.Context) {
+	b.onReady()
+	b.catchUpDMs(ctx)
+}
+
 func (b *Bot) handle(ctx context.Context, a arrival) {
 	if isReady(a) {
 		b.onReady()

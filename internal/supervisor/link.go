@@ -14,16 +14,22 @@ type Link struct {
 	out    io.Writer
 	deploy atomic.Pointer[Deploy]
 	start  chan struct{}
-	leave  chan struct{}
+	leave  chan bool
 	orphan chan struct{}
 	events chan json.RawMessage
 }
 
 func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
-	l := &Link{out: out, start: make(chan struct{}), leave: make(chan struct{}), orphan: make(chan struct{}), events: make(chan json.RawMessage, 1000)}
+	l := &Link{out: out, start: make(chan struct{}), leave: make(chan bool, 1), orphan: make(chan struct{}), events: make(chan json.RawMessage, 1000)}
 	start := sync.OnceFunc(func() { close(l.start) })
-	leave := sync.OnceFunc(func() { close(l.leave) })
+	ask := func(leave bool) {
+		select {
+		case <-l.leave:
+		default:
+		}
+		l.leave <- leave
+	}
 	go func() {
 		defer cancel()
 		defer close(l.orphan)
@@ -33,7 +39,9 @@ func Connect(ctx context.Context, in io.Reader, out io.Writer) (*Link, context.C
 			case tellStart:
 				start()
 			case tellLeave:
-				leave()
+				ask(true)
+			case tellStay:
+				ask(false)
 			case tellStop:
 				cancel()
 			case tellDeploy:
@@ -86,7 +94,7 @@ func (l *Link) Passed() <-chan json.RawMessage { return l.events }
 
 func (l *Link) RequestDeploy() error { return l.say(message{Type: saidDeploy}) }
 
-func (l *Link) LeaveAsked() <-chan struct{} { return l.leave }
+func (l *Link) LeaveAsked() <-chan bool { return l.leave }
 
 func (l *Link) Orphaned() <-chan struct{} { return l.orphan }
 

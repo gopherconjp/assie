@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -326,11 +327,9 @@ func (e *daemonEnv) waitForDeploy(t *testing.T, discord *fakeDiscord) {
 	})
 }
 
-var deliveries = map[string][]int64{"both": {1, 2}, "only the old one": {1}, "only the new one": {2}}
-
 func TestPressWhileWaitingIsHandledByTheOldVersion(t *testing.T) {
 	t.Parallel()
-	for name, to := range deliveries {
+	for name, to := range map[string][]int64{"both": {1, 2}, "only the old one": {1}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newInstalledEnv(t)
@@ -360,6 +359,110 @@ func TestPressWhileWaitingIsHandledByTheOldVersion(t *testing.T) {
 			}
 			if got := discord.answered(); !slices.Equal(got, []string{"60"}) {
 				t.Errorf("callbacks=%q", got)
+			}
+			d.stop(t, syscall.SIGTERM)
+		})
+	}
+}
+
+func TestWaitingVersionKeepsTheDMButLosesThePressOnlyItReceived(t *testing.T) {
+	t.Parallel()
+	e := newInstalledEnv(t)
+	e.writeState(t, waitingItem())
+	prompts, finish := e.blockingClaude(t, true)
+	discord := newFakeDiscord(t)
+	d := e.startBusy(t, discord, prompts)
+	e.waitForDeploy(t, discord)
+	discord.to(2, dmEvent("51", "second"))
+	discord.to(2, pressEvent("60", "item:1:approve"))
+	time.Sleep(3500 * time.Millisecond)
+	if strings.Contains(prompts(), "second") {
+		t.Error("the DM reached the old version")
+	}
+	finish()
+	eventually(t, "the new version runs the DM", func() bool { return strings.Contains(prompts(), "second") })
+	time.Sleep(300 * time.Millisecond)
+	if got := regexp.MustCompile("first|second|itemwork").FindAllString(prompts(), -1); strings.Join(got, " ") != "first second" {
+		t.Errorf("prompts=%q", got)
+	}
+	if got := discord.answered(); len(got) != 0 {
+		t.Errorf("callbacks=%q", got)
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
+func talk(id string) string {
+	return `{"id":"` + id + `","channel_id":"9","guild_id":"3","content":"talk","author":{"id":"30"}}`
+}
+
+func talkEvent(id string) string {
+	return `{"op":0,"s":5,"t":"MESSAGE_CREATE","d":` + talk(id) + `}`
+}
+
+func TestArrivalsAfterTheOldVersionClosedRunOnceInTheNewOne(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		to       []int64
+		prompts  string
+		answered []string
+	}{
+		"both":             {[]int64{1, 2}, "first second itemwork", []string{"60"}},
+		"only the old one": {[]int64{1}, "first second", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newInstalledEnv(t)
+			e.writeState(t, waitingItem())
+			prompts, finish := e.blockingClaude(t, true)
+			discord := newFakeDiscord(t)
+			discord.stalled = make(chan struct{})
+			release := sync.OnceFunc(func() { close(discord.stalled) })
+			t.Cleanup(release)
+			d := e.startBusy(t, discord, prompts)
+			e.waitForDeploy(t, discord)
+
+			for _, n := range []int64{1, 2} {
+				discord.to(n, talkEvent("70"))
+			}
+			time.Sleep(300 * time.Millisecond)
+			finish()
+			eventually(t, "the old version closes", func() bool {
+				_, serving := e.deployStatus()
+				return !serving
+			})
+			discord.talk.Store([]string{"71", "70"})
+			discord.history.Store("[" + dm("51", "second") + "," + dm("50", "first") + "]")
+			for _, n := range c.to {
+				for _, ev := range []string{dmEvent("51", "second"), talkEvent("71"), pressEvent("60", "item:1:approve")} {
+					if !discord.to(n, ev) {
+						t.Fatalf("connection %d is gone", n)
+					}
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+			if got := e.saved(t); got.DMCursor != "50" || len(got.Taken) != 0 || len(discord.answered()) != 0 {
+				t.Errorf("the closed version took something: cursor=%s taken=%q", got.DMCursor, got.Taken)
+			}
+			release()
+
+			inbox := func() string {
+				var ids []string
+				for _, ev := range e.saved(t).Inbox {
+					ids = append(ids, ev.ID)
+				}
+				return strings.Join(ids, " ")
+			}
+			last := c.prompts[strings.LastIndex(c.prompts, " ")+1:]
+			eventually(t, "the new version takes them", func() bool { return strings.Contains(prompts(), last) && strings.Contains(inbox(), "71") })
+			time.Sleep(500 * time.Millisecond)
+			if got := regexp.MustCompile("first|second|itemwork").FindAllString(prompts(), -1); strings.Join(got, " ") != c.prompts {
+				t.Errorf("prompts=%q", got)
+			}
+			if got := discord.answered(); !slices.Equal(got, c.answered) {
+				t.Errorf("callbacks=%q", got)
+			}
+			if got := inbox(); got != "70 71" {
+				t.Errorf("inbox=%s", got)
 			}
 			d.stop(t, syscall.SIGTERM)
 		})
@@ -541,6 +644,8 @@ func TestMemberIsAnsweredOnceAroundADeploy(t *testing.T) {
 				discord.mu.Unlock()
 			} else {
 				deliver()
+			}
+			if slices.Contains(c.to, 1) {
 				eventually(t, "the old version takes the request", func() bool { return slices.Contains(e.saved(t).Taken, "70") })
 				if got := discord.live(); !slices.Equal(got, []int64{1, 2}) {
 					t.Fatalf("taken after the swap: %v", got)

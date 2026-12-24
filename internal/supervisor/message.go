@@ -19,8 +19,6 @@ const (
 	tellStay   = "stay"
 	tellStop   = "stop"
 	tellDeploy = "deploy"
-
-	passEvent = "event"
 )
 
 type message struct {
@@ -29,8 +27,7 @@ type message struct {
 	Error   string  `json:"error,omitempty"`
 	Deploy  *Deploy `json:"deploy,omitempty"`
 
-	StateUnreadable bool            `json:"state_unreadable,omitempty"`
-	Event           json.RawMessage `json:"event,omitempty"`
+	StateUnreadable bool `json:"state_unreadable,omitempty"`
 }
 
 const (

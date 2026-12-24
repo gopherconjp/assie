@@ -115,7 +115,7 @@ func TestMarkStaysAfterTheMentionIsTakenIn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b, _, st := newMemberBot(t)
 		b.openGate(t)
-		b.receive(memberAsked(t, "41"), false)
+		b.receive(memberAsked(t, "41"))
 		b.ingestAll()
 		if got := inboxOf(st); len(got) != 1 || !got[0].Asked {
 			t.Fatalf("inbox=%+v", got)

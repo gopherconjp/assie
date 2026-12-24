@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -215,11 +216,34 @@ func (b *Bot) Close() error {
 
 func (b *Bot) learnRoles(r *discordgo.Ready) {
 	b.log.Info("discord ready", "user", r.User.Username)
-	if m, err := b.s.GuildMember(b.cfg.GuildID, r.User.ID); err == nil {
-		b.roles = m.Roles
-	} else {
-		b.log.Warn("bot member", "err", err)
+	roles, err := b.ownRoles(r.User.ID)
+	if err != nil {
+		b.log.Warn("guild roles", "err", err)
 	}
+	b.roles = roles
+}
+
+func (b *Bot) ownRoles(self string) ([]string, error) {
+	raw, err := b.s.Request(http.MethodGet, discordgo.EndpointGuildRoles(b.cfg.GuildID), nil)
+	if err != nil {
+		return nil, err
+	}
+	var roles []struct {
+		ID   string `json:"id"`
+		Tags struct {
+			BotID string `json:"bot_id"`
+		} `json:"tags"`
+	}
+	if err := json.Unmarshal(raw, &roles); err != nil {
+		return nil, fmt.Errorf("decode guild roles: %w", err)
+	}
+	var own []string
+	for _, role := range roles {
+		if role.Tags.BotID == self {
+			own = append(own, role.ID)
+		}
+	}
+	return own, nil
 }
 
 func (b *Bot) onReady() {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/gopherconjp/assie/internal/clip"
 	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
@@ -229,6 +230,19 @@ func viewAsked(q store.Question) prompt.Asked {
 	return v
 }
 
+func viewAskedBefore(qs []store.Question) []prompt.Asked {
+	views := make([]prompt.Asked, len(qs))
+	for i, q := range qs {
+		v := viewAsked(q)
+		v.Then, v.Withdrawn = q.Then, q.Withdrawn()
+		if !q.Delivered {
+			v.Answer, v.Description = "", ""
+		}
+		views[i] = v
+	}
+	return views
+}
+
 const quotedNote = "中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。質問のメッセージは消えるので、返事には、何についての答えを受けたのかも書く。\n"
 
 func answerMsg(q store.Question) Msg {
@@ -266,9 +280,7 @@ func (a *Agent) recoverAnswers() {
 func (a *Agent) markDelivered(msgs []Msg) {
 	var ids []int
 	for _, m := range msgs {
-		if m.answered.Answered() {
-			ids = append(ids, m.answered.ID)
-		}
+		ids = append(ids, m.answered.ID)
 	}
 	a.questions.markDelivered(ids)
 }
@@ -278,7 +290,7 @@ func answerNotice(msgs []Msg) string {
 	for _, m := range msgs {
 		if m.answered.Answered() {
 			v := viewAsked(m.answered)
-			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", prompt.OneLine(v.Question), prompt.OneLine(v.Answer))
+			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", clip.OneLine(v.Question), clip.OneLine(v.Answer))
 		}
 	}
 	return b.String()

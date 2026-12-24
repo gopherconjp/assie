@@ -498,7 +498,7 @@ func TestReplyAnswersTheQuestion(t *testing.T) {
 				t.Fatal(err)
 			}
 			synctest.Wait()
-			if got := a.questions.askedBy("monitor"); len(got) != 1 || got[0].Answer != "" {
+			if got := viewAskedBefore(a.questions.askedBy("monitor")); len(got) != 1 || got[0].Answer != "" {
 				t.Errorf("an answer not yet handed over must look unanswered: %+v", got)
 			}
 			runJobs(a)
@@ -515,7 +515,7 @@ func TestReplyAnswersTheQuestion(t *testing.T) {
 			if !c.want {
 				continue
 			}
-			if got := a.questions.askedBy("monitor"); len(got) != 1 || got[0].Answer != "来週まで待って" {
+			if got := viewAskedBefore(a.questions.askedBy("monitor")); len(got) != 1 || got[0].Answer != "来週まで待って" {
 				t.Errorf("asked=%+v", got)
 			}
 			talk(t, a, Msg{Dest: OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})

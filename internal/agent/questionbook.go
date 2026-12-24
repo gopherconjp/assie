@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -26,7 +25,7 @@ type questionBook struct {
 	log     *slog.Logger
 	now     func() time.Time
 	board   *config.Board
-	syncing sync.Locker
+	syncing *sync.Mutex
 }
 
 func (b *questionBook) post(ctx context.Context, q store.Question, replace []int, knowsDone func(int) bool) (id int, replaced []int, err error) {
@@ -105,11 +104,11 @@ func (b *questionBook) withdraw(where Dest, ids []int) (withdrawn []store.Questi
 	return withdrawn, err
 }
 
-func (b *questionBook) waiting(where Dest) []store.Question {
+func (b *questionBook) selected(match func(store.Question) bool) []store.Question {
 	var out []store.Question
 	b.st.View(func(s store.State) {
 		for _, q := range s.Questions {
-			if QuestionDest(q) == where && !q.Closed() && q.MessageID != "" && !b.overdue(q) {
+			if match(q) {
 				out = append(out, q)
 			}
 		}
@@ -117,16 +116,14 @@ func (b *questionBook) waiting(where Dest) []store.Question {
 	return out
 }
 
-func (b *questionBook) undelivered() []store.Question {
-	var out []store.Question
-	b.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if q.Answered() && !q.Delivered {
-				out = append(out, q)
-			}
-		}
+func (b *questionBook) waiting(where Dest) []store.Question {
+	return b.selected(func(q store.Question) bool {
+		return QuestionDest(q) == where && !q.Closed() && q.MessageID != "" && !b.overdue(q)
 	})
-	return out
+}
+
+func (b *questionBook) undelivered() []store.Question {
+	return b.selected(func(q store.Question) bool { return q.Answered() && !q.Delivered })
 }
 
 func (b *questionBook) shownBy(routine string, q store.Question) bool {
@@ -135,31 +132,14 @@ func (b *questionBook) shownBy(routine string, q store.Question) bool {
 
 func (b *questionBook) done() []int {
 	var ids []int
-	b.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if q.Done() {
-				ids = append(ids, q.ID)
-			}
-		}
-	})
+	for _, q := range b.selected(store.Question.Done) {
+		ids = append(ids, q.ID)
+	}
 	return ids
 }
 
-func (b *questionBook) askedBy(routine string) []prompt.Asked {
-	var out []prompt.Asked
-	b.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if b.shownBy(routine, q) {
-				v := viewAsked(q)
-				v.Then, v.Withdrawn = q.Then, q.Withdrawn()
-				if !q.Delivered {
-					v.Answer, v.Description = "", ""
-				}
-				out = append(out, v)
-			}
-		}
-	})
-	return out
+func (b *questionBook) askedBy(routine string) []store.Question {
+	return b.selected(func(q store.Question) bool { return b.shownBy(routine, q) })
 }
 
 func (b *questionBook) settle(messageID string, match func(store.Question) bool, answer func(*store.Question)) (store.Question, bool) {
@@ -228,13 +208,8 @@ func (b *questionBook) change(fn func(*store.Question) bool) error {
 func (b *questionBook) sync(ctx context.Context) {
 	b.syncing.Lock()
 	defer b.syncing.Unlock()
-	var todo []store.Question
-	b.st.View(func(s store.State) {
-		for _, q := range s.Questions {
-			if q.MessageID != "" && (q.Done() && !q.Deleted || q.Answered() && !q.Delivered && !q.Synced) {
-				todo = append(todo, q)
-			}
-		}
+	todo := b.selected(func(q store.Question) bool {
+		return q.MessageID != "" && (q.Done() && !q.Deleted || q.Answered() && !q.Delivered && !q.Synced)
 	})
 	if len(todo) == 0 {
 		return

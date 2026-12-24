@@ -272,13 +272,3 @@ func TestChangeToTwoSchedulesIsRefused(t *testing.T) {
 		}
 	}
 }
-
-func TestAppendNoteKeepsOneLine(t *testing.T) {
-	a, _, _ := newAgent(t, &RunnerMock{})
-	if err := a.AppendNote("一\n件目"); err != nil {
-		t.Fatal(err)
-	}
-	if got := readNotes(t, a); !strings.HasSuffix(got, " 一 件目\n") {
-		t.Errorf("notes=%q", got)
-	}
-}

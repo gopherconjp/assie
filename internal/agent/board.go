@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gopherconjp/assie/internal/clip"
 	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
@@ -30,7 +31,7 @@ func (a *Agent) closeFromDM(_ context.Context, t *turn, args CloseArgs) (string,
 				return false
 			}
 			it.Status = store.StatusDone
-			it.Result = "会話で済ませた: " + prompt.OneLine(args.Reason)
+			it.Result = "会話で済ませた: " + clip.OneLine(args.Reason)
 			return true
 		})
 	})

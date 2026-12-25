@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,46 +196,39 @@ func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 	}
 }
 
-func TestMCPToolsReachTheDaemonWithTheirTurn(t *testing.T) {
-	t.Setenv(config.StateDirEnv, shortDir(t))
+func TestMCPCommandsOfferTheirOwnTools(t *testing.T) {
 	t.Setenv("ASSIE_TURN", "k1")
-	got := make(chan string, 4)
-	serve := func(path string) {
-		ln := listen(t, path)
-		go func() {
-			_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q json.RawMessage) (string, error) {
-				got <- string(q)
-				return "ok", nil
-			}, slog.New(slog.DiscardHandler))
-		}()
-	}
-	serve(config.ForClient().QuerySocket())
-	serve(config.ForClient().FetchSocket())
-	for _, c := range []struct{ command, call, want string }{
-		{agent.DMMCPCommand, `{"name":"reply","arguments":{"dm":"102","text":"#118 は済み\n東京　です"}}`, `{"name":"reply","turn":"k1","message_id":"102","text":"#118 は済み\n東京　です"}`},
-		{agent.GuestMCPCommand, `{"name":"fetch","arguments":{"target":"500"}}`, `{"target":"500","limit":30,"turn":"k1"}`},
-		{agent.GuestMCPCommand, `{"name":"ask","arguments":{"question":"どれ？","options":[{"label":"a","description":"b"}],"replace":[3]}}`, `{"name":"ask","turn":"k1","text":"どれ？","options":[{"label":"a","description":"b"}],"question_ids":[3]}`},
-		{agent.GuestMCPCommand, `{"name":"questions","arguments":{}}`, `{"name":"questions","turn":"k1"}`},
-		{agent.GuestMCPCommand, `{"name":"withdraw","arguments":{"ids":[3]}}`, `{"name":"withdraw","turn":"k1","question_ids":[3]}`},
+	for _, c := range []struct {
+		command string
+		want    []string
+	}{
+		{agent.GuestMCPCommand, []string{agent.ToolFetch, agent.ToolAsk, agent.ToolQuestions, agent.ToolWithdraw}},
+		{agent.DMMCPCommand, []string{agent.ToolReply}},
 	} {
 		root := newRoot()
 		var out bytes.Buffer
-		root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` + c.call + `}`))
+		root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 		root.SetOut(&out)
 		root.SetArgs([]string{c.command})
-		if err := root.Execute(); err != nil || strings.Contains(out.String(), "isError") {
-			t.Fatalf("%s: out=%s err=%v", c.call, out.String(), err)
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%s: %v", c.command, err)
 		}
-		if q := <-got; q != c.want {
-			t.Errorf("got %s, want %s", q, c.want)
+		var reply struct {
+			Result struct {
+				Tools []struct {
+					Name string `json:"name"`
+				} `json:"tools"`
+			} `json:"result"`
 		}
-	}
-	t.Setenv("ASSIE_TURN", "")
-	root := newRoot()
-	root.SetArgs([]string{agent.GuestMCPCommand})
-	root.SetOut(io.Discard)
-	root.SetErr(io.Discard)
-	if err := root.Execute(); err == nil {
-		t.Error("without a turn the requester is unknown")
+		if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
+			t.Fatalf("%s: %v: %s", c.command, err, out.String())
+		}
+		var got []string
+		for _, tool := range reply.Result.Tools {
+			got = append(got, tool.Name)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q, want %q", c.command, got, c.want)
+		}
 	}
 }

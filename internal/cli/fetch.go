@@ -25,6 +25,6 @@ func fetchCommand() *cobra.Command {
 			return discordbot.Fetch(cmd.Context(), config.ForClient().FetchSocket(), args[0], limit, cmd.OutOrStdout())
 		},
 	}
-	cmd.Flags().IntVar(&limit, "limit", defaultFetchLimit, "読む件数 `N`（100 まで）")
+	cmd.Flags().IntVar(&limit, "limit", discordbot.DefaultFetchLimit, "読む件数 `N`（100 まで）")
 	return cmd
 }

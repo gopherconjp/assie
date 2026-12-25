@@ -24,6 +24,7 @@ components:
   socket: { in: internal/socket }
   store: { in: internal/store }
   supervisor: { in: internal/supervisor }
+  turnmcp: { in: internal/turnmcp }
   watch: { in: internal/watch }
 vendors:
   cobra: { in: github.com/spf13/cobra }
@@ -33,7 +34,7 @@ deps:
   main:
     mayDependOn: [cli]
   cli:
-    mayDependOn: [agent, config, daemon, discordbot, mcp, permission, socket, store]
+    mayDependOn: [agent, config, daemon, discordbot, permission, socket, store, turnmcp]
     canUse: [cobra]
   daemon:
     mayDependOn: [agent, claude, config, discordbot, permission, socket, store, supervisor, watch]
@@ -53,3 +54,5 @@ deps:
     mayDependOn: [clip, store]
   sharedfile:
     mayDependOn: [clip]
+  turnmcp:
+    mayDependOn: [agent, config, discordbot, mcp, socket, store]

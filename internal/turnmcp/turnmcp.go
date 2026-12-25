@@ -1,9 +1,12 @@
-package cli
+package turnmcp
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/agent"
@@ -13,7 +16,21 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
-const defaultFetchLimit = 30
+func ServeGuest(ctx context.Context, in io.Reader, out io.Writer) error {
+	return serve(ctx, in, out, agent.GuestMCPServer, guestTools)
+}
+
+func ServeDM(ctx context.Context, in io.Reader, out io.Writer) error {
+	return serve(ctx, in, out, agent.DMMCPServer, dmTools)
+}
+
+func serve(ctx context.Context, in io.Reader, out io.Writer, server string, tools func(turn string, paths config.Paths) []mcp.Tool) error {
+	turn := os.Getenv(agent.TurnEnv)
+	if turn == "" {
+		return errors.New(agent.TurnEnv + " がないので、どの依頼からか分かりません")
+	}
+	return mcp.Serve(ctx, in, out, server, tools(turn, config.ForClient())...)
+}
 
 type guestQuestion struct {
 	Question  string         `json:"question"`
@@ -68,7 +85,7 @@ func guestTools(turn string, paths config.Paths) []mcp.Tool {
 				in := struct {
 					Target string `json:"target"`
 					Limit  int    `json:"limit"`
-				}{Limit: defaultFetchLimit}
+				}{Limit: discordbot.DefaultFetchLimit}
 				if err := decode(arguments, &in); err != nil {
 					return "", err
 				}

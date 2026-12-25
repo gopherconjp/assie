@@ -559,7 +559,7 @@ func answerDuringRealWork(t *testing.T, model string) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	self := filepath.Join(dir, "assie")
-	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", self, "../../cmd/assie").CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", self, "../..").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	bin := filepath.Join(dir, "claude")

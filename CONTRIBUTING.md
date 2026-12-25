@@ -32,19 +32,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 
 ## パッケージ
 
-| パッケージ | 役目 |
-| --- | --- |
-| `internal/agent` | 通知の消化・ボード・会話・ルーティン（Discord とモデルはインターフェース越し） |
-| `internal/discordbot` | gateway・取り込み・DM のボタンとモーダル |
-| `internal/prompt` | 読み手・内省役・実行・ルーティンに渡す文、本体と運営メンバーの依頼の前提の文、文を組み立てる部品、読み手・内省役の出力の型とスキーマ |
-| `internal/claude` | `claude -p --output-format json` の呼び出し（オーナーとの DM の会話は stream-json） |
-| `internal/permission` | 権限の確認の MCP サーバー（`--permission-prompt-tool`）と、常駐プロセスへの socket |
-| `internal/store` | `state.json` の読み書きと、発言の順序・項目の種類と状態の表示名 |
-| `internal/supervisor` | 常駐の親プロセス（子の起動・入れ替え・巻き戻し）と、子とのやり取り |
-| `internal/watch` | 常駐プロセスの見張り（停止の判定・再起動・知らせ・画面への送信）と、見張りに渡す状態の型 |
-| `internal/schedule` | ルーティンの時刻判定 |
-| `internal/sharedfile` | 会話とルーティンが同時に書く `notes.md` と `routines.yaml` の読み書き（版を確かめてから置き換える） |
-| `internal/clip` | 文字数で切る処理。`Fit` は印も含めて n 字に収め、`CutAndMark` は n 字で切ったあとに印を足す。`OneLine` は空白を詰めて 1 行にし、200 字で切る |
+`main.go` から `cmd`（コマンドの定義）を呼び、処理は `internal` の各パッケージに置く。
 
 依存の向きは `.go-arch-lint.yml` で固定している（[ADR 20261222210631](docs/adr/20261222210631-package-dependencies.md)）。
 

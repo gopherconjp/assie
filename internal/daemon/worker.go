@@ -1,4 +1,4 @@
-package main
+package daemon
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sync"
@@ -24,84 +23,12 @@ import (
 	"github.com/gopherconjp/assie/internal/watch"
 )
 
-func main() {
-	if err := newRoot().Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-}
-
-func takeToken(name string) (string, error) {
-	token := os.Getenv(name)
-	if token == "" {
-		return "", fmt.Errorf("環境変数 %s に Discord の bot トークンを入れてください", name)
-	}
-	if err := os.Unsetenv(name); err != nil {
-		return "", fmt.Errorf("unset %s: %w", name, err)
-	}
-	return token, nil
-}
-
-func newLogger(debug bool) *slog.Logger {
-	level := slog.LevelInfo
-	if debug {
-		level = slog.LevelDebug
-	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-}
-
-func alreadyRunning(stateDir string) error {
-	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
-}
-
-func runDaemon(ctx context.Context, path string, debug bool) error {
-	cfg, err := config.Load(path)
-	if err != nil {
-		return err
-	}
-	if err := store.LockUntilExit(cfg.StateDir, store.SupervisorLock); errors.Is(err, store.ErrLocked) {
-		return alreadyRunning(cfg.StateDir)
-	} else if err != nil {
-		return err
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
-	}
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	args := []string{workerCommandName, "--config", cfg.Path, "--state-dir", cfg.StateDir, "--self", self}
-	if debug {
-		args = append(args, "--debug")
-	}
-	s := supervisor.Supervisor{
-		Source:  self,
-		Dir:     filepath.Join(cfg.StateDir, "worker"),
-		State:   filepath.Join(cfg.StateDir, store.FileName),
-		Version: agent.Version(),
-		Command: func(bin string, deploy bool) *exec.Cmd {
-			cmd := exec.Command(bin, args...)
-			if deploy {
-				cmd.Args = append(cmd.Args, "--check")
-			}
-			cmd.Stderr = os.Stderr
-			return cmd
-		},
-		Log:    newLogger(debug),
-		Limits: supervisor.DefaultLimits,
-	}
-	if err := s.Run(ctx); err != nil {
-		return fmt.Errorf("常駐の子プロセスが終わりました: %w", err)
-	}
-	return nil
-}
-
-type workerOptions struct {
-	config   string
-	stateDir string
-	self     string
-	check    bool
-	debug    bool
+type WorkerOptions struct {
+	Config   string
+	StateDir string
+	Self     string
+	Check    bool
+	Debug    bool
 }
 
 const (
@@ -123,11 +50,11 @@ func lockState(ctx context.Context, dir string) error {
 	}
 }
 
-func runWorker(ctx context.Context, opts workerOptions) error {
+func RunWorker(ctx context.Context, opts WorkerOptions) error {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	failures := watch.NewFailureLog(newLogger(opts.debug).Handler())
+	failures := watch.NewFailureLog(newLogger(opts.Debug).Handler())
 	log := slog.New(failures)
 	link, ctx := supervisor.Connect(ctx, os.Stdin, os.Stdout)
 	go func() {
@@ -145,8 +72,8 @@ func runWorker(ctx context.Context, opts workerOptions) error {
 	return err
 }
 
-func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *slog.Logger, failures *watch.FailureLog) error {
-	path := opts.config
+func serve(ctx context.Context, opts WorkerOptions, link *supervisor.Link, log *slog.Logger, failures *watch.FailureLog) error {
+	path := opts.Config
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
 		return err
 	}
@@ -154,8 +81,8 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	if err != nil {
 		return err
 	}
-	if cfg.StateDir != opts.stateDir {
-		return fmt.Errorf("state_dir が %s から %s に変わっています。daemon を再起動してください", opts.stateDir, cfg.StateDir)
+	if cfg.StateDir != opts.StateDir {
+		return fmt.Errorf("state_dir が %s から %s に変わっています。daemon を再起動してください", opts.StateDir, cfg.StateDir)
 	}
 	token, err := takeToken(cfg.Discord.TokenEnv)
 	if err != nil {
@@ -180,7 +107,7 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 		}
 	})
 	defer closeBot()
-	if opts.check {
+	if opts.Check {
 		if err := bot.Standby(ctx); err != nil {
 			return err
 		}
@@ -203,7 +130,7 @@ func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *
 	if err != nil {
 		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
 	}
-	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.self, log)
+	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.Self, log)
 	a.RunUnder(link, copied)
 	a.ShowHealth(agent.HealthSources{Failures: failures.Failures, Permissions: bot.WaitingPermissions})
 	if err := a.Recover(); err != nil {
@@ -256,14 +183,4 @@ func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, 
 			})
 		}
 	}
-}
-
-func defaultConfigPath() string {
-	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-		return filepath.Join(dir, "assie", "config.yaml")
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".config", "assie", "config.yaml")
-	}
-	return "config.yaml"
 }

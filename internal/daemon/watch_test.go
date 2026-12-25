@@ -1,4 +1,4 @@
-package main
+package daemon
 
 import (
 	"context"
@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -153,45 +152,5 @@ func TestWatchRecordsTheAnswerOfTheDaemon(t *testing.T) {
 				t.Errorf("err=%v", err)
 			}
 		})
-	}
-}
-
-func TestServiceTokenIsNotLeftForChildProcesses(t *testing.T) {
-	t.Setenv(config.WatchClientIDEnv, "id")
-	t.Setenv(config.WatchClientSecretEnv, "secret")
-	token, err := takeServiceToken()
-	if err != nil || token.ID != "id" || token.Secret != "secret" {
-		t.Errorf("token=%+v err=%v", token, err)
-	}
-	for _, name := range []string{config.WatchClientIDEnv, config.WatchClientSecretEnv} {
-		if v, set := os.LookupEnv(name); set {
-			t.Errorf("%s=%q", name, v)
-		}
-	}
-}
-
-func TestRunningDaemonAnswersItsHealth(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	discord := newFakeDiscord(t)
-	d := e.startReady(t, discord)
-	h, err := askHealth(t.Context(), filepath.Join(e.state, "query.sock"))
-	if err != nil || h == nil || h.Version == "" || h.SupervisorVersion == "" || h.StartedAt.IsZero() {
-		t.Errorf("health=%+v err=%v", h, err)
-	}
-	discord.say("50", "claude がないので失敗する")
-	eventually(t, "the failure is shown", func() bool {
-		h, err := askHealth(t.Context(), filepath.Join(e.state, "query.sock"))
-		return err == nil && h != nil && len(h.Errors) > 0
-	})
-	d.stop(t, syscall.SIGTERM)
-}
-
-func TestWatchReadsTheGivenConfig(t *testing.T) {
-	cmd := watchCommand()
-	missing := filepath.Join(t.TempDir(), "other.yaml")
-	cmd.SetArgs([]string{"--debug", "--config", missing})
-	if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), missing) {
-		t.Errorf("err=%v", err)
 	}
 }

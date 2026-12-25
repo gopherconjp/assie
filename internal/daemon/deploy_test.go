@@ -1,11 +1,8 @@
-package main
+package daemon_test
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -16,102 +13,8 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/store"
 	"github.com/gopherconjp/assie/internal/supervisor"
 )
-
-func writeExecutable(t *testing.T, path string, body []byte) {
-	t.Helper()
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	tmp := path + ".new"
-	if err := os.WriteFile(tmp, body, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func newInstalledEnv(t *testing.T) *daemonEnv {
-	t.Helper()
-	e := newDaemonEnv(t)
-	body, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.bin = filepath.Join(e.home, "assie")
-	writeExecutable(t, e.bin, body)
-	return e
-}
-
-func (e *daemonEnv) ask(t *testing.T, name string) string {
-	t.Helper()
-	var out bytes.Buffer
-	if err := agent.Ask(t.Context(), config.Paths{StateDir: e.state}.QuerySocket(), agent.Query{Name: name}, &out); err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	return out.String()
-}
-
-func (e *daemonEnv) deployStatus() (supervisor.Deploy, bool) {
-	var out bytes.Buffer
-	if err := agent.Ask(context.Background(), config.Paths{StateDir: e.state}.QuerySocket(), agent.Query{Name: agent.QueryStatus}, &out); err != nil {
-		return supervisor.Deploy{}, false
-	}
-	var s struct {
-		Deploy supervisor.Deploy `json:"deploy"`
-	}
-	return s.Deploy, json.Unmarshal(out.Bytes(), &s) == nil
-}
-
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out: %s", what)
-		}
-	}
-}
-
-func dm(id, text string) string {
-	return `{"id":"` + id + `","channel_id":"1","content":"` + text + `","author":{"id":"4"}}`
-}
-
-func (f *fakeDiscord) say(id, text string) {
-	f.events <- dmEvent(id, text)
-}
-
-func dmEvent(id, text string) string {
-	return `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":` + dm(id, text) + `}`
-}
-
-func (e *daemonEnv) startBusy(t *testing.T, discord *fakeDiscord, prompts func() string) *daemon {
-	t.Helper()
-	d := e.startReady(t, discord)
-	discord.say("50", "first")
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
-	return d
-}
-
-func (e *daemonEnv) blockingClaude(t *testing.T, takes bool) (prompts func() string, finish func()) {
-	t.Helper()
-	log, done := filepath.Join(e.home, "prompts"), filepath.Join(e.home, "finish")
-	take, rest := "", ""
-	if takes {
-		take = "exec 3<&0\nwhile read -r line <&3; do printf '%s\\n' \"$line\" >> '" + log + "'; printf '{\"isReplay\":true,%s\\n' \"${line#?}\"; done &\n"
-		rest = "wait\n"
-	}
-	writeExecutable(t, e.claude, []byte("#!/bin/sh\nread -r line\nprintf '%s\\n' \"$line\" >> '"+log+"'\ncase \"$line\" in '{'*) ;; *) cat >> '"+log+"' ;; esac\n"+take+
-		"while [ ! -e '"+done+"' ]; do sleep 0.05; done\necho '{\"type\":\"result\",\"result\":\"job done\"}'\n"+rest))
-	finish = func() { _ = os.WriteFile(done, nil, 0o600) }
-	t.Cleanup(finish)
-	return func() string {
-		b, _ := os.ReadFile(log)
-		return string(b)
-	}, finish
-}
 
 func TestDeployWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 	t.Parallel()
@@ -154,23 +57,6 @@ func TestDeployWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 	}
 }
 
-func TestFirstStartDoesNotRunOldDMs(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	prompts, finish := e.blockingClaude(t, false)
-	finish()
-	discord := newFakeDiscord(t)
-	discord.lastUnknown.Store(true)
-	discord.history.Store("[" + dm("50", "old") + "]")
-	d := e.startReady(t, discord)
-	discord.say("9000000000000000000", "new")
-	eventually(t, "the new request runs", func() bool { return strings.Contains(prompts(), "new") })
-	if strings.Contains(prompts(), "old") {
-		t.Errorf("prompts=%q", prompts())
-	}
-	d.stop(t, syscall.SIGTERM)
-}
-
 func TestDeployKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
@@ -188,25 +74,6 @@ func TestDeployKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
 		t.Errorf("connections=%d", got)
 	}
 	d.stop(t, syscall.SIGTERM)
-}
-
-func TestWorkerRefusesAChangedStateDir(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	cmd := exec.CommandContext(t.Context(), e.bin, workerCommandName, "--config", e.config, "--state-dir", e.state+"-old", "--self", e.bin, "--check")
-	cmd.Env = append(os.Environ(), "HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
-		"DISCORD_TOKEN=dummy", fakeDiscordEnv+"="+newFakeDiscord(t).url)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = stdin.Close() }()
-	timer := time.AfterFunc(10*time.Second, func() { _ = stdin.Close() })
-	defer timer.Stop()
-	out, err := cmd.Output()
-	if err == nil || !strings.Contains(string(out), `"type":"failed"`) || !strings.Contains(string(out), "state_dir") {
-		t.Errorf("err=%v out=%s", err, out)
-	}
 }
 
 func TestDeployRestartsTheOldVersionWhenTheNewOneFailsAtStart(t *testing.T) {
@@ -285,48 +152,6 @@ func TestOldVersionStaysWhenTheWaitingOneDies(t *testing.T) {
 	d.stop(t, syscall.SIGTERM)
 }
 
-func TestWorkerDoesNotOutliveItsParent(t *testing.T) {
-	t.Parallel()
-	e := newInstalledEnv(t)
-	prompts, _ := e.blockingClaude(t, true)
-	discord := newFakeDiscord(t)
-	d := e.startBusy(t, discord, prompts)
-	d.stop(t, syscall.SIGKILL)
-	eventually(t, "the worker stops", func() bool {
-		_, serving := e.deployStatus()
-		return !serving
-	})
-}
-
-func waitingItem() string {
-	now := time.Now().Format(time.RFC3339)
-	return `{"dm_channel":"1","dm_cursor":"1","items":[{"id":1,"kind":"task","title":"t","action":"itemwork","status":"open","message_id":"100","created_at":"` + now + `","updated_at":"` + now + `"}],"next_item_id":1}`
-}
-
-func pressEvent(id, customID string) string {
-	return `{"op":0,"s":3,"t":"INTERACTION_CREATE","d":{"id":"` + id + `","token":"t","type":3,"user":{"id":"4"},"message":{"id":"100","channel_id":"1"},"data":{"custom_id":"` + customID + `","component_type":2}}}`
-}
-
-func (e *daemonEnv) saved(t *testing.T) store.State {
-	t.Helper()
-	st, err := store.Open(e.state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved store.State
-	st.View(func(s store.State) { saved = s })
-	return saved
-}
-
-func (e *daemonEnv) waitForDeploy(t *testing.T, discord *fakeDiscord) {
-	t.Helper()
-	e.ask(t, agent.QueryDeploy)
-	eventually(t, "the new version waits", func() bool {
-		s, ok := e.deployStatus()
-		return ok && s.State == supervisor.Waiting && len(discord.live()) == 2
-	})
-}
-
 func TestPressWhileWaitingIsHandledByTheOldVersion(t *testing.T) {
 	t.Parallel()
 	for name, to := range map[string][]int64{"both": {1, 2}, "only the old one": {1}} {
@@ -389,14 +214,6 @@ func TestWaitingVersionKeepsTheDMButLosesThePressOnlyItReceived(t *testing.T) {
 		t.Errorf("callbacks=%q", got)
 	}
 	d.stop(t, syscall.SIGTERM)
-}
-
-func talk(id string) string {
-	return `{"id":"` + id + `","channel_id":"9","guild_id":"3","content":"talk","author":{"id":"30"}}`
-}
-
-func talkEvent(id string) string {
-	return `{"op":0,"s":5,"t":"MESSAGE_CREATE","d":` + talk(id) + `}`
 }
 
 func TestArrivalsAfterTheOldVersionClosedRunOnceInTheNewOne(t *testing.T) {
@@ -526,39 +343,6 @@ func TestStopDisconnectsTheWaitingVersion(t *testing.T) {
 	d.waitStopped(t, syscall.SIGTERM)
 }
 
-func TestDaemonStartsFromTheKeptStateWhenTheLatestIsUnreadable(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	path := e.writeState(t, `{"items":"broken"}`)
-	if err := os.WriteFile(path+".previous", []byte(waitingItem()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	d := e.startReady(t, newFakeDiscord(t))
-	if got := e.ask(t, agent.QueryBoard); !strings.Contains(got, `"id": 1`) {
-		t.Errorf("board=%s", got)
-	}
-	if s, ok := e.deployStatus(); !ok || s.State != supervisor.Failed || !strings.Contains(s.Error, "控えに戻しました") {
-		t.Errorf("deploy=%+v", s)
-	}
-	if _, err := os.Stat(path + ".previous"); !os.IsNotExist(err) {
-		t.Errorf("the copy is left behind: %v", err)
-	}
-	d.stop(t, syscall.SIGTERM)
-}
-
-func TestDaemonWaitsForReadyBeforeItHandlesMessages(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	e.writeState(t, waitingItem())
-	prompts, finish := e.blockingClaude(t, false)
-	finish()
-	discord := newFakeDiscord(t)
-	discord.invalid.Store(dmEvent("50", "early"))
-	d := e.startReady(t, discord)
-	eventually(t, "the early request runs", func() bool { return strings.Contains(prompts(), "early") })
-	d.stop(t, syscall.SIGTERM)
-}
-
 func TestWaitingVersionDoesNotRecordThatItIsAlive(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
@@ -579,20 +363,6 @@ func TestWaitingVersionDoesNotRecordThatItIsAlive(t *testing.T) {
 	d.stop(t, syscall.SIGTERM)
 }
 
-func TestGapIsMeasuredFromTheKeptState(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	from := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	path := e.writeState(t, `{"items":"broken","alive_at":"`+time.Now().UTC().Format(time.RFC3339)+`"}`)
-	if err := os.WriteFile(path+".previous", []byte(`{"alive_at":"`+from.Format(time.RFC3339)+`"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e.startReady(t, newFakeDiscord(t)).stop(t, syscall.SIGTERM)
-	if got := e.saved(t).Gaps; len(got) != 1 || !got[0].From.Equal(from) {
-		t.Errorf("gaps=%v", got)
-	}
-}
-
 func TestSwapThatFailsIsShorterThanTheShortestGap(t *testing.T) {
 	t.Parallel()
 	const shortest = 5 * time.Minute
@@ -601,8 +371,6 @@ func TestSwapThatFailsIsShorterThanTheShortestGap(t *testing.T) {
 		t.Errorf("a failed swap may take %s and run after_gap routines", down)
 	}
 }
-
-const memberMention = `{"op":0,"s":4,"t":"MESSAGE_CREATE","d":{"id":"70","channel_id":"9","guild_id":"3","content":"<@2> research","author":{"id":"21"},"mentions":[{"id":"2"}]}}`
 
 func TestMemberIsAnsweredOnceAroundADeploy(t *testing.T) {
 	t.Parallel()

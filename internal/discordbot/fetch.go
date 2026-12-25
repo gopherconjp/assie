@@ -18,6 +18,8 @@ var (
 	idRE   = regexp.MustCompile(`^\d+$`)
 )
 
+const DefaultFetchLimit = 30
+
 func parseTarget(target string) (channelID, messageID string, err error) {
 	if m := linkRE.FindStringSubmatch(target); m != nil {
 		return m[2], m[3], nil

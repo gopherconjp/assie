@@ -3,16 +3,18 @@ workdir: .
 exclude:
   - tools
 excludeFiles:
-  - ^.*/cmd/assie/daemon_test\.go$
+  - ^.*/internal/daemon/fakediscord_test\.go$
 allow:
   depOnAnyVendor: false
   deepScan: false
 components:
-  main: { in: cmd/assie }
+  main: { in: . }
   agent: { in: internal/agent }
   claude: { in: internal/claude }
   clip: { in: internal/clip }
+  cmd: { in: cmd }
   config: { in: internal/config }
+  daemon: { in: internal/daemon }
   discordbot: { in: internal/discordbot }
   mcp: { in: internal/mcp }
   permission: { in: internal/permission }
@@ -22,6 +24,7 @@ components:
   socket: { in: internal/socket }
   store: { in: internal/store }
   supervisor: { in: internal/supervisor }
+  turnmcp: { in: internal/turnmcp }
   watch: { in: internal/watch }
 vendors:
   cobra: { in: github.com/spf13/cobra }
@@ -29,8 +32,12 @@ vendors:
   yaml: { in: gopkg.in/yaml.v3 }
 deps:
   main:
-    mayDependOn: [agent, claude, config, discordbot, mcp, permission, socket, store, supervisor, watch]
+    mayDependOn: [cmd]
+  cmd:
+    mayDependOn: [agent, config, daemon, discordbot, permission, socket, store, turnmcp]
     canUse: [cobra]
+  daemon:
+    mayDependOn: [agent, claude, config, daemon, discordbot, permission, socket, store, supervisor, watch]
   discordbot:
     mayDependOn: [agent, clip, config, permission, prompt, socket, store]
     canUse: [discordgo]
@@ -47,3 +54,5 @@ deps:
     mayDependOn: [clip, store]
   sharedfile:
     mayDependOn: [clip]
+  turnmcp:
+    mayDependOn: [agent, config, discordbot, mcp, socket, store]

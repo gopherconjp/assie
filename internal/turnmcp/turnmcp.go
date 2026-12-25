@@ -1,14 +1,13 @@
-package main
+package turnmcp
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
-
-	"github.com/spf13/cobra"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
@@ -17,29 +16,20 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
-const defaultFetchLimit = 30
-
-func guestMCPCommand() *cobra.Command {
-	return turnMCPCommand(agent.GuestMCPCommand, agent.GuestMCPServer, "一覧にない人の依頼に、発言の読み取りと質問だけを渡す MCP サーバー（daemon が起動した claude が使う）", guestTools)
+func ServeGuest(ctx context.Context, in io.Reader, out io.Writer) error {
+	return serve(ctx, in, out, agent.GuestMCPServer, guestTools)
 }
 
-func dmMCPCommand() *cobra.Command {
-	return turnMCPCommand(agent.DMMCPCommand, agent.DMMCPServer, "作業の途中で届いたオーナーの DM に返事を送る MCP サーバー（daemon が起動した claude が使う）", dmTools)
+func ServeDM(ctx context.Context, in io.Reader, out io.Writer) error {
+	return serve(ctx, in, out, agent.DMMCPServer, dmTools)
 }
 
-func turnMCPCommand(name, server, short string, tools func(turn string, paths config.Paths) []mcp.Tool) *cobra.Command {
-	return &cobra.Command{
-		Use:   name,
-		Short: short,
-		Args:  noArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			turn := os.Getenv(agent.TurnEnv)
-			if turn == "" {
-				return errors.New(agent.TurnEnv + " がないので、どの依頼からか分かりません")
-			}
-			return mcp.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), server, tools(turn, config.ForClient())...)
-		},
+func serve(ctx context.Context, in io.Reader, out io.Writer, server string, tools func(turn string, paths config.Paths) []mcp.Tool) error {
+	turn := os.Getenv(agent.TurnEnv)
+	if turn == "" {
+		return errors.New(agent.TurnEnv + " がないので、どの依頼からか分かりません")
 	}
+	return mcp.Serve(ctx, in, out, server, tools(turn, config.ForClient())...)
 }
 
 type guestQuestion struct {
@@ -95,7 +85,7 @@ func guestTools(turn string, paths config.Paths) []mcp.Tool {
 				in := struct {
 					Target string `json:"target"`
 					Limit  int    `json:"limit"`
-				}{Limit: defaultFetchLimit}
+				}{Limit: discordbot.DefaultFetchLimit}
 				if err := decode(arguments, &in); err != nil {
 					return "", err
 				}

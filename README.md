@@ -54,7 +54,7 @@ flowchart LR
 
 ```sh
 # go install（~/go/bin に入る）
-go install github.com/gopherconjp/assie/cmd/assie@latest
+go install github.com/gopherconjp/assie@latest
 
 # mise（Release のバイナリを入れる）
 mise use -g github:gopherconjp/assie
@@ -78,7 +78,7 @@ assie daemon   # 設定ファイルと同じディレクトリの env も読む
 実行ファイルを入れ直してから、`assie deploy` を打ちます。`assie deploy` は入れ直した実行ファイルを使い、ダウンロードやビルドはしません。`config.yaml` と `env` を直したときも `assie deploy` を打ちます。
 
 ```sh
-go install github.com/gopherconjp/assie/cmd/assie@latest   # または mise up github:gopherconjp/assie
+go install github.com/gopherconjp/assie@latest   # または mise up github:gopherconjp/assie
 assie deploy
 assie status   # deploy に進み具合、version と started_at に今動いている版が出る
 ```

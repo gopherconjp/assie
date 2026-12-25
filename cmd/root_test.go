@@ -1,7 +1,10 @@
-package main
+package cmd
 
 import (
 	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -9,9 +12,29 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/socket"
 )
+
+func TestMain(m *testing.M) {
+	os.Exit(runIsolated(m))
+}
+
+func runIsolated(m *testing.M) int {
+	home, err := os.MkdirTemp("", "assie-home")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), config.StateDirEnv: filepath.Join(home, "state")} {
+		if err := os.Setenv(k, v); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	return m.Run()
+}
 
 func execute(t *testing.T, args ...string) (string, error) {
 	t.Helper()
@@ -22,6 +45,26 @@ func execute(t *testing.T, args ...string) (string, error) {
 	root.SetArgs(append([]string{}, args...))
 	err := root.Execute()
 	return out.String(), err
+}
+
+func listen(t *testing.T, path string) *socket.Listener {
+	t.Helper()
+	ln, err := socket.Listen(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ln.Close)
+	return ln
+}
+
+func shortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "assie")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
 
 func TestHelpShowsEveryCommandInItsGroup(t *testing.T) {
@@ -116,45 +159,6 @@ func TestCommandHelpDoesNotRunTheCommand(t *testing.T) {
 		if err != nil || !strings.Contains(out, `assie board close <番号> "<何をして済んだか>"`) {
 			t.Errorf("%q: out=%q err=%v", args, out, err)
 		}
-	}
-}
-
-func TestCommandsReachTheDaemon(t *testing.T) {
-	for _, args := range [][]string{
-		{"fetch", "1"},
-		{"fetch", "1", "--limit", "5"},
-		{"routines"},
-		{"status"},
-		{"deploy"},
-		{"board"},
-		{"board", "resend", "--all"},
-		{"board", "resend", "3", "#4"},
-		{"board", "close", "3", "送った"},
-		{"board", "close", "#3", "送った"},
-		{"ask", "どれにしますか", "A=早い", "B=x=y"},
-		{"ask", "--recommend", "1", "どれにしますか", "A=早い", "B=安い"},
-		{"ask", "--then", "はいなら進める", "進めますか", "はい=進める", "いいえ=やめる"},
-		{"ask", "--replace", "1,2", "どれにしますか", "A=早い", "B=安い"},
-		{"ask", "list"},
-		{"ask", "withdraw", "1", "#2"},
-		{"notes"},
-		{"notes", "edit", "--version", "v", "--old", "- 今の文", "--new", "- 新しい文"},
-		{"notes", "edit", "--version", "v", "--old", "", "--new", "末尾に足す文"},
-		{"routines", "file"},
-		{"routines", "add", "--version", "v", "--name", "朝", "--at", "09:00", "--days", "1,5", "--prompt", "p"},
-		{"routines", "change", "1", "--version", "v", "--current", "朝", "--every", "4h"},
-		{"routines", "change", "1", "--version", "v", "--current", "朝", "--after-gap", "30m"},
-		{"routines", "remove", "#1", "--version", "v", "--current", ""},
-	} {
-		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "常駐プロセスに頼めません") {
-			t.Errorf("%q: err=%v", args, err)
-		}
-	}
-}
-
-func TestVersionNeedsNeitherDaemonNorConfig(t *testing.T) {
-	if out, err := execute(t, "version"); err != nil || out != agent.Version()+"\n" {
-		t.Errorf("out=%q err=%v, want %q", out, err, agent.Version())
 	}
 }
 

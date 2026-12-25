@@ -1,4 +1,4 @@
-package main
+package cmd
 
 import (
 	"bytes"
@@ -6,36 +6,46 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/socket"
 )
 
-func listen(t *testing.T, path string) *socket.Listener {
-	t.Helper()
-	ln, err := socket.Listen(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
+func TestCommandsReachTheDaemon(t *testing.T) {
+	for _, args := range [][]string{
+		{"fetch", "1"},
+		{"fetch", "1", "--limit", "5"},
+		{"routines"},
+		{"status"},
+		{"deploy"},
+		{"board"},
+		{"board", "resend", "--all"},
+		{"board", "resend", "3", "#4"},
+		{"board", "close", "3", "送った"},
+		{"board", "close", "#3", "送った"},
+		{"ask", "どれにしますか", "A=早い", "B=x=y"},
+		{"ask", "--recommend", "1", "どれにしますか", "A=早い", "B=安い"},
+		{"ask", "--then", "はいなら進める", "進めますか", "はい=進める", "いいえ=やめる"},
+		{"ask", "--replace", "1,2", "どれにしますか", "A=早い", "B=安い"},
+		{"ask", "list"},
+		{"ask", "withdraw", "1", "#2"},
+		{"notes"},
+		{"notes", "edit", "--version", "v", "--old", "- 今の文", "--new", "- 新しい文"},
+		{"notes", "edit", "--version", "v", "--old", "", "--new", "末尾に足す文"},
+		{"routines", "file"},
+		{"routines", "add", "--version", "v", "--name", "朝", "--at", "09:00", "--days", "1,5", "--prompt", "p"},
+		{"routines", "change", "1", "--version", "v", "--current", "朝", "--every", "4h"},
+		{"routines", "change", "1", "--version", "v", "--current", "朝", "--after-gap", "30m"},
+		{"routines", "remove", "#1", "--version", "v", "--current", ""},
+	} {
+		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "常駐プロセスに頼めません") {
+			t.Errorf("%q: err=%v", args, err)
+		}
 	}
-	t.Cleanup(ln.Close)
-	return ln
-}
-
-func shortDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "assie")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
 }
 
 func TestQueriesCarryTheTurn(t *testing.T) {
@@ -51,35 +61,6 @@ func TestQueriesCarryTheTurn(t *testing.T) {
 	root.SetArgs([]string{"board"})
 	if err := root.Execute(); err != nil || !strings.Contains(out.String(), "turn=k1") {
 		t.Errorf("out=%q err=%v", out.String(), err)
-	}
-}
-
-type fromAsker chan string
-
-func (f fromAsker) AskPermission(_ context.Context, req permission.Request) (permission.Decision, error) {
-	f <- req.From
-	return permission.Decision{Allow: true}, nil
-}
-
-func TestPermissionMCPTellsWhichWorkAsks(t *testing.T) {
-	path := filepath.Join(shortDir(t), "p.sock")
-	ln := listen(t, path)
-	asked := make(fromAsker, 1)
-	go func() { _ = permission.Serve(t.Context(), ln, asked, slog.New(slog.DiscardHandler)) }()
-	root := newRoot()
-	root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"from":"偽の出どころ"}}}`))
-	root.SetOut(io.Discard)
-	root.SetArgs([]string{permission.MCPCommand, "--socket", path, "--from", "DM の会話"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case from := <-asked:
-		if from != "DM の会話" {
-			t.Errorf("from=%q", from)
-		}
-	default:
-		t.Error("the owner was not asked")
 	}
 }
 
@@ -192,49 +173,5 @@ func TestQueriesReachTheDaemonAsWritten(t *testing.T) {
 		if q := <-got; !reflect.DeepEqual(q, want) {
 			t.Errorf("%q: got %+v, want %+v", c.args, q, want)
 		}
-	}
-}
-
-func TestMCPToolsReachTheDaemonWithTheirTurn(t *testing.T) {
-	t.Setenv(config.StateDirEnv, shortDir(t))
-	t.Setenv("ASSIE_TURN", "k1")
-	got := make(chan string, 4)
-	serve := func(path string) {
-		ln := listen(t, path)
-		go func() {
-			_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q json.RawMessage) (string, error) {
-				got <- string(q)
-				return "ok", nil
-			}, slog.New(slog.DiscardHandler))
-		}()
-	}
-	serve(config.ForClient().QuerySocket())
-	serve(config.ForClient().FetchSocket())
-	for _, c := range []struct{ command, call, want string }{
-		{agent.DMMCPCommand, `{"name":"reply","arguments":{"dm":"102","text":"#118 は済み\n東京　です"}}`, `{"name":"reply","turn":"k1","message_id":"102","text":"#118 は済み\n東京　です"}`},
-		{agent.GuestMCPCommand, `{"name":"fetch","arguments":{"target":"500"}}`, `{"target":"500","limit":30,"turn":"k1"}`},
-		{agent.GuestMCPCommand, `{"name":"ask","arguments":{"question":"どれ？","options":[{"label":"a","description":"b"}],"replace":[3]}}`, `{"name":"ask","turn":"k1","text":"どれ？","options":[{"label":"a","description":"b"}],"question_ids":[3]}`},
-		{agent.GuestMCPCommand, `{"name":"questions","arguments":{}}`, `{"name":"questions","turn":"k1"}`},
-		{agent.GuestMCPCommand, `{"name":"withdraw","arguments":{"ids":[3]}}`, `{"name":"withdraw","turn":"k1","question_ids":[3]}`},
-	} {
-		root := newRoot()
-		var out bytes.Buffer
-		root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` + c.call + `}`))
-		root.SetOut(&out)
-		root.SetArgs([]string{c.command})
-		if err := root.Execute(); err != nil || strings.Contains(out.String(), "isError") {
-			t.Fatalf("%s: out=%s err=%v", c.call, out.String(), err)
-		}
-		if q := <-got; q != c.want {
-			t.Errorf("got %s, want %s", q, c.want)
-		}
-	}
-	t.Setenv("ASSIE_TURN", "")
-	root := newRoot()
-	root.SetArgs([]string{agent.GuestMCPCommand})
-	root.SetOut(io.Discard)
-	root.SetErr(io.Discard)
-	if err := root.Execute(); err == nil {
-		t.Error("without a turn the requester is unknown")
 	}
 }

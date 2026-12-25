@@ -10,13 +10,13 @@ run = "go build -o bin/assie ."
 
 [tasks.test]
 description = "Run the Go test suites"
-depends = ["test:app", "test:nocomment"]
+depends = ["test:app", "test:lint"]
 
 [tasks."test:app"]
 run = "go test -race ./..."
 
-[tasks."test:nocomment"]
-dir = "tools/nocomment"
+[tasks."test:lint"]
+dir = "tools/lint"
 run = "go test ./..."
 
 [tasks.mutation]
@@ -111,7 +111,7 @@ description = "Regenerate mocks"
 run = "go generate ./..."
 
 [tasks.lint]
-description = "Lint Go (with the nocomment plugin), check package dependencies and check for go fix modernizations"
+description = "Lint Go (with the nocomment and testpair plugins), check package dependencies and check for go fix modernizations"
 depends = ["lint:golangci", "lint:arch", "lint:fix"]
 
 [tasks."lint:golangci"]
@@ -125,8 +125,8 @@ run = "go-arch-lint check"
 run = "go fix -diff ./..."
 
 [tasks.lint-build]
-description = "Build golangci-lint with the nocomment plugin (tools/nocomment)"
-sources = [".custom-gcl.yml", "tools/nocomment/**/*.go", "tools/nocomment/go.mod"]
+description = "Build golangci-lint with the nocomment and testpair plugins (tools/lint)"
+sources = [".custom-gcl.yml", "tools/lint/**/*.go", "tools/lint/go.mod"]
 outputs = ["bin/golangci-lint-custom"]
 env = { CGO_ENABLED = "0" }
 run = "golangci-lint custom"

@@ -19,11 +19,11 @@ import (
 
 const (
 	WorkerCommand = "worker"
-	ConfigFlag    = "config"
-	StateDirFlag  = "state-dir"
-	SelfFlag      = "self"
-	CheckFlag     = "check"
-	DebugFlag     = "debug"
+	configFlag    = "config"
+	stateDirFlag  = "state-dir"
+	selfFlag      = "self"
+	checkFlag     = "check"
+	debugFlag     = "debug"
 )
 
 func Run(ctx context.Context, path string, debug bool) error {
@@ -42,9 +42,9 @@ func Run(ctx context.Context, path string, debug bool) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	args := []string{WorkerCommand, "--" + ConfigFlag, cfg.Path, "--" + StateDirFlag, cfg.StateDir, "--" + SelfFlag, self}
+	args := []string{WorkerCommand, "--" + configFlag, cfg.Path, "--" + stateDirFlag, cfg.StateDir, "--" + selfFlag, self}
 	if debug {
-		args = append(args, "--"+DebugFlag)
+		args = append(args, "--"+debugFlag)
 	}
 	s := supervisor.Supervisor{
 		Source:  self,
@@ -54,7 +54,7 @@ func Run(ctx context.Context, path string, debug bool) error {
 		Command: func(bin string, deploy bool) *exec.Cmd {
 			cmd := exec.Command(bin, args...)
 			if deploy {
-				cmd.Args = append(cmd.Args, "--"+CheckFlag)
+				cmd.Args = append(cmd.Args, "--"+checkFlag)
 			}
 			cmd.Stderr = os.Stderr
 			return cmd

@@ -64,6 +64,7 @@ func (finished) intake() {}
 type Bot struct {
 	cfg   config.Discord
 	s     *discordgo.Session
+	open  func() error
 	inbox Inbox
 	owner OwnerActions
 	log   *slog.Logger
@@ -103,7 +104,7 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	leaving, leave := context.WithCancel(context.Background())
 	ready, sawReady := context.WithCancel(context.Background())
 	b := &Bot{
-		cfg: cfg, s: s, log: log, permissions: newPermissionAsker(s, log),
+		cfg: cfg, s: s, open: s.Open, log: log, permissions: newPermissionAsker(s, log),
 		ingest: make(chan intake, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
 		leaving: leaving, leave: leave,
 		ready: ready, sawReady: sawReady,
@@ -134,7 +135,7 @@ func (b *Bot) refresh() {
 }
 
 func (b *Bot) connect(ctx context.Context) error {
-	if err := b.s.Open(); err != nil && !errors.Is(err, discordgo.ErrWSAlreadyOpen) {
+	if err := b.open(); err != nil && !errors.Is(err, discordgo.ErrWSAlreadyOpen) {
 		return fmt.Errorf("discord open: %w", err)
 	}
 	select {

@@ -144,6 +144,53 @@ func event(id, content string) store.Event {
 	return store.Event{ID: id, ChannelID: "c1", ChannelName: "core", AuthorName: "alice", Content: content, Link: "https://discord.com/channels/g/c1/" + id}
 }
 
+func stoppedByPosts(t *testing.T, llm claude.Runner) (context.Context, *Agent, *store.Store, *ChatMock) {
+	t.Helper()
+	a, st, chat := newAgent(t, llm)
+	ctx, stop := context.WithCancel(t.Context())
+	post := func(ctx context.Context) error { stop(); return ctx.Err() }
+	chat.PostItemFunc = func(ctx context.Context, it store.Item) (string, error) { return "msg-" + it.Title, post(ctx) }
+	chat.UpdateItemFunc = func(ctx context.Context, _ store.Item) error { return post(ctx) }
+	chat.PostQuestionFunc = func(ctx context.Context, _ store.Question) (string, error) { return "question", post(ctx) }
+	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error { return post(ctx) }
+	return ctx, a, st, chat
+}
+
+func messageIDs(st *store.Store) []string {
+	var out []string
+	st.View(func(s store.State) {
+		for _, it := range s.Items {
+			out = append(out, it.MessageID)
+		}
+	})
+	return out
+}
+
+func blockSaves(t *testing.T, a *Agent) (unblock func()) {
+	t.Helper()
+	blocker := filepath.Join(a.cfg.StateDir, "state.json.tmp")
+	if err := os.Mkdir(blocker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := os.Remove(blocker); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func savedState(t *testing.T, a *Agent) store.State {
+	t.Helper()
+	st, err := store.Open(a.cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved store.State
+	st.View(func(s store.State) { saved = s })
+	return saved
+}
+
 func TestEnqueueSkipsSeen(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	for _, id := range []string{"100", "100", "99"} {
@@ -689,4 +736,27 @@ func TestItemFieldsClippedToShownLength(t *testing.T) {
 	if n := len([]rune(it.Title)); n != store.MaxTitle {
 		t.Errorf("title length %d", n)
 	}
+}
+
+func TestSavedTimesHaveNoMonotonicClock(t *testing.T) {
+	a, st, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
+	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
+	a.beat()
+	a.runRoutines(t.Context(), t.Context())
+	a.addItem(prompt.Op{Kind: store.KindTask, Title: "t"})
+	a.changeItem(t.Context(), 1, func(*store.Item) bool { return true })
+	enqueue(t, a, store.Event{ID: "1", ChannelID: "c", Content: "x"})
+	st.View(func(s store.State) {
+		for name, at := range map[string]time.Time{
+			"alive":    s.AliveAt,
+			"last":     s.RoutineLast["every=4h0m0s mail"],
+			"created":  s.Item(1).CreatedAt,
+			"updated":  s.Item(1).UpdatedAt,
+			"enqueued": s.Inbox[0].EnqueuedAt,
+		} {
+			if at.IsZero() || at != at.Round(0) {
+				t.Errorf("%s=%v", name, at)
+			}
+		}
+	})
 }

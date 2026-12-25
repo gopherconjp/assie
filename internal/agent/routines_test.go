@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/claude"
@@ -12,29 +13,6 @@ import (
 	"github.com/gopherconjp/assie/internal/prompt"
 	"github.com/gopherconjp/assie/internal/store"
 )
-
-func TestSavedTimesHaveNoMonotonicClock(t *testing.T) {
-	a, st, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
-	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
-	a.beat()
-	a.runRoutines(t.Context(), t.Context())
-	a.addItem(prompt.Op{Kind: store.KindTask, Title: "t"})
-	a.changeItem(t.Context(), 1, func(*store.Item) bool { return true })
-	enqueue(t, a, store.Event{ID: "1", ChannelID: "c", Content: "x"})
-	st.View(func(s store.State) {
-		for name, at := range map[string]time.Time{
-			"alive":    s.AliveAt,
-			"last":     s.RoutineLast["every=4h0m0s mail"],
-			"created":  s.Item(1).CreatedAt,
-			"updated":  s.Item(1).UpdatedAt,
-			"enqueued": s.Inbox[0].EnqueuedAt,
-		} {
-			if at.IsZero() || at != at.Round(0) {
-				t.Errorf("%s=%v", name, at)
-			}
-		}
-	})
-}
 
 func takes(m *machine, d map[string]time.Duration) (started func() []string) {
 	var log []string
@@ -121,16 +99,35 @@ func TestNoRoutineStartsAfterTheStopSignal(t *testing.T) {
 	}
 }
 
-func TestCardIsUpdatedAfterTheClockMovedBack(t *testing.T) {
-	m := newMachine(t)
-	id := addOpenItem(t, m.st, store.Item{Kind: store.KindTask, Title: "t"})
-	edit := func(title string) {
-		m.changeItem(t.Context(), id, func(it *store.Item) bool { it.Title = title; return true })
-	}
-	edit("一")
-	m.now = m.now.Add(-2 * time.Second)
-	edit("二")
-	if it := itemOf(m.st, id); !it.SyncedAt.Equal(m.now) {
-		t.Errorf("item=%+v", it)
+func TestRoutineAsksAndReportsWhenStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := &RunnerMock{}
+		ctx, a, st, chat := stoppedByPosts(t, llm)
+		a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
+		llm.RunFunc = func(runCtx context.Context, req claude.Request) (claude.Result, error) {
+			if _, err := a.answer(ctx, from(req, mergeQuery("x"))); err != nil {
+				t.Error(err)
+			}
+			return claude.Result{Text: "見ました"}, runCtx.Err()
+		}
+		a.Run(ctx)
+		if qs := questions(st); len(qs) != 1 || qs[0].MessageID != "question" {
+			t.Errorf("questions=%+v", qs)
+		}
+		if got := sent(chat); !slices.Equal(got, []string{"【monitor】\n見ました"}) {
+			t.Errorf("sent=%q", got)
+		}
+	})
+}
+
+func TestRoutineRunsOnceWhenStateCannotBeSaved(t *testing.T) {
+	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
+	a, _, _ := newAgent(t, llm)
+	a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
+	blockSaves(t, a)
+	a.runRoutines(t.Context(), t.Context())
+	a.runRoutines(t.Context(), t.Context())
+	if n := len(llm.RunCalls()); n != 1 {
+		t.Errorf("routine ran %d times", n)
 	}
 }

@@ -1,4 +1,4 @@
-module github.com/gopherconjp/assie/tools/nocomment
+module github.com/gopherconjp/assie/tools/lint
 
 go 1.27.4
 

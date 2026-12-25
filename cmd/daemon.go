@@ -71,11 +71,7 @@ func workerCommand() *cobra.Command {
 		Args:  noArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return daemon.RunWorker(cmd.Context(), opts) },
 	}
-	cmd.Flags().StringVar(&opts.Config, daemon.ConfigFlag, "", "設定ファイルの `PATH`")
-	cmd.Flags().StringVar(&opts.StateDir, daemon.StateDirFlag, "", "daemon が使っている state_dir の `PATH`")
-	cmd.Flags().StringVar(&opts.Self, daemon.SelfFlag, "", "本体に案内する assie の `PATH`")
-	cmd.Flags().BoolVar(&opts.Check, daemon.CheckFlag, false, "起動の合図を待つ前に、Discord につながるかを確かめる")
-	cmd.Flags().BoolVar(&opts.Debug, daemon.DebugFlag, false, "詳しいログを出す")
+	opts.Bind(cmd.Flags())
 	return cmd
 }
 

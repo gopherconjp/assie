@@ -1045,3 +1045,196 @@ func TestSkipRemembersNewestIDs(t *testing.T) {
 		t.Errorf("sent=%q", got)
 	}
 }
+
+func TestSweepFinishesWhenStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
+		update(t, st, func(s *store.State) {
+			s.AddItem(store.Item{Kind: store.KindInfo, Title: "a"}, a.now())
+			s.AddItem(store.Item{Kind: store.KindInfo, Title: "b"}, a.now())
+		})
+		a.Run(ctx)
+		if got := messageIDs(st); !slices.Equal(got, []string{"msg-a", "msg-b"}) {
+			t.Errorf("message ids=%q", got)
+		}
+	})
+}
+
+func TestReflectPostsWhatItDecidedWhenStopped(t *testing.T) {
+	llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		if req.Model != "sonnet" {
+			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}), nil
+		}
+		return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{
+			{Op: prompt.OpUpdate, ItemID: 1, Detail: "続き"},
+			{Op: prompt.OpAdd, Kind: store.KindInfo, Title: "b"},
+		}}), nil
+	}}
+	ctx, a, st, _ := stoppedByPosts(t, llm)
+	update(t, st, func(s *store.State) {
+		s.AddItem(store.Item{Kind: store.KindInfo, Title: "a"}, a.now())
+		s.Outage = &store.Outage{Since: a.now(), Notified: true}
+	})
+	enqueue(t, a, event("1", "x"))
+	if err := a.Reflect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := messageIDs(st); !slices.Equal(got, []string{"msg-a", "msg-b"}) {
+		t.Errorf("message ids=%q", got)
+	}
+	if o := outageOf(st); o != nil {
+		t.Errorf("the recovery must be told: %+v", o)
+	}
+}
+
+func TestSkipNoticeIsSentWhenStopped(t *testing.T) {
+	ctx, a, st, _ := stoppedByPosts(t, poisoned(t, "haiku", "壊れた"))
+	bad := event("1", "壊れた")
+	bad.Attempts, bad.Blamed, bad.OthersPassed = maxBlamed, maxBlamed-1, true
+	update(t, st, func(s *store.State) { s.Inbox = []store.Event{bad} })
+	if err := a.Reflect(ctx); !errors.Is(err, errEvents) {
+		t.Errorf("err=%v", err)
+	}
+	if got := inbox(st); len(got) != 0 {
+		t.Errorf("inbox=%+v", got)
+	}
+}
+
+func TestStopCutsModelCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+			<-ctx.Done()
+			return claude.Result{}, ctx.Err()
+		}}
+		a, _, _ := newAgent(t, llm)
+		enqueue(t, a, event("1", "x"))
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		start := time.Now()
+		if err := a.Reflect(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err=%v", err)
+		}
+		if d := time.Since(start); d != time.Second {
+			t.Errorf("took %s", d)
+		}
+	})
+}
+
+func TestRunningWorkIsReportedAndNothingNewIsTakenAfterStop(t *testing.T) {
+	cases := []struct {
+		name  string
+		start func(context.Context, *Agent) error
+		want  string
+	}{
+		{"conversation", func(ctx context.Context, a *Agent) error { return a.Converse(ctx, dm("1", "直して")) }, "1: 済みました"},
+		{"approved item", func(ctx context.Context, a *Agent) error { return a.Decide(ctx, 1, ActionApprove, "") }, "m1: 反映しました: 済みました"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				llm := &RunnerMock{}
+				a, st, chat := newAgent(t, llm)
+				for _, title := range []string{"a", "b"} {
+					addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: title})
+				}
+				chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error { return ctx.Err() }
+				ctx, stop := context.WithCancel(t.Context())
+				llm.RunFunc = func(runCtx context.Context, _ claude.Request) (claude.Result, error) {
+					stop()
+					if err := a.Converse(ctx, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "止めたあとの依頼"}); err != nil {
+						t.Error(err)
+					}
+					if err := a.Decide(ctx, 2, ActionApprove, ""); err == nil {
+						t.Error("approved after the stop signal")
+					}
+					return claude.Result{Text: "済みました"}, runCtx.Err()
+				}
+				if err := c.start(ctx, a); err != nil {
+					t.Fatal(err)
+				}
+				a.Run(ctx)
+				if got := replied(chat); !slices.Equal(got, []string{c.want}) {
+					t.Errorf("replied=%q", got)
+				}
+				if n := len(llm.RunCalls()); n != 1 || len(a.jobs) != 0 {
+					t.Errorf("runs=%d jobs=%d", n, len(a.jobs))
+				}
+				if it := itemOf(st, 2); it.Status != store.StatusOpen {
+					t.Errorf("item=%+v", it)
+				}
+			})
+		})
+	}
+}
+
+func TestStopCutsWhicheverCallReflectWaitsFor(t *testing.T) {
+	relevant := prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}
+	cases := []struct {
+		name  string
+		waits func(claude.Request) bool
+		fails string
+		read  prompt.ReaderOutput
+	}{
+		{name: "context"},
+		{name: "reader", waits: func(r claude.Request) bool { return r.Model == "haiku" }},
+		{name: "reader probe", waits: isProbe, fails: "haiku"},
+		{name: "reflector", waits: func(r claude.Request) bool { return r.Model == "sonnet" }, read: relevant},
+		{name: "reflector probe", waits: isProbe, fails: "sonnet", read: relevant},
+		{name: "recovery check", waits: isProbe},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, st, chat := newAgent(t, &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+					switch {
+					case c.waits != nil && c.waits(req):
+						<-ctx.Done()
+						return claude.Result{}, ctx.Err()
+					case req.Model == c.fails:
+						return claude.Result{}, errors.New("down")
+					case req.Model == "sonnet":
+						return structured(t, prompt.ReflectorOutput{}), nil
+					}
+					return structured(t, c.read), nil
+				}})
+				if c.waits == nil {
+					chat.BeforeFunc = func(ctx context.Context, _, _ string, _ int) ([]store.Event, error) {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+				}
+				before := store.Outage{Since: a.now().Add(-2 * outageNotifyAfter), Last: a.now().Add(-a.cfg.Reflect.MaxWait), Failures: outageMinFailures, Reflector: true}
+				update(t, st, func(s *store.State) { s.Outage = &before })
+				enqueue(t, a, event("1", "x"))
+				ctx, stop := context.WithCancel(t.Context())
+				time.AfterFunc(time.Second, stop)
+				start := time.Now()
+				err := a.Reflect(ctx)
+				if errors.Is(err, errEvents) {
+					t.Errorf("the stop was blamed on the events: %v", err)
+				}
+				if d := time.Since(start); d != time.Second {
+					t.Errorf("took %s", d)
+				}
+				if c.waits != nil {
+					if o := outageOf(st); o == nil || o.Failures != before.Failures || len(sent(chat)) != 0 {
+						t.Errorf("the stop was counted as a failure: outage=%+v sent=%q", o, sent(chat))
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestSweepSavesWhatCouldNotBeSaved(t *testing.T) {
+	a, _, _ := newAgent(t, &RunnerMock{})
+	unblock := blockSaves(t, a)
+	if err := a.Enqueue(event("1", "x")); err == nil {
+		t.Error("want the save error")
+	}
+	unblock()
+	a.sweep(t.Context())
+	if s := savedState(t, a); len(s.Inbox) != 1 || s.Cursors["c1"] != "1" {
+		t.Errorf("state=%+v", s)
+	}
+}

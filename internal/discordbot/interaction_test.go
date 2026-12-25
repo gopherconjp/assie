@@ -3,7 +3,6 @@ package discordbot
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -12,6 +11,8 @@ import (
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/store"
 )
+
+const closeMemberCard = "PATCH /channels/500/messages/sent"
 
 func addMemberQuestion(t *testing.T, st *store.Store) store.Question {
 	t.Helper()
@@ -36,10 +37,7 @@ func pressInChannel(user, customID string) *discordgo.InteractionCreate {
 }
 
 func TestMemberQuestionButtons(t *testing.T) {
-	const (
-		post = "POST /channels/500/messages"
-		edit = "PATCH /channels/500/messages/sent"
-	)
+	const post = "POST /channels/500/messages"
 	for _, user := range []string{"21", "owner"} {
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
@@ -54,7 +52,7 @@ func TestMemberQuestionButtons(t *testing.T) {
 			}
 			interact(b, pressInChannel(user, "ask:1:1"))
 			calls := api.take()
-			if len(calls) != 2 || !called(calls, respond, `"type":6`) || !called(calls, edit, `"name":"✅ v0.3.0"`, `"components":[]`) {
+			if len(calls) != 2 || !called(calls, respond, `"type":6`) || !called(calls, closeMemberCard, `"name":"✅ v0.3.0"`, `"components":[]`) {
 				t.Errorf("%s: calls=%q", user, calls)
 			}
 			interact(b, pressInChannel("21", "ask:1:0"))
@@ -75,51 +73,6 @@ func TestMemberCannotPressTheOwnersButtons(t *testing.T) {
 	})
 }
 
-func TestOwnerQuestionInAChannelNamesTheOwner(t *testing.T) {
-	b, api, _ := newBot(t)
-	q := store.Question{ID: 1, Text: "q", ChannelID: "500", RequestID: "510"}
-	if _, err := b.PostQuestion(t.Context(), q); err != nil {
-		t.Fatal(err)
-	}
-	if c := only(t, api, "POST /channels/500/messages", `"message_id":"510"`, "オーナーだけ"); strings.Contains(c.body, "頼んだ人") {
-		t.Errorf("body=%s", c.body)
-	}
-}
-
-func TestQuestionWithoutItsChannelReachesNobody(t *testing.T) {
-	b, api, _ := newBot(t)
-	q := store.Question{ID: 1, Text: "q", Member: "21", MessageID: "m"}
-	if _, err := b.PostQuestion(t.Context(), q); err == nil {
-		t.Error("want error")
-	}
-	if err := b.UpdateQuestion(t.Context(), q); err == nil {
-		t.Error("want error")
-	}
-	if err := b.DeleteMessage(t.Context(), agent.QuestionDest(q), "m"); err == nil {
-		t.Error("want error")
-	}
-	if calls := api.take(); len(calls) != 0 {
-		t.Errorf("calls=%q", calls)
-	}
-}
-
-func TestDeletingAMessageOutOfReach(t *testing.T) {
-	const remove = "DELETE /channels/500/messages/m"
-	for body, gone := range map[string]bool{
-		`{"message":"Unknown Message","code":10008}`:    true,
-		`{"message":"Unknown Channel","code":10003}`:    true,
-		`{"message":"Thread is archived","code":50083}`: true,
-		`{"message":"Missing Access","code":50001}`:     true,
-		`{"message":"Internal","code":0}`:               false,
-	} {
-		b, api, _ := newBot(t)
-		api.failed = map[string]string{remove: body}
-		if err := b.DeleteMessage(t.Context(), agent.ChannelDest("500"), "m"); (err == nil) != gone {
-			t.Errorf("%s: err=%v", body, err)
-		}
-	}
-}
-
 func pressedInChannel(t *testing.T, id, user string) *discordgo.Event {
 	t.Helper()
 	return gatewayEvent(t, "INTERACTION_CREATE", fmt.Sprintf(`{"id":%q,"token":"t","type":3,"guild_id":"g","channel_id":"500","member":{"user":{"id":%q}},"message":{"id":"sent","channel_id":"500"},"data":{"custom_id":"ask:1:1","component_type":2}}`, id, user))
@@ -130,8 +83,6 @@ func firstQuestion(st *store.Store) store.Question {
 	st.View(func(s store.State) { q = s.Questions[0] })
 	return q
 }
-
-const closeMemberCard = "PATCH /channels/500/messages/sent"
 
 func TestMemberPressCountsOnceWhenItArrivesTwice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

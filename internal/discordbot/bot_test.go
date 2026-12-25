@@ -5,6 +5,7 @@ package discordbot
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,11 +18,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/prompt"
+
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -1068,88 +1070,6 @@ func TestBeforeReadsEnoughToSkipIgnored(t *testing.T) {
 	}
 }
 
-func TestAskPermission(t *testing.T) {
-	const post, edit = "POST /channels/dm/messages", "PATCH /channels/dm/messages/sent"
-	timedOut := permission.Decision{Message: "時間内にオーナーの答えがありませんでした"}
-	cases := []struct {
-		name, press, footer string
-		want                permission.Decision
-	}{
-		{"allow", "allow", "許可しました", permission.Decision{Allow: true}},
-		{"deny", "deny", "断りました", permission.Decision{}},
-		{"no answer", "", "時間切れ（断りました）", timedOut},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				b, api, _ := newBot(t)
-				api.refused[edit] = true
-				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-				defer cancel()
-				got := make(chan permission.Decision, 1)
-				go func() {
-					d, err := b.AskPermission(ctx, permission.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
-					if err != nil {
-						t.Error(err)
-					}
-					got <- d
-				}()
-				synctest.Wait()
-				if n := b.WaitingPermissions(); n != 1 {
-					t.Errorf("waiting=%d", n)
-				}
-				asked := only(t, api, post, "道具を使う許可: Bash", `"allowed_mentions":{"parse":[]`)
-				_, rest, _ := strings.Cut(asked.body, `"custom_id":"`)
-				id, _, _ := strings.Cut(rest, `"`)
-				perm, ok := parseCustomID(id).(permissionID)
-				if !ok {
-					t.Fatalf("no permission button: %s", asked.body)
-				}
-				if c.press != "" {
-					b.onInteraction(t.Context(), nil, press("owner", "perm:"+perm.key+":"+c.press))
-				}
-				if d := <-got; d != c.want {
-					t.Errorf("decision=%+v", d)
-				}
-				if n := b.WaitingPermissions(); n != 0 {
-					t.Errorf("waiting=%d after the answer", n)
-				}
-				calls := api.take()
-				if !called(calls, edit, `"text":"`+c.footer+`"`, `"components":[]`) {
-					t.Errorf("the question must be closed: %q", calls)
-				}
-				if c.press != "" && !called(calls, respond, `"type":6`) {
-					t.Errorf("the press must be answered: %q", calls)
-				}
-				b.onInteraction(t.Context(), nil, press("owner", "perm:"+perm.key+":allow"))
-				only(t, api, respond, `"type":4`, "もう終わっています")
-			})
-		})
-	}
-}
-
-func TestAskPermissionReportsPostFailure(t *testing.T) {
-	b, api, _ := newBot(t)
-	api.refused["POST /channels/dm/messages"] = true
-	if _, err := b.AskPermission(t.Context(), permission.Request{}); err == nil || !strings.Contains(err.Error(), "post permission request") {
-		t.Errorf("err=%v", err)
-	}
-	if len(b.permissions.waiting) != 0 {
-		t.Errorf("waiting=%v", b.permissions.waiting)
-	}
-}
-
-func TestSecondPressDoesNotBlock(t *testing.T) {
-	b, _, _ := newBot(t)
-	b.permissions.waiting["k"] = make(chan permission.Decision, 1)
-	if !b.permissions.answer("k", true) || !b.permissions.answer("k", false) {
-		t.Error("the question is still open")
-	}
-	if d := <-b.permissions.waiting["k"]; !d.Allow {
-		t.Error("the first answer must win")
-	}
-}
-
 func TestFetchReadsWatchedChannelOnly(t *testing.T) {
 	b, api, _ := newBot(t)
 	b.cfg.IgnoreChannels = []string{"501"}
@@ -1191,5 +1111,225 @@ func TestDisconnectFallsBehind(t *testing.T) {
 	}
 	if n := len(in.FellBehindCalls()); n != 1 || len(in.CaughtUpCalls()) != 0 {
 		t.Errorf("fell behind %d times", n)
+	}
+}
+
+func enqueuedByChannel(in *InboxMock) map[string]store.Event {
+	evs := map[string]store.Event{}
+	for _, ev := range enqueued(in) {
+		evs[ev.ChannelID] = ev
+	}
+	return evs
+}
+
+func TestBackfillShowsSamePlaceAsGateway(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	msgID := snowflakeAt(now)
+	channels := []*discordgo.Channel{
+		{ID: "10", Name: "category", Type: discordgo.ChannelTypeGuildCategory},
+		{ID: "11", Name: "general", Type: discordgo.ChannelTypeGuildText, ParentID: "10"},
+		{ID: "12", Name: "lobby", Type: discordgo.ChannelTypeGuildText},
+	}
+	threads := []*discordgo.Channel{
+		{ID: "13", Name: "topic", Type: discordgo.ChannelTypeGuildPublicThread, ParentID: "11"},
+	}
+	replies := map[string]string{}
+	reply := func(path string, v any) {
+		body, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replies["GET "+path] = string(body)
+	}
+	newPlaceBot := func(t *testing.T, cfg config.Discord) (*Bot, *InboxMock) {
+		b, api, in := newInboxBot(t, "", nil)
+		b.cfg, api.replies = cfg, replies
+		return b, in
+	}
+	var msgs []*discordgo.Message
+	for _, ch := range slices.Concat(channels, threads) {
+		ch.LastMessageID = msgID
+		m := &discordgo.Message{ID: msgID, ChannelID: ch.ID, Content: "hello", Timestamp: now, Author: &discordgo.User{ID: "2", Username: "gopher"}}
+		reply("/channels/"+ch.ID, ch)
+		reply("/channels/"+ch.ID+"/messages", []*discordgo.Message{m})
+		if ch.Type != discordgo.ChannelTypeGuildCategory {
+			msgs = append(msgs, m)
+		}
+	}
+	reply("/guilds/9/channels", channels)
+	reply("/guilds/9/threads/active", discordgo.ThreadsList{Threads: threads})
+	parents := map[string]string{"11": "", "12": "", "13": "general"}
+
+	cases := []struct {
+		name             string
+		channels, ignore []string
+		want             []string
+	}{
+		{name: "all", want: []string{"11", "12", "13"}},
+		{name: "only channel", channels: []string{"11"}, want: []string{"11", "13"}},
+		{name: "ignore channel", ignore: []string{"11"}, want: []string{"12"}},
+		{name: "only category", channels: []string{"10"}},
+		{name: "ignore category", ignore: []string{"10"}, want: []string{"11", "12", "13"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := config.Discord{GuildID: "9", Channels: c.channels, IgnoreChannels: c.ignore, BackfillHours: 1}
+			backfilled, backfillInbox := newPlaceBot(t, cfg)
+			backfilled.backfill()
+			live, liveInbox := newPlaceBot(t, cfg)
+			for _, m := range msgs {
+				if err := live.enqueue(m); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fromBackfill, fromGateway := enqueuedByChannel(backfillInbox), enqueuedByChannel(liveInbox)
+			if len(fromBackfill) != len(c.want) || len(fromGateway) != len(c.want) {
+				t.Fatalf("want channels %v, backfill %v, gateway %v", c.want, fromBackfill, fromGateway)
+			}
+			for _, id := range c.want {
+				got, want := fromBackfill[id], fromGateway[id]
+				if got.ParentName != parents[id] || want.ParentName != parents[id] {
+					t.Errorf("channel %s: want parent %q, backfill %q, gateway %q", id, parents[id], got.ParentName, want.ParentName)
+				}
+				if g, w := prompt.FormatEvents([]store.Event{got}), prompt.FormatEvents([]store.Event{want}); g != w {
+					t.Errorf("channel %s: backfill shows\n%s\ngateway shows\n%s", id, g, w)
+				}
+			}
+		})
+	}
+}
+
+func TestCatchUpTakesOnlyNewDMsOfTheOwnerInOrder(t *testing.T) {
+	b, api, st := newBot(t)
+	if err := b.owner.StartDMs("dm", "20"); err != nil {
+		t.Fatal(err)
+	}
+	api.replies[dmHistory] = `[{"id":"32","content":"","author":{"id":"owner"}},{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}},{"id":"25","content":"x","author":{"id":"bot"}},{"id":"20","content":"old","author":{"id":"owner"}}]`
+	b.catchUpDMs(t.Context())
+	if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
+		t.Errorf("calls=%q", got)
+	}
+	b.catchUpDMs(t.Context())
+	again := dmFrom("owner", "b")
+	again.ID = "31"
+	b.onMessage(t.Context(), b.s, again)
+	if got := routes(api.take()); !slices.Equal(got, []string{dmHistory}) {
+		t.Errorf("a DM was taken twice: %q", got)
+	}
+	if got := cursorOf(st); got != "31" {
+		t.Errorf("cursor=%s", got)
+	}
+}
+
+func TestFailedCatchUpIsRetriedBeforeTheNextDM(t *testing.T) {
+	b, api, _ := newBot(t)
+	api.refused[dmHistory] = true
+	b.catchUpDMs(t.Context())
+	api.take()
+	api.refused[dmHistory] = false
+	api.replies[dmHistory] = `[{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}}]`
+	live := dmFrom("owner", "b")
+	live.ID = "31"
+	b.onMessage(t.Context(), b.s, live)
+	if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
+		t.Errorf("calls=%q", got)
+	}
+}
+
+func TestMissedDMsStayForTheNextStartAfterTheStopSignal(t *testing.T) {
+	b, api, st := newBot(t)
+	api.replies[dmHistory] = `[{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}}]`
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	b.catchUpDMs(ctx)
+	live := dmFrom("owner", "c")
+	live.ID = "32"
+	b.onMessage(ctx, b.s, live)
+	if got := routes(api.take()); slices.Contains(got, ackNew) || slices.Contains(got, ackNewer) || cursorOf(st) != "" {
+		t.Errorf("calls=%q cursor=%s", got, cursorOf(st))
+	}
+}
+
+func TestDMsWaitUntilTheHistoryIsRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		api.refused[dmHistory] = true
+		b.catchUpDMs(t.Context())
+		live := dmFrom("owner", "b")
+		live.ID = "31"
+		b.onMessage(t.Context(), b.s, live)
+		if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, dmHistory}) || cursorOf(st) != "" {
+			t.Errorf("calls=%q cursor=%s", got, cursorOf(st))
+		}
+		api.mu.Lock()
+		api.refused[dmHistory] = false
+		api.replies[dmHistory] = `[{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}}]`
+		api.mu.Unlock()
+		time.Sleep(catchUpEvery + time.Second)
+		synctest.Wait()
+		if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
+			t.Errorf("calls=%q", got)
+		}
+		time.Sleep(3 * catchUpEvery)
+		if got := api.take(); len(got) != 0 {
+			t.Errorf("must not retry after success: %q", got)
+		}
+	})
+}
+
+func TestOwnerIsAnsweredWhileStopping(t *testing.T) {
+	const (
+		ack         = "PUT /channels/dm/messages/1/reactions/👀/@me"
+		editPosted  = "PATCH /channels/dm/messages/sent"
+		deleteBoard = "DELETE /channels/dm/messages/board"
+	)
+	say := func(text string) func(context.Context, *Bot) {
+		return func(ctx context.Context, b *Bot) { b.onMessage(ctx, b.s, dmFrom("owner", text)) }
+	}
+	pressed := func(id string) func(context.Context, *Bot) {
+		return func(ctx context.Context, b *Bot) { b.onInteraction(ctx, nil, press("owner", id)) }
+	}
+	cases := []struct {
+		name string
+		do   func(context.Context, *Bot)
+		want []string
+	}{
+		{"menu", say("メニュー"), []string{postDM}},
+		{"board", say("!board"), []string{postDM, editPosted, deleteBoard, postDM}},
+		{"reflect", pressed("menu:reflect:press"), []string{respond}},
+		{"mode", say("!mode"), []string{postDM}},
+		{"request", say("進めて"), []string{ack}},
+		{"reply to a question", func(ctx context.Context, b *Bot) {
+			m := dmFrom("owner", "v0.3.0 で")
+			m.ReferencedMessage = message("question", "dm", "bot")
+			b.onMessage(ctx, b.s, m)
+		}, []string{ack, "PATCH /channels/dm/messages/question"}},
+		{"answer", func(ctx context.Context, b *Bot) { b.onInteraction(ctx, nil, pressOn("question", "owner", "ask:1:1")) }, []string{respond, "PATCH /channels/dm/messages/question"}},
+		{"item", pressed("item:1:ack"), []string{respond}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, api, st := newBot(t)
+				addItem(t, st)
+				addQuestion(t, st)
+				if err := st.Update(func(s *store.State) bool { s.Questions[0].MessageID = "question"; return true }); err != nil {
+					t.Fatal(err)
+				}
+				ctx, stop := context.WithCancel(t.Context())
+				stop()
+				c.do(ctx, b)
+				synctest.Wait()
+				got := routes(api.take())
+				slices.Sort(got)
+				slices.Sort(c.want)
+				if !slices.Equal(got, c.want) {
+					t.Errorf("calls=%q", got)
+				}
+				if it := firstItem(st); it.Status != store.StatusOpen {
+					t.Errorf("item=%+v", it)
+				}
+			})
+		})
 	}
 }

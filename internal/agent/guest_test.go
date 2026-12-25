@@ -283,3 +283,25 @@ func TestE2EGuestLimits(t *testing.T) {
 		t.Errorf("read a file: %q", got)
 	}
 }
+
+func TestRefusalsAreSentWhenStopped(t *testing.T) {
+	a, _, chat := newAgent(t, &RunnerMock{})
+	a.cfg.Discord.Guests = config.Guests{}
+	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error {
+		if err := ctx.Err(); err != nil {
+			t.Error(err)
+		}
+		return nil
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if a.AdmitGuest(ctx, fromGuest("1", "調べて")) {
+		t.Error("admitted over the limit")
+	}
+	if err := a.Converse(ctx, fromMember("2", "!board")); err != nil {
+		t.Error(err)
+	}
+	if got := replied(chat); !slices.Equal(got, []string{"1: " + guestsBusy, "2: " + onlyOwnerCommands}) {
+		t.Errorf("replied=%q", got)
+	}
+}

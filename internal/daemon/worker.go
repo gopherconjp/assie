@@ -31,6 +31,36 @@ type WorkerOptions struct {
 	Debug    bool
 }
 
+type flagSet interface {
+	StringVar(p *string, name, value, usage string)
+	BoolVar(p *bool, name string, value bool, usage string)
+}
+
+func (o *WorkerOptions) Bind(flags flagSet) {
+	flags.StringVar(&o.Config, configFlag, "", "設定ファイルの `PATH`")
+	flags.StringVar(&o.StateDir, stateDirFlag, "", "daemon が使っている state_dir の `PATH`")
+	flags.StringVar(&o.Self, selfFlag, "", "本体に案内する assie の `PATH`")
+	flags.BoolVar(&o.Check, checkFlag, false, "起動の合図を待つ前に、Discord につながるかを確かめる")
+	flags.BoolVar(&o.Debug, debugFlag, false, "詳しいログを出す")
+}
+
+type gateway interface {
+	agent.Chat
+	permission.Asker
+	Standby(ctx context.Context) error
+	Start(ctx context.Context, inbox discordbot.Inbox, owner discordbot.OwnerActions) error
+	CatchUp(ctx context.Context)
+	ServeFetch(ctx context.Context, l *socket.Listener) error
+	WaitingPermissions() int
+	Close() error
+}
+
+type newGateway func(cfg config.Discord, token string, log *slog.Logger) (gateway, error)
+
+func newBot(cfg config.Discord, token string, log *slog.Logger) (gateway, error) {
+	return discordbot.New(cfg, token, log)
+}
+
 const (
 	lockWait  = 10 * time.Second
 	lockEvery = 100 * time.Millisecond
@@ -51,6 +81,10 @@ func lockState(ctx context.Context, dir string) error {
 }
 
 func RunWorker(ctx context.Context, opts WorkerOptions) error {
+	return runWorker(ctx, opts, newBot)
+}
+
+func runWorker(ctx context.Context, opts WorkerOptions, connect newGateway) error {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -63,7 +97,7 @@ func RunWorker(ctx context.Context, opts WorkerOptions) error {
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
 		}
 	}()
-	err := serve(ctx, opts, link, log, failures)
+	err := serve(ctx, opts, connect, link, log, failures)
 	if err != nil {
 		if err := link.Fail(err, errors.Is(err, store.ErrUnreadable)); err != nil {
 			log.Warn("report the failure", "err", err)
@@ -72,7 +106,7 @@ func RunWorker(ctx context.Context, opts WorkerOptions) error {
 	return err
 }
 
-func serve(ctx context.Context, opts WorkerOptions, link *supervisor.Link, log *slog.Logger, failures *watch.FailureLog) error {
+func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *supervisor.Link, log *slog.Logger, failures *watch.FailureLog) error {
 	path := opts.Config
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
 		return err
@@ -97,7 +131,7 @@ func serve(ctx context.Context, opts WorkerOptions, link *supervisor.Link, log *
 	if _, err := store.Open(cfg.StateDir); err != nil {
 		return err
 	}
-	bot, err := discordbot.New(cfg.Discord, token, log)
+	bot, err := connect(cfg.Discord, token, log)
 	if err != nil {
 		return err
 	}
@@ -164,7 +198,7 @@ func serve(ctx context.Context, opts WorkerOptions, link *supervisor.Link, log *
 	return errors.Join(err, st.Flush())
 }
 
-func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, bot *discordbot.Bot, stop func(), log *slog.Logger) {
+func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, bot gateway, stop func(), log *slog.Logger) {
 	for {
 		select {
 		case <-ctx.Done():

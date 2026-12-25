@@ -16,7 +16,7 @@
 - ロックは `O_CLOEXEC` で開き、子プロセス（claude）に継がせない。daemon が死んだあとに claude が残っても、次の起動を妨げない。
 - socket を開く前に既存のものを消す処理は残す。ロックを持っていれば、残っている socket は前の daemon のものだと言える。
 - PID ファイルは使わない。異常終了で残り、PID が使い回されると誤判定する。
-- 二重起動と再起動は、テストのバイナリを daemon として起動し、偽の Discord につないで確かめる。discordgo の接続先を差し替え、`cmd` のコマンドから起動するので、`internal/daemon/daemon_test.go` だけは依存の検査（[20261222210631](20261222210631-package-dependencies.md)）から外す。
+- 二重起動と再起動は、テストのバイナリを daemon として起動し、偽の Discord につないで確かめる。discordgo の接続先を差し替え、`cmd` のコマンドから起動するので、`internal/daemon/fakediscord_test.go` だけは依存の検査（[20261222210631](20261222210631-package-dependencies.md)）から外す。
 
 ## 結果
 

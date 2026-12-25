@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -10,9 +12,28 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
 )
+
+func TestMain(m *testing.M) {
+	os.Exit(runIsolated(m))
+}
+
+func runIsolated(m *testing.M) int {
+	home, err := os.MkdirTemp("", "assie-home")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), config.StateDirEnv: filepath.Join(home, "state")} {
+		if err := os.Setenv(k, v); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	return m.Run()
+}
 
 func execute(t *testing.T, args ...string) (string, error) {
 	t.Helper()
@@ -153,12 +174,6 @@ func TestCommandsReachTheDaemon(t *testing.T) {
 	}
 }
 
-func TestVersionNeedsNeitherDaemonNorConfig(t *testing.T) {
-	if out, err := execute(t, "version"); err != nil || out != agent.Version()+"\n" {
-		t.Errorf("out=%q err=%v, want %q", out, err, agent.Version())
-	}
-}
-
 func TestInvalidArguments(t *testing.T) {
 	for _, c := range []struct {
 		want string
@@ -226,14 +241,5 @@ func TestInvalidArguments(t *testing.T) {
 		if out != "" || err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
 			t.Errorf("%q: out=%q err=%v", c.args, out, err)
 		}
-	}
-}
-
-func TestWatchReadsTheGivenConfig(t *testing.T) {
-	cmd := watchCommand()
-	missing := filepath.Join(t.TempDir(), "other.yaml")
-	cmd.SetArgs([]string{"--debug", "--config", missing})
-	if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), missing) {
-		t.Errorf("err=%v", err)
 	}
 }

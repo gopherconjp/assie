@@ -34,8 +34,8 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 
 | パッケージ | 役目 |
 | --- | --- |
-| `cmd/assie` | `main()` だけ。`internal/cli` を呼ぶ |
-| `internal/cli` | コマンドの定義と help（対象ごとにファイルを分ける） |
+| ルートの `main.go` | `main()` だけ。`cmd` を呼ぶ |
+| `cmd` | コマンドの定義と help（対象ごとにファイルを分ける） |
 | `internal/daemon` | 常駐の親・子と見張りの起動、子が開く socket の管理 |
 | `internal/turnmcp` | `guest-mcp` と `dm-mcp` の道具 |
 | `internal/agent` | 通知の消化・ボード・会話・ルーティン（Discord とモデルはインターフェース越し） |

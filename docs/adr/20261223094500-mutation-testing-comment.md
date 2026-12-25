@@ -15,7 +15,7 @@
 - `survivors` はまだリリースに入っていないので、gomu は main のコミットを指す版を `go.mod` の `tool` で固定し、`go tool gomu` で動かす。入ったリリースが出たらそれに上げる。
 - `tools/` は `.gomuignore` で外す。
 - gomu の `--base-sha` は、テストだけが変わったパッケージでも、パッケージ内の全ファイルを書き換える。`internal/agent` では 4 ファイルの変更で 5000 件近くになり、時間切れになった。変わっていないファイルは、パッケージに一時的に置く `.gomuignore` で外す。
-- 変異したコードは、テストが止めているはずの処理まで動かす。引数の検査が外れると daemon が起動するので、`HOME`・`XDG_CONFIG_HOME`・状態の置き場所を一時ディレクトリにして動かし、手元の設定・トークン・socket に触れさせない。`internal/cli` と `internal/daemon` のテストも `TestMain` で同じように隔離する。
+- 変異したコードは、テストが止めているはずの処理まで動かす。引数の検査が外れると daemon が起動するので、`HOME`・`XDG_CONFIG_HOME`・状態の置き場所を一時ディレクトリにして動かし、手元の設定・トークン・socket に触れさせない。`cmd` と `internal/daemon` のテストも `TestMain` で同じように隔離する。
 
 ## 結果
 

@@ -10,8 +10,8 @@
 
 - `.go-arch-lint.yml` に依存の向きを書き、`mise run lint` で `go-arch-lint check` を動かす。
 - 許す依存は次のとおり。標準ライブラリはどこからでも使える。
-  - `cmd/assie` → cli
-  - `cli` → agent・config・daemon・discordbot・permission・socket（テストで常駐プロセスの代わりに受ける）・store・turnmcp、外部は cobra だけ
+  - ルートの `main.go` → cmd
+  - `cmd` → agent・config・daemon・discordbot・permission・socket（テストで常駐プロセスの代わりに受ける）・store・turnmcp、外部は cobra だけ
   - `daemon` → agent・claude・config・discordbot・permission・socket・store・supervisor・watch
   - `turnmcp` → agent・config・discordbot・mcp・socket（テストで常駐プロセスの代わりに受ける）・store（道具が `discordbot.Fetch` を使う。`discordbot` は agent に依存するので、agent に置くと循環する）
   - `discordbot` → agent・clip・config・permission・prompt・socket・store、外部は discordgo だけ

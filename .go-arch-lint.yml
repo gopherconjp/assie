@@ -8,10 +8,10 @@ allow:
   depOnAnyVendor: false
   deepScan: false
 components:
-  main: { in: cmd/assie }
+  main: { in: . }
   agent: { in: internal/agent }
   claude: { in: internal/claude }
-  cli: { in: internal/cli }
+  cmd: { in: cmd }
   clip: { in: internal/clip }
   config: { in: internal/config }
   daemon: { in: internal/daemon }
@@ -32,8 +32,8 @@ vendors:
   yaml: { in: gopkg.in/yaml.v3 }
 deps:
   main:
-    mayDependOn: [cli]
-  cli:
+    mayDependOn: [cmd]
+  cmd:
     mayDependOn: [agent, config, daemon, discordbot, permission, socket, store, turnmcp]
     canUse: [cobra]
   daemon:

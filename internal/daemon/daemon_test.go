@@ -23,8 +23,8 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/gorilla/websocket"
 
+	"github.com/gopherconjp/assie/cmd"
 	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/cli"
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/daemon"
 	"github.com/gopherconjp/assie/internal/discordbot"
@@ -40,7 +40,7 @@ func runAgainstFakeDiscord(url string) {
 	discordgo.EndpointGuilds = url + "/guilds/"
 	discordgo.EndpointChannels = url + "/channels/"
 	discordgo.EndpointGateway = url + "/gateway"
-	os.Exit(cli.Run())
+	os.Exit(cmd.Run())
 }
 
 type fakeDiscord struct {

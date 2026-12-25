@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -50,23 +51,20 @@ func run(pass *analysis.Pass, known map[string][]string) error {
 		if err != nil {
 			return err
 		}
-		pending := map[string]bool{}
-		for _, name := range known[strings.TrimSuffix(pass.Pkg.Path(), "_test")+"/"+filepath.Base(path)] {
-			pending[name] = true
-		}
+		pending := slices.Clone(known[strings.TrimSuffix(pass.Pkg.Path(), "_test")+"/"+filepath.Base(path)])
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)
 			if !ok || !isTestFunc(fn) || want[fn.Name.Name] {
 				continue
 			}
-			if pending[fn.Name.Name] {
-				delete(pending, fn.Name.Name)
+			if i := slices.Index(pending, fn.Name.Name); i >= 0 {
+				pending = slices.Delete(pending, i, i+1)
 				continue
 			}
 			pass.Reportf(fn.Name.Pos(), "%s に対応する関数・メソッドが %s にありません。テスト関数は対象ごとに 1 つ（TestFunc・Test_func・TestType_Method）にまとめ、場合分けはサブテストかテーブル駆動で書く", fn.Name.Name, filepath.Base(source))
 		}
-		for name := range pending {
-			pass.Reportf(f.Package, "%s は tools/lint/onetest/known.txt から消す", name)
+		if len(pending) > 0 {
+			pass.Reportf(f.Package, "%s は tools/lint/onetest/known.txt から消す", strings.Join(pending, "・"))
 		}
 	}
 	return nil

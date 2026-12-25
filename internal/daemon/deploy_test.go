@@ -57,23 +57,6 @@ func TestDeployWaitsForTheWorkAndPicksUpWhatArrivedInBetween(t *testing.T) {
 	}
 }
 
-func TestFirstStartDoesNotRunOldDMs(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	prompts, finish := e.blockingClaude(t, false)
-	finish()
-	discord := newFakeDiscord(t)
-	discord.lastUnknown.Store(true)
-	discord.history.Store("[" + dm("50", "old") + "]")
-	d := e.startReady(t, discord)
-	discord.say("9000000000000000000", "new")
-	eventually(t, "the new request runs", func() bool { return strings.Contains(prompts(), "new") })
-	if strings.Contains(prompts(), "old") {
-		t.Errorf("prompts=%q", prompts())
-	}
-	d.stop(t, syscall.SIGTERM)
-}
-
 func TestDeployKeepsTheOldVersionWhenTheNewOneCannotPrepare(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
@@ -360,39 +343,6 @@ func TestStopDisconnectsTheWaitingVersion(t *testing.T) {
 	d.waitStopped(t, syscall.SIGTERM)
 }
 
-func TestDaemonStartsFromTheKeptStateWhenTheLatestIsUnreadable(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	path := e.writeState(t, `{"items":"broken"}`)
-	if err := os.WriteFile(path+".previous", []byte(waitingItem()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	d := e.startReady(t, newFakeDiscord(t))
-	if got := e.ask(t, agent.QueryBoard); !strings.Contains(got, `"id": 1`) {
-		t.Errorf("board=%s", got)
-	}
-	if s, ok := e.deployStatus(); !ok || s.State != supervisor.Failed || !strings.Contains(s.Error, "控えに戻しました") {
-		t.Errorf("deploy=%+v", s)
-	}
-	if _, err := os.Stat(path + ".previous"); !os.IsNotExist(err) {
-		t.Errorf("the copy is left behind: %v", err)
-	}
-	d.stop(t, syscall.SIGTERM)
-}
-
-func TestDaemonWaitsForReadyBeforeItHandlesMessages(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	e.writeState(t, waitingItem())
-	prompts, finish := e.blockingClaude(t, false)
-	finish()
-	discord := newFakeDiscord(t)
-	discord.invalid.Store(dmEvent("50", "early"))
-	d := e.startReady(t, discord)
-	eventually(t, "the early request runs", func() bool { return strings.Contains(prompts(), "early") })
-	d.stop(t, syscall.SIGTERM)
-}
-
 func TestWaitingVersionDoesNotRecordThatItIsAlive(t *testing.T) {
 	t.Parallel()
 	e := newInstalledEnv(t)
@@ -411,20 +361,6 @@ func TestWaitingVersionDoesNotRecordThatItIsAlive(t *testing.T) {
 		t.Errorf("the swap was recorded as a gap: %v", got)
 	}
 	d.stop(t, syscall.SIGTERM)
-}
-
-func TestGapIsMeasuredFromTheKeptState(t *testing.T) {
-	t.Parallel()
-	e := newDaemonEnv(t)
-	from := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	path := e.writeState(t, `{"items":"broken","alive_at":"`+time.Now().UTC().Format(time.RFC3339)+`"}`)
-	if err := os.WriteFile(path+".previous", []byte(`{"alive_at":"`+from.Format(time.RFC3339)+`"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e.startReady(t, newFakeDiscord(t)).stop(t, syscall.SIGTERM)
-	if got := e.saved(t).Gaps; len(got) != 1 || !got[0].From.Equal(from) {
-		t.Errorf("gaps=%v", got)
-	}
 }
 
 func TestSwapThatFailsIsShorterThanTheShortestGap(t *testing.T) {

@@ -56,6 +56,10 @@ func (f *fakeDiscord) to(n int64, ev string) bool {
 	return conn != nil && conn.WriteMessage(websocket.TextMessage, []byte(ev)) == nil
 }
 
+func (f *fakeDiscord) say(id, text string) {
+	f.events <- dmEvent(id, text)
+}
+
 func (f *fakeDiscord) live() []int64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -193,10 +197,6 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 
 func dm(id, text string) string {
 	return `{"id":"` + id + `","channel_id":"1","content":"` + text + `","author":{"id":"4"}}`
-}
-
-func (f *fakeDiscord) say(id, text string) {
-	f.events <- dmEvent(id, text)
 }
 
 func dmEvent(id, text string) string {

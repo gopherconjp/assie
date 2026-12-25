@@ -21,6 +21,7 @@ import (
 	"github.com/gopherconjp/assie/internal/discordbot"
 	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
 func TestMain(m *testing.M) {
@@ -183,12 +184,10 @@ func TestDaemonSavesUnsavedStateBeforeItStops(t *testing.T) {
 	e := newDaemonEnv(t)
 	blocker := filepath.Join(e.state, store.FileName+".tmp")
 	script := "#!/bin/sh\nmkdir '" + blocker + "'\necho '{\"type\":\"result\",\"result\":\"job done\",\"session_id\":\"s1\"}'\n"
-	if err := os.WriteFile(e.claude, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, e.claude, []byte(script))
 	discord := newFakeDiscord(t)
 	d := e.startReady(t, discord)
-	discord.events <- `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":{"id":"50","channel_id":"1","content":"go","author":{"id":"4"}}}`
+	discord.say("50", "go")
 	select {
 	case <-discord.posts:
 	case <-time.After(10 * time.Second):
@@ -198,15 +197,9 @@ func TestDaemonSavesUnsavedStateBeforeItStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.stop(t, syscall.SIGTERM)
-	st, err := store.Open(e.state)
-	if err != nil {
-		t.Fatal(err)
+	if got := e.saved(t).Sessions[""]; got != "s1" {
+		t.Errorf("session=%q", got)
 	}
-	st.View(func(s store.State) {
-		if got := s.Sessions[""]; got != "s1" {
-			t.Errorf("session=%q", got)
-		}
-	})
 }
 
 var allowButton = regexp.MustCompile(`"custom_id":"(perm:[^"]*:allow)"`)
@@ -216,21 +209,15 @@ func TestSocketsServeTheRunningJobUntilItEnds(t *testing.T) {
 	e := newDaemonEnv(t)
 	started, finish := filepath.Join(e.home, "started"), filepath.Join(e.home, "finish")
 	script := "#!/bin/sh\n: > '" + started + "'\nwhile [ ! -e '" + finish + "' ]; do sleep 0.05; done\necho '{\"type\":\"result\",\"result\":\"job done\"}'\n"
-	if err := os.WriteFile(e.claude, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, e.claude, []byte(script))
 	discord := newFakeDiscord(t)
 	d := e.startReady(t, discord)
 	t.Cleanup(func() { _ = os.WriteFile(finish, nil, 0o600) })
-	discord.events <- `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":{"id":"50","channel_id":"1","content":"go","author":{"id":"4"}}}`
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(started); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the job did not start")
-		}
-	}
+	discord.say("50", "go")
+	eventually(t, "the job starts", func() bool {
+		_, err := os.Stat(started)
+		return err == nil
+	})
 
 	d.signal(t, syscall.SIGTERM)
 	time.Sleep(300 * time.Millisecond)
@@ -295,15 +282,24 @@ func TestDaemonRecordsHowLongItWasStopped(t *testing.T) {
 	for range 2 {
 		e.startReady(t, newFakeDiscord(t)).stop(t, syscall.SIGTERM)
 	}
-	st, err := store.Open(e.state)
-	if err != nil {
+	s := e.saved(t)
+	if len(s.Gaps) != 1 || !s.Gaps[0].From.Equal(from) || time.Since(s.Gaps[0].Until) > time.Minute || s.AliveAt.Before(s.Gaps[0].Until) {
+		t.Errorf("alive=%v gaps=%+v", s.AliveAt, s.Gaps)
+	}
+}
+
+func TestGapIsMeasuredFromTheKeptState(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	from := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	path := e.writeState(t, `{"items":"broken","alive_at":"`+time.Now().UTC().Format(time.RFC3339)+`"}`)
+	if err := os.WriteFile(path+".previous", []byte(`{"alive_at":"`+from.Format(time.RFC3339)+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st.View(func(s store.State) {
-		if len(s.Gaps) != 1 || !s.Gaps[0].From.Equal(from) || time.Since(s.Gaps[0].Until) > time.Minute || s.AliveAt.Before(s.Gaps[0].Until) {
-			t.Errorf("alive=%v gaps=%+v", s.AliveAt, s.Gaps)
-		}
-	})
+	e.startReady(t, newFakeDiscord(t)).stop(t, syscall.SIGTERM)
+	if got := e.saved(t).Gaps; len(got) != 1 || !got[0].From.Equal(from) {
+		t.Errorf("gaps=%v", got)
+	}
 }
 
 func TestRunningDaemonAnswersItsHealth(t *testing.T) {
@@ -311,14 +307,64 @@ func TestRunningDaemonAnswersItsHealth(t *testing.T) {
 	e := newDaemonEnv(t)
 	discord := newFakeDiscord(t)
 	d := e.startReady(t, discord)
-	h, err := daemon.AskHealth(t.Context(), filepath.Join(e.state, "query.sock"))
+	h, err := daemon.AskHealth(t.Context(), config.Paths{StateDir: e.state}.QuerySocket())
 	if err != nil || h == nil || h.Version == "" || h.SupervisorVersion == "" || h.StartedAt.IsZero() {
 		t.Errorf("health=%+v err=%v", h, err)
 	}
 	discord.say("50", "claude がないので失敗する")
 	eventually(t, "the failure is shown", func() bool {
-		h, err := daemon.AskHealth(t.Context(), filepath.Join(e.state, "query.sock"))
+		h, err := daemon.AskHealth(t.Context(), config.Paths{StateDir: e.state}.QuerySocket())
 		return err == nil && h != nil && len(h.Errors) > 0
 	})
+	d.stop(t, syscall.SIGTERM)
+}
+
+func TestFirstStartDoesNotRunOldDMs(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	prompts, finish := e.blockingClaude(t, false)
+	finish()
+	discord := newFakeDiscord(t)
+	discord.lastUnknown.Store(true)
+	discord.history.Store("[" + dm("50", "old") + "]")
+	d := e.startReady(t, discord)
+	discord.say("9000000000000000000", "new")
+	eventually(t, "the new request runs", func() bool { return strings.Contains(prompts(), "new") })
+	if strings.Contains(prompts(), "old") {
+		t.Errorf("prompts=%q", prompts())
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
+func TestDaemonStartsFromTheKeptStateWhenTheLatestIsUnreadable(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	path := e.writeState(t, `{"items":"broken"}`)
+	if err := os.WriteFile(path+".previous", []byte(waitingItem()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := e.startReady(t, newFakeDiscord(t))
+	if got := e.ask(t, agent.QueryBoard); !strings.Contains(got, `"id": 1`) {
+		t.Errorf("board=%s", got)
+	}
+	if s, ok := e.deployStatus(); !ok || s.State != supervisor.Failed || !strings.Contains(s.Error, "控えに戻しました") {
+		t.Errorf("deploy=%+v", s)
+	}
+	if _, err := os.Stat(path + ".previous"); !os.IsNotExist(err) {
+		t.Errorf("the copy is left behind: %v", err)
+	}
+	d.stop(t, syscall.SIGTERM)
+}
+
+func TestDaemonWaitsForReadyBeforeItHandlesMessages(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	e.writeState(t, waitingItem())
+	prompts, finish := e.blockingClaude(t, false)
+	finish()
+	discord := newFakeDiscord(t)
+	discord.invalid.Store(dmEvent("50", "early"))
+	d := e.startReady(t, discord)
+	eventually(t, "the early request runs", func() bool { return strings.Contains(prompts(), "early") })
 	d.stop(t, syscall.SIGTERM)
 }

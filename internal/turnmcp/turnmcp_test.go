@@ -14,32 +14,21 @@ import (
 	"github.com/gopherconjp/assie/internal/socket"
 )
 
-func listen(t *testing.T, path string) *socket.Listener {
-	t.Helper()
-	ln, err := socket.Listen(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(ln.Close)
-	return ln
-}
-
-func shortDir(t *testing.T) string {
-	t.Helper()
+func TestMCPToolsReachTheDaemonWithTheirTurn(t *testing.T) {
 	dir, err := os.MkdirTemp("", "assie")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
-}
-
-func TestMCPToolsReachTheDaemonWithTheirTurn(t *testing.T) {
-	t.Setenv(config.StateDirEnv, shortDir(t))
+	t.Setenv(config.StateDirEnv, dir)
 	t.Setenv("ASSIE_TURN", "k1")
 	got := make(chan string, 4)
-	listenOn := func(path string) {
-		ln := listen(t, path)
+	listen := func(path string) {
+		ln, err := socket.Listen(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(ln.Close)
 		go func() {
 			_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q json.RawMessage) (string, error) {
 				got <- string(q)
@@ -47,8 +36,8 @@ func TestMCPToolsReachTheDaemonWithTheirTurn(t *testing.T) {
 			}, slog.New(slog.DiscardHandler))
 		}()
 	}
-	listenOn(config.ForClient().QuerySocket())
-	listenOn(config.ForClient().FetchSocket())
+	listen(config.ForClient().QuerySocket())
+	listen(config.ForClient().FetchSocket())
 	for _, c := range []struct {
 		serve      func(context.Context, io.Reader, io.Writer) error
 		call, want string

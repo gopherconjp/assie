@@ -82,14 +82,6 @@ func runWatch(ctx context.Context, path string, debug bool) error {
 	return w.Run(ctx)
 }
 
-func takeServiceToken() (watch.ServiceToken, error) {
-	token := watch.ServiceToken{ID: os.Getenv(config.WatchClientIDEnv), Secret: os.Getenv(config.WatchClientSecretEnv)}
-	if err := errors.Join(os.Unsetenv(config.WatchClientIDEnv), os.Unsetenv(config.WatchClientSecretEnv)); err != nil {
-		return watch.ServiceToken{}, fmt.Errorf("unset the service token: %w", err)
-	}
-	return token, nil
-}
-
 func askHealth(ctx context.Context, path string) (*watch.Health, error) {
 	q, err := agent.NewQuery(agent.QueryHealth, nil)
 	if err != nil {

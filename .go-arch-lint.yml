@@ -11,8 +11,8 @@ components:
   main: { in: . }
   agent: { in: internal/agent }
   claude: { in: internal/claude }
-  cmd: { in: cmd }
   clip: { in: internal/clip }
+  cmd: { in: cmd }
   config: { in: internal/config }
   daemon: { in: internal/daemon }
   discordbot: { in: internal/discordbot }

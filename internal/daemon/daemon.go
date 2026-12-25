@@ -17,30 +17,14 @@ import (
 	"github.com/gopherconjp/assie/internal/supervisor"
 )
 
-const WorkerCommand = "worker"
-
-func takeToken(name string) (string, error) {
-	token := os.Getenv(name)
-	if token == "" {
-		return "", fmt.Errorf("環境変数 %s に Discord の bot トークンを入れてください", name)
-	}
-	if err := os.Unsetenv(name); err != nil {
-		return "", fmt.Errorf("unset %s: %w", name, err)
-	}
-	return token, nil
-}
-
-func newLogger(debug bool) *slog.Logger {
-	level := slog.LevelInfo
-	if debug {
-		level = slog.LevelDebug
-	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-}
-
-func alreadyRunning(stateDir string) error {
-	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
-}
+const (
+	WorkerCommand = "worker"
+	ConfigFlag    = "config"
+	StateDirFlag  = "state-dir"
+	SelfFlag      = "self"
+	CheckFlag     = "check"
+	DebugFlag     = "debug"
+)
 
 func Run(ctx context.Context, path string, debug bool) error {
 	cfg, err := config.Load(path)
@@ -58,9 +42,9 @@ func Run(ctx context.Context, path string, debug bool) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	args := []string{WorkerCommand, "--config", cfg.Path, "--state-dir", cfg.StateDir, "--self", self}
+	args := []string{WorkerCommand, "--" + ConfigFlag, cfg.Path, "--" + StateDirFlag, cfg.StateDir, "--" + SelfFlag, self}
 	if debug {
-		args = append(args, "--debug")
+		args = append(args, "--"+DebugFlag)
 	}
 	s := supervisor.Supervisor{
 		Source:  self,
@@ -70,7 +54,7 @@ func Run(ctx context.Context, path string, debug bool) error {
 		Command: func(bin string, deploy bool) *exec.Cmd {
 			cmd := exec.Command(bin, args...)
 			if deploy {
-				cmd.Args = append(cmd.Args, "--check")
+				cmd.Args = append(cmd.Args, "--"+CheckFlag)
 			}
 			cmd.Stderr = os.Stderr
 			return cmd
@@ -82,4 +66,16 @@ func Run(ctx context.Context, path string, debug bool) error {
 		return fmt.Errorf("常駐の子プロセスが終わりました: %w", err)
 	}
 	return nil
+}
+
+func alreadyRunning(stateDir string) error {
+	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
+}
+
+func newLogger(debug bool) *slog.Logger {
+	level := slog.LevelInfo
+	if debug {
+		level = slog.LevelDebug
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 }

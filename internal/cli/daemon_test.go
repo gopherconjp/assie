@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -38,7 +38,7 @@ func runAgainstFakeDiscord(url string) {
 	discordgo.EndpointGuilds = url + "/guilds/"
 	discordgo.EndpointChannels = url + "/channels/"
 	discordgo.EndpointGateway = url + "/gateway"
-	main()
+	os.Exit(Run())
 }
 
 type fakeDiscord struct {

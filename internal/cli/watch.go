@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/spf13/cobra"
-
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/discordbot"
@@ -21,21 +19,6 @@ import (
 	"github.com/gopherconjp/assie/internal/supervisor"
 	"github.com/gopherconjp/assie/internal/watch"
 )
-
-func watchCommand() *cobra.Command {
-	var path string
-	var debug bool
-	cmd := &cobra.Command{
-		Use:   "watch [--config PATH] [--debug]",
-		Short: "常駐プロセスを見張り、止まったら 1 回だけ再起動して DM で知らせる",
-		Long:  "daemon とは別に launchd で動かす。1 分ごとに尋ね、Mac が起きているのに 5 分続けて応答がなければ、launchd に登録し直す。watch.url があれば、様子を見る画面に状態を送る。\ndaemon をわざと止めるときは、先に watch を止める。",
-		Args:  noArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return watchAndFollow(cmd.Context(), path, debug) },
-	}
-	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
-	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
-	return cmd
-}
 
 func watchAndFollow(ctx context.Context, path string, debug bool) error {
 	self, err := os.Executable()

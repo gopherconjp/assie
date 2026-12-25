@@ -3,7 +3,7 @@ workdir: .
 exclude:
   - tools
 excludeFiles:
-  - ^.*/cmd/assie/daemon_test\.go$
+  - ^.*/internal/cli/daemon_test\.go$
 allow:
   depOnAnyVendor: false
   deepScan: false
@@ -11,6 +11,7 @@ components:
   main: { in: cmd/assie }
   agent: { in: internal/agent }
   claude: { in: internal/claude }
+  cli: { in: internal/cli }
   clip: { in: internal/clip }
   config: { in: internal/config }
   discordbot: { in: internal/discordbot }
@@ -29,6 +30,8 @@ vendors:
   yaml: { in: gopkg.in/yaml.v3 }
 deps:
   main:
+    mayDependOn: [cli]
+  cli:
     mayDependOn: [agent, claude, config, discordbot, mcp, permission, socket, store, supervisor, watch]
     canUse: [cobra]
   discordbot:

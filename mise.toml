@@ -111,7 +111,7 @@ description = "Regenerate mocks"
 run = "go generate ./..."
 
 [tasks.lint]
-description = "Lint Go (with the nocomment and testpair plugins), check package dependencies and check for go fix modernizations"
+description = "Lint Go (with the nocomment, onetest and testpair plugins), check package dependencies and check for go fix modernizations"
 depends = ["lint:golangci", "lint:arch", "lint:fix"]
 
 [tasks."lint:golangci"]
@@ -125,11 +125,11 @@ run = "go-arch-lint check"
 run = "go fix -diff ./..."
 
 [tasks.lint-build]
-description = "Build golangci-lint with the nocomment and testpair plugins (tools/lint)"
-sources = [".custom-gcl.yml", "tools/lint/**/*.go", "tools/lint/go.mod"]
+description = "Build golangci-lint with the nocomment, onetest and testpair plugins (tools/lint)"
+sources = [".custom-gcl.yml", "tools/lint/**/*.go", "tools/lint/onetest/known.txt", "tools/lint/go.mod"]
 outputs = ["bin/golangci-lint-custom"]
 env = { CGO_ENABLED = "0" }
-run = "golangci-lint custom"
+run = ["golangci-lint custom", "bin/golangci-lint-custom cache clean"]
 
 [tasks.fmt]
 description = "Format Go and apply go fix"

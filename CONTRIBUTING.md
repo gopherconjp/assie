@@ -12,7 +12,7 @@ Go のコードを変えた PR には、mutation testing の結果がコメン�
 
 ```sh
 mise run test   # go test -race ./...
-mise run lint   # nocomment・testpair 入りの golangci-lint・go-arch-lint check・go fix -diff
+mise run lint   # nocomment・onetest・testpair 入りの golangci-lint・go-arch-lint check・go fix -diff
 mise run fmt    # go fix・golangci-lint fmt
 mise run mutation  # origin/main から変わったファイルで mutation testing（gomu）を動かし、結果を bin/mutation/comment.md に書く
 mise run mutation:package internal/clip  # 1 つのパッケージだけ mutation testing を動かす

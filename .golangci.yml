@@ -5,6 +5,7 @@ linters:
     - gocritic
     - misspell
     - nocomment
+    - onetest
     - revive
     - testpair
     - unconvert
@@ -13,6 +14,9 @@ linters:
       nocomment:
         type: module
         description: "forbids comments except //go: directives and //nolint (docs/adr/20261222210619-no-code-comments.md)"
+      onetest:
+        type: module
+        description: "requires one test function per function or method, named after it (docs/adr/20261225234500-one-test-per-function.md)"
       testpair:
         type: module
         description: "requires x.go next to every x_test.go (docs/adr/20261225211959-test-file-per-source-file.md)"

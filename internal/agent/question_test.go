@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -916,11 +915,7 @@ func TestMemberReplyIsTheAnswer(t *testing.T) {
 				continue
 			}
 			p := lastReq(llm).Prompt
-			program, body, _ := strings.Cut(p, "JSON の配列）\n\n")
-			var requests []string
-			if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &requests); err != nil {
-				t.Fatalf("%v: %s", err, p)
-			}
+			program, requests := splitRequests(t, p)
 			if !slices.Equal(requests, []string{forged}) || !strings.Contains(program, "依頼した人が文章で") || strings.Contains(program, "\nオーナーがボタンで") || !strings.Contains(program, `"はいなら進める"`) {
 				t.Errorf("prompt=%s", p)
 			}

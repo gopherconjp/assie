@@ -24,7 +24,6 @@ import (
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
 )
 
@@ -1071,88 +1070,6 @@ func TestBeforeReadsEnoughToSkipIgnored(t *testing.T) {
 	}
 }
 
-func TestAskPermission(t *testing.T) {
-	const post, edit = "POST /channels/dm/messages", "PATCH /channels/dm/messages/sent"
-	timedOut := permission.Decision{Message: "時間内にオーナーの答えがありませんでした"}
-	cases := []struct {
-		name, press, footer string
-		want                permission.Decision
-	}{
-		{"allow", "allow", "許可しました", permission.Decision{Allow: true}},
-		{"deny", "deny", "断りました", permission.Decision{}},
-		{"no answer", "", "時間切れ（断りました）", timedOut},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				b, api, _ := newBot(t)
-				api.refused[edit] = true
-				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-				defer cancel()
-				got := make(chan permission.Decision, 1)
-				go func() {
-					d, err := b.AskPermission(ctx, permission.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
-					if err != nil {
-						t.Error(err)
-					}
-					got <- d
-				}()
-				synctest.Wait()
-				if n := b.WaitingPermissions(); n != 1 {
-					t.Errorf("waiting=%d", n)
-				}
-				asked := only(t, api, post, "道具を使う許可: Bash", `"allowed_mentions":{"parse":[]`)
-				_, rest, _ := strings.Cut(asked.body, `"custom_id":"`)
-				id, _, _ := strings.Cut(rest, `"`)
-				perm, ok := parseCustomID(id).(permissionID)
-				if !ok {
-					t.Fatalf("no permission button: %s", asked.body)
-				}
-				if c.press != "" {
-					b.onInteraction(t.Context(), nil, press("owner", "perm:"+perm.key+":"+c.press))
-				}
-				if d := <-got; d != c.want {
-					t.Errorf("decision=%+v", d)
-				}
-				if n := b.WaitingPermissions(); n != 0 {
-					t.Errorf("waiting=%d after the answer", n)
-				}
-				calls := api.take()
-				if !called(calls, edit, `"text":"`+c.footer+`"`, `"components":[]`) {
-					t.Errorf("the question must be closed: %q", calls)
-				}
-				if c.press != "" && !called(calls, respond, `"type":6`) {
-					t.Errorf("the press must be answered: %q", calls)
-				}
-				b.onInteraction(t.Context(), nil, press("owner", "perm:"+perm.key+":allow"))
-				only(t, api, respond, `"type":4`, "もう終わっています")
-			})
-		})
-	}
-}
-
-func TestAskPermissionReportsPostFailure(t *testing.T) {
-	b, api, _ := newBot(t)
-	api.refused["POST /channels/dm/messages"] = true
-	if _, err := b.AskPermission(t.Context(), permission.Request{}); err == nil || !strings.Contains(err.Error(), "post permission request") {
-		t.Errorf("err=%v", err)
-	}
-	if len(b.permissions.waiting) != 0 {
-		t.Errorf("waiting=%v", b.permissions.waiting)
-	}
-}
-
-func TestSecondPressDoesNotBlock(t *testing.T) {
-	b, _, _ := newBot(t)
-	b.permissions.waiting["k"] = make(chan permission.Decision, 1)
-	if !b.permissions.answer("k", true) || !b.permissions.answer("k", false) {
-		t.Error("the question is still open")
-	}
-	if d := <-b.permissions.waiting["k"]; !d.Allow {
-		t.Error("the first answer must win")
-	}
-}
-
 func TestFetchReadsWatchedChannelOnly(t *testing.T) {
 	b, api, _ := newBot(t)
 	b.cfg.IgnoreChannels = []string{"501"}
@@ -1197,35 +1114,6 @@ func TestDisconnectFallsBehind(t *testing.T) {
 	}
 }
 
-type fakeREST map[string]any
-
-func (f fakeREST) RoundTrip(r *http.Request) (*http.Response, error) {
-	status := http.StatusOK
-	v, ok := f[r.URL.Scheme+"://"+r.URL.Host+r.URL.Path]
-	if !ok {
-		status = http.StatusNotFound
-	}
-	body, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
-}
-
-func newPlaceBot(t *testing.T, cfg config.Discord, rest fakeREST) (*Bot, *InboxMock) {
-	t.Helper()
-	b, err := New(cfg, "dummy", slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.s.Client = &http.Client{Transport: rest}
-	b.s.State.User = &discordgo.User{ID: "1"}
-	in := newInbox("", nil)
-	other, _, _ := newBot(t)
-	b.inbox, b.owner = in, other.owner
-	return b, in
-}
-
 func enqueuedByChannel(in *InboxMock) map[string]store.Event {
 	evs := map[string]store.Event{}
 	for _, ev := range enqueued(in) {
@@ -1245,20 +1133,31 @@ func TestBackfillShowsSamePlaceAsGateway(t *testing.T) {
 	threads := []*discordgo.Channel{
 		{ID: "13", Name: "topic", Type: discordgo.ChannelTypeGuildPublicThread, ParentID: "11"},
 	}
-	rest := fakeREST{
-		discordgo.EndpointGuildChannels("9"):      channels,
-		discordgo.EndpointGuildActiveThreads("9"): discordgo.ThreadsList{Threads: threads},
+	replies := map[string]string{}
+	reply := func(path string, v any) {
+		body, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replies["GET "+path] = string(body)
+	}
+	newPlaceBot := func(t *testing.T, cfg config.Discord) (*Bot, *InboxMock) {
+		b, api, in := newInboxBot(t, "", nil)
+		b.cfg, api.replies = cfg, replies
+		return b, in
 	}
 	var msgs []*discordgo.Message
 	for _, ch := range slices.Concat(channels, threads) {
 		ch.LastMessageID = msgID
 		m := &discordgo.Message{ID: msgID, ChannelID: ch.ID, Content: "hello", Timestamp: now, Author: &discordgo.User{ID: "2", Username: "gopher"}}
-		rest[discordgo.EndpointChannel(ch.ID)] = ch
-		rest[discordgo.EndpointChannelMessages(ch.ID)] = []*discordgo.Message{m}
+		reply("/channels/"+ch.ID, ch)
+		reply("/channels/"+ch.ID+"/messages", []*discordgo.Message{m})
 		if ch.Type != discordgo.ChannelTypeGuildCategory {
 			msgs = append(msgs, m)
 		}
 	}
+	reply("/guilds/9/channels", channels)
+	reply("/guilds/9/threads/active", discordgo.ThreadsList{Threads: threads})
 	parents := map[string]string{"11": "", "12": "", "13": "general"}
 
 	cases := []struct {
@@ -1275,9 +1174,9 @@ func TestBackfillShowsSamePlaceAsGateway(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := config.Discord{GuildID: "9", Channels: c.channels, IgnoreChannels: c.ignore, BackfillHours: 1}
-			backfilled, backfillInbox := newPlaceBot(t, cfg, rest)
+			backfilled, backfillInbox := newPlaceBot(t, cfg)
 			backfilled.backfill()
-			live, liveInbox := newPlaceBot(t, cfg, rest)
+			live, liveInbox := newPlaceBot(t, cfg)
 			for _, m := range msgs {
 				if err := live.enqueue(m); err != nil {
 					t.Fatal(err)

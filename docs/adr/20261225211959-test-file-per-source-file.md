@@ -10,8 +10,8 @@
 
 - `x_test.go` は、同じディレクトリに `x.go` があるときだけ置く。複数のファイルにまたがる動きは、確かめる処理の入り口がある実装のほうに書く。
 - テストの補助関数も、専用のファイルを作らず、主に使うテストのファイルに置く。
-- golangci-lint の module plugin `testpair`（`tools/testpair`、別モジュール）で確かめる。
-- 対象にしないファイルは、`.golangci.yml` の `testpair` の `exclude` に、ファイル名の glob で書く。今は mimic が生成するモック（`*_mock_test.go`）だけを書く。
+- 対になる実装のファイルがあることは、golangci-lint の module plugin `testpair`（`tools/lint/testpair`、`nocomment` と同じ別モジュール）で確かめる。どのファイルに書くかはレビューで見る。
+- 対象にしないファイルは、`.golangci.yml` の `exclusions.rules` に書く。今は mimic が生成するモック（`*_mock_test.go`）だけを書く。
 
 ## 結果
 

@@ -1,4 +1,4 @@
-module github.com/gopherconjp/assie/tools/testpair
+module github.com/gopherconjp/assie/tools/lint
 
 go 1.27.4
 

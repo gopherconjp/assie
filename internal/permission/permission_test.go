@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/mcp"
-
 	"github.com/gopherconjp/assie/internal/socket"
 )
 
@@ -68,38 +67,62 @@ func listen(t *testing.T, asker Asker) string {
 	return path
 }
 
+type askFunc func(context.Context, Request) (Decision, error)
+
+func (f askFunc) AskPermission(ctx context.Context, req Request) (Decision, error) {
+	return f(ctx, req)
+}
+
+func serve(t *testing.T, socket string, in ...string) []string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := ServeMCP(t.Context(), strings.NewReader(strings.Join(in, "\n")), &out, socket, "DM の会話"); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(out.String()), "\n")
+}
+
+func answerText(t *testing.T, line string) string {
+	t.Helper()
+	var call struct {
+		Result struct {
+			Content []struct{ Type, Text string } `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(line), &call); err != nil || len(call.Result.Content) != 1 || call.Result.Content[0].Type != "text" {
+		t.Fatalf("call: %q %v", line, err)
+	}
+	return call.Result.Content[0].Text
+}
+
+func answer(t *testing.T, line string) response {
+	t.Helper()
+	var res response
+	if err := json.Unmarshal([]byte(answerText(t, line)), &res); err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
 func TestServeMCPAsksOwner(t *testing.T) {
 	asker := &fakeAsker{d: Decision{Message: "だめ"}}
 	path := listen(t, asker)
-	in := strings.Join([]string{
+	lines := serve(t, path,
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"rm -rf x"}}}}`,
-	}, "\n") + "\n"
-	var out bytes.Buffer
-	if err := ServeMCP(context.Background(), strings.NewReader(in), &out, path, "ルーティン「x」"); err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	)
 	if len(lines) != 3 {
 		t.Fatalf("want 3 responses (no reply to notifications): %q", lines)
 	}
 	if !strings.Contains(lines[0], `"protocolVersion":"2025-06-18"`) || !strings.Contains(lines[1], `"approve"`) {
 		t.Errorf("init/list: %q", lines[:2])
 	}
-	var call struct {
-		Result struct {
-			Content []struct{ Text string } `json:"content"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(lines[2]), &call); err != nil || len(call.Result.Content) != 1 {
-		t.Fatalf("call: %q %v", lines[2], err)
-	}
-	if got := call.Result.Content[0].Text; got != `{"behavior":"deny","message":"だめ"}` {
+	if got := answerText(t, lines[2]); got != `{"behavior":"deny","message":"だめ"}` {
 		t.Errorf("text=%s", got)
 	}
-	if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].From != "ルーティン「x」" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
+	if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].From != "DM の会話" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
 		t.Errorf("reqs=%+v", asker.reqs)
 	}
 }
@@ -149,38 +172,6 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 	if len(asker.reqs) == 0 || asker.reqs[0].ToolName != "Bash" {
 		t.Errorf("reqs=%+v", asker.reqs)
 	}
-}
-
-type askFunc func(context.Context, Request) (Decision, error)
-
-func (f askFunc) AskPermission(ctx context.Context, req Request) (Decision, error) {
-	return f(ctx, req)
-}
-
-func serve(t *testing.T, socket string, in ...string) []string {
-	t.Helper()
-	var out bytes.Buffer
-	if err := ServeMCP(t.Context(), strings.NewReader(strings.Join(in, "\n")), &out, socket, "DM の会話"); err != nil {
-		t.Fatal(err)
-	}
-	return strings.Split(strings.TrimSpace(out.String()), "\n")
-}
-
-func answer(t *testing.T, line string) response {
-	t.Helper()
-	var call struct {
-		Result struct {
-			Content []struct{ Type, Text string } `json:"content"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(line), &call); err != nil || len(call.Result.Content) != 1 || call.Result.Content[0].Type != "text" {
-		t.Fatalf("call: %q %v", line, err)
-	}
-	var res response
-	if err := json.Unmarshal([]byte(call.Result.Content[0].Text), &res); err != nil {
-		t.Fatal(err)
-	}
-	return res
 }
 
 func TestServeMCPProtocol(t *testing.T) {

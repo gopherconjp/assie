@@ -12,6 +12,8 @@ import (
 	"github.com/gopherconjp/assie/internal/store"
 )
 
+const closeMemberCard = "PATCH /channels/500/messages/sent"
+
 func addMemberQuestion(t *testing.T, st *store.Store) store.Question {
 	t.Helper()
 	addQuestion(t, st)
@@ -35,10 +37,7 @@ func pressInChannel(user, customID string) *discordgo.InteractionCreate {
 }
 
 func TestMemberQuestionButtons(t *testing.T) {
-	const (
-		post = "POST /channels/500/messages"
-		edit = "PATCH /channels/500/messages/sent"
-	)
+	const post = "POST /channels/500/messages"
 	for _, user := range []string{"21", "owner"} {
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
@@ -53,7 +52,7 @@ func TestMemberQuestionButtons(t *testing.T) {
 			}
 			interact(b, pressInChannel(user, "ask:1:1"))
 			calls := api.take()
-			if len(calls) != 2 || !called(calls, respond, `"type":6`) || !called(calls, edit, `"name":"✅ v0.3.0"`, `"components":[]`) {
+			if len(calls) != 2 || !called(calls, respond, `"type":6`) || !called(calls, closeMemberCard, `"name":"✅ v0.3.0"`, `"components":[]`) {
 				t.Errorf("%s: calls=%q", user, calls)
 			}
 			interact(b, pressInChannel("21", "ask:1:0"))
@@ -84,8 +83,6 @@ func firstQuestion(st *store.Store) store.Question {
 	st.View(func(s store.State) { q = s.Questions[0] })
 	return q
 }
-
-const closeMemberCard = "PATCH /channels/500/messages/sent"
 
 func TestMemberPressCountsOnceWhenItArrivesTwice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -16,12 +16,13 @@ linters:
       testpair:
         type: module
         description: "requires x.go next to every x_test.go (docs/adr/20261225211959-test-file-per-source-file.md)"
-        settings:
-          exclude:
-            - "*_mock_test.go"
   exclusions:
     presets:
       - comments
+    rules:
+      - path: _mock_test\.go$
+        linters:
+          - testpair
 formatters:
   enable:
     - gofumpt

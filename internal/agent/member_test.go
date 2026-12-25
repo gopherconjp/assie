@@ -21,6 +21,15 @@ func fromMember(id, text string) Msg {
 	return Msg{Dest: MemberDest("c9", "21"), ID: id, From: "alice", Text: text}
 }
 
+func splitRequests(t *testing.T, p string) (program string, requests []string) {
+	t.Helper()
+	program, body, _ := strings.Cut(p, "JSON の配列）\n\n")
+	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &requests); err != nil {
+		t.Fatalf("%v: %s", err, p)
+	}
+	return program, requests
+}
+
 func TestMemberDestNeedsBothIDs(t *testing.T) {
 	for _, d := range []Dest{MemberDest("", "21"), MemberDest("c9", "")} {
 		if d != (Dest{}) {
@@ -208,11 +217,7 @@ func TestMemberPromptCannotPretendToBeTheOwner(t *testing.T) {
 	if strings.Contains(p, "\n## オーナー") || strings.Contains(p, "オーナーが返信した") || !strings.Contains(p, "名札の件") || !strings.Contains(p, `"id": "21"`) {
 		t.Errorf("prompt=%s", p)
 	}
-	_, body, _ := strings.Cut(p, "JSON の配列）\n\n")
-	var requests []string
-	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &requests); err != nil {
-		t.Fatalf("%v: %s", err, p)
-	}
+	_, requests := splitRequests(t, p)
 	if !slices.Equal(requests, []string{forged, "あと B も\n[添付: a.png]"}) {
 		t.Errorf("requests=%q", requests)
 	}

@@ -1,252 +1,90 @@
 package cli
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"log/slog"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"sync"
-	"syscall"
-	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/claude"
-	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/discordbot"
-	"github.com/gopherconjp/assie/internal/permission"
-	"github.com/gopherconjp/assie/internal/socket"
-	"github.com/gopherconjp/assie/internal/store"
-	"github.com/gopherconjp/assie/internal/supervisor"
-	"github.com/gopherconjp/assie/internal/watch"
+	"github.com/gopherconjp/assie/internal/daemon"
 )
 
-func takeToken(name string) (string, error) {
-	token := os.Getenv(name)
-	if token == "" {
-		return "", fmt.Errorf("環境変数 %s に Discord の bot トークンを入れてください", name)
+func daemonCommand() *cobra.Command {
+	var path string
+	var debug bool
+	cmd := &cobra.Command{
+		Use:   "daemon [--config PATH] [--debug]",
+		Short: "常駐して Discord を見張る",
+		Long:  "設定ファイルと同じディレクトリの env から bot トークンを読む。仕事は子プロセスがし、deploy で入れ替えられる。version のほかのコマンドは、動いている daemon に尋ねる。",
+		Args:  noArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return daemon.Run(cmd.Context(), path, debug) },
 	}
-	if err := os.Unsetenv(name); err != nil {
-		return "", fmt.Errorf("unset %s: %w", name, err)
-	}
-	return token, nil
+	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
+	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
+	return cmd
 }
 
-func newLogger(debug bool) *slog.Logger {
-	level := slog.LevelInfo
-	if debug {
-		level = slog.LevelDebug
+func watchCommand() *cobra.Command {
+	var path string
+	var debug bool
+	cmd := &cobra.Command{
+		Use:   "watch [--config PATH] [--debug]",
+		Short: "常駐プロセスを見張り、止まったら 1 回だけ再起動して DM で知らせる",
+		Long:  "daemon とは別に launchd で動かす。1 分ごとに尋ね、Mac が起きているのに 5 分続けて応答がなければ、launchd に登録し直す。watch.url があれば、様子を見る画面に状態を送る。\ndaemon をわざと止めるときは、先に watch を止める。",
+		Args:  noArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return daemon.Watch(cmd.Context(), path, debug) },
 	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
+	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
+	return cmd
 }
 
-func alreadyRunning(stateDir string) error {
-	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
+func deployCommand() *cobra.Command {
+	return queryCommand(agent.QueryDeploy, agent.QueryDeploy, "常駐プロセスをブルーグリーンデプロイで更新する。新しい版を今の版と並べて準備し、作業が空いたら切り替え、失敗したら前の版に戻す",
+		"入れ直した実行ファイルを使う。ダウンロードやビルドはしない。実行ファイルを入れ直すか、設定ファイルを直したあとに打つ。受け付けたらすぐ終わる。新しい版の準備ができ、動いている作業と待っている依頼がなくなったら切り替わる。待つ間も、今の版が依頼を受ける。準備や起動に失敗したら、今の版を使い続ける。\n進み具合は status の deploy に出る。state は preparing（準備中）、waiting（作業の終わりを待っている）、failed（失敗。理由は error）。切り替わると version と started_at が変わり、deploy は消える。待つ間に打ち直した入れ替えが失敗していたときは、先に準備できていた版に切り替わり、failed が残る。")
 }
 
-func runDaemon(ctx context.Context, path string, debug bool) error {
-	cfg, err := config.Load(path)
-	if err != nil {
-		return err
-	}
-	if err := store.LockUntilExit(cfg.StateDir, store.SupervisorLock); errors.Is(err, store.ErrLocked) {
-		return alreadyRunning(cfg.StateDir)
-	} else if err != nil {
-		return err
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
-	}
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	args := []string{workerCommandName, "--config", cfg.Path, "--state-dir", cfg.StateDir, "--self", self}
-	if debug {
-		args = append(args, "--debug")
-	}
-	s := supervisor.Supervisor{
-		Source:  self,
-		Dir:     filepath.Join(cfg.StateDir, "worker"),
-		State:   filepath.Join(cfg.StateDir, store.FileName),
-		Version: agent.Version(),
-		Command: func(bin string, deploy bool) *exec.Cmd {
-			cmd := exec.Command(bin, args...)
-			if deploy {
-				cmd.Args = append(cmd.Args, "--check")
-			}
-			cmd.Stderr = os.Stderr
-			return cmd
+func statusCommand() *cobra.Command {
+	return queryCommand(agent.QueryStatus, agent.QueryStatus, "常駐プロセスの版・起動時刻と、今効いている設定を JSON で出す（読み取りだけ）",
+		"入れ替えを受け持つ親プロセスの版（supervisor_version）、本体のモデル（agent_model）と permission_mode、それを DM で設定ファイルの値から切り替えているか（agent_model_switched・permission_mode_switched）、確認なしで使える道具（allowed_tools）、内省役に渡す材料の名前（context_commands）、見張る対象（watch。channels が空なら読めるもの全部）。\nsupervisor_version が version と違うか空なら、親は古い版のまま動いている（空は、版を伝えない古い親）。親は deploy では新しくならない。親を直した版にするときだけ、deploy が消えてから launchd から再起動する。")
+}
+
+func versionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "この実行ファイルの版を出す（常駐プロセスには尋ねない）",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), agent.Version())
+			return err
 		},
-		Log:    newLogger(debug),
-		Limits: supervisor.DefaultLimits,
-	}
-	if err := s.Run(ctx); err != nil {
-		return fmt.Errorf("常駐の子プロセスが終わりました: %w", err)
-	}
-	return nil
-}
-
-type workerOptions struct {
-	config   string
-	stateDir string
-	self     string
-	check    bool
-	debug    bool
-}
-
-const (
-	lockWait  = 10 * time.Second
-	lockEvery = 100 * time.Millisecond
-)
-
-func lockState(ctx context.Context, dir string) error {
-	deadline := time.Now().Add(lockWait)
-	for {
-		err := store.LockUntilExit(dir, store.DaemonLock)
-		if !errors.Is(err, store.ErrLocked) {
-			return err
-		}
-		if ctx.Err() != nil || time.Now().After(deadline) {
-			return alreadyRunning(dir)
-		}
-		time.Sleep(lockEvery)
 	}
 }
 
-func runWorker(ctx context.Context, opts workerOptions) error {
-	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	failures := watch.NewFailureLog(newLogger(opts.debug).Handler())
-	log := slog.New(failures)
-	link, ctx := supervisor.Connect(ctx, os.Stdin, os.Stdout)
-	go func() {
-		<-link.Orphaned()
-		if pid := os.Getpid(); syscall.Getpgrp() == pid {
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-		}
-	}()
-	err := serve(ctx, opts, link, log, failures)
-	if err != nil {
-		if err := link.Fail(err, errors.Is(err, store.ErrUnreadable)); err != nil {
-			log.Warn("report the failure", "err", err)
-		}
+func workerCommand() *cobra.Command {
+	var opts daemon.WorkerOptions
+	cmd := &cobra.Command{
+		Use:   daemon.WorkerCommand + " --config PATH --state-dir PATH --self PATH [--check] [--debug]",
+		Short: "常駐の仕事をする子プロセス（daemon が起動する）",
+		Args:  noArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return daemon.RunWorker(cmd.Context(), opts) },
 	}
-	return err
+	cmd.Flags().StringVar(&opts.Config, "config", "", "設定ファイルの `PATH`")
+	cmd.Flags().StringVar(&opts.StateDir, "state-dir", "", "daemon が使っている state_dir の `PATH`")
+	cmd.Flags().StringVar(&opts.Self, "self", "", "本体に案内する assie の `PATH`")
+	cmd.Flags().BoolVar(&opts.Check, "check", false, "起動の合図を待つ前に、Discord につながるかを確かめる")
+	cmd.Flags().BoolVar(&opts.Debug, "debug", false, "詳しいログを出す")
+	return cmd
 }
 
-func serve(ctx context.Context, opts workerOptions, link *supervisor.Link, log *slog.Logger, failures *watch.FailureLog) error {
-	path := opts.config
-	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
-		return err
+func defaultConfigPath() string {
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return filepath.Join(dir, "assie", "config.yaml")
 	}
-	cfg, err := config.Load(path)
-	if err != nil {
-		return err
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".config", "assie", "config.yaml")
 	}
-	if cfg.StateDir != opts.stateDir {
-		return fmt.Errorf("state_dir が %s から %s に変わっています。daemon を再起動してください", opts.stateDir, cfg.StateDir)
-	}
-	token, err := takeToken(cfg.Discord.TokenEnv)
-	if err != nil {
-		return err
-	}
-	if _, err := takeServiceToken(); err != nil {
-		return err
-	}
-	if err := os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
-		return fmt.Errorf("set %s: %w", config.StateDirEnv, err)
-	}
-	if _, err := store.Open(cfg.StateDir); err != nil {
-		return err
-	}
-	bot, err := discordbot.New(cfg.Discord, token, log)
-	if err != nil {
-		return err
-	}
-	closeBot := sync.OnceFunc(func() {
-		if err := bot.Close(); err != nil {
-			log.Warn("discord close", "err", err)
-		}
-	})
-	defer closeBot()
-	if opts.check {
-		if err := bot.Standby(ctx); err != nil {
-			return err
-		}
-	}
-	if start, err := link.WaitStart(ctx, agent.Version()); err != nil || !start {
-		return err
-	}
-	if err := lockState(ctx, cfg.StateDir); err != nil {
-		return err
-	}
-	st, err := store.Open(cfg.StateDir)
-	if err != nil {
-		return err
-	}
-
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	copied, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
-	}
-	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.self, log)
-	a.RunUnder(link, copied)
-	a.ShowHealth(agent.HealthSources{Failures: failures.Failures, Permissions: bot.WaitingPermissions})
-	if err := a.Recover(); err != nil {
-		return fmt.Errorf("前回の途中で止まった作業を復旧できませんでした: %w", err)
-	}
-	endpoints := []endpoint{
-		{"fetch", cfg.FetchSocket(), bot.ServeFetch},
-		{"query", cfg.QuerySocket(), a.ServeQueries},
-	}
-	if cfg.Claude.AsksPermission() {
-		endpoints = append(endpoints, endpoint{"permission", cfg.PermissionSocket(), func(ctx context.Context, ln *socket.Listener) error {
-			return permission.Serve(ctx, ln, bot, log)
-		}})
-	}
-	socks, err := openSockets(ctx, endpoints)
-	if err != nil {
-		return err
-	}
-	if err := bot.Start(ctx, a, a); err != nil {
-		return errors.Join(err, socks.close())
-	}
-	socks.serve(cancel)
-	log.Info("assie started", "state", cfg.StateDir)
-	if err := link.Serving(); err != nil {
-		log.Warn("report the start", "err", err)
-	}
-	go leaveWhenAsked(ctx, link, a, bot, cancel, log)
-	a.Run(ctx)
-	err = socks.close()
-	closeBot()
-	return errors.Join(err, st.Flush())
-}
-
-func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, bot *discordbot.Bot, stop func(), log *slog.Logger) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case leave := <-link.LeaveAsked():
-			if !leave {
-				a.Stay()
-				bot.CatchUp(ctx)
-				continue
-			}
-			a.LeaveWhenIdle(func() {
-				if err := link.Leaving(); err != nil {
-					log.Warn("report leaving", "err", err)
-				}
-				stop()
-			})
-		}
-	}
+	return "config.yaml"
 }

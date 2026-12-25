@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -225,5 +226,14 @@ func TestInvalidArguments(t *testing.T) {
 		if out != "" || err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
 			t.Errorf("%q: out=%q err=%v", c.args, out, err)
 		}
+	}
+}
+
+func TestWatchReadsTheGivenConfig(t *testing.T) {
+	cmd := watchCommand()
+	missing := filepath.Join(t.TempDir(), "other.yaml")
+	cmd.SetArgs([]string{"--debug", "--config", missing})
+	if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), missing) {
+		t.Errorf("err=%v", err)
 	}
 }

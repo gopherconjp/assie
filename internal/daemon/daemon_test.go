@@ -1,4 +1,4 @@
-package cli
+package daemon_test
 
 import (
 	"bytes"
@@ -24,7 +24,9 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/cli"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/daemon"
 	"github.com/gopherconjp/assie/internal/discordbot"
 	"github.com/gopherconjp/assie/internal/permission"
 	"github.com/gopherconjp/assie/internal/store"
@@ -38,7 +40,7 @@ func runAgainstFakeDiscord(url string) {
 	discordgo.EndpointGuilds = url + "/guilds/"
 	discordgo.EndpointChannels = url + "/channels/"
 	discordgo.EndpointGateway = url + "/gateway"
-	os.Exit(Run())
+	os.Exit(cli.Run())
 }
 
 type fakeDiscord struct {
@@ -225,15 +227,15 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 	return e
 }
 
-type daemon struct {
+type process struct {
 	cmd    *exec.Cmd
 	stderr bytes.Buffer
 	done   chan error
 }
 
-func (e *daemonEnv) launch(t *testing.T, discord *fakeDiscord) *daemon {
+func (e *daemonEnv) launch(t *testing.T, discord *fakeDiscord) *process {
 	t.Helper()
-	d := &daemon{cmd: exec.CommandContext(t.Context(), e.bin, "daemon", "--config", e.config), done: make(chan error, 1)}
+	d := &process{cmd: exec.CommandContext(t.Context(), e.bin, "daemon", "--config", e.config), done: make(chan error, 1)}
 	d.cmd.Env = append(os.Environ(),
 		"HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
 		"DISCORD_TOKEN=dummy", fakeDiscordEnv+"="+discord.url)
@@ -245,7 +247,7 @@ func (e *daemonEnv) launch(t *testing.T, discord *fakeDiscord) *daemon {
 	return d
 }
 
-func (e *daemonEnv) startReady(t *testing.T, discord *fakeDiscord) *daemon {
+func (e *daemonEnv) startReady(t *testing.T, discord *fakeDiscord) *process {
 	t.Helper()
 	d := e.launch(t, discord)
 	deadline := time.After(30 * time.Second)
@@ -274,20 +276,20 @@ func (e *daemonEnv) serving(t *testing.T) bool {
 	return agent.Ask(t.Context(), paths.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard) == nil
 }
 
-func (d *daemon) signal(t *testing.T, sig os.Signal) {
+func (d *process) signal(t *testing.T, sig os.Signal) {
 	t.Helper()
 	if err := d.cmd.Process.Signal(sig); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func (d *daemon) stop(t *testing.T, sig os.Signal) {
+func (d *process) stop(t *testing.T, sig os.Signal) {
 	t.Helper()
 	d.signal(t, sig)
 	d.waitStopped(t, sig)
 }
 
-func (d *daemon) waitStopped(t *testing.T, sig os.Signal) {
+func (d *process) waitStopped(t *testing.T, sig os.Signal) {
 	t.Helper()
 	select {
 	case err := <-d.done:
@@ -341,7 +343,7 @@ func TestDaemonRestarts(t *testing.T) {
 	}
 }
 
-func (d *daemon) waitFailed(t *testing.T) {
+func (d *process) waitFailed(t *testing.T) {
 	t.Helper()
 	select {
 	case err := <-d.done:
@@ -587,4 +589,40 @@ func TestDaemonRecordsHowLongItWasStopped(t *testing.T) {
 			t.Errorf("alive=%v gaps=%+v", s.AliveAt, s.Gaps)
 		}
 	})
+}
+
+func TestWorkerRefusesAChangedStateDir(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	cmd := exec.CommandContext(t.Context(), e.bin, daemon.WorkerCommand, "--config", e.config, "--state-dir", e.state+"-old", "--self", e.bin, "--check")
+	cmd.Env = append(os.Environ(), "HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
+		"DISCORD_TOKEN=dummy", fakeDiscordEnv+"="+newFakeDiscord(t).url)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stdin.Close() }()
+	timer := time.AfterFunc(10*time.Second, func() { _ = stdin.Close() })
+	defer timer.Stop()
+	out, err := cmd.Output()
+	if err == nil || !strings.Contains(string(out), `"type":"failed"`) || !strings.Contains(string(out), "state_dir") {
+		t.Errorf("err=%v out=%s", err, out)
+	}
+}
+
+func TestRunningDaemonAnswersItsHealth(t *testing.T) {
+	t.Parallel()
+	e := newDaemonEnv(t)
+	discord := newFakeDiscord(t)
+	d := e.startReady(t, discord)
+	h, err := daemon.AskHealth(t.Context(), filepath.Join(e.state, "query.sock"))
+	if err != nil || h == nil || h.Version == "" || h.SupervisorVersion == "" || h.StartedAt.IsZero() {
+		t.Errorf("health=%+v err=%v", h, err)
+	}
+	discord.say("50", "claude がないので失敗する")
+	eventually(t, "the failure is shown", func() bool {
+		h, err := daemon.AskHealth(t.Context(), filepath.Join(e.state, "query.sock"))
+		return err == nil && h != nil && len(h.Errors) > 0
+	})
+	d.stop(t, syscall.SIGTERM)
 }

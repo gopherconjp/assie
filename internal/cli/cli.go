@@ -13,10 +13,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 )
 
-const (
-	cliName           = "assie"
-	workerCommandName = "worker"
-)
+const cliName = "assie"
 
 func Run() int {
 	if err := newRoot().Execute(); err != nil {

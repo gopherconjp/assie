@@ -1,4 +1,4 @@
-package cli
+package daemon
 
 import (
 	"bytes"
@@ -20,7 +20,7 @@ import (
 	"github.com/gopherconjp/assie/internal/watch"
 )
 
-func watchAndFollow(ctx context.Context, path string, debug bool) error {
+func Watch(ctx context.Context, path string, debug bool) error {
 	self, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)

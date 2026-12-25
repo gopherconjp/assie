@@ -3,7 +3,7 @@ workdir: .
 exclude:
   - tools
 excludeFiles:
-  - ^.*/internal/cli/daemon_test\.go$
+  - ^.*/internal/daemon/daemon_test\.go$
 allow:
   depOnAnyVendor: false
   deepScan: false
@@ -14,6 +14,7 @@ components:
   cli: { in: internal/cli }
   clip: { in: internal/clip }
   config: { in: internal/config }
+  daemon: { in: internal/daemon }
   discordbot: { in: internal/discordbot }
   mcp: { in: internal/mcp }
   permission: { in: internal/permission }
@@ -32,8 +33,10 @@ deps:
   main:
     mayDependOn: [cli]
   cli:
-    mayDependOn: [agent, claude, config, discordbot, mcp, permission, socket, store, supervisor, watch]
+    mayDependOn: [agent, config, daemon, discordbot, mcp, permission, socket, store]
     canUse: [cobra]
+  daemon:
+    mayDependOn: [agent, claude, config, discordbot, permission, socket, store, supervisor, watch]
   discordbot:
     mayDependOn: [agent, clip, config, permission, prompt, socket, store]
     canUse: [discordgo]

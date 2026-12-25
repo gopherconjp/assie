@@ -1,0 +1,186 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/claude"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/discordbot"
+	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/socket"
+	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/supervisor"
+	"github.com/gopherconjp/assie/internal/watch"
+)
+
+type WorkerOptions struct {
+	Config   string
+	StateDir string
+	Self     string
+	Check    bool
+	Debug    bool
+}
+
+const (
+	lockWait  = 10 * time.Second
+	lockEvery = 100 * time.Millisecond
+)
+
+func lockState(ctx context.Context, dir string) error {
+	deadline := time.Now().Add(lockWait)
+	for {
+		err := store.LockUntilExit(dir, store.DaemonLock)
+		if !errors.Is(err, store.ErrLocked) {
+			return err
+		}
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return alreadyRunning(dir)
+		}
+		time.Sleep(lockEvery)
+	}
+}
+
+func RunWorker(ctx context.Context, opts WorkerOptions) error {
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	failures := watch.NewFailureLog(newLogger(opts.Debug).Handler())
+	log := slog.New(failures)
+	link, ctx := supervisor.Connect(ctx, os.Stdin, os.Stdout)
+	go func() {
+		<-link.Orphaned()
+		if pid := os.Getpid(); syscall.Getpgrp() == pid {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+		}
+	}()
+	err := serve(ctx, opts, link, log, failures)
+	if err != nil {
+		if err := link.Fail(err, errors.Is(err, store.ErrUnreadable)); err != nil {
+			log.Warn("report the failure", "err", err)
+		}
+	}
+	return err
+}
+
+func serve(ctx context.Context, opts WorkerOptions, link *supervisor.Link, log *slog.Logger, failures *watch.FailureLog) error {
+	path := opts.Config
+	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
+		return err
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	if cfg.StateDir != opts.StateDir {
+		return fmt.Errorf("state_dir が %s から %s に変わっています。daemon を再起動してください", opts.StateDir, cfg.StateDir)
+	}
+	token, err := takeToken(cfg.Discord.TokenEnv)
+	if err != nil {
+		return err
+	}
+	if _, err := takeServiceToken(); err != nil {
+		return err
+	}
+	if err := os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
+		return fmt.Errorf("set %s: %w", config.StateDirEnv, err)
+	}
+	if _, err := store.Open(cfg.StateDir); err != nil {
+		return err
+	}
+	bot, err := discordbot.New(cfg.Discord, token, log)
+	if err != nil {
+		return err
+	}
+	closeBot := sync.OnceFunc(func() {
+		if err := bot.Close(); err != nil {
+			log.Warn("discord close", "err", err)
+		}
+	})
+	defer closeBot()
+	if opts.Check {
+		if err := bot.Standby(ctx); err != nil {
+			return err
+		}
+	}
+	if start, err := link.WaitStart(ctx, agent.Version()); err != nil || !start {
+		return err
+	}
+	if err := lockState(ctx, cfg.StateDir); err != nil {
+		return err
+	}
+	st, err := store.Open(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	copied, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
+	}
+	a := agent.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.Self, log)
+	a.RunUnder(link, copied)
+	a.ShowHealth(agent.HealthSources{Failures: failures.Failures, Permissions: bot.WaitingPermissions})
+	if err := a.Recover(); err != nil {
+		return fmt.Errorf("前回の途中で止まった作業を復旧できませんでした: %w", err)
+	}
+	endpoints := []endpoint{
+		{"fetch", cfg.FetchSocket(), bot.ServeFetch},
+		{"query", cfg.QuerySocket(), a.ServeQueries},
+	}
+	if cfg.Claude.AsksPermission() {
+		endpoints = append(endpoints, endpoint{"permission", cfg.PermissionSocket(), func(ctx context.Context, ln *socket.Listener) error {
+			return permission.Serve(ctx, ln, bot, log)
+		}})
+	}
+	socks, err := openSockets(ctx, endpoints)
+	if err != nil {
+		return err
+	}
+	if err := bot.Start(ctx, a, a); err != nil {
+		return errors.Join(err, socks.close())
+	}
+	socks.serve(cancel)
+	log.Info("assie started", "state", cfg.StateDir)
+	if err := link.Serving(); err != nil {
+		log.Warn("report the start", "err", err)
+	}
+	go leaveWhenAsked(ctx, link, a, bot, cancel, log)
+	a.Run(ctx)
+	err = socks.close()
+	closeBot()
+	return errors.Join(err, st.Flush())
+}
+
+func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, bot *discordbot.Bot, stop func(), log *slog.Logger) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case leave := <-link.LeaveAsked():
+			if !leave {
+				a.Stay()
+				bot.CatchUp(ctx)
+				continue
+			}
+			a.LeaveWhenIdle(func() {
+				if err := link.Leaving(); err != nil {
+					log.Warn("report leaving", "err", err)
+				}
+				stop()
+			})
+		}
+	}
+}

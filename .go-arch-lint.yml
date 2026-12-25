@@ -2,8 +2,6 @@ version: 3
 workdir: .
 exclude:
   - tools
-excludeFiles:
-  - ^.*/internal/daemon/fakediscord_test\.go$
 allow:
   depOnAnyVendor: false
   deepScan: false
@@ -37,7 +35,7 @@ deps:
     mayDependOn: [agent, config, daemon, discordbot, permission, socket, store, turnmcp]
     canUse: [cobra]
   daemon:
-    mayDependOn: [agent, claude, config, daemon, discordbot, permission, socket, store, supervisor, watch]
+    mayDependOn: [agent, claude, config, discordbot, permission, socket, store, supervisor, watch]
   discordbot:
     mayDependOn: [agent, clip, config, permission, prompt, socket, store]
     canUse: [discordgo]

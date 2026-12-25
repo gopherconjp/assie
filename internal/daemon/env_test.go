@@ -1,11 +1,14 @@
-package daemon_test
+package daemon
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,9 +19,61 @@ import (
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/discordbot"
 	"github.com/gopherconjp/assie/internal/store"
 	"github.com/gopherconjp/assie/internal/supervisor"
 )
+
+const (
+	asDaemonEnv = "ASSIE_TEST_DAEMON"
+	firstDM     = "first"
+)
+
+func TestMain(m *testing.M) {
+	if os.Getenv(asDaemonEnv) == "" {
+		os.Exit(runIsolated(m))
+	}
+	if err := runAsDaemon(os.Args[1], os.Args[2:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func runIsolated(m *testing.M) int {
+	home, err := os.MkdirTemp("", "assie-home")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), config.StateDirEnv: filepath.Join(home, "state")} {
+		if err := os.Setenv(k, v); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	return m.Run()
+}
+
+func runAsDaemon(command string, args []string) error {
+	var opts WorkerOptions
+	flags := flag.NewFlagSet(command, flag.ExitOnError)
+	flags.StringVar(&opts.Config, ConfigFlag, "", "")
+	flags.StringVar(&opts.StateDir, StateDirFlag, "", "")
+	flags.StringVar(&opts.Self, SelfFlag, "", "")
+	flags.BoolVar(&opts.Check, CheckFlag, false, "")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if command != WorkerCommand {
+		return Run(context.Background(), opts.Config, false)
+	}
+	bot := newGatewayMock()
+	bot.StartFunc = func(ctx context.Context, _ discordbot.Inbox, owner discordbot.OwnerActions) error {
+		return owner.Converse(ctx, agent.Msg{Dest: agent.OwnerDM, ID: "50", Text: firstDM})
+	}
+	return runWorker(context.Background(), opts, func(config.Discord, string, *slog.Logger) (gateway, error) { return bot, nil })
+}
 
 type daemonEnv struct {
 	home   string
@@ -43,28 +98,12 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 	return e
 }
 
-func newInstalledEnv(t *testing.T) *daemonEnv {
-	t.Helper()
-	e := newDaemonEnv(t)
-	body, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.bin = filepath.Join(e.home, "assie")
-	writeExecutable(t, e.bin, body)
-	return e
-}
-
-func (e *daemonEnv) environ(discord *fakeDiscord) []string {
-	return append(os.Environ(),
-		"HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
-		"DISCORD_TOKEN=dummy", fakeDiscordEnv+"="+discord.url)
-}
-
-func (e *daemonEnv) launch(t *testing.T, discord *fakeDiscord) *process {
+func (e *daemonEnv) launch(t *testing.T) *process {
 	t.Helper()
 	d := &process{cmd: exec.CommandContext(t.Context(), e.bin, "daemon", "--config", e.config), done: make(chan error, 1)}
-	d.cmd.Env = e.environ(discord)
+	d.cmd.Env = append(os.Environ(),
+		"HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
+		"DISCORD_TOKEN=dummy", asDaemonEnv+"=1")
 	d.cmd.Stderr = &d.stderr
 	if err := d.cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -73,9 +112,9 @@ func (e *daemonEnv) launch(t *testing.T, discord *fakeDiscord) *process {
 	return d
 }
 
-func (e *daemonEnv) startReady(t *testing.T, discord *fakeDiscord) *process {
+func (e *daemonEnv) startReady(t *testing.T) *process {
 	t.Helper()
-	d := e.launch(t, discord)
+	d := e.launch(t)
 	deadline := time.After(30 * time.Second)
 	for {
 		select {
@@ -139,24 +178,11 @@ func (e *daemonEnv) deployStatus() (supervisor.Deploy, bool) {
 	return s.Deploy, json.Unmarshal(out.Bytes(), &s) == nil
 }
 
-func (e *daemonEnv) startBusy(t *testing.T, discord *fakeDiscord, prompts func() string) *process {
-	t.Helper()
-	d := e.startReady(t, discord)
-	discord.say("50", "first")
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
-	return d
-}
-
-func (e *daemonEnv) blockingClaude(t *testing.T, takes bool) (prompts func() string, finish func()) {
+func (e *daemonEnv) blockingClaude(t *testing.T) (prompts func() string, finish func()) {
 	t.Helper()
 	log, done := filepath.Join(e.home, "prompts"), filepath.Join(e.home, "finish")
-	take, rest := "", ""
-	if takes {
-		take = "exec 3<&0\nwhile read -r line <&3; do printf '%s\\n' \"$line\" >> '" + log + "'; printf '{\"isReplay\":true,%s\\n' \"${line#?}\"; done &\n"
-		rest = "wait\n"
-	}
-	writeExecutable(t, e.claude, []byte("#!/bin/sh\nread -r line\nprintf '%s\\n' \"$line\" >> '"+log+"'\ncase \"$line\" in '{'*) ;; *) cat >> '"+log+"' ;; esac\n"+take+
-		"while [ ! -e '"+done+"' ]; do sleep 0.05; done\necho '{\"type\":\"result\",\"result\":\"job done\"}'\n"+rest))
+	writeExecutable(t, e.claude, []byte("#!/bin/sh\nread -r line\nprintf '%s\\n' \"$line\" >> '"+log+"'\n"+
+		"while [ ! -e '"+done+"' ]; do sleep 0.05; done\necho '{\"type\":\"result\",\"result\":\"job done\"}'\n"))
 	finish = func() { _ = os.WriteFile(done, nil, 0o600) }
 	t.Cleanup(finish)
 	return func() string {
@@ -176,12 +202,11 @@ func (e *daemonEnv) saved(t *testing.T) store.State {
 	return saved
 }
 
-func (e *daemonEnv) waitForDeploy(t *testing.T, discord *fakeDiscord) {
+func (e *daemonEnv) waitDeployFailed(t *testing.T, reason string) {
 	t.Helper()
-	e.ask(t, agent.QueryDeploy)
-	eventually(t, "the new version waits", func() bool {
+	eventually(t, "the failure is shown", func() bool {
 		s, ok := e.deployStatus()
-		return ok && s.State == supervisor.Waiting && len(discord.live()) == 2
+		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, reason)
 	})
 }
 

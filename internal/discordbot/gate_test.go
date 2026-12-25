@@ -333,3 +333,48 @@ func TestMemberMentionDuringTheSwitchIsAnsweredByTheNextVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestStartHandlesWhatCameBeforeReadyOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		b.open = func() error { return nil }
+		api.replies["POST /users/@me/channels"] = `{"id":"dm","last_message_id":"20"}`
+		api.replies[dmHistory] = `[{"id":"30","content":"a","author":{"id":"owner"}}]`
+		started := make(chan error, 1)
+		go func() { started <- b.Start(t.Context(), b.inbox, b.owner) }()
+		b.receive(said(t, "30", "dm", "", "a"))
+		synctest.Wait()
+		if got := routes(api.take()); len(started) != 0 || !slices.Equal(got, []string{"POST /users/@me/channels"}) {
+			t.Errorf("before READY: calls=%q", got)
+		}
+		b.receive(readyEvent())
+		if err := <-started; err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if n := len(slices.DeleteFunc(routes(api.take()), func(r string) bool { return r != ackNew })); n != 1 || cursorOf(st) != "30" {
+			t.Errorf("taken %d times, cursor=%s", n, cursorOf(st))
+		}
+		b.stopIngest()
+		b.ingesting.Wait()
+	})
+}
+
+func TestFirstStartDoesNotRunOldDMs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		b.open = func() error { return nil }
+		api.replies["POST /users/@me/channels"] = `{"id":"dm","last_message_id":null}`
+		api.replies[dmHistory] = `[{"id":"30","content":"old","author":{"id":"owner"}}]`
+		b.receive(readyEvent())
+		if err := b.Start(t.Context(), b.inbox, b.owner); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := routes(api.take()); !slices.Contains(got, dmHistory) || slices.Contains(got, ackNew) || cursorOf(st) != snowflakeAt(time.Now()) {
+			t.Errorf("calls=%q cursor=%s", got, cursorOf(st))
+		}
+		b.stopIngest()
+		b.ingesting.Wait()
+	})
+}

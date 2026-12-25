@@ -403,3 +403,76 @@ func TestRunAgentRequest(t *testing.T) {
 		t.Errorf("cannot ask without the binary: %+v", req)
 	}
 }
+
+func TestCardIsUpdatedAfterTheClockMovedBack(t *testing.T) {
+	m := newMachine(t)
+	id := addOpenItem(t, m.st, store.Item{Kind: store.KindTask, Title: "t"})
+	edit := func(title string) {
+		m.changeItem(t.Context(), id, func(it *store.Item) bool { it.Title = title; return true })
+	}
+	edit("一")
+	m.now = m.now.Add(-2 * time.Second)
+	edit("二")
+	if it := itemOf(m.st, id); !it.SyncedAt.Equal(m.now) {
+		t.Errorf("item=%+v", it)
+	}
+}
+
+func TestDecisionIsShownWhenStopped(t *testing.T) {
+	ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
+	id := addOpenItem(t, st, store.Item{Kind: store.KindInfo, Title: "a"})
+	if err := a.Decide(ctx, id, ActionAck, ""); err != nil {
+		t.Fatal(err)
+	}
+	if it := itemOf(st, id); it.SyncedAt.Before(it.UpdatedAt) {
+		t.Errorf("item=%+v", it)
+	}
+}
+
+func TestItemIsPostedOnceWhenItsMessageCannotBeSaved(t *testing.T) {
+	a, st, chat := newAgent(t, &RunnerMock{})
+	update(t, st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, time.Now()) })
+	blockSaves(t, a)
+	a.syncItems(t.Context())
+	a.syncItems(t.Context())
+	if got := posted(chat); len(got) != 1 {
+		t.Errorf("posted=%+v", got)
+	}
+}
+
+func TestApprovedItemRunsWhenStateCannotBeSaved(t *testing.T) {
+	llm := replies(claude.Result{Text: "済み"}, nil)
+	a, st, chat := newAgent(t, llm)
+	id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
+	unblock := blockSaves(t, a)
+	if err := a.Decide(t.Context(), id, ActionApprove, ""); err != nil {
+		t.Error(err)
+	}
+	if err := a.Decide(t.Context(), id, ActionApprove, ""); err == nil {
+		t.Error("approved twice")
+	}
+	runJobs(a)
+	if it := itemOf(st, id); len(llm.RunCalls()) != 1 || it.Status != store.StatusDone {
+		t.Errorf("runs=%d item=%+v", len(llm.RunCalls()), it)
+	}
+	if got := chat.SendCalls(); len(got) != 1 || got[0].ReplyTo != "m1" {
+		t.Errorf("sent=%+v", got)
+	}
+	unblock()
+	a.sweep(t.Context())
+	if s := savedState(t, a); s.Item(id).Status != store.StatusDone {
+		t.Errorf("item=%+v", s.Item(id))
+	}
+}
+
+func TestExpiredItemIsNotedOnceWhenStateCannotBeSaved(t *testing.T) {
+	a, st, _ := newAgent(t, &RunnerMock{})
+	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "古い候補"})
+	a.now = func() time.Time { return time.Now().Add(73 * time.Hour) }
+	blockSaves(t, a)
+	a.expireOpen()
+	a.expireOpen()
+	if notes := readNotes(t, a); strings.Count(notes, "「古い候補」→ 反応なし") != 1 {
+		t.Errorf("notes=%q", notes)
+	}
+}

@@ -1,6 +1,7 @@
 package discordbot
 
 import (
+	"context"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -178,3 +179,21 @@ type reflectCounter struct {
 }
 
 func (c *reflectCounter) RequestReflect() { c.requests++ }
+
+func TestPickIsAppliedWhileStopping(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		id := openModePicker(t, b, api)
+		ctx, stop := context.WithCancel(t.Context())
+		stop()
+		b.onInteraction(ctx, nil, selectOn("owner", id, "0"))
+		synctest.Wait()
+		calls := api.take()
+		if len(calls) != 2 || !called(calls, respond, `"type":6`) || !called(calls, editBoard, "切り替えました") {
+			t.Errorf("calls=%q", calls)
+		}
+		if modeOf(st) == "" {
+			t.Error("the mode must be saved")
+		}
+	})
+}

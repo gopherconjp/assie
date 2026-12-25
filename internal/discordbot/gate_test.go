@@ -279,9 +279,11 @@ func (b *Bot) ingestAll() {
 
 const ackMember = "PUT /channels/500/messages/41/reactions/👀/@me"
 
-func answers(api *fakeDiscord) int {
-	return len(slices.DeleteFunc(routes(api.take()), func(r string) bool { return r != ackMember }))
+func count(api *fakeDiscord, route string) int {
+	return len(slices.DeleteFunc(routes(api.take()), func(r string) bool { return r != route }))
 }
+
+func answers(api *fakeDiscord) int { return count(api, ackMember) }
 
 func TestMemberIsAnsweredOnceWhenTheMentionArrivesTwice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -352,7 +354,7 @@ func TestStartHandlesWhatCameBeforeReadyOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		if n := len(slices.DeleteFunc(routes(api.take()), func(r string) bool { return r != ackNew })); n != 1 || cursorOf(st) != "30" {
+		if n := count(api, ackNew); n != 1 || cursorOf(st) != "30" {
 			t.Errorf("taken %d times, cursor=%s", n, cursorOf(st))
 		}
 		b.stopIngest()
@@ -376,5 +378,102 @@ func TestFirstStartDoesNotRunOldDMs(t *testing.T) {
 		}
 		b.stopIngest()
 		b.ingesting.Wait()
+	})
+}
+
+const (
+	dmHistory = "GET /channels/dm/messages"
+	ackNew    = "PUT /channels/dm/messages/30/reactions/👀/@me"
+	ackNewer  = "PUT /channels/dm/messages/31/reactions/👀/@me"
+)
+
+func cursorOf(st *store.Store) string {
+	var c string
+	st.View(func(s store.State) { c = s.DMCursor })
+	return c
+}
+
+func TestLeavingWaitsForTheBackfill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, in := newInboxBot(t, "", nil)
+		api.replies["GET /guilds/g/channels"] = `[]`
+		api.replies["GET /channels/500"] = coreChannel
+		a := b.owner.(*agent.Agent)
+		left := false
+		in.LastSeenFunc = func() string {
+			a.LeaveWhenIdle(func() { left = true })
+			if left {
+				t.Error("left in the middle of the backfill")
+			}
+			return ""
+		}
+		b.ingesting.Go(b.ingestLoop)
+		b.ingest <- missed{}
+		synctest.Wait()
+		if !left {
+			t.Error("did not leave after the backfill")
+		}
+		b.ingest <- missed{}
+		b.ingest <- arrived{message("40", "500", "alice")}
+		synctest.Wait()
+		if n := len(in.LastSeenCalls()); n != 1 || len(in.EnqueueCalls()) != 0 {
+			t.Errorf("after leaving: %d backfills, enqueued %v", n, enqueued(in))
+		}
+		b.stopIngest()
+		b.ingesting.Wait()
+	})
+}
+
+func TestHandledMessagesDoNotKeepTheAgent(t *testing.T) {
+	b, _, _ := newBot(t)
+	help := message("40", "500", "owner")
+	help.Content = agent.CommandMenu
+	help.Mentions = append(help.Mentions, b.s.State.User)
+	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: help})
+	b.onMessage(t.Context(), b.s, dmFrom("owner", agent.CommandMenu))
+	left := false
+	b.owner.(*agent.Agent).LeaveWhenIdle(func() { left = true })
+	if !left {
+		t.Error("a message that was already answered keeps the agent")
+	}
+}
+
+func TestNothingIsTakenAfterLeaving(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, api, st := newBot(t)
+		addItem(t, st)
+		addQuestion(t, st)
+		left := false
+		b.owner.(*agent.Agent).LeaveWhenIdle(func() { left = true })
+		if !left {
+			t.Fatal("the agent must be idle")
+		}
+		b.onMessage(t.Context(), b.s, dmFrom("owner", "進めて"))
+		if calls := api.take(); len(calls) != 0 || cursorOf(st) != "" {
+			t.Errorf("calls=%q cursor=%s", calls, cursorOf(st))
+		}
+	})
+}
+
+func TestItemPressedWhileLeavingIsFinished(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, _, st := newBot(t)
+		addItem(t, st)
+		if !b.owner.Accept() {
+			t.Fatal("must accept")
+		}
+		left := false
+		b.owner.(*agent.Agent).LeaveWhenIdle(func() {
+			left = true
+			if it := firstItem(st); it.Status != store.StatusDone {
+				t.Errorf("left before the decision was saved: %+v", it)
+			}
+		})
+		b.onInteraction(t.Context(), nil, press("owner", "item:1:ack"))
+		b.owner.Release()
+		synctest.Wait()
+		if !left {
+			t.Error("did not leave")
+		}
 	})
 }

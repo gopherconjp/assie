@@ -3,7 +3,6 @@ package discordbot
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -73,51 +72,6 @@ func TestMemberCannotPressTheOwnersButtons(t *testing.T) {
 			only(t, api, respond, `"type":4`, `"flags":64`, "オーナーだけ")
 		}
 	})
-}
-
-func TestOwnerQuestionInAChannelNamesTheOwner(t *testing.T) {
-	b, api, _ := newBot(t)
-	q := store.Question{ID: 1, Text: "q", ChannelID: "500", RequestID: "510"}
-	if _, err := b.PostQuestion(t.Context(), q); err != nil {
-		t.Fatal(err)
-	}
-	if c := only(t, api, "POST /channels/500/messages", `"message_id":"510"`, "オーナーだけ"); strings.Contains(c.body, "頼んだ人") {
-		t.Errorf("body=%s", c.body)
-	}
-}
-
-func TestQuestionWithoutItsChannelReachesNobody(t *testing.T) {
-	b, api, _ := newBot(t)
-	q := store.Question{ID: 1, Text: "q", Member: "21", MessageID: "m"}
-	if _, err := b.PostQuestion(t.Context(), q); err == nil {
-		t.Error("want error")
-	}
-	if err := b.UpdateQuestion(t.Context(), q); err == nil {
-		t.Error("want error")
-	}
-	if err := b.DeleteMessage(t.Context(), agent.QuestionDest(q), "m"); err == nil {
-		t.Error("want error")
-	}
-	if calls := api.take(); len(calls) != 0 {
-		t.Errorf("calls=%q", calls)
-	}
-}
-
-func TestDeletingAMessageOutOfReach(t *testing.T) {
-	const remove = "DELETE /channels/500/messages/m"
-	for body, gone := range map[string]bool{
-		`{"message":"Unknown Message","code":10008}`:    true,
-		`{"message":"Unknown Channel","code":10003}`:    true,
-		`{"message":"Thread is archived","code":50083}`: true,
-		`{"message":"Missing Access","code":50001}`:     true,
-		`{"message":"Internal","code":0}`:               false,
-	} {
-		b, api, _ := newBot(t)
-		api.failed = map[string]string{remove: body}
-		if err := b.DeleteMessage(t.Context(), agent.ChannelDest("500"), "m"); (err == nil) != gone {
-			t.Errorf("%s: err=%v", body, err)
-		}
-	}
 }
 
 func pressedInChannel(t *testing.T, id, user string) *discordgo.Event {

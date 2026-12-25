@@ -446,3 +446,33 @@ func TestOutageHintOnlyForKnownCauses(t *testing.T) {
 		}
 	}
 }
+
+func TestOutageNoticeIsSentWhenStopped(t *testing.T) {
+	ctx, a, st, _ := stoppedByPosts(t, replies(claude.Result{}, errors.New("down")))
+	long := a.now().Add(-2 * outageNotifyAfter)
+	update(t, st, func(s *store.State) {
+		s.Outage = &store.Outage{Since: long, Last: a.now(), Failures: outageMinFailures}
+	})
+	enqueue(t, a, event("1", "x"))
+	if err := a.Reflect(ctx); err == nil {
+		t.Fatal("want error")
+	}
+	if o := outageOf(st); o == nil || !o.Notified {
+		t.Errorf("outage=%+v", o)
+	}
+}
+
+func TestReflectorOutageNoticeIsSentWhenStopped(t *testing.T) {
+	ctx, a, st, _ := stoppedByPosts(t, stages(t, prompt.ReaderOutput{}, func() error { return errors.New("down") }))
+	last := a.now().Add(-a.cfg.Reflect.MaxWait)
+	update(t, st, func(s *store.State) {
+		s.Outage = &store.Outage{Since: a.now().Add(-2 * outageNotifyAfter), Last: last, Failures: outageMinFailures, Reflector: true}
+	})
+	enqueue(t, a, event("1", "x"))
+	if err := a.Reflect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if o := outageOf(st); o == nil || !o.Notified {
+		t.Errorf("outage=%+v", o)
+	}
+}

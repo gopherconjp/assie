@@ -223,3 +223,84 @@ func TestAskedMarkIsShownInFetchedMessages(t *testing.T) {
 		t.Errorf("events=%s", got)
 	}
 }
+
+func guestCall(id, user string) *discordgo.Message {
+	return calling(message(id, "500", user))
+}
+
+func TestAnyoneWhoMentionsIsAnsweredByDefault(t *testing.T) {
+	const ack = "PUT /channels/500/messages/510/reactions/👀/@me"
+	change := func(fn func(*discordgo.Message)) *discordgo.Message {
+		m := guestCall("510", "99")
+		fn(m)
+		return m
+	}
+	for _, c := range []struct {
+		name     string
+		m        *discordgo.Message
+		off      bool
+		ignored  []string
+		channels []string
+		answered bool
+	}{
+		{name: "someone unknown", m: guestCall("510", "99"), answered: true},
+		{name: "turned off", m: guestCall("510", "99"), off: true},
+		{name: "without a mention", m: message("510", "500", "99")},
+		{name: "bot", m: change(func(m *discordgo.Message) { m.Author.Bot = true })},
+		{name: "webhook", m: change(func(m *discordgo.Message) { m.WebhookID = "99" })},
+		{name: "ignored author", m: guestCall("510", "99"), ignored: []string{"99"}},
+		{name: "channel not watched", m: guestCall("510", "99"), channels: []string{"501"}},
+	} {
+		b, api, _ := newBot(t)
+		api.replies["GET /channels/500"] = coreChannel
+		b.cfg.IgnoreAuthors, b.cfg.Channels = c.ignored, c.channels
+		if c.off {
+			b.cfg.Guests.Answer = new(false)
+		}
+		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: c.m})
+		if got := slices.Contains(routes(api.take()), ack); got != c.answered {
+			t.Errorf("%s: answered=%v", c.name, got)
+		}
+		if len(b.ingest) != 1 {
+			t.Errorf("%s: must also be read as a notification", c.name)
+		}
+		b.cfg.IgnoreAuthors, b.cfg.Channels = nil, nil
+		if ev, ok := b.event(c.m, &discordgo.Channel{ID: "500", GuildID: "g"}, ""); !ok || ev.Asked != c.answered || ev.Guest != c.answered {
+			t.Errorf("%s: event=%+v", c.name, ev)
+		}
+	}
+}
+
+func TestListedMemberIsNotAGuest(t *testing.T) {
+	b, api, _ := newBot(t)
+	api.replies["GET /channels/500"] = coreChannel
+	b.cfg.MemberIDs = []string{"21"}
+	m := guestCall("510", "21")
+	b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
+	if ev, _ := b.event(m, &discordgo.Channel{ID: "500", GuildID: "g"}, ""); !ev.Asked || ev.Guest {
+		t.Errorf("event=%+v", ev)
+	}
+}
+
+func TestGuestOverTheLimitIsToldOnceAndLeftToTheReaders(t *testing.T) {
+	b, api, _ := newBot(t)
+	api.replies["GET /channels/500"] = coreChannel
+	var answered, told []string
+	for _, id := range []string{"510", "511", "512", "513"} {
+		m := guestCall(id, "99")
+		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
+		calls := api.take()
+		if slices.Contains(routes(calls), "PUT /channels/500/messages/"+id+"/reactions/👀/@me") {
+			answered = append(answered, id)
+		}
+		if called(calls, "POST /channels/500/messages", "依頼が多く", `"message_id":"`+id+`"`) {
+			told = append(told, id)
+		}
+		if ev, _ := b.event(m, &discordgo.Channel{ID: "500", GuildID: "g"}, ""); ev.Asked != slices.Contains(answered, id) {
+			t.Errorf("%s: an unanswered mention must stay an ordinary notification: %+v", id, ev)
+		}
+	}
+	if !slices.Equal(answered, []string{"510", "511"}) || !slices.Equal(told, []string{"512"}) || len(b.ingest) != 4 {
+		t.Errorf("answered=%q told=%q ingest=%d", answered, told, len(b.ingest))
+	}
+}

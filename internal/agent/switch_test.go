@@ -400,3 +400,44 @@ func TestPickerShowsTheModeNowInTheConfigFile(t *testing.T) {
 		}
 	})
 }
+
+func TestStopCutsModelChecksButShowsTheResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		llm := withModels()
+		a, _, chat := newAgent(t, llm)
+		p := shown(t, a, chat, "!model")
+		llm.ModelsFunc = func(ctx context.Context, _ string) ([]claude.Model, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		llm.RunFunc = func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+			<-ctx.Done()
+			return claude.Result{}, ctx.Err()
+		}
+		chat.PostPickerFunc = func(ctx context.Context, _ Picker) error { return ctx.Err() }
+		chat.UpdatePickerFunc = func(ctx context.Context, _ string, _ Picker) error { return ctx.Err() }
+		ctx, stop := context.WithCancel(t.Context())
+		if err := a.Pick(ctx, "card", p.Key, 1); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		stop()
+		synctest.Wait()
+		if err := a.Converse(ctx, dm("2", "!model")); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := chat.UpdatePickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Result, "切り替えませんでした") {
+			t.Errorf("updated=%+v", got)
+		}
+		if got := chat.PostPickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Text, "取れませんでした") {
+			t.Errorf("posted=%+v", got)
+		}
+		if got := a.switched(settingModel); got != "" {
+			t.Errorf("model=%q", got)
+		}
+		if got := sent(chat); len(got) != 0 {
+			t.Errorf("sent=%q", got)
+		}
+	})
+}

@@ -21,20 +21,20 @@ func init() {
 }
 
 //go:embed known.txt
-var known string
+var knownList string
 
-func NewAnalyzer(known string) *analysis.Analyzer {
-	names := map[string][]string{}
-	for line := range strings.Lines(known) {
+func NewAnalyzer(knownList string) *analysis.Analyzer {
+	known := map[string][]string{}
+	for line := range strings.Lines(knownList) {
 		if file, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
-			names[file] = append(names[file], name)
+			known[file] = append(known[file], name)
 		}
 	}
 	return &analysis.Analyzer{
 		Name: "onetest",
 		Doc:  "requires one test function per function or method, named after it (docs/adr/20261225234500-one-test-per-function.md)",
 		Run: func(pass *analysis.Pass) (any, error) {
-			return nil, run(pass, names)
+			return nil, run(pass, known)
 		},
 	}
 }
@@ -139,7 +139,7 @@ func New(any) (register.LinterPlugin, error) {
 }
 
 func (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{NewAnalyzer(known)}, nil
+	return []*analysis.Analyzer{NewAnalyzer(knownList)}, nil
 }
 
 func (plugin) GetLoadMode() string {

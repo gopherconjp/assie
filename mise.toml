@@ -4,6 +4,9 @@ go = "1.27.5"
 "go:github.com/fe3dback/go-arch-lint" = "1.19.3"
 "go:github.com/sivchari/mimic/cmd/mimic" = "0.1.1"
 
+[env]
+GOLANGCI_LINT_CACHE = "{{config_root}}/bin/golangci-lint-cache"
+
 [tasks.build]
 description = "Build the assie binary"
 run = "go build -o bin/assie ."

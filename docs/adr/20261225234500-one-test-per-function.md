@@ -27,4 +27,4 @@
 - 関数・メソッドを改名・移動するときは、テスト関数も合わせる。
 - 1 つのテスト関数の中で場合分けがサブテストかテーブル駆動になっているかは、レビューで見る。
 - テストのファイルごと消したり改名したりしたときは、`known.txt` の行を手で消す。
-- golangci-lint のキャッシュは `tools/lint` の中身の変化に気づかず、`known.txt` を直しても前の指摘を返す。`mise run lint-build` は、作り直したあとにキャッシュを消す。
+- golangci-lint のキャッシュは `tools/lint` の中身の変化に気づかず、`known.txt` を直しても前の指摘を返す。キャッシュはリポジトリごとに `bin/golangci-lint-cache` へ分け、`mise run lint-build` で作り直したあとに消す。

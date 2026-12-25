@@ -5,3 +5,6 @@ plugins:
   - module: github.com/gopherconjp/assie/tools/nocomment
     import: github.com/gopherconjp/assie/tools/nocomment
     path: ./tools/nocomment
+  - module: github.com/gopherconjp/assie/tools/testpair
+    import: github.com/gopherconjp/assie/tools/testpair
+    path: ./tools/testpair

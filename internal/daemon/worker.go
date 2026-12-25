@@ -31,6 +31,19 @@ type WorkerOptions struct {
 	Debug    bool
 }
 
+type flagSet interface {
+	StringVar(p *string, name, value, usage string)
+	BoolVar(p *bool, name string, value bool, usage string)
+}
+
+func (o *WorkerOptions) Bind(flags flagSet) {
+	flags.StringVar(&o.Config, configFlag, "", "設定ファイルの `PATH`")
+	flags.StringVar(&o.StateDir, stateDirFlag, "", "daemon が使っている state_dir の `PATH`")
+	flags.StringVar(&o.Self, selfFlag, "", "本体に案内する assie の `PATH`")
+	flags.BoolVar(&o.Check, checkFlag, false, "起動の合図を待つ前に、Discord につながるかを確かめる")
+	flags.BoolVar(&o.Debug, debugFlag, false, "詳しいログを出す")
+}
+
 type gateway interface {
 	agent.Chat
 	permission.Asker

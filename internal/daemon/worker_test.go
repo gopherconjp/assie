@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -25,6 +26,103 @@ import (
 	"github.com/gopherconjp/assie/internal/supervisor"
 	"github.com/gopherconjp/assie/internal/watch"
 )
+
+const firstDM = "first"
+
+type daemonEnv struct {
+	home   string
+	state  string
+	config string
+	claude string
+	bin    string
+}
+
+func newDaemonEnv(t *testing.T) *daemonEnv {
+	t.Helper()
+	home, err := os.MkdirTemp("", "assie")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	e := &daemonEnv{home: home, state: filepath.Join(home, "state"), config: filepath.Join(home, "config.yaml"), claude: filepath.Join(home, "claude"), bin: os.Args[0]}
+	yaml := "discord: {guild_id: '3', owner_id: '4'}\nclaude: {bin: '" + e.claude + "', workdir: '" + home + "'}\nstate_dir: '" + e.state + "'\n"
+	if err := os.WriteFile(e.config, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *daemonEnv) paths() config.Paths { return config.Paths{StateDir: e.state} }
+
+func (e *daemonEnv) sockets() map[string]string {
+	paths := e.paths()
+	return map[string]string{"fetch": paths.FetchSocket(), "query": paths.QuerySocket(), "permission": paths.PermissionSocket()}
+}
+
+func (e *daemonEnv) writeState(t *testing.T, body string) string {
+	t.Helper()
+	if err := os.MkdirAll(e.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(e.state, store.FileName)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func (e *daemonEnv) blockingClaude(t *testing.T) (prompts func() string, finish func()) {
+	t.Helper()
+	log, done := filepath.Join(e.home, "prompts"), filepath.Join(e.home, "finish")
+	writeExecutable(t, e.claude, []byte("#!/bin/sh\nread -r line\nprintf '%s\\n' \"$line\" >> '"+log+"'\n"+
+		"while [ ! -e '"+done+"' ]; do sleep 0.05; done\necho '{\"type\":\"result\",\"result\":\"job done\"}'\n"))
+	finish = func() { _ = os.WriteFile(done, nil, 0o600) }
+	t.Cleanup(finish)
+	return func() string {
+		b, _ := os.ReadFile(log)
+		return string(b)
+	}, finish
+}
+
+func (e *daemonEnv) saved(t *testing.T) store.State {
+	t.Helper()
+	st, err := store.Open(e.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved store.State
+	st.View(func(s store.State) { saved = s })
+	return saved
+}
+
+const runningItem = `{"items":[{"id":1,"status":"running","message_id":"100"}]}`
+
+func writeExecutable(t *testing.T, path string, body []byte) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, body, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out: %s", what)
+		}
+	}
+}
+
+func waitJob(t *testing.T, prompts func() string) {
+	t.Helper()
+	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), firstDM) })
+}
 
 func newGatewayMock() *gatewayMock {
 	return &gatewayMock{
@@ -44,6 +142,10 @@ func newGatewayMock() *gatewayMock {
 		AckFunc:        func(context.Context, agent.Dest, string) error { return nil },
 		TypingFunc:     func(context.Context, agent.Dest) error { return nil },
 	}
+}
+
+func connectTo(bot gateway) newGateway {
+	return func(config.Discord, string, *slog.Logger) (gateway, error) { return bot, nil }
 }
 
 type served struct {
@@ -68,8 +170,11 @@ func (e *daemonEnv) serve(t *testing.T, bot *gatewayMock, check bool) *served {
 	link, ctx := supervisor.Connect(t.Context(), in, out)
 	failures := watch.NewFailureLog(slog.NewTextHandler(io.Discard, nil))
 	opts := WorkerOptions{Config: e.config, StateDir: e.state, Self: e.bin, Check: check}
-	connect := func(config.Discord, string, *slog.Logger) (gateway, error) { return bot, nil }
-	go func() { w.done <- serve(ctx, opts, connect, link, slog.New(failures), failures) }()
+	go func() {
+		err := serve(ctx, opts, connectTo(bot), link, slog.New(failures), failures)
+		_ = out.Close()
+		w.done <- err
+	}()
 	t.Cleanup(func() { _ = tell.Close() })
 	return w
 }
@@ -81,6 +186,15 @@ func (e *daemonEnv) serveReady(t *testing.T, bot *gatewayMock) *served {
 	w.tell(t, "start")
 	w.hear(t, "serving")
 	return w
+}
+
+func (e *daemonEnv) serveBusy(t *testing.T, bot *gatewayMock) (w *served, prompts func() string, finish func()) {
+	t.Helper()
+	prompts, finish = e.blockingClaude(t)
+	w = e.serveReady(t, bot)
+	w.dm(t, "50", firstDM)
+	waitJob(t, prompts)
+	return w, prompts, finish
 }
 
 func (w *served) tell(t *testing.T, kind string) {
@@ -250,7 +364,6 @@ func TestSavesUnsavedStateBeforeItStops(t *testing.T) {
 
 func TestSocketsServeTheRunningJobUntilItEnds(t *testing.T) {
 	e := newDaemonEnv(t)
-	prompts, finish := e.blockingClaude(t)
 	bot := newGatewayMock()
 	bot.CloseFunc = func() error {
 		if sent := bot.SendCalls(); len(sent) != 1 || !strings.Contains(sent[0].Text, "job done") {
@@ -258,13 +371,12 @@ func TestSocketsServeTheRunningJobUntilItEnds(t *testing.T) {
 		}
 		return nil
 	}
-	w := e.serveReady(t, bot)
-	w.dm(t, "50", "first")
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+	w, _, finish := e.serveBusy(t, bot)
 	w.tell(t, "stop")
-	time.Sleep(300 * time.Millisecond)
+	<-bot.StartCalls()[0].Ctx.Done()
+	time.Sleep(50 * time.Millisecond)
 
-	paths := config.Paths{StateDir: e.state}
+	paths := e.paths()
 	if err := agent.Ask(t.Context(), paths.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard); err != nil {
 		t.Errorf("query while stopping: %v", err)
 	}
@@ -290,7 +402,7 @@ func TestSocketsServeTheRunningJobUntilItEnds(t *testing.T) {
 func TestAnswersItsHealth(t *testing.T) {
 	e := newDaemonEnv(t)
 	w := e.serveReady(t, newGatewayMock())
-	path := config.Paths{StateDir: e.state}.QuerySocket()
+	path := e.paths().QuerySocket()
 	h, err := askHealth(t.Context(), path)
 	if err != nil || h == nil || h.Version == "" || h.SupervisorVersion != "v0" || h.StartedAt.IsZero() {
 		t.Errorf("health=%+v err=%v", h, err)
@@ -336,12 +448,9 @@ func TestWaitingVersionTouchesNothingAndLeavesWhenStopped(t *testing.T) {
 
 func TestLeavesAfterTheWorkEnds(t *testing.T) {
 	e := newDaemonEnv(t)
-	prompts, finish := e.blockingClaude(t)
-	w := e.serveReady(t, newGatewayMock())
-	w.dm(t, "50", "first")
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+	w, _, finish := e.serveBusy(t, newGatewayMock())
 	w.tell(t, "leave")
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 	if len(w.said) != 0 || len(w.bot.CloseCalls()) != 0 {
 		t.Error("left while a job is running")
 	}
@@ -357,10 +466,7 @@ func TestLeavesAfterTheWorkEnds(t *testing.T) {
 
 func TestStaysAndCatchesUpWhenTheNewVersionDies(t *testing.T) {
 	e := newDaemonEnv(t)
-	prompts, finish := e.blockingClaude(t)
-	w := e.serveReady(t, newGatewayMock())
-	w.dm(t, "50", "first")
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), "first") })
+	w, prompts, finish := e.serveBusy(t, newGatewayMock())
 	w.tell(t, "leave")
 	time.Sleep(100 * time.Millisecond)
 	w.tell(t, "stay")

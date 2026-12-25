@@ -1,7 +1,15 @@
 package daemon
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -9,8 +17,164 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/discordbot"
 	"github.com/gopherconjp/assie/internal/supervisor"
 )
+
+const asDaemonEnv = "ASSIE_TEST_DAEMON"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(asDaemonEnv) == "" {
+		os.Exit(runIsolated(m))
+	}
+	if err := runAsDaemon(os.Args[1], os.Args[2:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func runIsolated(m *testing.M) int {
+	home, err := os.MkdirTemp("", "assie-home")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), config.StateDirEnv: filepath.Join(home, "state")} {
+		if err := os.Setenv(k, v); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	return m.Run()
+}
+
+func runAsDaemon(command string, args []string) error {
+	var opts WorkerOptions
+	flags := flag.NewFlagSet(command, flag.ExitOnError)
+	opts.Bind(flags)
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if command != WorkerCommand {
+		return Run(context.Background(), opts.Config, false)
+	}
+	bot := newGatewayMock()
+	bot.StartFunc = func(ctx context.Context, _ discordbot.Inbox, owner discordbot.OwnerActions) error {
+		return owner.Converse(ctx, agent.Msg{Dest: agent.OwnerDM, ID: "50", Text: firstDM})
+	}
+	return runWorker(context.Background(), opts, connectTo(bot))
+}
+
+func (e *daemonEnv) launch(t *testing.T) *process {
+	t.Helper()
+	d := &process{cmd: exec.CommandContext(t.Context(), e.bin, "daemon", "--config", e.config), done: make(chan error, 1)}
+	d.cmd.Env = append(os.Environ(),
+		"HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
+		"DISCORD_TOKEN=dummy", asDaemonEnv+"=1")
+	d.cmd.Stderr = &d.stderr
+	if err := d.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { d.done <- d.cmd.Wait() }()
+	return d
+}
+
+func (e *daemonEnv) startReady(t *testing.T) *process {
+	t.Helper()
+	d := e.launch(t)
+	deadline := time.After(30 * time.Second)
+	for {
+		select {
+		case err := <-d.done:
+			t.Fatalf("daemon exited before serving: %v\n%s", err, d.stderr.String())
+		case <-deadline:
+			t.Fatal("daemon did not start serving")
+		case <-time.After(50 * time.Millisecond):
+		}
+		if e.serving(t) {
+			return d
+		}
+	}
+}
+
+func (e *daemonEnv) serving(t *testing.T) bool {
+	t.Helper()
+	paths := e.paths()
+	for _, path := range []string{paths.FetchSocket(), paths.PermissionSocket()} {
+		if _, err := os.Stat(path); err != nil {
+			return false
+		}
+	}
+	return agent.Ask(t.Context(), paths.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard) == nil
+}
+
+func (e *daemonEnv) ask(t *testing.T, name string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := agent.Ask(t.Context(), e.paths().QuerySocket(), agent.Query{Name: name}, &out); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return out.String()
+}
+
+func (e *daemonEnv) deployStatus() (supervisor.Deploy, bool) {
+	var out bytes.Buffer
+	if err := agent.Ask(context.Background(), e.paths().QuerySocket(), agent.Query{Name: agent.QueryStatus}, &out); err != nil {
+		return supervisor.Deploy{}, false
+	}
+	var s struct {
+		Deploy supervisor.Deploy `json:"deploy"`
+	}
+	return s.Deploy, json.Unmarshal(out.Bytes(), &s) == nil
+}
+
+func (e *daemonEnv) waitDeployFailed(t *testing.T, reason string) {
+	t.Helper()
+	eventually(t, "the failure is shown", func() bool {
+		s, ok := e.deployStatus()
+		return ok && s.State == supervisor.Failed && strings.Contains(s.Error, reason)
+	})
+}
+
+type process struct {
+	cmd    *exec.Cmd
+	stderr bytes.Buffer
+	done   chan error
+}
+
+func (d *process) stop(t *testing.T, sig os.Signal) {
+	t.Helper()
+	if err := d.cmd.Process.Signal(sig); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-d.done:
+		if sig == syscall.SIGTERM && err != nil {
+			t.Errorf("daemon stopped with %v\n%s", err, d.stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("daemon did not stop on %v", sig)
+	}
+}
+
+func (d *process) waitFailed(t *testing.T) {
+	t.Helper()
+	select {
+	case err := <-d.done:
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+			t.Errorf("daemon exited with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("daemon kept running")
+	}
+}
+
+func waitingItem() string {
+	now := time.Now().Format(time.RFC3339)
+	return `{"items":[{"id":1,"kind":"task","title":"t","status":"open","message_id":"100","created_at":"` + now + `","updated_at":"` + now + `"}],"next_item_id":1}`
+}
 
 func TestSecondDaemonLeavesTheFirstAlone(t *testing.T) {
 	t.Parallel()
@@ -45,7 +209,7 @@ func TestWorkerDoesNotOutliveItsParent(t *testing.T) {
 	e := newDaemonEnv(t)
 	prompts, _ := e.blockingClaude(t)
 	d := e.startReady(t)
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), firstDM) })
+	waitJob(t, prompts)
 	d.stop(t, syscall.SIGKILL)
 	eventually(t, "the worker stops", func() bool {
 		_, serving := e.deployStatus()
@@ -106,7 +270,7 @@ func TestDeploySwapsAfterTheWorkEnds(t *testing.T) {
 	e := newDaemonEnv(t)
 	prompts, finish := e.blockingClaude(t)
 	d := e.startReady(t)
-	eventually(t, "the job starts", func() bool { return strings.Contains(prompts(), firstDM) })
+	waitJob(t, prompts)
 	before := e.saved(t).AliveAt
 	e.ask(t, agent.QueryDeploy)
 	eventually(t, "the new version waits", func() bool {

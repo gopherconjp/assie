@@ -1,0 +1,28 @@
+name: tmp-generate-lock
+
+on:
+  push:
+    branches:
+      - claude/trusting-hamilton-0sc84x-13
+
+permissions: {}
+
+jobs:
+  generate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: |
+          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" repo
+          cd repo
+          rm .github/workflows/tmp-generate-lock.yml
+          GOBIN="$RUNNER_TEMP/bin" GOTOOLCHAIN=auto go install github.com/github/gh-actions-lock/cmd/gh-actions-lock@v0.5.1
+          "$RUNNER_TEMP/bin/gh-actions-lock"
+          echo LOCK-BEGIN
+          base64 -w0 .github/workflows/actions.lock
+          echo
+          echo LOCK-END
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -38,7 +38,7 @@ vendors:
   mcp-sdk: { in: github.com/modelcontextprotocol/go-sdk/mcp }
   plugin-module-register: { in: github.com/golangci/plugin-module-register/register }
   yaml: { in: gopkg.in/yaml.v3 }
-commonVendors: [go-cmp, mcp-sdk]
+commonVendors: [go-cmp]
 deps:
   main:
     mayDependOn: [cmd]
@@ -62,15 +62,20 @@ deps:
     mayDependOn: [pkg.clip]
   adapter.claude.permission:
     mayDependOn: [pkg.mcp.mcp, pkg.mcp.mcptest, pkg.socket]
+    canUse: [mcp-sdk]
   adapter.claude.prompt:
     mayDependOn: [app.store, pkg.clip]
   adapter.claude.turntools:
     mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp.mcp, pkg.mcp.mcptest, pkg.socket]
+    canUse: [mcp-sdk]
   adapter.discord:
     mayDependOn: [adapter.claude.permission, adapter.claude.prompt, app.assistant.assistant, app.assistant.query, app.assistant.question, app.assistant.talk, app.config, app.store, pkg.clip, pkg.socket]
     canUse: [discordgo]
   pkg.mcp.mcp:
     mayDependOn: [pkg.mcp.mcptest]
+    canUse: [mcp-sdk]
+  pkg.mcp.mcptest:
+    canUse: [mcp-sdk]
   tools.eval:
     mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.assistant, app.assistant.talk, app.config, app.store]
     canUse: [yaml]

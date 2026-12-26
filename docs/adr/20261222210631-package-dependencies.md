@@ -9,7 +9,7 @@
 ## 判断
 
 - `.go-arch-lint.yml` に依存の向きを書き、`mise run lint` で `go-arch-lint check` を動かす。
-- 許す依存は次のとおり。標準ライブラリと、go-cmp・公式の MCP Go SDK（[20261226134615](20261226134615-official-mcp-sdk.md)）はどこからでも使える。
+- 許す依存は次のとおり。標準ライブラリはどこからでも使える。
   - ルートの `main.go` → cmd
   - `cmd` → app・assistant・config・discord・permission・query・socket（テストで常駐プロセスの代わりに受ける）・store・turntools、外部は cobra だけ
   - `app` → assistant・claude・config・discord・handover・health・permission・query・socket・store・talk
@@ -27,6 +27,7 @@
   - `tools/lint` → `tools/lint` の中だけ（リンターどうしで共通処理を使う）、外部は go/analysis と golangci-lint の plugin-module-register だけ
   - `tools/eval` → assistant・claude・config・prompt・store・talk（評価する対象）、外部は yaml.v3 だけ
   - `cmd`・`app`・`permission`・`turntools`・`mcp` のテスト → `mcptest`（MCP サーバーにクライアントとしてつなぐ）
+  - 公式の MCP Go SDK を使えるのは、`permission`・`turntools`・`mcp`・`mcptest` だけ（[20261226134615](20261226134615-official-mcp-sdk.md)）
 - パッケージの置き場所は、役割で分ける（[20261226110700](20261226110700-group-internal-by-role.md)）。
 - Discord（discordgo）を知るのは discord だけ。assistant は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Serve` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。

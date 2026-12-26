@@ -15,7 +15,7 @@ func helpCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target, rest, err := cmd.Root().Find(args)
 			if err != nil {
-				return err
+				return fmt.Errorf("コマンドを探せません: %w", err)
 			}
 			if len(rest) > 0 {
 				return rejectUnknownCommand(rest)

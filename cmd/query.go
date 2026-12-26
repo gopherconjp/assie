@@ -44,5 +44,9 @@ func parseIDs(cmd *cobra.Command, what string, args []string) ([]int, error) {
 }
 
 func itemID(arg string) (int, error) {
-	return strconv.Atoi(strings.TrimPrefix(arg, "#"))
+	id, err := strconv.Atoi(strings.TrimPrefix(arg, "#"))
+	if err != nil {
+		return 0, fmt.Errorf("item ID: %w", err)
+	}
+	return id, nil
 }

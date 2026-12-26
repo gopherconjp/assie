@@ -287,7 +287,11 @@ func (b *Bot) backfill() {
 const backfillLimit = 100
 
 func (b *Bot) newest(channelID, before string) ([]*discordgo.Message, error) {
-	return b.s.ChannelMessages(channelID, backfillLimit, before, "", "", discordgo.WithContext(b.ingestCtx))
+	msgs, err := b.s.ChannelMessages(channelID, backfillLimit, before, "", "", discordgo.WithContext(b.ingestCtx))
+	if err != nil {
+		return nil, fmt.Errorf("get messages: %w", err)
+	}
+	return msgs, nil
 }
 
 func (b *Bot) backfillChannel(ch *discordgo.Channel, parent, lastSeen string) error {

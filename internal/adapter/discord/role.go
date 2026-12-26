@@ -12,11 +12,11 @@ import (
 func (b *Bot) ownRoles(self string) ([]string, error) {
 	m, err := b.s.GuildMember(b.cfg.GuildID, self)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get own member: %w", err)
 	}
 	raw, err := b.s.Request(http.MethodGet, discordgo.EndpointGuildRoles(b.cfg.GuildID), nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get guild roles: %w", err)
 	}
 	var roles []struct {
 		ID   string `json:"id"`

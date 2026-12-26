@@ -72,7 +72,7 @@ func (l *Live) Read(p []byte) (int, error) {
 	for l.out.Len() == 0 && !l.closed {
 		l.changed.Wait()
 	}
-	return l.out.Read(p)
+	return l.out.Read(p) //nolint:wrapcheck
 }
 
 func (l *Live) take(key string) (id string, ok bool) {

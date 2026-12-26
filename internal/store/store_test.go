@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestState_Prune(t *testing.T) {
@@ -205,8 +207,8 @@ func TestStore_View(t *testing.T) {
 		}
 		s.st = State{Inbox: []Event{{ID: "1"}}, Skipped: []string{"1"}, Taken: []string{"1"}, Outage: &Outage{Failures: 1}, Items: []Item{{ID: 1, Links: []string{"l"}}}, Questions: []Question{{ID: 1, Options: []Option{{Label: "o"}}, Chosen: new(0)}}, Cursors: map[string]string{"c": "1"}, Sessions: map[string]string{"c": "s"}, Handoffs: map[string]string{"c": "h"}, Failures: map[string]int{"c": 1}, Lost: map[string]bool{"c": true}, RoutineLast: map[string]time.Time{"r": time.Now()}, RoutineSkip: []string{"r"}, Gaps: []Gap{{From: time.Now(), Until: time.Now()}}, OwedGaps: map[string][]Gap{"r": {{From: time.Now(), Until: time.Now()}}}}
 		s.View(func(st State) {
-			if !reflect.DeepEqual(st, s.st) {
-				t.Errorf("state=%+v", st)
+			if diff := cmp.Diff(s.st, st); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
 			}
 			checkNotShared(t, "State", reflect.ValueOf(s.st), reflect.ValueOf(st))
 		})

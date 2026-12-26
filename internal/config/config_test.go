@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +11,8 @@ import (
 	"github.com/gopherconjp/assie/internal/schedule"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func write(t *testing.T, body string) string {
@@ -228,8 +229,8 @@ func TestConfig_ApplyDefaults(t *testing.T) {
 		var c Config
 		c.ApplyDefaults()
 		want := Config{Discord: Discord{TokenEnv: "DISCORD_TOKEN", Guests: Guests{PerPerson: 10, Total: 30}}, Claude: Claude{Bin: "claude", ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", PermissionMode: "default", Timeout: 20 * time.Minute, RotateAt: 0.5}, Reflect: Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: Board{ExpireAfter: 72 * time.Hour}, Watch: Watch{Label: "jp.gophercon.assie", Plist: "/home/x/Library/LaunchAgents/jp.gophercon.assie.plist"}, StateDir: "/home/x/.local/state/assie"}
-		if !reflect.DeepEqual(c, want) {
-			t.Errorf("got %+v\nwant %+v", c, want)
+		if diff := cmp.Diff(want, c); diff != "" {
+			t.Errorf("(-want +got):\n%s", diff)
 		}
 	})
 
@@ -240,8 +241,8 @@ func TestConfig_ApplyDefaults(t *testing.T) {
 		}
 		c := configured()
 		c.ApplyDefaults()
-		if want := configured(); !reflect.DeepEqual(c, want) {
-			t.Errorf("got %+v\nwant %+v", c, want)
+		if diff := cmp.Diff(configured(), c); diff != "" {
+			t.Errorf("(-want +got):\n%s", diff)
 		}
 	})
 }
@@ -303,8 +304,12 @@ func TestRoutine_Schedule(t *testing.T) {
 		}
 		for _, c := range cases {
 			c.r.Name, c.r.Prompt = "a", "p"
-			if got, err := c.r.Schedule(); err != nil || !reflect.DeepEqual(got, c.want) {
-				t.Errorf("%+v: got %+v %v, want %+v", c.r, got, err, c.want)
+			got, err := c.r.Schedule()
+			if err != nil {
+				t.Errorf("%+v: %v", c.r, err)
+			}
+			if diff := cmp.Diff(c.want, got); diff != "" {
+				t.Errorf("%+v (-want +got):\n%s", c.r, diff)
 			}
 		}
 	})
@@ -363,7 +368,11 @@ func TestLoadRoutines(t *testing.T) {
 		t.Errorf("broken file: %v", err)
 	}
 	rs, err := LoadRoutines(write(t, "- {name: a, at: \"09:00\", days: [1], prompt: p}\n"))
-	if want := []Routine{{Name: "a", At: "09:00", Days: []int{1}, Prompt: "p"}}; err != nil || !reflect.DeepEqual(rs, want) {
-		t.Errorf("got %+v %v", rs, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Routine{{Name: "a", At: "09:00", Days: []int{1}, Prompt: "p"}}
+	if diff := cmp.Diff(want, rs, cmp.AllowUnexported(Routine{})); diff != "" {
+		t.Errorf("(-want +got):\n%s", diff)
 	}
 }

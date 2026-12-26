@@ -25,12 +25,7 @@ func failsWhileResuming(err error) *RunnerMock {
 }
 
 func everyPlace() map[string]Msg {
-	return map[string]Msg{
-		"":            dm("m", "調べて"),
-		"c9":          {Dest: ChannelDest("c9"), ID: "m", Text: "調べて"},
-		"c9/21":       fromMember("m", "調べて"),
-		"c9/guest/99": fromGuest("m", "調べて"),
-	}
+	return map[string]Msg{"": dm("m", "調べて"), "c9": {Dest: ChannelDest("c9"), ID: "m", Text: "調べて"}, "c9/21": fromMember("m", "調べて"), "c9/guest/99": fromGuest("m", "調べて")}
 }
 
 func resumed(llm *RunnerMock) []string {

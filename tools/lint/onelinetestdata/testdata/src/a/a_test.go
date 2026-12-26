@@ -1,99 +1,77 @@
 package a
 
-var rows = []spec{
-	{name: "a", tags: []string{"x"}},
-	{ // want `^テストデータの 1 件は 1 行で書く`
-		name: "b",
-		tags: []string{"x"},
-	},
-	{name: "c", // want `^テストデータの 1 件は 1 行で書く`
-		tags: []string{"x"}},
-}
-
-var pointers = []*spec{
-	{name: "a"},
-	{ // want `^テストデータの 1 件は 1 行で書く`
-		name: "b",
-	},
-	&spec{ // want `^テストデータの 1 件は 1 行で書く`
-		name: "c",
-	},
-}
-
-var named = specs{
-	{ // want `^テストデータの 1 件は 1 行で書く`
-		name: "a",
-	},
-}
-
-var byName = map[string]spec{
-	"a": {name: "a"},
-	"b": { // want `^テストデータの 1 件は 1 行で書く`
-		name: "b",
-	},
-}
-
-var needsLines = []spec{
-	{name: "func", run: func() int {
-		return 1
-	}},
-	{name: `raw
-string`},
-	{name: "rows", all: []spec{
-		{name: "x"},
-		{name: "y"},
-	}},
-	{name: "values", tags: []string{ // want `^テストデータの 1 件は 1 行で書く`
-		"x",
-		"y",
-	}},
-}
-
-var values = [][]string{
-	{"x", "y"},
-	{ // want `^テストデータの 1 件は 1 行で書く`
-		"x",
-		"y",
-	},
-}
-
-var nested = map[string][]spec{
-	"a": {
-		{name: "a"},
-		{ // want `^テストデータの 1 件は 1 行で書く`
-			name: "b",
-		},
-	},
-}
-
-var single = spec{ // want `^テストデータの構造体は 1 行で書く`
-	name: "a",
-	tags: []string{"x"},
-}
-
-var tree = spec{
-	name: "a",
-	next: &spec{ // want `^テストデータの構造体は 1 行で書く`
-		name: "b",
-	},
-}
-
-var table = spec{
-	name: "a",
-	all: []spec{
-		{name: "b"},
-	},
-}
-
 func one() int { return 1 }
 
-var mock = spec{
-	name: "a",
-	run:  one,
+func tables() {
+	cases := []spec{
+		{name: "a", tags: []string{"x"}},
+		{ // want `^表の 1 件は 1 行で書く`
+			name: "b",
+		},
+		{name: "c", tags: []string{ // want `^表の 1 件は 1 行で書く`
+			"x",
+		}},
+		{name: "func", run: func() int {
+			return 1
+		}},
+		{name: `raw
+string`},
+	}
+	for range cases {
+	}
+	var pointers = []*spec{
+		{name: "a"},
+		&spec{ // want `^表の 1 件は 1 行で書く`
+			name: "b",
+		},
+	}
+	for range pointers {
+	}
+	for range map[string]spec{
+		"a": {name: "a"},
+		"b": { // want `^表の 1 件は 1 行で書く`
+			name: "b",
+		},
+	} {
+	}
+	for range []string{
+		"a",
+		"b" + // want `^表の 1 件は 1 行で書く`
+			"c",
+	} {
+	}
+	for range []struct {
+		name string
+		want int
+	}{
+		{"a", 1},
+	} {
+	}
 }
 
-var joined = []string{
-	"a",
-	"b" + // want `^テストデータの 1 件は 1 行で書く`
-		"c",
+func data() []any {
+	want := []spec{ // want `^テストデータは全体を 1 行で書く`
+		{name: "a"},
+	}
+	named := specs{ // want `^テストデータは全体を 1 行で書く`
+		{name: "a"},
+	}
+	byName := map[string]int{ // want `^テストデータは全体を 1 行で書く`
+		"a": 1,
+	}
+	tree := &spec{ // want `^テストデータは全体を 1 行で書く`
+		name: "a",
+		next: &spec{
+			name: "b",
+		},
+	}
+	mock := spec{
+		name: "a",
+		run:  one,
+	}
+	raw := []string{
+		`a
+b`,
+	}
+	return []any{want, named, byName, tree, mock, raw, spec{name: "a", all: []spec{{name: "b"}}}}
 }

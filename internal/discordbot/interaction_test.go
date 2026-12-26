@@ -85,9 +85,7 @@ func TestBot_onInteraction(t *testing.T) {
 			}
 			api.refused[respond] = true
 			interact(b, submitReason("item:1:reject", &discordgo.TextInput{CustomID: "reason"},
-				&discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-					&discordgo.TextInput{CustomID: "other", Value: "違う"}, &discordgo.TextInput{CustomID: "reason", Value: " 個人の話 "},
-				}}))
+				&discordgo.ActionsRow{Components: []discordgo.MessageComponent{&discordgo.TextInput{CustomID: "other", Value: "違う"}, &discordgo.TextInput{CustomID: "reason", Value: " 個人の話 "}}}))
 			if it := firstItem(st); it.Status != store.StatusRejected || it.Result != "しない: 個人の話" {
 				t.Errorf("a failed response must not lose the decision: %+v", it)
 			}

@@ -2,6 +2,7 @@ package onelinetestdata
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ func init() {
 
 var Analyzer = &analysis.Analyzer{
 	Name: "onelinetestdata",
-	Doc:  "requires each struct and each element of a list or map in tests to be on one line (docs/adr/20261226013000-one-line-test-data.md)",
+	Doc:  "requires test data to be on one line, and each row of a table to be on one line (docs/adr/20261226013000-one-line-test-data.md)",
 	Run:  run,
 }
 
@@ -25,22 +26,31 @@ func run(pass *analysis.Pass) (any, error) {
 		if !strings.HasSuffix(pass.Fset.File(f.Package).Name(), "_test.go") || ast.IsGenerated(f) {
 			continue
 		}
-		rows := map[ast.Expr]bool{}
+		tables, reported := findTables(pass, f), map[ast.Expr]bool{}
 		ast.Inspect(f, func(n ast.Node) bool {
+			if e, ok := n.(ast.Expr); ok && reported[e] {
+				return false
+			}
 			lit, ok := n.(*ast.CompositeLit)
 			if !ok {
 				return true
 			}
-			if isList(pass, lit) {
+			if tables[lit] {
 				for _, e := range lit.Elts {
 					row := value(e)
-					rows[row] = true
-					if isSplit(pass, row) && !needsLines(pass, row) {
-						pass.Reportf(e.Pos(), "テストデータの 1 件は 1 行で書く")
+					if ref, ok := row.(*ast.UnaryExpr); ok {
+						row = ref.X
+					}
+					if isSplit(pass, row.Pos(), row.End()) && !needsLines(pass, row) {
+						pass.Reportf(e.Pos(), "表の 1 件は 1 行で書く")
+						reported[row] = true
 					}
 				}
-			} else if !rows[lit] && isSplit(pass, lit) && !needsLines(pass, lit) && !hasStruct(pass, lit) && !hasFunc(pass, lit) {
-				pass.Reportf(lit.Pos(), "テストデータの構造体は 1 行で書く")
+				return true
+			}
+			if isSplit(pass, lit.Lbrace, lit.Rbrace) && !needsLines(pass, lit) {
+				pass.Reportf(lit.Pos(), "テストデータは全体を 1 行で書く")
+				return false
 			}
 			return true
 		})
@@ -48,66 +58,70 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-func isList(pass *analysis.Pass, lit *ast.CompositeLit) bool {
-	t := pass.TypesInfo.TypeOf(lit).Underlying()
-	if p, ok := t.(*types.Pointer); ok {
-		t = p.Elem().Underlying()
+func findTables(pass *analysis.Pass, f *ast.File) map[ast.Expr]bool {
+	tables := map[ast.Expr]bool{}
+	ranged := map[types.Object]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if loop, ok := n.(*ast.RangeStmt); ok {
+			tables[loop.X] = true
+			if id, ok := loop.X.(*ast.Ident); ok {
+				ranged[pass.TypesInfo.ObjectOf(id)] = true
+			}
+		}
+		return true
+	})
+	mark := func(names, values []ast.Expr) {
+		for i, v := range values {
+			if len(names) != len(values) {
+				return
+			}
+			if id, ok := names[i].(*ast.Ident); ok && ranged[pass.TypesInfo.ObjectOf(id)] {
+				tables[v] = true
+			}
+		}
 	}
-	_, isStruct := t.(*types.Struct)
-	return !isStruct
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			mark(n.Lhs, n.Rhs)
+		case *ast.ValueSpec:
+			names := make([]ast.Expr, len(n.Names))
+			for i, id := range n.Names {
+				names[i] = id
+			}
+			mark(names, n.Values)
+		}
+		return true
+	})
+	return tables
 }
 
 func value(e ast.Expr) ast.Expr {
 	if kv, ok := e.(*ast.KeyValueExpr); ok {
 		e = kv.Value
 	}
-	if ref, ok := e.(*ast.UnaryExpr); ok {
-		e = ref.X
-	}
 	return e
 }
 
-func isSplit(pass *analysis.Pass, n ast.Node) bool {
-	return pass.Fset.Position(n.Pos()).Line != pass.Fset.Position(n.End()).Line
-}
-
-func contains(root ast.Node, match func(ast.Node) bool) bool {
-	found := false
-	ast.Inspect(root, func(n ast.Node) bool {
-		found = found || n != nil && n != root && match(n)
-		return !found
-	})
-	return found
+func isSplit(pass *analysis.Pass, from, to token.Pos) bool {
+	return pass.Fset.Position(from).Line != pass.Fset.Position(to).Line
 }
 
 func needsLines(pass *analysis.Pass, e ast.Expr) bool {
-	match := func(n ast.Node) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.BasicLit:
-			return isSplit(pass, n)
+			found = found || isSplit(pass, n.Pos(), n.End())
 		case *ast.CompositeLit:
-			return isList(pass, n) && isSplit(pass, n) && slices.ContainsFunc(n.Elts, func(e ast.Expr) bool {
-				_, ok := value(e).(*ast.CompositeLit)
+			found = found || slices.ContainsFunc(n.Elts, func(e ast.Expr) bool {
+				_, ok := pass.TypesInfo.TypeOf(value(e)).Underlying().(*types.Signature)
 				return ok
 			})
 		}
-		return false
-	}
-	return match(e) || contains(e, match)
-}
-
-func hasStruct(pass *analysis.Pass, lit *ast.CompositeLit) bool {
-	return contains(lit, func(n ast.Node) bool {
-		inner, ok := n.(*ast.CompositeLit)
-		return ok && !isList(pass, inner)
+		return !found
 	})
-}
-
-func hasFunc(pass *analysis.Pass, lit *ast.CompositeLit) bool {
-	return slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool {
-		_, ok := pass.TypesInfo.TypeOf(value(e)).Underlying().(*types.Signature)
-		return ok
-	})
+	return found
 }
 
 type plugin struct{}

@@ -84,11 +84,7 @@ func TestAssistant_routineList(t *testing.T) {
 	if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryRoutines})), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := []map[string]any{
-		{"name": "mail", "every": "4h0m0s", "last": "2026-12-23T05:00:00+09:00", "source": "config.yaml"},
-		{"name": "朝の確認", "at": "09:00", "days": []any{1.0, 5.0}, "source": "routines.yaml"},
-		{"name": "復帰", "after_gap": "30m0s", "source": "routines.yaml"},
-	}
+	want := []map[string]any{{"name": "mail", "every": "4h0m0s", "last": "2026-12-23T05:00:00+09:00", "source": "config.yaml"}, {"name": "朝の確認", "at": "09:00", "days": []any{1.0, 5.0}, "source": "routines.yaml"}, {"name": "復帰", "after_gap": "30m0s", "source": "routines.yaml"}}
 	g, _ := json.Marshal(got.Routines)
 	w, _ := json.Marshal(want)
 	if !bytes.Equal(g, w) {

@@ -93,13 +93,7 @@ func structured(t *testing.T, v any) claude.Result {
 func newAgent(t *testing.T, llm claude.Runner) (*Assistant, *store.Store, *ChatMock) {
 	t.Helper()
 	dir := t.TempDir()
-	cfg := &config.Config{
-		StateDir: dir,
-		Discord:  config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}},
-		Claude:   config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5},
-		Reflect:  config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute},
-		Board:    config.Board{ExpireAfter: 72 * time.Hour},
-	}
+	cfg := &config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}}, Claude: config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5}, Reflect: config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: config.Board{ExpireAfter: 72 * time.Hour}}
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)

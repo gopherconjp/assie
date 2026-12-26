@@ -92,10 +92,7 @@ func fields(e *discordgo.MessageEmbed) []string {
 
 func Test_itemEmbed(t *testing.T) {
 	t.Run("fields", func(t *testing.T) {
-		e := itemEmbed(store.Item{
-			ID: 3, Kind: store.KindTask, Status: store.StatusFailed, Title: "送る", Detail: "詳細",
-			Action: "Issue を作る", Links: []string{"l1", "l2"}, Result: "失敗した",
-		})
+		e := itemEmbed(store.Item{ID: 3, Kind: store.KindTask, Status: store.StatusFailed, Title: "送る", Detail: "詳細", Action: "Issue を作る", Links: []string{"l1", "l2"}, Result: "失敗した"})
 		if e.Title != "#3 送る" || e.Description != "詳細" || e.Footer.Text != "やること ・ 失敗" || e.Color != statusColor[store.StatusFailed] {
 			t.Errorf("embed=%+v footer=%+v", e, e.Footer)
 		}
@@ -147,16 +144,7 @@ func Test_displayName(t *testing.T) {
 }
 
 func Test_messageText(t *testing.T) {
-	m := &discordgo.Message{
-		Content:     "本文",
-		Attachments: []*discordgo.MessageAttachment{{Filename: "a.pdf"}},
-		Embeds: []*discordgo.MessageEmbed{
-			{Title: "題", Description: strings.Repeat("あ", 301)},
-			{Title: "題だけ"},
-			{Description: "説明だけ"},
-			{Fields: []*discordgo.MessageEmbedField{{Name: "欄", Value: strings.Repeat("い", 301)}}},
-		},
-	}
+	m := &discordgo.Message{Content: "本文", Attachments: []*discordgo.MessageAttachment{{Filename: "a.pdf"}}, Embeds: []*discordgo.MessageEmbed{{Title: "題", Description: strings.Repeat("あ", 301)}, {Title: "題だけ"}, {Description: "説明だけ"}, {Fields: []*discordgo.MessageEmbedField{{Name: "欄", Value: strings.Repeat("い", 301)}}}}}
 	want := "本文\n[添付: a.pdf]\n[埋め込み: 題 " + strings.Repeat("あ", 299) + "…]\n[埋め込み: 題だけ ]\n[埋め込み: 説明だけ]\n[欄: " + strings.Repeat("い", 299) + "…]"
 	if got := strings.ReplaceAll(messageText(m), "  ", " "); got != want {
 		t.Errorf("got %q", got)

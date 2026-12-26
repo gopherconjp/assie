@@ -12,12 +12,7 @@ import (
 func TestServe(t *testing.T) {
 	echo := Tool{Name: "echo", InputSchema: Object(map[string]any{}), Call: func(_ context.Context, arguments json.RawMessage) (string, error) { return string(arguments), nil }}
 	fail := Tool{Name: "fail", InputSchema: Object(map[string]any{}), Call: func(context.Context, json.RawMessage) (string, error) { return "", errors.New("だめ") }}
-	in := strings.Join([]string{
-		`{"id":1,"method":"tools/call","params":{"name":"echo","arguments":{"a":1}}}`,
-		`{"id":2,"method":"tools/call","params":{"name":"fail"}}`,
-		`{"id":3,"method":"tools/call","params":{"name":"other"}}`,
-		`{"id":4,"method":"tools/call","params":[]}`,
-	}, "\n")
+	in := strings.Join([]string{`{"id":1,"method":"tools/call","params":{"name":"echo","arguments":{"a":1}}}`, `{"id":2,"method":"tools/call","params":{"name":"fail"}}`, `{"id":3,"method":"tools/call","params":{"name":"other"}}`, `{"id":4,"method":"tools/call","params":[]}`}, "\n")
 	var out bytes.Buffer
 	if err := Serve(t.Context(), strings.NewReader(in), &out, "s", echo, fail); err != nil {
 		t.Fatal(err)

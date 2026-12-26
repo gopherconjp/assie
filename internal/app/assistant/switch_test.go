@@ -19,11 +19,7 @@ import (
 func withModels() *RunnerMock {
 	return &RunnerMock{
 		ModelsFunc: func(context.Context, string) ([]claude.Model, error) {
-			return []claude.Model{
-				{Value: "default", Resolved: "o1", Name: "Default", Description: "d"},
-				{Value: "opus", Resolved: "o1", Name: "Opus 1", Description: "complex"},
-				{Value: "haiku", Resolved: "h1", Name: "Haiku 1", Description: "quick"},
-			}, nil
+			return []claude.Model{{Value: "default", Resolved: "o1", Name: "Default", Description: "d"}, {Value: "opus", Resolved: "o1", Name: "Opus 1", Description: "complex"}, {Value: "haiku", Resolved: "h1", Name: "Haiku 1", Description: "quick"}}, nil
 		},
 		RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			return claude.Result{Text: "ok", Models: []string{map[string]string{"opus": "o1", "haiku": "h1"}[req.Model]}}, nil

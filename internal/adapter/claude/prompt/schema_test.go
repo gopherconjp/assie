@@ -45,9 +45,7 @@ func matchSchema(t *testing.T, schema json.RawMessage, output any) {
 
 func checkSchema(t *testing.T, path string, n schemaNode, typ reflect.Type) {
 	t.Helper()
-	want := map[reflect.Kind]string{
-		reflect.Struct: "object", reflect.Slice: "array", reflect.String: "string", reflect.Bool: "boolean", reflect.Int: "integer",
-	}[typ.Kind()]
+	want := map[reflect.Kind]string{reflect.Struct: "object", reflect.Slice: "array", reflect.String: "string", reflect.Bool: "boolean", reflect.Int: "integer"}[typ.Kind()]
 	if want == "" || n.Type != want {
 		t.Errorf("%s: schema type %q for Go type %s", path, n.Type, typ)
 		return

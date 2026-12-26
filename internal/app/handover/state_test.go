@@ -92,10 +92,7 @@ func Test_run_keepState(t *testing.T) {
 
 	t.Run("waiting worker starts even if the old one cannot read the state", func(t *testing.T) {
 		t.Parallel()
-		first := script{
-			begin: "if [ -e back ]; then while ! grep -q leave back; do read -r line; echo \"$line\" >> back; done; fi\n" + readState,
-			start: deployOnce, leave: writeState + "; : > back; exit 0",
-		}
+		first := script{begin: "if [ -e back ]; then while ! grep -q leave back; do read -r line; echo \"$line\" >> back; done; fi\n" + readState, start: deployOnce, leave: writeState + "; : > back; exit 0"}
 		second := script{start: serving + "\necho broken >> state; mv later source; echo '{\"type\":\"deploy\"}'; while ! grep -q 'v3 begin' log; do sleep 0.02; done; exit 1"}
 		f := supervise(t, Limits{}, first, second, script{begin: "sleep 0.5; " + ready})
 		f.wait("log", "v3 start")

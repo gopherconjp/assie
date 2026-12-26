@@ -12,12 +12,7 @@ import (
 func Test_permissionFile_reload(t *testing.T) {
 	t.Run("keeps last read values", func(t *testing.T) {
 		var log bytes.Buffer
-		p := permissionFile{
-			path:    filepath.Join(t.TempDir(), "config.yaml"),
-			log:     slog.New(slog.NewTextHandler(&log, nil)),
-			allowed: []string{"Glob"},
-			mode:    "plan",
-		}
+		p := permissionFile{path: filepath.Join(t.TempDir(), "config.yaml"), log: slog.New(slog.NewTextHandler(&log, nil)), allowed: []string{"Glob"}, mode: "plan"}
 		check := func(name string, read func() ([]string, string), wantAllowed []string, wantMode string) {
 			t.Helper()
 			if allowed, mode := read(); !slices.Equal(allowed, wantAllowed) || mode != wantMode {

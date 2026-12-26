@@ -11,18 +11,19 @@
 - `.go-arch-lint.yml` に依存の向きを書き、`mise run lint` で `go-arch-lint check` を動かす。
 - 許す依存は次のとおり。標準ライブラリはどこからでも使える。
   - ルートの `main.go` → cmd
-  - `cmd` → agent・config・daemon・discordbot・permission・socket（テストで常駐プロセスの代わりに受ける）・store・turnmcp、外部は cobra だけ
-  - `daemon` → agent・claude・config・discordbot・permission・socket・store・supervisor・watch
-  - `turnmcp` → agent・config・discordbot・mcp・socket（テストで常駐プロセスの代わりに受ける）・store（道具が `discordbot.Fetch` を使う。`discordbot` は agent に依存するので、agent に置くと循環する）
-  - `discordbot` → agent・clip・config・permission・prompt・socket・store、外部は discordgo だけ
-  - `agent` → claude・clip・config・permission・prompt・schedule・sharedfile・socket・store・supervisor（入れ替えの依頼と進み具合を親とやり取りする）・watch（見張りに渡す状態の型を使う）
-  - `claude` → clip（文字数で切る処理を、agent・discordbot と共有する）
-  - `config` → schedule（読み込んだルーティンの時刻の指定を、判定に使う型に直す）、外部は yaml.v3 だけ
-  - `permission` → socket（常駐プロセスの unix socket の開き方と呼び方を、fetch・agent への問い合わせと共有する）
-  - `prompt` → clip・store（発言と項目を、モデルに渡す文に直す）
+  - `cmd` → app・assistant・config・discord・permission・socket（テストで常駐プロセスの代わりに受ける）・store・turntools、外部は cobra だけ
+  - `app` → assistant・claude・config・discord・handover・health・permission・socket・store
+  - `assistant` → claude・clip・config・handover（入れ替えの依頼と進み具合を親とやり取りする）・health（見張りに渡す状態の型を使う）・mcp・permission・prompt・schedule・sharedfile・socket・store
   - `sharedfile` → clip（知見メモに足す文を 1 行にまとめる）
-  - `clip`・`schedule`・`socket`・`store`・`supervisor`・`watch` → 内部のパッケージに依存しない
-- Discord（discordgo）を知るのは discordbot だけ。agent は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
+  - `config` → schedule（読み込んだルーティンの時刻の指定を、判定に使う型に直す）、外部は yaml.v3 だけ
+  - `claude` → clip（文字数で切る処理を、assistant・discord と共有する）
+  - `permission` → mcp・socket（常駐プロセスの unix socket の開き方と呼び方を、fetch・assistant への問い合わせと共有する）
+  - `prompt` → clip・store（発言と項目を、モデルに渡す文に直す）
+  - `turntools` → assistant・config・discord・mcp・socket（テストで常駐プロセスの代わりに受ける）・store（道具が `discord.Fetch` を使う。`discord` は assistant に依存するので、assistant に置くと循環する）
+  - `discord` → assistant・clip・config・permission・prompt・socket・store、外部は discordgo だけ
+  - `handover`・`health`・`store` と、`internal/pkg` の `clip`・`mcp`・`schedule`・`socket` → 内部のパッケージに依存しない
+- パッケージの置き場所は、役割で分ける（[20261226110700](20261226110700-group-internal-by-role.md)）。
+- Discord（discordgo）を知るのは discord だけ。assistant は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Serve` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。
 
 ## 結果

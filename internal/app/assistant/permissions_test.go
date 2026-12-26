@@ -10,7 +10,9 @@ import (
 )
 
 func Test_permissionFile_reload(t *testing.T) {
+	t.Parallel()
 	t.Run("keeps last read values", func(t *testing.T) {
+		t.Parallel()
 		var log bytes.Buffer
 		p := permissionFile{path: filepath.Join(t.TempDir(), "config.yaml"), log: slog.New(slog.NewTextHandler(&log, nil)), allowed: []string{"Glob"}, mode: "plan"}
 		check := func(name string, read func() ([]string, string), wantAllowed []string, wantMode string) {
@@ -35,6 +37,7 @@ func Test_permissionFile_reload(t *testing.T) {
 	})
 
 	t.Run("without path is not read", func(t *testing.T) {
+		t.Parallel()
 		var log bytes.Buffer
 		p := permissionFile{log: slog.New(slog.NewTextHandler(&log, nil)), allowed: []string{"Read"}, mode: "plan"}
 		if allowed, mode := p.reload(); !slices.Equal(allowed, []string{"Read"}) || mode != "plan" || log.Len() != 0 {

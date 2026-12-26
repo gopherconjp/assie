@@ -51,7 +51,9 @@ func (f *fakeLaunchd) run(_ context.Context, args ...string) error {
 }
 
 func TestLaunchd_Restart(t *testing.T) {
+	t.Parallel()
 	t.Run("waits until the job is gone", func(t *testing.T) {
+		t.Parallel()
 		plist := filepath.Join(t.TempDir(), "x.plist")
 		if err := os.WriteFile(plist, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -68,6 +70,7 @@ func TestLaunchd_Restart(t *testing.T) {
 			{"never ends", &fakeLaunchd{loaded: true, unloads: time.Hour}, []string{"bootout", "print"}, "止まりきりません"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					start := time.Now()
 					err := Launchd{Label: "l", Plist: plist, run: c.f.run}.Restart(t.Context())
@@ -86,6 +89,7 @@ func TestLaunchd_Restart(t *testing.T) {
 	})
 
 	t.Run("leaves the job alone without its plist", func(t *testing.T) {
+		t.Parallel()
 		f := &fakeLaunchd{loaded: true}
 		if err := (Launchd{Label: "l", Plist: filepath.Join(t.TempDir(), "none"), run: f.run}).Restart(t.Context()); err == nil || len(f.calls) != 0 {
 			t.Errorf("err=%v calls=%q", err, f.calls)
@@ -93,6 +97,7 @@ func TestLaunchd_Restart(t *testing.T) {
 	})
 
 	t.Run("names the job and its plist", func(t *testing.T) {
+		t.Parallel()
 		plist := filepath.Join(t.TempDir(), "x.plist")
 		if err := os.WriteFile(plist, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -109,6 +114,7 @@ func TestLaunchd_Restart(t *testing.T) {
 }
 
 func Test_runCommand(t *testing.T) {
+	t.Parallel()
 	err := runCommand(t.Context(), "/bin/sh", "-c", "echo Bootstrap failed: 5 >&2; exit 5")
 	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 5 || !strings.Contains(err.Error(), "Bootstrap failed: 5") {
 		t.Errorf("err=%v", err)

@@ -16,6 +16,7 @@ import (
 )
 
 func Test_askHealth(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		reply   string
@@ -27,6 +28,7 @@ func Test_askHealth(t *testing.T) {
 		{"an unknown shape", "[]", nil, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			dir, err := os.MkdirTemp("/tmp", "watch")
 			if err != nil {
 				t.Fatal(err)

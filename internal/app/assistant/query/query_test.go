@@ -16,6 +16,7 @@ import (
 )
 
 func TestNew(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		turn string
 		args any
@@ -50,6 +51,7 @@ func TestNew(t *testing.T) {
 }
 
 func TestSend(t *testing.T) {
+	t.Parallel()
 	dir, err := os.MkdirTemp("", "query")
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +79,7 @@ func TestSend(t *testing.T) {
 }
 
 func TestReadArgs(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		args json.RawMessage
 		want CloseArgs

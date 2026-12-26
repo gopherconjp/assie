@@ -8,6 +8,7 @@ import (
 )
 
 func TestPlaceOf(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		q    store.Question
 		want talk.Place
@@ -24,6 +25,7 @@ func TestPlaceOf(t *testing.T) {
 }
 
 func TestSetPlace(t *testing.T) {
+	t.Parallel()
 	for _, where := range []talk.Place{talk.OwnerDM, talk.Channel("c9"), talk.Member("c9", "21"), talk.Guest("c9", "99")} {
 		var q store.Question
 		if SetPlace(&q, where); PlaceOf(q) != where {

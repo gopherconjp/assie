@@ -188,7 +188,9 @@ func savedState(t *testing.T, a *Assistant) store.State {
 }
 
 func TestAssistant_Enqueue(t *testing.T) {
+	t.Parallel()
 	t.Run("skips seen", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		for _, id := range []string{"100", "100", "99"} {
 			if err := a.Enqueue(event(id, "x")); err != nil {
@@ -206,6 +208,7 @@ func TestAssistant_Enqueue(t *testing.T) {
 	})
 
 	t.Run("continues past seen events", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		enqueue(t, a, event("1", "x"))
 		enqueue(t, a, event("1", "x"), event("2", " "), event("3", "y"))
@@ -215,6 +218,7 @@ func TestAssistant_Enqueue(t *testing.T) {
 	})
 
 	t.Run("saves the wall clock", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		enqueue(t, a, store.Event{ID: "1", ChannelID: "c", Content: "x"})
 		st.View(func(s store.State) { wallClock(t, s.Inbox[0].EnqueuedAt) })
@@ -222,7 +226,9 @@ func TestAssistant_Enqueue(t *testing.T) {
 }
 
 func TestAssistant_Recover(t *testing.T) {
+	t.Parallel()
 	t.Run("recover running marks failed before start", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 		if err := st.Update(func(s *store.State) bool { s.Item(id).Status = store.StatusRunning; return true }); err != nil {
@@ -243,6 +249,7 @@ func TestAssistant_Recover(t *testing.T) {
 	})
 
 	t.Run("recover hands over nothing when it cannot save", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		stopMidway(t, st)
 		blockSaves(t, a)
@@ -271,6 +278,7 @@ func stopMidway(t *testing.T, st *store.Store) int {
 }
 
 func TestNew(t *testing.T) {
+	t.Parallel()
 	a, st, chat := newAgent(t, &RunnerMock{})
 	id := stopMidway(t, st)
 	path := filepath.Join(a.cfg.StateDir, store.FileName)
@@ -304,7 +312,9 @@ func addOpenItem(t *testing.T, st *store.Store, it store.Item) int {
 }
 
 func TestAssistant_runAgent(t *testing.T) {
+	t.Parallel()
 	t.Run("request", func(t *testing.T) {
+		t.Parallel()
 		var deadline time.Time
 		llm := &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
 			deadline, _ = ctx.Deadline()
@@ -340,6 +350,7 @@ func TestAssistant_runAgent(t *testing.T) {
 	})
 
 	t.Run("adds fetch and permission tool", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		a, _, _ := newAgent(t, llm)
 		a.self = "/opt/assie"
@@ -357,6 +368,7 @@ func TestAssistant_runAgent(t *testing.T) {
 	})
 
 	t.Run("rereads permissions", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		base, st, chat := newAgent(t, llm)
 		cfg := *base.cfg
@@ -385,6 +397,7 @@ func TestAssistant_runAgent(t *testing.T) {
 	})
 
 	t.Run("denies config dir", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		a, _, _ := newAgent(t, llm)
 		a.cfg.Path = "/home/u/.config/assie/config.yaml"
@@ -398,6 +411,7 @@ func TestAssistant_runAgent(t *testing.T) {
 	})
 
 	t.Run("system prompt does not change with routines", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		a, st, _ := newAgent(t, llm)
 		for i := range 2 {
@@ -427,6 +441,7 @@ func wallClock(t *testing.T, at time.Time) {
 }
 
 func TestAssistant_submit(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		job := func(context.Context) {}
@@ -447,6 +462,7 @@ func TestAssistant_submit(t *testing.T) {
 }
 
 func TestAssistant_SetCursor(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	if a.LastSeen() != "" || a.Cursor("c") != "" {
 		t.Error("want empty cursors")
@@ -462,7 +478,9 @@ func TestAssistant_SetCursor(t *testing.T) {
 }
 
 func TestAssistant_TakeDM(t *testing.T) {
+	t.Parallel()
 	t.Run("each DM is taken once", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		for _, latest := range []string{"100", "300"} {
 			if err := a.StartDMs("dm", latest); err != nil {
@@ -486,6 +504,7 @@ func TestAssistant_TakeDM(t *testing.T) {
 	})
 
 	t.Run("another DM starts from its latest", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		for _, start := range [][2]string{{"old", "100"}, {"new", "200"}} {
 			if err := a.StartDMs(start[0], start[1]); err != nil {
@@ -499,6 +518,7 @@ func TestAssistant_TakeDM(t *testing.T) {
 }
 
 func TestAssistant_Take(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	open := func() *Assistant {
 		t.Helper()
@@ -521,6 +541,7 @@ func TestAssistant_Take(t *testing.T) {
 }
 
 func TestAssistant_purpose(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	for _, c := range []struct{ given, want string }{{"", prompt.DefaultPurpose}, {" \n", prompt.DefaultPurpose}, {"目的", "目的"}} {
 		a.cfg.Purpose = c.given
@@ -531,6 +552,7 @@ func TestAssistant_purpose(t *testing.T) {
 }
 
 func TestAssistant_principles(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	if got := a.principles(); got != prompt.DefaultPrinciples {
 		t.Errorf("no file: principles=%q", got)
@@ -544,6 +566,7 @@ func TestAssistant_principles(t *testing.T) {
 }
 
 func TestAssistant_runTurn(t *testing.T) {
+	t.Parallel()
 	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, _, _ := newAgent(t, llm)
 	var dirs []string

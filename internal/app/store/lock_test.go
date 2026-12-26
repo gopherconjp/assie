@@ -10,7 +10,9 @@ import (
 )
 
 func TestLockUntilExit(t *testing.T) {
+	t.Parallel()
 	t.Run("one holder per lock", func(t *testing.T) {
+		t.Parallel()
 		dir := filepath.Join(t.TempDir(), "state")
 		if err := LockUntilExit(dir, DaemonLock); err != nil {
 			t.Fatal(err)
@@ -26,6 +28,7 @@ func TestLockUntilExit(t *testing.T) {
 	})
 
 	t.Run("reports unusable dir", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		if err := os.Mkdir(filepath.Join(dir, "daemon.lock"), 0o700); err != nil {
 			t.Fatal(err)
@@ -39,6 +42,7 @@ func TestLockUntilExit(t *testing.T) {
 	})
 
 	t.Run("private and not inherited", func(t *testing.T) {
+		t.Parallel()
 		if lock := os.Getenv(inheritedLockEnv); lock != "" {
 			failIfOpen(t, lock)
 			return

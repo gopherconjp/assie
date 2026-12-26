@@ -292,14 +292,17 @@ func TestRunner_Run(t *testing.T) {
 
 	t.Run("replaced workers are stopped and removed", func(t *testing.T) {
 		t.Parallel()
-		const stuck = "echo $$ > pid.new; mv pid.new pid; " + hang
-		for name, c := range map[string]struct{ begin, leave string }{
-			"preparing": {stuck, "exit 0"},
-			"waiting":   {ready + "\n" + stuck, "if [ -e left ]; then exit 0; fi; : > left"},
+		const (
+			stuck = "echo $$ > pid.new; mv pid.new pid; " + hang
+			again = "while [ ! -e pid ]; do sleep 0.02; done; mv later source; echo '{\"type\":\"deploy\"}'"
+		)
+		for name, c := range map[string]struct{ begin, start, leave string }{
+			"preparing": {stuck, asksDeploy.start + "\n" + again, "exit 0"},
+			"waiting":   {ready + "\n" + stuck, asksDeploy.start, "if [ -e left ]; then exit 0; fi; : > left; " + again},
 		} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				first := script{start: asksDeploy.start + "\nwhile [ ! -e pid ]; do sleep 0.02; done; mv later source; echo '{\"type\":\"deploy\"}'", leave: c.leave}
+				first := script{start: c.start, leave: c.leave}
 				f := supervise(t, Limits{}, first, script{begin: c.begin}, script{})
 				f.wait("log", "v3 start")
 				f.waitGone("pid")

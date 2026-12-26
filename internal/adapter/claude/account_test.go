@@ -23,6 +23,7 @@ func TestAccountEmail(t *testing.T) {
 }
 
 func TestWriteHideAccount(t *testing.T) {
+	t.Parallel()
 	dir, err := WriteHideAccount(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -72,7 +72,9 @@ func ids(qs []store.Question) []int {
 func knowsNothing(int) bool { return false }
 
 func TestBook_Post(t *testing.T) {
+	t.Parallel()
 	t.Run("saves the question and withdraws the replaced one", func(t *testing.T) {
+		t.Parallel()
 		f := newBook(t, store.Question{ID: 1, MessageID: "old", Text: "前"}, store.Question{ID: 2, MessageID: "kept", Text: "別"})
 		id, replaced, err := f.Post(t.Context(), store.Question{Text: "新"}, []int{1}, knowsNothing)
 		if err != nil || id != int(f.now.UnixNano()) || !slices.Equal(replaced, []int{1}) {
@@ -87,6 +89,7 @@ func TestBook_Post(t *testing.T) {
 	})
 
 	t.Run("refuses to replace a question that does not wait here", func(t *testing.T) {
+		t.Parallel()
 		f := newBook(t, store.Question{ID: 1, MessageID: "m", ChannelID: "c9"}, store.Question{ID: 2, MessageID: "m", Expired: true})
 		_, _, err := f.Post(t.Context(), store.Question{Text: "新"}, []int{1, 2}, knowsNothing)
 		if err == nil || !strings.Contains(err.Error(), NotWaiting([]int{1, 2}, nil)) || len(f.chat.PostQuestionCalls()) != 0 {
@@ -95,6 +98,7 @@ func TestBook_Post(t *testing.T) {
 	})
 
 	t.Run("refuses the same question of a routine", func(t *testing.T) {
+		t.Parallel()
 		q := store.Question{ID: 1, MessageID: "m", Text: "q", Then: "t", Routine: "朝", Options: []store.Option{{Label: "a", Description: "前"}}}
 		same := store.Question{Text: "q", Then: "t", Routine: "朝", Options: []store.Option{{Label: "a", Description: "今"}}}
 		change := func(fn func(*store.Question)) store.Question {
@@ -126,6 +130,7 @@ func TestBook_Post(t *testing.T) {
 	})
 
 	t.Run("keeps the replaced question when posting fails", func(t *testing.T) {
+		t.Parallel()
 		f := newBook(t, store.Question{ID: 1, MessageID: "m"})
 		down := errors.New("down")
 		f.chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", down }
@@ -136,6 +141,7 @@ func TestBook_Post(t *testing.T) {
 }
 
 func TestNotWaiting(t *testing.T) {
+	t.Parallel()
 	asked := []int{1, 2, 3}
 	if got := NotWaiting(asked, []int{2, 9}); !strings.HasPrefix(got, "#1、#3 は、答えを待っている質問ではありません") || !slices.Equal(asked, []int{1, 2, 3}) {
 		t.Errorf("got=%q asked=%v", got, asked)
@@ -146,6 +152,7 @@ func TestNotWaiting(t *testing.T) {
 }
 
 func TestBook_Withdraw(t *testing.T) {
+	t.Parallel()
 	f := newBook(t, store.Question{ID: 1, MessageID: "m"}, store.Question{ID: 2, MessageID: "m"}, store.Question{ID: 3, MessageID: "m", ChannelID: "c9"}, store.Question{ID: 4, MessageID: "m", Expired: true})
 	got, err := f.Withdraw(talk.OwnerDM, []int{1, 3, 4})
 	if err != nil || !slices.Equal(ids(got), []int{1}) || !f.find(t, 1).WithdrawnAt.Equal(f.now) {
@@ -159,6 +166,7 @@ func TestBook_Withdraw(t *testing.T) {
 }
 
 func TestBook_Waiting(t *testing.T) {
+	t.Parallel()
 	f := newBook(t, store.Question{ID: 1, MessageID: "m"}, store.Question{ID: 2}, store.Question{ID: 3, MessageID: "m", Expired: true}, store.Question{ID: 4, MessageID: "m", ChannelID: "c9"})
 	for _, c := range []struct {
 		place talk.Place
@@ -175,6 +183,7 @@ func TestBook_Waiting(t *testing.T) {
 }
 
 func TestBook_Undelivered(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
 	f := newBook(t, store.Question{ID: 1}, store.Question{ID: 2, AnsweredAt: at}, store.Question{ID: 3, AnsweredAt: at, Delivered: true})
 	if got := ids(f.Undelivered()); !slices.Equal(got, []int{2}) {
@@ -183,6 +192,7 @@ func TestBook_Undelivered(t *testing.T) {
 }
 
 func TestBook_Done(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
 	f := newBook(t, store.Question{ID: 1}, store.Question{ID: 2, AnsweredAt: at}, store.Question{ID: 3, AnsweredAt: at, Delivered: true}, store.Question{ID: 4, Expired: true})
 	if got := f.Done(); !slices.Equal(got, []int{3, 4}) {
@@ -191,6 +201,7 @@ func TestBook_Done(t *testing.T) {
 }
 
 func TestBook_AskedBy(t *testing.T) {
+	t.Parallel()
 	f := newBook(t, store.Question{ID: 1, MessageID: "m", Routine: "朝"}, store.Question{ID: 2, MessageID: "m", Routine: "夜"}, store.Question{ID: 3, Routine: "朝"}, store.Question{ID: 4, MessageID: "m"})
 	if got := ids(f.AskedBy("朝")); !slices.Equal(got, []int{1}) {
 		t.Errorf("asked=%v", got)
@@ -205,12 +216,14 @@ func TestBook_AskedBy(t *testing.T) {
 }
 
 func TestBook_Settle(t *testing.T) {
+	t.Parallel()
 	is := func(id int) func(store.Question) bool {
 		return func(q store.Question) bool { return q.ID == id }
 	}
 	reply := func(q *store.Question) { q.Reply = "はい" }
 
 	t.Run("only once", func(t *testing.T) {
+		t.Parallel()
 		f := newBook(t, store.Question{ID: 1}, store.Question{ID: 2})
 		q, ok := f.Settle("m", is(1), reply)
 		if !ok || q.ID != 1 || q.Reply != "はい" || q.MessageID != "m" || !q.AnsweredAt.Equal(f.now) || f.find(t, 2).Closed() {
@@ -222,6 +235,7 @@ func TestBook_Settle(t *testing.T) {
 	})
 
 	t.Run("overdue", func(t *testing.T) {
+		t.Parallel()
 		f := newBook(t, store.Question{ID: 1})
 		f.now = f.now.Add(expireAfter)
 		if _, ok := f.Settle("m", is(1), reply); ok || !f.find(t, 1).Expired || f.find(t, 1).Reply != "" {
@@ -231,6 +245,7 @@ func TestBook_Settle(t *testing.T) {
 }
 
 func TestBook_MarkDelivered(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 26, 8, 30, 0, 0, time.UTC)
 	f := newBook(t, store.Question{ID: 1, MessageID: "m", AnsweredAt: at}, store.Question{ID: 2, MessageID: "m", AnsweredAt: at})
 	f.MarkDelivered([]int{1})
@@ -240,6 +255,7 @@ func TestBook_MarkDelivered(t *testing.T) {
 }
 
 func TestBook_Expire(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
 	f := newBook(t, store.Question{ID: 1, MessageID: "m", AskedAt: at.Add(-expireAfter)}, store.Question{ID: 2, MessageID: "m", AskedAt: at.Add(time.Nanosecond - expireAfter)}, store.Question{ID: 3, MessageID: "m", AskedAt: at.Add(-expireAfter), AnsweredAt: at})
 	f.Expire()
@@ -249,9 +265,11 @@ func TestBook_Expire(t *testing.T) {
 }
 
 func TestBook_Sync(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 26, 8, 30, 0, 0, time.UTC)
 
 	t.Run("deletes finished and updates answered", func(t *testing.T) {
+		t.Parallel()
 		f := newBook(t, store.Question{ID: 1, MessageID: "open"}, store.Question{ID: 2, MessageID: "gone", ChannelID: "c9", Expired: true}, store.Question{ID: 3, MessageID: "answered", AnsweredAt: at}, store.Question{ID: 4, Expired: true})
 		for range 2 {
 			f.Sync(t.Context())
@@ -268,6 +286,7 @@ func TestBook_Sync(t *testing.T) {
 	})
 
 	t.Run("tries again after a failure", func(t *testing.T) {
+		t.Parallel()
 		f := newBook(t, store.Question{ID: 1, MessageID: "m", Expired: true})
 		f.chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error { return errors.New("down") }
 		f.Sync(t.Context())

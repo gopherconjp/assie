@@ -8,7 +8,9 @@ import (
 )
 
 func Test_parseCustomID(t *testing.T) {
+	t.Parallel()
 	t.Run("round trip", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			id   fmt.Stringer
 			want string
@@ -37,6 +39,7 @@ func Test_parseCustomID(t *testing.T) {
 	})
 
 	t.Run("rejects unknown", func(t *testing.T) {
+		t.Parallel()
 		for _, bad := range []string{
 			"", "item", "other:1:approve",
 			"item:1", "item:x:approve", "item:1:delete", "item:1:ack:x", "item:k:allow",

@@ -39,7 +39,9 @@ func pressInChannel(user, customID string) *discordgo.InteractionCreate {
 }
 
 func TestBot_onInteraction(t *testing.T) {
+	t.Parallel()
 	t.Run("only owner can press", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			addItem(t, st)
@@ -66,6 +68,7 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("item buttons", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			addItem(t, st)
@@ -99,6 +102,7 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("question buttons", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			q := addQuestion(t, st)
@@ -130,6 +134,7 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("old message buttons point to the new one", func(t *testing.T) {
+		t.Parallel()
 		b, api, st := newBot(t)
 		addItem(t, st)
 		for _, act := range []string{"ack", "reject"} {
@@ -142,6 +147,7 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("slow edit does not hold up the next press", func(t *testing.T) {
+		t.Parallel()
 		b, api, st := newBot(t)
 		addItem(t, st)
 		addItem(t, st)
@@ -170,6 +176,7 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("item pressed while leaving is finished", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, _, st := newBot(t)
 			addItem(t, st)
@@ -193,6 +200,7 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("member question buttons", func(t *testing.T) {
+		t.Parallel()
 		const post = "POST /channels/500/messages"
 		for _, user := range []string{"21", "owner"} {
 			synctest.Test(t, func(t *testing.T) {
@@ -218,6 +226,7 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("member cannot press the owners buttons", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			addQuestion(t, st)
@@ -230,6 +239,7 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("member press counts once when it arrives twice", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			addMemberQuestion(t, st)
@@ -253,8 +263,10 @@ func TestBot_onInteraction(t *testing.T) {
 	})
 
 	t.Run("member press during the switch counts once in the next version", func(t *testing.T) {
+		t.Parallel()
 		for name, takenBefore := range map[string]bool{"left by the old version": false, "taken by the old version": true} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					old, oldAPI, oldState := newBot(t)
 					addMemberQuestion(t, oldState)

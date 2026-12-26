@@ -34,7 +34,9 @@ func takes(m *machine, d map[string]time.Duration) (started func() []string) {
 }
 
 func TestAssistant_runRoutines(t *testing.T) {
+	t.Parallel()
 	t.Run("last is when each routine started", func(t *testing.T) {
+		t.Parallel()
 		m := newMachine(t,
 			config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"},
 			config.Routine{Name: "b", Every: 4 * time.Hour, Prompt: "p"})
@@ -61,6 +63,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 		{"routine due at the start runs however long it waits", time.Date(2026, 12, 24, 9, 50, 0, 0, time.Local), []config.Routine{{Name: "a", Every: 4 * time.Hour, Prompt: "p"}, {Name: "朝", At: "09:00", Prompt: "p"}}, map[string]time.Duration{"a": 15 * time.Minute, "朝": time.Minute}, []string{"a 09:50", "朝 10:05"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			m := newMachine(t, c.routines...)
 			m.now = c.now
 			started := takes(m, c.takes)
@@ -72,6 +75,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	}
 
 	t.Run("no routine starts after the stop signal", func(t *testing.T) {
+		t.Parallel()
 		m := newMachine(t,
 			config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"},
 			config.Routine{Name: "b", Every: 4 * time.Hour, Prompt: "p"})
@@ -92,6 +96,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	})
 
 	t.Run("routine runs once when state cannot be saved", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
@@ -104,6 +109,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	})
 
 	t.Run("routine no report is silent", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 			return claude.Result{Text: prompt.NoReport}, nil
 		}}
@@ -125,6 +131,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	})
 
 	t.Run("routines file is read each time", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 			return claude.Result{Text: prompt.NoReport}, nil
 		}}
@@ -146,6 +153,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	})
 
 	t.Run("routines continue past skipped", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
@@ -162,6 +170,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	})
 
 	t.Run("broken routine in config does not stop the others", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, chat := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{{Name: "too often", Every: time.Minute, Prompt: "p1"}, {Name: "Sunday as 7", At: "09:00", Days: []int{7}, Prompt: "p2"}, {Name: "mail", Every: time.Hour, Prompt: "p3"}}
@@ -181,6 +190,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	})
 
 	t.Run("mistyped routine value does not stop the others", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, chat := newAgent(t, llm)
 		yaml := "- {name: often, every: 30min, prompt: p1}\n- {name: mail, every: 1h, prompt: p2}\n"
@@ -197,6 +207,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	})
 
 	t.Run("removed routine does not run from the old list", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		a, _, _ := newAgent(t, llm)
 		write := func(body string) { writeRoutines(t, a, body, time.Now().Add(-time.Hour)) }
@@ -213,6 +224,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 	})
 
 	t.Run("saves the wall clock", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
 		a.beat()
@@ -222,7 +234,9 @@ func TestAssistant_runRoutines(t *testing.T) {
 }
 
 func TestAssistant_runRoutine(t *testing.T) {
+	t.Parallel()
 	t.Run("reports", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			text string
 			err  error
@@ -254,6 +268,7 @@ func TestAssistant_runRoutine(t *testing.T) {
 	})
 
 	t.Run("routine logs what it did not send", func(t *testing.T) {
+		t.Parallel()
 		for text, want := range map[string]string{
 			"まだ決まっていない\n" + prompt.NoReport: "text=まだ決まっていない",
 			prompt.NoReport: "",
@@ -269,6 +284,7 @@ func TestAssistant_runRoutine(t *testing.T) {
 	})
 
 	t.Run("routine asks and reports when stopped", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := &RunnerMock{}
 			ctx, a, st, chat := stoppedByPosts(t, llm)
@@ -291,7 +307,9 @@ func TestAssistant_runRoutine(t *testing.T) {
 }
 
 func TestAssistant_workRoutines(t *testing.T) {
+	t.Parallel()
 	t.Run("conversation does not wait for a routine", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, slowRoutine(10*time.Minute))
 			a.cfg.Claude.Timeout = 20 * time.Minute
@@ -313,6 +331,7 @@ func TestAssistant_workRoutines(t *testing.T) {
 	})
 
 	t.Run("routines run one at a time", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := slowRoutine(10 * time.Minute)
 			a, _, _ := newAgent(t, llm)
@@ -332,7 +351,9 @@ func TestAssistant_workRoutines(t *testing.T) {
 }
 
 func TestAssistant_routinesChanging(t *testing.T) {
+	t.Parallel()
 	t.Run("boundaries", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		if a.routinesChanging() {
 			t.Error("no file must not hold routines back")
@@ -348,6 +369,7 @@ func TestAssistant_routinesChanging(t *testing.T) {
 	})
 
 	t.Run("routines wait until the file settles", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 			a, _, _ := newAgent(t, llm)
@@ -366,6 +388,7 @@ func TestAssistant_routinesChanging(t *testing.T) {
 	})
 
 	t.Run("later routines wait when the file changes meanwhile", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		a, _, _ := newAgent(t, llm)
 		const both = "- {name: a, every: 1h, prompt: 一}\n- {name: b, every: 1h, prompt: 二}\n"
@@ -386,7 +409,9 @@ func TestAssistant_routinesChanging(t *testing.T) {
 }
 
 func TestAssistant_reportSkipped(t *testing.T) {
+	t.Parallel()
 	t.Run("skipped routines are told once", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, st, chat := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, Prompt: "p"}}
@@ -425,6 +450,7 @@ func TestAssistant_reportSkipped(t *testing.T) {
 	})
 
 	t.Run("second routine with the same reason is told", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, chat := newAgent(t, llm)
 		broken := "- {name: 確認, at: \"12:30\", days: [7], prompt: 昼}\n"
@@ -441,6 +467,7 @@ func TestAssistant_reportSkipped(t *testing.T) {
 }
 
 func Test_registered_Key(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
 	cases := []struct {
 		r    config.Routine
@@ -466,7 +493,9 @@ func Test_registered_Key(t *testing.T) {
 }
 
 func TestAssistant_routines(t *testing.T) {
+	t.Parallel()
 	t.Run("routines are told apart by name and schedule", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, st, _ := newAgent(t, llm)
 		a.now = func() time.Time { return time.Date(2026, 12, 23, 21, 30, 0, 0, time.Local) }
@@ -489,6 +518,7 @@ func TestAssistant_routines(t *testing.T) {
 	})
 
 	t.Run("skipped reason lists every mistake", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
 		a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, At: "later", Days: []int{7, -1}}}
 		want := `config.yaml: routine "a": name and prompt are required

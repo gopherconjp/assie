@@ -17,7 +17,7 @@ import (
 )
 
 func Test_ask(t *testing.T) {
-	t.Run("commands reach the daemon", func(t *testing.T) {
+	t.Run("commands reach the daemon", func(t *testing.T) { //nolint:paralleltest
 		for _, args := range [][]string{
 			{"fetch", "1"},
 			{"fetch", "1", "--limit", "5"},

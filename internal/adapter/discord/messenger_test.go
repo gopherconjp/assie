@@ -8,6 +8,7 @@ import (
 )
 
 func TestMessenger_Send(t *testing.T) {
+	t.Parallel()
 	m, err := NewMessenger("owner", "token")
 	if err != nil {
 		t.Fatal(err)

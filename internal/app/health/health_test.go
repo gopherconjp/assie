@@ -7,6 +7,7 @@ import (
 )
 
 func TestFailureLog_Failures(t *testing.T) {
+	t.Parallel()
 	l := NewFailureLog(slog.NewTextHandler(t.Output(), nil))
 	log := slog.New(l)
 	log.Warn("ack")

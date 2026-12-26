@@ -8,6 +8,7 @@ import (
 )
 
 func TestFile_Edit(t *testing.T) {
+	t.Parallel()
 	f := File{Path: filepath.Join(t.TempDir(), "routines.yaml")}
 	to := func(s string) func([]byte) ([]byte, error) {
 		return func([]byte) ([]byte, error) { return []byte(s), nil }

@@ -65,7 +65,9 @@ func start(t *testing.T, path string, serve func(context.Context, *Listener) err
 }
 
 func TestServeText(t *testing.T) {
+	t.Parallel()
 	t.Run("text round trip", func(t *testing.T) {
+		t.Parallel()
 		path := tempSocket(t)
 		if err := os.WriteFile(path, []byte("left by a crash"), 0o600); err != nil {
 			t.Fatal(err)
@@ -93,6 +95,7 @@ func TestServeText(t *testing.T) {
 	})
 
 	t.Run("broken request is logged and closed", func(t *testing.T) {
+		t.Parallel()
 		path := tempSocket(t)
 		logged := make(lines, 10)
 		log := slog.New(slog.NewTextHandler(logged, nil))
@@ -124,6 +127,7 @@ func TestServeText(t *testing.T) {
 	})
 
 	t.Run("stop waits for the reply being written", func(t *testing.T) {
+		t.Parallel()
 		path := tempSocket(t)
 		asked := make(chan struct{})
 		var answered atomic.Bool
@@ -160,6 +164,7 @@ func (l lines) Write(p []byte) (int, error) {
 }
 
 func TestCall(t *testing.T) {
+	t.Parallel()
 	path := tempSocket(t)
 	stop := start(t, path, func(ctx context.Context, ln *Listener) error {
 		return Serve(ctx, ln, func(conn net.Conn) error {
@@ -176,7 +181,9 @@ func TestCall(t *testing.T) {
 }
 
 func TestServe(t *testing.T) {
+	t.Parallel()
 	t.Run("stop does not wait for peers", func(t *testing.T) {
+		t.Parallel()
 		for name, handle := range map[string]func(net.Conn) error{
 			"silent": func(conn net.Conn) error {
 				_, err := conn.Read(make([]byte, 1))
@@ -212,6 +219,7 @@ func TestServe(t *testing.T) {
 	})
 
 	t.Run("reports accept failure", func(t *testing.T) {
+		t.Parallel()
 		ln, err := Listen(t.Context(), tempSocket(t))
 		if err != nil {
 			t.Fatal(err)
@@ -224,6 +232,7 @@ func TestServe(t *testing.T) {
 }
 
 func TestListen(t *testing.T) {
+	t.Parallel()
 	_, err := Listen(t.Context(), filepath.Join(t.TempDir(), "none", "s"))
 	if err == nil || !strings.Contains(err.Error(), "listen") {
 		t.Errorf("err=%v", err)
@@ -231,6 +240,7 @@ func TestListen(t *testing.T) {
 }
 
 func TestCallText(t *testing.T) {
+	t.Parallel()
 	path := tempSocket(t)
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "unix", path)
 	if err != nil {

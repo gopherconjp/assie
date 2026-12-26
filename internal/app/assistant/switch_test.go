@@ -74,7 +74,9 @@ func lastRun(t *testing.T, a *Assistant, llm *RunnerMock) claude.Request {
 }
 
 func TestAssistant_Pick(t *testing.T) {
+	t.Parallel()
 	t.Run("owner switches model until reset", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newAgent(t, llm)
@@ -115,6 +117,7 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 
 	t.Run("unusable model keeps the old one", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name string
 			res  claude.Result
@@ -126,6 +129,7 @@ func TestAssistant_Pick(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					llm := withModels()
 					a, st, chat := newAgent(t, llm)
@@ -141,6 +145,7 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 
 	t.Run("reset works without the model list", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, st, chat := newAgent(t, llm)
@@ -158,6 +163,7 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 
 	t.Run("owner switches mode across restart", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newAgent(t, llm)
@@ -191,6 +197,7 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 
 	t.Run("only the newest picker works once", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, withModels())
 			old, model := shown(t, a, chat, "!mode"), shown(t, a, chat, "!model")
@@ -219,6 +226,7 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 
 	t.Run("slow trial does not override a newer picker", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newAgent(t, llm)
@@ -240,6 +248,7 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 
 	t.Run("failed save keeps the old value", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, withModels())
 			update(t, st, func(s *store.State) { s.PermissionMode = "acceptEdits" })
@@ -258,6 +267,7 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 
 	t.Run("stop cuts model checks but shows the result", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newAgent(t, llm)
@@ -300,7 +310,9 @@ func TestAssistant_Pick(t *testing.T) {
 }
 
 func TestAssistant_newPicker(t *testing.T) {
+	t.Parallel()
 	t.Run("picker fits in one select", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newAgent(t, llm)
@@ -315,6 +327,7 @@ func TestAssistant_newPicker(t *testing.T) {
 	})
 
 	t.Run("picker shows the mode now in the config file", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, withModels())
 			a.permissions.path = filepath.Join(t.TempDir(), "config.yaml")
@@ -331,7 +344,9 @@ func TestAssistant_newPicker(t *testing.T) {
 }
 
 func TestAssistant_effective(t *testing.T) {
+	t.Parallel()
 	t.Run("saved mode outside the choices is ignored", func(t *testing.T) {
+		t.Parallel()
 		for _, bad := range []string{"bypassPermissions", "dontAsk", "plan", "x"} {
 			llm := withModels()
 			a, st, _ := newAgent(t, llm)
@@ -350,6 +365,7 @@ func TestAssistant_effective(t *testing.T) {
 	})
 
 	t.Run("status tells switched values", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		a.permissions.mode = "default"
 		status := func() string {

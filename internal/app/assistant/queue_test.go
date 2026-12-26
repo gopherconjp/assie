@@ -15,7 +15,9 @@ import (
 )
 
 func Test_msgQueue_take(t *testing.T) {
+	t.Parallel()
 	t.Run("DM left by the work comes before later ones", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "チャンネルの依頼"}, dm("3", "渡った"))
 			l.OnTaken("3")
@@ -41,6 +43,7 @@ func Test_msgQueue_take(t *testing.T) {
 	})
 
 	t.Run("DM handed over before a switch is not run again", func(t *testing.T) {
+		t.Parallel()
 		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "渡った"), dm("3", "渡らない"))
 			if err := a.saveSetting(settingMode, "default"); err != nil {
@@ -56,6 +59,7 @@ func Test_msgQueue_take(t *testing.T) {
 	})
 
 	t.Run("every DM sent at once is handled once", func(t *testing.T) {
+		t.Parallel()
 		const senders = 40
 		llm := &RunnerMock{}
 		a, _, _ := newAgent(t, llm)

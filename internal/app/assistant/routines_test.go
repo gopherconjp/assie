@@ -533,3 +533,31 @@ routine "a": days must be 0 (Sunday) to 6 (Saturday), got -1`
 		}
 	})
 }
+
+func filledLines(text string) []string {
+	var out []string
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func FuzzSplitReport(f *testing.F) {
+	for _, reply := range []string{"", prompt.NoReport, "報告", "経過\n\n " + prompt.NoReport + " \n", prompt.NoReport + "\n報告\n続き"} {
+		f.Add(reply)
+	}
+	f.Fuzz(func(t *testing.T, reply string) {
+		report, unsent := splitReport(reply)
+		lines := filledLines(reply)
+		quiet := len(lines) > 0 && lines[len(lines)-1] == prompt.NoReport
+		if quiet && report != "" || !quiet && unsent != "" {
+			t.Errorf("quiet=%v report=%q unsent=%q", quiet, report, unsent)
+		}
+		want := slices.DeleteFunc(lines, func(line string) bool { return line == prompt.NoReport })
+		if got := filledLines(report + unsent); !slices.Equal(got, want) {
+			t.Errorf("kept %q of %q", got, reply)
+		}
+	})
+}

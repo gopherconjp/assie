@@ -48,7 +48,11 @@ func Due(spec Spec, last, now time.Time) bool {
 			continue
 		}
 		target := time.Date(now.Year(), now.Month(), now.Day()-back, spec.Hour, spec.Minute, 0, 0, now.Location())
-		if !now.Before(target) && now.Sub(target) <= catchUp && last.Before(target) {
+		limit := catchUp
+		if target.Weekday() != weekday {
+			limit += time.Hour
+		}
+		if !now.Before(target) && now.Sub(target) <= limit && last.Before(target) {
 			return true
 		}
 	}

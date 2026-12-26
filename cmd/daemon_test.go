@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gopherconjp/assie/internal/agent"
+	"github.com/gopherconjp/assie/internal/app/assistant"
 )
 
 func Test_versionCommand(t *testing.T) {
-	if out, err := execute(t, "version"); err != nil || out != agent.Version()+"\n" {
-		t.Errorf("out=%q err=%v, want %q", out, err, agent.Version())
+	if out, err := execute(t, "version"); err != nil || out != assistant.Version()+"\n" {
+		t.Errorf("out=%q err=%v, want %q", out, err, assistant.Version())
 	}
 }
 

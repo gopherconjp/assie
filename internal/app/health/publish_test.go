@@ -1,0 +1,77 @@
+package health
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPage_Publish(t *testing.T) {
+	t.Run("sends the token and the state", func(t *testing.T) {
+		var got Report
+		var header http.Header
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			header = r.Header
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		defer srv.Close()
+		if err := (Page{URL: srv.URL, ID: "id", Secret: "secret"}).Publish(t.Context(), Report{State: Up, Health: &Health{Running: 1}}); err != nil {
+			t.Fatal(err)
+		}
+		if got.State != Up || got.Health.Running != 1 || header.Get("CF-Access-Client-Id") != "id" || header.Get("CF-Access-Client-Secret") != "secret" || header.Get("Content-Type") != "application/json" {
+			t.Errorf("got=%+v header=%v", got, header)
+		}
+	})
+
+	t.Run("report is what the dashboard reads", func(t *testing.T) {
+		jst := time.FixedZone("JST", 9*60*60)
+		at := func(hour, minute, second int) time.Time { return time.Date(2026, 12, 24, hour, minute, second, 0, jst) }
+		got, err := json.MarshalIndent(Report{State: Up, LastAlive: at(21, 0, 0), Health: &Health{Version: "v0.8.0", SupervisorVersion: "v0.7.4", StartedAt: at(19, 12, 7), Deploy: &Deploy{State: "waiting", Version: "v0.9.0", At: at(20, 0, 0)}, Running: 1, Waiting: 2, Unanswered: 3}, Errors: []Failure{{At: at(18, 30, 0), Kind: "reflect"}}}, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile("testdata/report.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got)+"\n" != string(want) {
+			t.Errorf("got %s\nwant %s", got, want)
+		}
+		if Silent != "silent" || Down != "down" {
+			t.Errorf("states: %s %s", Silent, Down)
+		}
+	})
+
+	t.Run("takes only the answer of the page", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>login</html>")) }))
+		if err := (Page{URL: srv.URL}).Publish(t.Context(), Report{State: Up}); err == nil || !strings.Contains(err.Error(), "200 OK") {
+			t.Errorf("err=%v", err)
+		}
+		srv.Close()
+		if err := (Page{URL: srv.URL}).Publish(t.Context(), Report{State: Up}); err == nil {
+			t.Error("an unreachable page must be an error")
+		}
+		if err := (Page{URL: "https://x test/"}).Publish(t.Context(), Report{State: Up}); err == nil {
+			t.Error("a broken URL must be an error")
+		}
+	})
+
+	t.Run("fails when access asks to log in", func(t *testing.T) {
+		calls := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			http.Redirect(w, r, "/login", http.StatusFound)
+		}))
+		defer srv.Close()
+		if err := (Page{URL: srv.URL}).Publish(t.Context(), Report{State: Up}); err == nil || calls != 1 {
+			t.Errorf("err=%v calls=%d", err, calls)
+		}
+	})
+}

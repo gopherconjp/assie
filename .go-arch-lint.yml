@@ -9,23 +9,23 @@ components:
   main: { in: . }
   eval: { in: tools/eval }
   lint: { in: tools/lint/* }
-  agent: { in: internal/agent }
-  claude: { in: internal/claude }
-  clip: { in: internal/clip }
   cmd: { in: cmd }
-  config: { in: internal/config }
-  daemon: { in: internal/daemon }
-  discordbot: { in: internal/discordbot }
-  mcp: { in: internal/mcp }
-  permission: { in: internal/permission }
-  prompt: { in: internal/prompt }
-  schedule: { in: internal/schedule }
-  sharedfile: { in: internal/sharedfile }
-  socket: { in: internal/socket }
-  store: { in: internal/store }
-  supervisor: { in: internal/supervisor }
-  turnmcp: { in: internal/turnmcp }
-  watch: { in: internal/watch }
+  app: { in: internal/app }
+  assistant: { in: internal/app/assistant }
+  sharedfile: { in: internal/app/assistant/sharedfile }
+  config: { in: internal/app/config }
+  handover: { in: internal/app/handover }
+  health: { in: internal/app/health }
+  store: { in: internal/app/store }
+  claude: { in: internal/adapter/claude }
+  permission: { in: internal/adapter/claude/permission }
+  prompt: { in: internal/adapter/claude/prompt }
+  turntools: { in: internal/adapter/claude/turntools }
+  discord: { in: internal/adapter/discord }
+  clip: { in: internal/pkg/clip }
+  mcp: { in: internal/pkg/mcp }
+  schedule: { in: internal/pkg/schedule }
+  socket: { in: internal/pkg/socket }
 vendors:
   analysis: { in: [golang.org/x/tools/go/analysis, golang.org/x/tools/go/analysis/analysistest] }
   cobra: { in: github.com/spf13/cobra }
@@ -38,30 +38,30 @@ deps:
   main:
     mayDependOn: [cmd]
   cmd:
-    mayDependOn: [agent, config, daemon, discordbot, permission, socket, store, turnmcp]
+    mayDependOn: [app, assistant, config, discord, permission, socket, store, turntools]
     canUse: [cobra]
-  daemon:
-    mayDependOn: [agent, claude, config, discordbot, permission, socket, store, supervisor, watch]
-  discordbot:
-    mayDependOn: [agent, clip, config, permission, prompt, socket, store]
-    canUse: [discordgo]
-  agent:
-    mayDependOn: [claude, clip, config, mcp, permission, prompt, schedule, sharedfile, socket, store, supervisor, watch]
-  claude:
+  app:
+    mayDependOn: [assistant, claude, config, discord, handover, health, permission, socket, store]
+  assistant:
+    mayDependOn: [claude, clip, config, handover, health, mcp, permission, prompt, schedule, sharedfile, socket, store]
+  sharedfile:
     mayDependOn: [clip]
   config:
     mayDependOn: [schedule]
     canUse: [yaml]
+  claude:
+    mayDependOn: [clip]
   permission:
     mayDependOn: [mcp, socket]
   prompt:
     mayDependOn: [clip, store]
-  sharedfile:
-    mayDependOn: [clip]
-  turnmcp:
-    mayDependOn: [agent, config, discordbot, mcp, socket, store]
+  turntools:
+    mayDependOn: [assistant, config, discord, mcp, socket, store]
+  discord:
+    mayDependOn: [assistant, clip, config, permission, prompt, socket, store]
+    canUse: [discordgo]
   eval:
-    mayDependOn: [agent, claude, config, prompt, store]
+    mayDependOn: [assistant, claude, config, prompt, store]
     canUse: [yaml]
   lint:
     mayDependOn: [lint]

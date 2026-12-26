@@ -40,12 +40,12 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
-git diff --name-only --diff-filter=d "$base" HEAD -- '*.go' ':!*_test.go' ':!tools/' ':!main.go' |
+git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go' ':!tools/' ':!main.go' |
   jq -Rnc '[inputs | sub("/[^/]*$"; "")] | unique'
 '''
 
 [tasks."mutation:package"]
-description = "Run mutation testing on the changed files of one package: mise run mutation:package internal/clip"
+description = "Run mutation testing on the changed files of one package: mise run mutation:package internal/pkg/clip"
 usage = 'arg "<package>"'
 run = '''
 #!/usr/bin/env bash
@@ -65,7 +65,8 @@ fi
 trap 'rm -rf "$home" "$only"' EXIT
 {
   echo '*.go'
-  git diff --name-only --diff-filter=d "$base" HEAD -- ":(glob)$package/*.go" ':!*_test.go' | sed 's|.*/|!|'
+  git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go' | sed -n "s|^$package/\([^/]*\)$|!\1|p"
+  find "$package" -mindepth 1 -maxdepth 1 -type d | sed 's|.*/||; s|$|/|'
 } > "$only"
 GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE) GOPATH=$(go env GOPATH) \
   HOME=$home XDG_CONFIG_HOME=$home/.config ASSIE_STATE_DIR=$home/state DISCORD_TOKEN= ASSIE_E2E= \
@@ -103,7 +104,7 @@ jq -rn -f tools/mutation-comment.jq --arg root "$PWD" --arg blob "${MUTATION_BLO
 
 [tasks.e2e]
 description = "Run the permission prompt, a DM sent during the work and the limits on members' requests against the real claude CLI (uses quota)"
-run = "ASSIE_E2E=1 go test ./internal/permission ./internal/agent -run E2E -count=1 -v"
+run = "ASSIE_E2E=1 go test ./internal/adapter/claude/permission ./internal/app/assistant -run E2E -count=1 -v"
 
 [tasks.eval]
 description = "Run the reader and reflector on tools/eval/cases/*.yaml and judge each output with an LLM (uses quota). Name cases to run only those: mise run eval short-progress-report"

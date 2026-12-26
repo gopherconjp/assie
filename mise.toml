@@ -97,7 +97,7 @@ changed=$(git diff -U0 "$base" HEAD -- '*.go' |
 shopt -s nullglob
 reports=("$out"/*/report.json)
 survivors=("$out"/*/survivors.json)
-jq -rn -f tools/mutation-comment.jq --arg root "$PWD" --arg blob "${MUTATION_BLOB_URL:-}" --arg changed "$changed" --arg missing "$missing" \
+jq -rn -f tools/mutation-comment.jq --arg root "$PWD" --arg blob "${MUTATION_BLOB_URL:-}" --rawfile changed <(printf '%s' "$changed") --arg missing "$missing" \
   --slurpfile report <(cat /dev/null "${reports[@]}") --slurpfile survivors <(cat /dev/null "${survivors[@]}") > "$out/comment.md"
 '''
 

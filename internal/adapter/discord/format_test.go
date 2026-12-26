@@ -1,8 +1,8 @@
 package discord
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -10,9 +10,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/app/store"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 func TestSplitMessage(t *testing.T) {
@@ -187,7 +189,7 @@ func Test_permissionMessage(t *testing.T) {
 	t.Run("shows input", func(t *testing.T) {
 		t.Parallel()
 		embed, files := permissionMessage(permission.Request{ToolName: "Bash", Input: json.RawMessage("{\"command\":\"echo ```\"}")})
-		if embed.Title != "道具を使う許可: Bash" || embed.Description != "```json\n{\n  \"command\": \"echo '''\"\n}\n```" || files != nil {
+		if embed.Title != "道具を使う許可: Bash" || embed.Description != "```json\n{\n  \"command\": \"echo \\u0060\\u0060\\u0060\"\n}\n```" || files != nil {
 			t.Errorf("embed=%+v files=%v", embed, files)
 		}
 		if embed, _ := permissionMessage(permission.Request{Input: json.RawMessage("broken")}); embed.Description != "```json\nbroken\n```" {
@@ -195,10 +197,27 @@ func Test_permissionMessage(t *testing.T) {
 		}
 	})
 
+	t.Run("shows hidden characters", func(t *testing.T) {
+		t.Parallel()
+		embed, _ := permissionMessage(permission.Request{ToolName: "Ba\u200bsh", Input: json.RawMessage("{\"command\":\"ls \u202e\u2028\u3164\ufe0f\U000e0041\"}"), From: "x\u2066"})
+		if embed.Title != `道具を使う許可: Ba\u200bsh` || !strings.Contains(embed.Description, `"ls \u202e\u2028\u3164\ufe0f\udb40\udc41"`) || embed.Fields[0].Value != `x\u2066` {
+			t.Errorf("embed=%+v", embed)
+		}
+	})
+
+	t.Run("fits Discord limits", func(t *testing.T) {
+		t.Parallel()
+		long := strings.Repeat("a", 2000)
+		embed, _ := permissionMessage(permission.Request{ToolName: long, Input: json.RawMessage(`{}`), From: long})
+		if title, from := utf8.RuneCountInString(embed.Title), utf8.RuneCountInString(embed.Fields[0].Value); title != 256 || from != 1024 {
+			t.Errorf("title=%d from=%d", title, from)
+		}
+	})
+
 	t.Run("shows which work asks", func(t *testing.T) {
 		t.Parallel()
 		embed, _ := permissionMessage(permission.Request{ToolName: "Bash", Input: json.RawMessage(`{}`), From: "ルーティン「x」"})
-		if len(embed.Fields) != 1 || embed.Fields[0].Value != "ルーティン「x」" {
+		if len(embed.Fields) != 1 || embed.Fields[0].Name != "どの作業から" || embed.Fields[0].Value != "ルーティン「x」" {
 			t.Errorf("fields=%+v", embed.Fields)
 		}
 	})
@@ -223,7 +242,7 @@ func Test_permissionMessage(t *testing.T) {
 }
 
 func FuzzPermissionMessage(f *testing.F) {
-	for _, input := range []string{`{"command":"ls"}`, "{\"command\":\"echo ```\"}", "broken ````", `{"command":"` + strings.Repeat("a", maxPermissionInput) + `"}`} {
+	for _, input := range []string{`{"command":"ls"}`, "{\"command\":\"echo ```\"}", "broken ````", `{"command":"` + strings.Repeat("a", maxPermissionInput) + `"}`, "{\"command\":\"ls \u202e\U000e0041\"}", "broken \u200b", "{\"command\":\"ls \u3164\U000e0100\"}"} {
 		f.Add("Bash", []byte(input))
 	}
 	f.Fuzz(func(t *testing.T, tool string, input []byte) {
@@ -236,23 +255,39 @@ func FuzzPermissionMessage(f *testing.F) {
 		if !opened || !closed || strings.Contains(shown, "```") || strings.Contains(note, "添付") != (len(files) == 1) {
 			t.Fatalf("description=%q files=%v", embed.Description, files)
 		}
-		whole, want := []byte(shown), bytes.ReplaceAll(input, []byte("```"), []byte("'''"))
+		whole, want := shown, strings.ReplaceAll(chars.RevealHidden(string(input)), "```", `\u0060\u0060\u0060`)
 		if len(files) > 0 {
-			whole, _ = io.ReadAll(files[0].Reader)
-			want = input
+			b, _ := io.ReadAll(files[0].Reader)
+			whole, want = string(b), chars.RevealHidden(string(input))
 		}
-		if !bytes.Equal(compactJSON(whole), compactJSON(want)) {
+		if strings.ContainsFunc(strings.Join([]string{embed.Title, shown, whole}, "\n"), chars.Hidden) {
+			t.Errorf("hidden characters: %q %q %q", embed.Title, shown, whole)
+		}
+		if json.Valid(input) {
+			if diff := cmp.Diff(jsonTokens(t, string(input)), jsonTokens(t, whole)); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		} else if whole != want {
 			t.Errorf("shown %q for %q", whole, want)
 		}
 	})
 }
 
-func compactJSON(b []byte) []byte {
-	var out bytes.Buffer
-	if json.Compact(&out, b) != nil {
-		return b
+func jsonTokens(t *testing.T, s string) []json.Token {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	var out []json.Token
+	for {
+		token, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return out
+		}
+		if err != nil {
+			t.Fatalf("%v: %q", err, s)
+		}
+		out = append(out, token)
 	}
-	return out.Bytes()
 }
 
 func Test_permissionComponents(t *testing.T) {

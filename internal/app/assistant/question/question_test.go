@@ -82,6 +82,10 @@ func TestCheckThen(t *testing.T) {
 		{"too long", long + "あ", false},
 		{"fence", "x\n```\ny", false},
 		{"invisible text", "x\u202ey", false},
+		{"hangul filler", "x\u3164y", false},
+		{"variation selector supplement", "x\U000e0100y", false},
+		{"line separator", "x\u2028y", false},
+		{"emoji", "\u26a0\ufe0f", true},
 		{"control character", "x\x00y", false},
 		{"lines and tabs", "x\n\ty", true},
 	} {

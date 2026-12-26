@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 //go:embed principles.md
@@ -180,7 +180,7 @@ type itemView struct {
 func Board(items []store.Item) string {
 	views := make([]itemView, len(items))
 	for i, it := range items {
-		views[i] = itemView{ID: it.ID, Kind: string(it.Kind), Status: string(it.Status), Title: it.Title, Detail: clip.OneLine(it.Detail), Result: clip.OneLine(it.Result)}
+		views[i] = itemView{ID: it.ID, Kind: string(it.Kind), Status: string(it.Status), Title: it.Title, Detail: chars.OneLine(it.Detail), Result: chars.OneLine(it.Result)}
 	}
 	return WrapExternal(views)
 }

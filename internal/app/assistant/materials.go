@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/app/config"
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 const (
@@ -33,7 +33,7 @@ func (m *materialCommands) run(untilStop context.Context) map[string]string {
 		if err != nil {
 			text = "（取得に失敗: " + err.Error() + "）"
 		}
-		out[cc.Name] = clip.CutAndMark(text, maxMaterial, "\n…（以下略）")
+		out[cc.Name] = chars.CutAndMark(text, maxMaterial, "\n…（以下略）")
 	}
 	return out
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 var (
@@ -200,7 +200,7 @@ func answerNotice(msgs []Msg) string {
 	for _, m := range msgs {
 		if m.answered.Answered() {
 			v := question.View(m.answered)
-			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", clip.OneLine(v.Question), clip.OneLine(v.Answer))
+			fmt.Fprintf(&b, "\n受けていた答え: 「%s」→「%s」", chars.OneLine(v.Question), chars.OneLine(v.Answer))
 		}
 	}
 	return b.String()

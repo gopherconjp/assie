@@ -59,7 +59,7 @@ git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go
 '''
 
 [tasks."mutation:package"]
-description = "Run mutation testing on the changed files of one package: mise run mutation:package internal/pkg/clip"
+description = "Run mutation testing on the changed files of one package: mise run mutation:package internal/pkg/chars"
 usage = 'arg "<package>"'
 run = '''
 #!/usr/bin/env bash

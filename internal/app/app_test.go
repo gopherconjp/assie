@@ -18,6 +18,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 )
@@ -62,7 +63,7 @@ func runAsDaemon(command string, args []string) error {
 	}
 	bot := newGatewayMock()
 	bot.StartFunc = func(ctx context.Context, _ discord.Inbox, owner discord.OwnerActions) error {
-		return owner.Converse(ctx, assistant.Msg{Dest: assistant.OwnerDM, ID: "50", Text: firstDM})
+		return owner.Converse(ctx, assistant.Msg{Place: talk.OwnerDM, ID: "50", Text: firstDM})
 	}
 	return runWorker(context.Background(), opts, connectTo(bot))
 }

@@ -7,21 +7,22 @@ import (
 	"context"
 	"sync"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 // ChatMock is a mock of assistant.Chat.
 type ChatMock struct {
-	AckFunc             func(ctx context.Context, to Dest, messageID string) error
+	AckFunc             func(ctx context.Context, to talk.Place, messageID string) error
 	BeforeFunc          func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
-	DeleteMessageFunc   func(ctx context.Context, to Dest, messageID string) error
+	DeleteMessageFunc   func(ctx context.Context, to talk.Place, messageID string) error
 	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
 	PostMenuFunc        func(ctx context.Context, text string) error
 	PostPickerFunc      func(ctx context.Context, p Picker) error
 	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
 	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
-	SendFunc            func(ctx context.Context, to Dest, replyTo string, text string) error
-	ShowTypingFunc      func(ctx context.Context, to Dest) error
+	SendFunc            func(ctx context.Context, to talk.Place, replyTo string, text string) error
+	ShowTypingFunc      func(ctx context.Context, to talk.Place) error
 	UpdateItemFunc      func(ctx context.Context, it store.Item) error
 	UpdatePickerFunc    func(ctx context.Context, messageID string, p Picker) error
 	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
@@ -45,11 +46,11 @@ type ChatMock struct {
 // ChatMockAckCall is one call of Chat.Ack.
 type ChatMockAckCall = struct {
 	Ctx       context.Context
-	To        Dest
+	To        talk.Place
 	MessageID string
 }
 
-func (mock *ChatMock) Ack(ctx context.Context, to Dest, messageID string) error {
+func (mock *ChatMock) Ack(ctx context.Context, to talk.Place, messageID string) error {
 	if mock.AckFunc == nil {
 		panic("mimic: ChatMock.Ack called, but AckFunc is nil")
 	}
@@ -100,11 +101,11 @@ func (mock *ChatMock) BeforeCalls() []ChatMockBeforeCall {
 // ChatMockDeleteMessageCall is one call of Chat.DeleteMessage.
 type ChatMockDeleteMessageCall = struct {
 	Ctx       context.Context
-	To        Dest
+	To        talk.Place
 	MessageID string
 }
 
-func (mock *ChatMock) DeleteMessage(ctx context.Context, to Dest, messageID string) error {
+func (mock *ChatMock) DeleteMessage(ctx context.Context, to talk.Place, messageID string) error {
 	if mock.DeleteMessageFunc == nil {
 		panic("mimic: ChatMock.DeleteMessage called, but DeleteMessageFunc is nil")
 	}
@@ -257,12 +258,12 @@ func (mock *ChatMock) PostQuestionCalls() []ChatMockPostQuestionCall {
 // ChatMockSendCall is one call of Chat.Send.
 type ChatMockSendCall = struct {
 	Ctx     context.Context
-	To      Dest
+	To      talk.Place
 	ReplyTo string
 	Text    string
 }
 
-func (mock *ChatMock) Send(ctx context.Context, to Dest, replyTo string, text string) error {
+func (mock *ChatMock) Send(ctx context.Context, to talk.Place, replyTo string, text string) error {
 	if mock.SendFunc == nil {
 		panic("mimic: ChatMock.Send called, but SendFunc is nil")
 	}
@@ -285,10 +286,10 @@ func (mock *ChatMock) SendCalls() []ChatMockSendCall {
 // ChatMockShowTypingCall is one call of Chat.ShowTyping.
 type ChatMockShowTypingCall = struct {
 	Ctx context.Context
-	To  Dest
+	To  talk.Place
 }
 
-func (mock *ChatMock) ShowTyping(ctx context.Context, to Dest) error {
+func (mock *ChatMock) ShowTyping(ctx context.Context, to talk.Place) error {
 	if mock.ShowTypingFunc == nil {
 		panic("mimic: ChatMock.ShowTyping called, but ShowTypingFunc is nil")
 	}

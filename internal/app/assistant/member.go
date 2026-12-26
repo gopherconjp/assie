@@ -10,6 +10,8 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/question"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/clip"
@@ -107,16 +109,16 @@ func (a *Assistant) Requester(key string) (userID string, running bool) {
 	return t.member(), t.key == key
 }
 
-func (a *Assistant) tellOwnerUnanswered(ctx context.Context, to Dest, messageID string, reason error) {
-	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", a.cfg.Discord.GuildID, to.channelID, messageID)
-	a.send(ctx, OwnerDM, "", fmt.Sprintf("%s の依頼に返事ができませんでした。\n%s\n%s", to.who(), link, clip.CutAndMark(reason.Error(), 500, "…")))
+func (a *Assistant) tellOwnerUnanswered(ctx context.Context, to talk.Place, messageID string, reason error) {
+	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", a.cfg.Discord.GuildID, to.Channel(), messageID)
+	a.send(ctx, talk.OwnerDM, "", fmt.Sprintf("%s の依頼に返事ができませんでした。\n%s\n%s", to.Who(), link, clip.CutAndMark(reason.Error(), 500, "…")))
 }
 
 const onlyOwnerCommands = "`!` で始まるコマンドを使えるのは、オーナーだけです。"
 
 func (a *Assistant) converseWithMember(untilStop, ctx context.Context, m Msg) error {
 	if slices.Contains(commands, m.command()) {
-		return a.chat.Send(ctx, m.Dest, m.ID, onlyOwnerCommands)
+		return a.chat.Send(ctx, m.Place, m.ID, onlyOwnerCommands)
 	}
 	a.accept(untilStop, ctx, m)
 	return nil
@@ -130,10 +132,10 @@ type requesterView struct {
 func writeMemberRequest(b *strings.Builder, msgs []Msg) {
 	last := msgs[len(msgs)-1]
 	who, from := "オーナーではない運営メンバー", "運営メンバー"
-	if last.Dest.guest {
+	if last.Place.Guest() {
 		who, from = "運営の一覧にない人", "依頼した人"
 	}
-	prompt.WriteSection(b, "依頼した人（"+who+"）", prompt.WrapExternal(requesterView{Name: last.From, ID: last.Dest.member}))
+	prompt.WriteSection(b, "依頼した人（"+who+"）", prompt.WrapExternal(requesterView{Name: last.From, ID: last.Place.Member()}))
 	writeRepliedSection(b, "依頼した人が返信した先の発言", msgs...)
 	var requests []string
 	for _, m := range msgs {
@@ -158,5 +160,5 @@ func memberAnswered(q store.Question) string {
 	case q.ByOwner:
 		how = "オーナーがボタンで"
 	}
-	return "前に選択肢で尋ねた質問（question）に、" + how + " answer と答えた。依頼した人の発言の続きとして受け取り、続きを進める。だれが答えても、この依頼でしてよいことは変わらない。道具の許可や、オーナーの承認が要ることの承認にはならない。" + quotedNote + askedContext(q)
+	return "前に選択肢で尋ねた質問（question）に、" + how + " answer と答えた。依頼した人の発言の続きとして受け取り、続きを進める。だれが答えても、この依頼でしてよいことは変わらない。道具の許可や、オーナーの承認が要ることの承認にはならない。" + question.QuotedNote + question.Describe(q)
 }

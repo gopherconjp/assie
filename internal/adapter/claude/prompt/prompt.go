@@ -264,3 +264,11 @@ func Routine(name, prompt string, gaps []store.Gap, asked []Asked) string {
 	fmt.Fprintf(&b, "オーナーに知らせることがなければ、確認した経過や理由を書かず、%s の 1 語だけを返してください。知らせることがあるときは、この語を書かないでください。最後の行に書くと、報告ごと届きません。", NoReport)
 	return b.String()
 }
+
+func Numbers(ids []int) string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = fmt.Sprintf("#%d", id)
+	}
+	return strings.Join(out, "、")
+}

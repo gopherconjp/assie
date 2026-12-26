@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -22,7 +23,7 @@ func closeDuringRun(a *Assistant, llm *RunnerMock, result error, ids ...int) *[]
 	return &errs
 }
 
-func talk(t *testing.T, a *Assistant, m Msg) {
+func converse(t *testing.T, a *Assistant, m Msg) {
 	t.Helper()
 	if err := a.Converse(t.Context(), m); err != nil {
 		t.Fatal(err)
@@ -54,7 +55,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 		setStatus(t, st, 2, store.StatusFailed)
 		setStatus(t, st, 3, store.StatusRunning)
 		setStatus(t, st, 4, store.StatusRejected)
-		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "送って"})
+		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "送って"})
 		for i, want := range []bool{true, true, false, false, false} {
 			if ok := (*errs)[i] == nil; ok != want {
 				t.Errorf("call %d: err=%v", i, (*errs)[i])
@@ -82,7 +83,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 		a, st, chat := newAgent(t, llm)
 		closeDuringRun(a, llm, errors.New("timeout"), 1)
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
-		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "送って"})
+		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "送って"})
 		if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "timeout") || !strings.Contains(got[0], "#1「x」を閉じました") {
 			t.Errorf("sent=%q", got)
 		}
@@ -91,7 +92,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 	t.Run("close outside DM is refused", func(t *testing.T) {
 		for name, run := range map[string]func(*testing.T, *Assistant, *store.Store){
 			"チャンネル": func(t *testing.T, a *Assistant, _ *store.Store) {
-				talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "閉じて"})
+				converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "閉じて"})
 			},
 			"承認後の実行": func(t *testing.T, a *Assistant, st *store.Store) {
 				id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "承認する", Action: "y"})
@@ -171,8 +172,8 @@ func TestAssistant_openBoard(t *testing.T) {
 			return claude.Result{Text: "ok", SessionID: "s"}, nil
 		}
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
-		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "1", Text: "状況は"})
-		talk(t, a, Msg{Dest: OwnerDM, ID: "2", Text: "状況は"})
+		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "1", Text: "状況は"})
+		converse(t, a, Msg{Place: talk.OwnerDM, ID: "2", Text: "状況は"})
 		if len(errs) != 2 || errs[0] == nil || errs[1] != nil {
 			t.Errorf("errs=%v", errs)
 		}

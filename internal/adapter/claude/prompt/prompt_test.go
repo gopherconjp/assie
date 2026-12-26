@@ -173,3 +173,12 @@ func TestFormatEvents(t *testing.T) {
 		t.Errorf("events=%s", got)
 	}
 }
+
+func TestNumbers(t *testing.T) {
+	if got := Numbers([]int{1, 20}); got != "#1、#20" {
+		t.Errorf("got=%q", got)
+	}
+	if got := Numbers(nil); got != "" {
+		t.Errorf("got=%q", got)
+	}
+}

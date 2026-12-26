@@ -78,7 +78,7 @@ golangci-lint にあるかどうかは、`mise run lint-build` のあとに `bin
 **独自リンター**: 近い既存のもの（`tools/lint/tabletest` など）を手本にする。
 
 1. 先に `tools/lint/<名前>/testdata/src/a` へ、見つけたいコードと、見つけてはいけない似たコードを書く。セッションで問題になった形を必ず入れる。
-2. `tools/lint/<名前>/<名前>.go` と `<名前>_test.go` を書く。指摘の文には、どう直すかを入れる。
+2. `tools/lint/<名前>/<名前>.go` と `<名前>_test.go` を書く。指摘の文には、どう直すかを入れる。使えるパッケージは、`.go-arch-lint.yml` の `tools.lint` にあるものに限る。
 3. `.custom-gcl.yml` の `plugins`、`.golangci.yml` の `enable` と `settings.custom` に足す。
 4. `mise run test:lint` を通してから、全件を試す。
 

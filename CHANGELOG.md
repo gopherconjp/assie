@@ -1,5 +1,33 @@
 # Changelog
 
+## [v0.7.6](https://github.com/gopherconjp/assie/compare/v0.7.5...v0.7.6) - 2026-12-26
+
+- コマンド定義を cmd に、常駐と MCP の道具を internal/daemon・internal/turnmcp に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/149
+- daemon のテストから偽の Discord サーバーを外し、テストのファイルを実装と対にする by @rin2yh in https://github.com/gopherconjp/assie/pull/150
+- テストの比較を cmp.Diff にし、違う field だけを表示する by @rin2yh in https://github.com/gopherconjp/assie/pull/160
+- 処理をする関数の名前を動詞に揃える by @rin2yh in https://github.com/gopherconjp/assie/pull/159
+- internal を app・adapter・pkg に分け、役割の分かる名前にする by @rin2yh in https://github.com/gopherconjp/assie/pull/161
+- 質問と、話している場所の扱いを assistant/question・assistant/talk に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/164
+- meta-skills プラグインをリポジトリの設定で有効にする by @rin2yh in https://github.com/gopherconjp/assie/pull/172
+- golangci-lint の標準リンターを 16 個足す by @rin2yh in https://github.com/gopherconjp/assie/pull/163
+- 常駐プロセスへの問い合わせの型を assistant/query に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/173
+- 既知の脆弱性を govulncheck で毎日調べ、go.mod の Go を 1.27.5 に上げる by @rin2yh in https://github.com/gopherconjp/assie/pull/174
+- 見落としやすいバグを見つけるリンターを足す by @rin2yh in https://github.com/gopherconjp/assie/pull/166
+- gosec を足す by @rin2yh in https://github.com/gopherconjp/assie/pull/167
+- errname を足し、エラーの型の名前を Error で終える by @rin2yh in https://github.com/gopherconjp/assie/pull/168
+- contextcheck と recvcheck を足す by @rin2yh in https://github.com/gopherconjp/assie/pull/176
+- wrapcheck を足し、外から返ったエラーに操作の名前を添える by @rin2yh in https://github.com/gopherconjp/assie/pull/178
+- govet の shadow を有効にする by @rin2yh in https://github.com/gopherconjp/assie/pull/180
+- 環境変数の読み書きを serve から分け、Test_serve を並列に動かす by @rin2yh in https://github.com/gopherconjp/assie/pull/182
+- assistant・discord・store のテストの待ち時間を縮める by @rin2yh in https://github.com/gopherconjp/assie/pull/186
+- Go 製の開発ツールを mise から go tool に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/188
+- MCP サーバーを公式の Go SDK で作り、YAML を後継のライブラリに替える by @rin2yh in https://github.com/gopherconjp/assie/pull/189
+- ファズテストを 4 つ足し、知見メモの置き換えの不具合を直す by @rin2yh in https://github.com/gopherconjp/assie/pull/193
+- 許可を尋ねる DM で、見えない文字とコードの区切りを見える形で出す by @rin2yh in https://github.com/gopherconjp/assie/pull/194
+- ボードの「承認したら実行すること」の見えない文字を見える形にする by @rin2yh in https://github.com/gopherconjp/assie/pull/195
+- 発言の取り込みを、操作の順番を自動で作るテストで確かめる by @rin2yh in https://github.com/gopherconjp/assie/pull/198
+- 読み込みに失敗したら、読めるまで後の発言を取り込まずに待つ by @rin2yh in https://github.com/gopherconjp/assie/pull/199
+
 ## [v0.7.5](https://github.com/gopherconjp/assie/compare/v0.7.4...v0.7.5) - 2026-12-24
 
 - モデルに渡す文とスキーマを internal/prompt に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/141

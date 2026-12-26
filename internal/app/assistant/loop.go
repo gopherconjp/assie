@@ -11,7 +11,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -302,7 +302,7 @@ func (a *Assistant) handleFailure(untilStop, ctx context.Context, err error, bat
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
-		serr := a.chat.Send(ctx, dest.OwnerDM, "", msg)
+		serr := a.chat.Send(ctx, talk.OwnerDM, "", msg)
 		if serr == nil {
 			a.log.Warn("skipped event", "link", ev.Link)
 			return errors.Join(err, a.resolve(batch, func(s *store.State) {

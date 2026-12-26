@@ -20,7 +20,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/health"
@@ -139,9 +139,9 @@ func newGatewayMock() *gatewayMock {
 			return permission.Decision{Allow: true}, nil
 		},
 		UpdateItemFunc: func(context.Context, store.Item) error { return nil },
-		SendFunc:       func(context.Context, dest.Dest, string, string) error { return nil },
-		AckFunc:        func(context.Context, dest.Dest, string) error { return nil },
-		ShowTypingFunc: func(context.Context, dest.Dest) error { return nil },
+		SendFunc:       func(context.Context, talk.Place, string, string) error { return nil },
+		AckFunc:        func(context.Context, talk.Place, string) error { return nil },
+		ShowTypingFunc: func(context.Context, talk.Place) error { return nil },
 	}
 }
 
@@ -243,7 +243,7 @@ func (w *served) stop(t *testing.T) {
 
 func (w *served) dm(t *testing.T, id, text string) {
 	t.Helper()
-	if err := w.bot.StartCalls()[0].Owner.Converse(t.Context(), assistant.Msg{Dest: dest.OwnerDM, ID: id, Text: text}); err != nil {
+	if err := w.bot.StartCalls()[0].Owner.Converse(t.Context(), assistant.Msg{Place: talk.OwnerDM, ID: id, Text: text}); err != nil {
 		t.Fatal(err)
 	}
 }

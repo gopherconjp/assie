@@ -12,7 +12,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -104,7 +104,7 @@ func TestAssistant_Run(t *testing.T) {
 			a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
 			defer stop()
-			if err := a.Converse(t.Context(), Msg{Dest: dest.OwnerDM, ID: "m", Text: "調べて"}); err != nil {
+			if err := a.Converse(t.Context(), Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"}); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -315,11 +315,11 @@ func TestAssistant_Run(t *testing.T) {
 					for _, title := range []string{"a", "b"} {
 						addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: title})
 					}
-					chat.SendFunc = func(ctx context.Context, _ dest.Dest, _, _ string) error { return ctx.Err() }
+					chat.SendFunc = func(ctx context.Context, _ talk.Place, _, _ string) error { return ctx.Err() }
 					ctx, stop := context.WithCancel(t.Context())
 					llm.RunFunc = func(runCtx context.Context, _ claude.Request) (claude.Result, error) {
 						stop()
-						if err := a.Converse(ctx, Msg{Dest: dest.Channel("c9"), ID: "2", Text: "止めたあとの依頼"}); err != nil {
+						if err := a.Converse(ctx, Msg{Place: talk.Channel("c9"), ID: "2", Text: "止めたあとの依頼"}); err != nil {
 							t.Error(err)
 						}
 						if err := a.Decide(ctx, 2, ActionApprove, ""); err == nil {
@@ -871,7 +871,7 @@ func TestAssistant_Reflect(t *testing.T) {
 			s.Inbox[0].Attempts, s.Inbox[0].Blamed, s.Inbox[0].OthersPassed = 9, maxBlamed-1, true
 		})
 		closed := errors.New("DM closed")
-		chat.SendFunc = func(context.Context, dest.Dest, string, string) error { return closed }
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return closed }
 		if err := a.Reflect(t.Context()); !errors.Is(err, closed) {
 			t.Errorf("err=%v", err)
 		}

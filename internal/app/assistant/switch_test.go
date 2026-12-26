@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -30,7 +30,7 @@ func withModels() *RunnerMock {
 
 func shown(t *testing.T, a *Assistant, chat *ChatMock, command string) Picker {
 	t.Helper()
-	talk(t, a, Msg{Dest: dest.OwnerDM, ID: "m", Text: command})
+	converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: command})
 	synctest.Wait()
 	calls := chat.PostPickerCalls()
 	if len(calls) == 0 {

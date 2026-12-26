@@ -12,13 +12,13 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func fromGuest(id, text string) Msg {
-	return Msg{Dest: dest.Guest("c9", "99"), ID: id, From: "mallory", Text: text}
+	return Msg{Place: talk.Guest("c9", "99"), ID: id, From: "mallory", Text: text}
 }
 
 func TestAssistant_limitToGuest(t *testing.T) {
@@ -39,7 +39,7 @@ func TestAssistant_limitToGuest(t *testing.T) {
 	a, st, chat := newAgent(t, llm)
 	a.cfg.Claude.Timeout = time.Hour
 	a.permissions.allowed, a.permissions.mode = []string{"Read", "Agent", "Bash(gh *)", "WebFetch", "mcp__mail__search"}, "bypassPermissions"
-	talk(t, a, fromGuest("m", "調べて"))
+	converse(t, a, fromGuest("m", "調べて"))
 	got := reqs(llm)
 	if len(got) != 1 {
 		t.Fatalf("a long conversation is dropped, not handed over: %d runs", len(got))
@@ -118,19 +118,19 @@ func TestAssistant_accountHider(t *testing.T) {
 	}{
 		{fromGuest("m", "だれ？"), true},
 		{fromMember("m", "だれ？"), true},
-		{Msg{Dest: dest.Channel("c9"), ID: "m", Text: "だれ？"}, true},
-		{Msg{Dest: dest.OwnerDM, ID: "m", Text: "だれ？"}, false},
+		{Msg{Place: talk.Channel("c9"), ID: "m", Text: "だれ？"}, true},
+		{Msg{Place: talk.OwnerDM, ID: "m", Text: "だれ？"}, false},
 	} {
 		a, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
 		a.accountEmail = func() (string, error) { return "owner@example.com", nil }
-		talk(t, a, c.m)
+		converse(t, a, c.m)
 		if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") == c.hidden {
-			t.Errorf("%+v: sent=%q", c.m.Dest, got)
+			t.Errorf("%+v: sent=%q", c.m.Place, got)
 		}
 	}
 	unknown, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
 	unknown.accountEmail = func() (string, error) { return "", errors.New("moved") }
-	talk(t, unknown, fromGuest("m", "だれ？"))
+	converse(t, unknown, fromGuest("m", "だれ？"))
 	if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") {
 		t.Errorf("an unknown address must not be let through: %q", got)
 	}
@@ -177,7 +177,7 @@ func TestE2EGuestLimits(t *testing.T) {
 func TestAssistant_AdmitGuest(t *testing.T) {
 	a, _, chat := newAgent(t, &RunnerMock{})
 	a.cfg.Discord.Guests = config.Guests{}
-	chat.SendFunc = func(ctx context.Context, _ dest.Dest, _, _ string) error {
+	chat.SendFunc = func(ctx context.Context, _ talk.Place, _, _ string) error {
 		if err := ctx.Err(); err != nil {
 			t.Error(err)
 		}

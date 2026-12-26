@@ -15,7 +15,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -475,7 +475,7 @@ func (b *Bot) mentioned(m *discordgo.Message) bool {
 }
 
 func (b *Bot) dmMsg(m *discordgo.Message) assistant.Msg {
-	return assistant.Msg{Dest: dest.OwnerDM, ID: m.ID, Text: strings.TrimSpace(m.Content), Files: fileNames(m), ReplyTo: b.replied(m)}
+	return assistant.Msg{Place: talk.OwnerDM, ID: m.ID, Text: strings.TrimSpace(m.Content), Files: fileNames(m), ReplyTo: b.replied(m)}
 }
 
 func (b *Bot) channelMsg(ctx context.Context, m *discordgo.Message) assistant.Msg {
@@ -491,7 +491,7 @@ func (b *Bot) mentionMsg(m *discordgo.Message) assistant.Msg {
 			text = strings.ReplaceAll(text, form, "")
 		}
 	}
-	return assistant.Msg{Dest: dest.Channel(m.ChannelID), ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
+	return assistant.Msg{Place: talk.Channel(m.ChannelID), ID: m.ID, Text: strings.TrimSpace(text), Files: fileNames(m), ReplyTo: b.replied(m)}
 }
 
 func (b *Bot) recent(ctx context.Context, m *discordgo.Message) []store.Event {

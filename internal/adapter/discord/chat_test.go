@@ -12,7 +12,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -25,7 +25,7 @@ const (
 func missingDest(t *testing.T, call func(*Bot) error) {
 	t.Helper()
 	b, api, _ := newBot(t)
-	if err := call(b); !errors.Is(err, dest.ErrNone) {
+	if err := call(b); !errors.Is(err, talk.ErrNoPlace) {
 		t.Errorf("err=%v", err)
 	}
 	if calls := api.take(); len(calls) != 0 {
@@ -51,14 +51,14 @@ func givesUpAtDeadline(t *testing.T, route string, call func(context.Context, as
 func TestBot_Send(t *testing.T) {
 	t.Run("splits and replies", func(t *testing.T) {
 		b, api, _ := newBot(t)
-		if err := b.Send(t.Context(), dest.OwnerDM, "", "やあ"); err != nil {
+		if err := b.Send(t.Context(), talk.OwnerDM, "", "やあ"); err != nil {
 			t.Fatal(err)
 		}
 		if c := only(t, api, "POST /channels/dm/messages", `"content":"やあ"`, `"allowed_mentions":{"parse":[]`); strings.Contains(c.body, "message_reference") {
 			t.Errorf("body=%s", c.body)
 		}
 		long := strings.Repeat("x", 1900) + "y"
-		if err := b.Send(t.Context(), dest.Channel("500"), "9", long); err != nil {
+		if err := b.Send(t.Context(), talk.Channel("500"), "9", long); err != nil {
 			t.Fatal(err)
 		}
 		calls := api.take()
@@ -74,29 +74,29 @@ func TestBot_Send(t *testing.T) {
 			t.Errorf("only the first part replies: %s", calls[1].body)
 		}
 		api.garbled = `"content":"y"`
-		if err := b.Send(t.Context(), dest.Channel("500"), "", long); !errors.Is(err, assistant.ErrPartlySent) || !strings.Contains(err.Error(), "Missing Access") {
+		if err := b.Send(t.Context(), talk.Channel("500"), "", long); !errors.Is(err, assistant.ErrPartlySent) || !strings.Contains(err.Error(), "Missing Access") {
 			t.Errorf("err=%v", err)
 		}
 		api.refused["POST /channels/500/messages"] = true
-		if err := b.Send(t.Context(), dest.Channel("500"), "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 || errors.Is(err, assistant.ErrPartlySent) {
+		if err := b.Send(t.Context(), talk.Channel("500"), "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 || errors.Is(err, assistant.ErrPartlySent) {
 			t.Errorf("err=%v", err)
 		}
 	})
 
 	t.Run("notifies nobody", func(t *testing.T) {
 		b, api, _ := newBot(t)
-		if err := b.Send(t.Context(), dest.Guest("500", "99"), "510", strings.Repeat(mentionAll+"\n", 100)); err != nil {
+		if err := b.Send(t.Context(), talk.Guest("500", "99"), "510", strings.Repeat(mentionAll+"\n", 100)); err != nil {
 			t.Fatal(err)
 		}
 		notifiesNobody(t, api, 2)
 	})
 
 	t.Run("without a destination", func(t *testing.T) {
-		missingDest(t, func(b *Bot) error { return b.Send(t.Context(), dest.Dest{}, "", "やあ") })
+		missingDest(t, func(b *Bot) error { return b.Send(t.Context(), talk.Place{}, "", "やあ") })
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
-		givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error { return c.Send(ctx, dest.OwnerDM, "", "やあ") })
+		givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error { return c.Send(ctx, talk.OwnerDM, "", "やあ") })
 	})
 }
 
@@ -174,16 +174,16 @@ func TestBot_DeleteMessage(t *testing.T) {
 	t.Run("a message already gone is done", func(t *testing.T) {
 		const deleteOld = "DELETE /channels/dm/messages/old"
 		b, api, _ := newBot(t)
-		if err := b.DeleteMessage(t.Context(), dest.OwnerDM, "old"); err != nil {
+		if err := b.DeleteMessage(t.Context(), talk.OwnerDM, "old"); err != nil {
 			t.Error(err)
 		}
 		only(t, api, deleteOld)
 		api.failed = map[string]string{deleteOld: `{"message":"Unknown Message","code":10008}`}
-		if err := b.DeleteMessage(t.Context(), dest.OwnerDM, "old"); err != nil {
+		if err := b.DeleteMessage(t.Context(), talk.OwnerDM, "old"); err != nil {
 			t.Errorf("a message already gone is done: %v", err)
 		}
 		api.failed[deleteOld] = `{"message":"Internal","code":0}`
-		if err := b.DeleteMessage(t.Context(), dest.OwnerDM, "old"); err == nil {
+		if err := b.DeleteMessage(t.Context(), talk.OwnerDM, "old"); err == nil {
 			t.Error("want the API error")
 		}
 	})
@@ -199,7 +199,7 @@ func TestBot_DeleteMessage(t *testing.T) {
 		} {
 			b, api, _ := newBot(t)
 			api.failed = map[string]string{remove: body}
-			if err := b.DeleteMessage(t.Context(), dest.Channel("500"), "m"); (err == nil) != gone {
+			if err := b.DeleteMessage(t.Context(), talk.Channel("500"), "m"); (err == nil) != gone {
 				t.Errorf("%s: err=%v", body, err)
 			}
 		}
@@ -207,13 +207,13 @@ func TestBot_DeleteMessage(t *testing.T) {
 
 	t.Run("without its channel", func(t *testing.T) {
 		missingDest(t, func(b *Bot) error {
-			return b.DeleteMessage(t.Context(), dest.OfQuestion(lostQuestion), "m")
+			return b.DeleteMessage(t.Context(), talk.OfQuestion(lostQuestion), "m")
 		})
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
 		givesUpAtDeadline(t, "DELETE "+boardCard, func(ctx context.Context, c assistant.Chat) error {
-			return c.DeleteMessage(ctx, dest.OwnerDM, "card")
+			return c.DeleteMessage(ctx, talk.OwnerDM, "card")
 		})
 	})
 }
@@ -287,8 +287,8 @@ func TestBot_PostPlaceholder(t *testing.T) {
 func TestBot_Ack(t *testing.T) {
 	t.Run("DM and channel", func(t *testing.T) {
 		b, api, _ := newBot(t)
-		for dest, to := range map[dest.Dest]string{dest.OwnerDM: "dm", dest.Channel("500"): "500"} {
-			if err := b.Ack(t.Context(), dest, "9"); err != nil {
+		for place, to := range map[talk.Place]string{talk.OwnerDM: "dm", talk.Channel("500"): "500"} {
+			if err := b.Ack(t.Context(), place, "9"); err != nil {
 				t.Error(err)
 			}
 			only(t, api, "PUT /channels/"+to+"/messages/9/reactions/👀/@me")
@@ -296,19 +296,19 @@ func TestBot_Ack(t *testing.T) {
 	})
 
 	t.Run("without a destination", func(t *testing.T) {
-		missingDest(t, func(b *Bot) error { return b.Ack(t.Context(), dest.Dest{}, "9") })
+		missingDest(t, func(b *Bot) error { return b.Ack(t.Context(), talk.Place{}, "9") })
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
-		givesUpAtDeadline(t, ackCard, func(ctx context.Context, c assistant.Chat) error { return c.Ack(ctx, dest.OwnerDM, "card") })
+		givesUpAtDeadline(t, ackCard, func(ctx context.Context, c assistant.Chat) error { return c.Ack(ctx, talk.OwnerDM, "card") })
 	})
 }
 
 func TestBot_ShowTyping(t *testing.T) {
 	t.Run("DM and channel", func(t *testing.T) {
 		b, api, _ := newBot(t)
-		for dest, to := range map[dest.Dest]string{dest.OwnerDM: "dm", dest.Channel("500"): "500"} {
-			if err := b.ShowTyping(t.Context(), dest); err != nil {
+		for place, to := range map[talk.Place]string{talk.OwnerDM: "dm", talk.Channel("500"): "500"} {
+			if err := b.ShowTyping(t.Context(), place); err != nil {
 				t.Error(err)
 			}
 			only(t, api, "POST /channels/"+to+"/typing")
@@ -316,7 +316,7 @@ func TestBot_ShowTyping(t *testing.T) {
 	})
 
 	t.Run("without a destination", func(t *testing.T) {
-		missingDest(t, func(b *Bot) error { return b.ShowTyping(t.Context(), dest.Dest{}) })
+		missingDest(t, func(b *Bot) error { return b.ShowTyping(t.Context(), talk.Place{}) })
 	})
 }
 

@@ -9,7 +9,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
 func calling(m *discordgo.Message) *discordgo.Message {
@@ -165,7 +165,7 @@ func TestBot_memberMsg(t *testing.T) {
 	m := calling(with(message("510", "500", "21"), "<@bot> 調べて"))
 	m.Member = &discordgo.Member{Nick: "alice"}
 	got := b.memberMsg(m)
-	if got.Dest != dest.Member("500", "21") || got.From != "alice" || got.Text != "調べて" || got.ID != "510" {
+	if got.Place != talk.Member("500", "21") || got.From != "alice" || got.Text != "調べて" || got.ID != "510" {
 		t.Errorf("msg=%+v", got)
 	}
 }

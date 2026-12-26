@@ -9,7 +9,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -77,7 +77,7 @@ func (b *Bot) answerMember(ctx context.Context, m *discordgo.Message) {
 	}
 	msg := b.memberMsg(m)
 	if who == guest {
-		msg.Dest = dest.Guest(m.ChannelID, m.Author.ID)
+		msg.Place = talk.Guest(m.ChannelID, m.Author.ID)
 		if !b.owner.AdmitGuest(ctx, msg) {
 			return
 		}
@@ -89,7 +89,7 @@ func (b *Bot) answerMember(ctx context.Context, m *discordgo.Message) {
 
 func (b *Bot) memberMsg(m *discordgo.Message) assistant.Msg {
 	msg := b.mentionMsg(m)
-	msg.Dest, msg.From = dest.Member(m.ChannelID, m.Author.ID), displayName(m)
+	msg.Place, msg.From = talk.Member(m.ChannelID, m.Author.ID), displayName(m)
 	return msg
 }
 

@@ -6,12 +6,12 @@ import (
 	"sync"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
 type msgQueue struct {
 	mu      sync.Mutex
-	waiting map[dest.Dest]*batch
+	waiting map[talk.Place]*batch
 	talking *joinable
 }
 
@@ -27,23 +27,23 @@ type joinable struct {
 func (q *msgQueue) add(untilStop context.Context, m Msg) (take func(*claude.Live) []Msg, first bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	b := q.waiting[m.Dest]
-	joins := b == nil && q.talking != nil && m.Dest == dest.OwnerDM && !m.answered.Answered() && untilStop.Err() == nil
+	b := q.waiting[m.Place]
+	joins := b == nil && q.talking != nil && m.Place == talk.OwnerDM && !m.answered.Answered() && untilStop.Err() == nil
 	switch {
 	case joins && q.talking.live.Push(m.ID, midwayPrompt(m)):
 		b = q.talking.left
 	case b == nil:
 		b = &batch{}
 		if q.waiting == nil {
-			q.waiting = map[dest.Dest]*batch{}
+			q.waiting = map[talk.Place]*batch{}
 		}
-		q.waiting[m.Dest] = b
+		q.waiting[m.Place] = b
 	}
 	b.msgs = append(b.msgs, m)
-	return func(live *claude.Live) []Msg { return q.take(m.Dest, b, live) }, len(b.msgs) == 1
+	return func(live *claude.Live) []Msg { return q.take(m.Place, b, live) }, len(b.msgs) == 1
 }
 
-func (q *msgQueue) take(where dest.Dest, b *batch, live *claude.Live) []Msg {
+func (q *msgQueue) take(where talk.Place, b *batch, live *claude.Live) []Msg {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	msgs := b.msgs

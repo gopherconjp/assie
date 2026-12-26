@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -19,7 +19,7 @@ const (
 	staleHandoff = "\n前の会話の始めに渡した引き継ぎ（古い）:\n"
 )
 
-func (a *Assistant) dropIfBroken(where dest.Dest, cause claude.Cause) (continues bool) {
+func (a *Assistant) dropIfBroken(where talk.Place, cause claude.Cause) (continues bool) {
 	key := where.Key()
 	dropped := false
 	a.updateSession(func(s *store.State) bool {
@@ -48,7 +48,7 @@ func brokeBeforeActing(err error) bool {
 	return f.Cause == claude.CauseConversation && !f.Acted
 }
 
-func (a *Assistant) forgetLost(where dest.Dest) {
+func (a *Assistant) forgetLost(where talk.Place) {
 	key := where.Key()
 	a.updateSession(func(s *store.State) bool {
 		told := s.Lost[key]

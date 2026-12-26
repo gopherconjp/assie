@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -191,7 +191,7 @@ func (a *Assistant) Pick(untilStop context.Context, messageID, key string, n int
 		p.Result = a.pick(untilStop, p, c)
 		if err := a.chat.UpdatePicker(ctx, messageID, p); err != nil {
 			a.log.Error("update picker", "err", err)
-			a.send(ctx, dest.OwnerDM, "", p.Result)
+			a.send(ctx, talk.OwnerDM, "", p.Result)
 		}
 	})
 	return nil

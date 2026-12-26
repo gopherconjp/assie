@@ -22,7 +22,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -908,7 +908,7 @@ func with(m *discordgo.Message, content string, files ...string) *discordgo.Mess
 func TestBot_dmMsg(t *testing.T) {
 	t.Run("names attached files", func(t *testing.T) {
 		b, _, _ := newBot(t)
-		if got := b.dmMsg(with(message("1", "dm", "owner"), "", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) || got.ID != "1" || got.Dest != dest.OwnerDM {
+		if got := b.dmMsg(with(message("1", "dm", "owner"), "", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) || got.ID != "1" || got.Place != talk.OwnerDM {
 			t.Errorf("DM with only a file: %+v", got)
 		}
 		if got := b.dmMsg(with(message("1", "dm", "owner"), " これを見て ", "a.png", "b.pdf")); got.Text != "これを見て" || !slices.Equal(got.Files, []string{"a.png", "b.pdf"}) {
@@ -934,7 +934,7 @@ func TestBot_channelMsg(t *testing.T) {
 		b.roles = []string{"r1"}
 		m := message("900", "500", "owner")
 		m.Content = "<@bot> <@!bot> <@&r1> <@alice> の件を進めて "
-		if got := b.channelMsg(t.Context(), m); got.Text != "<@alice> の件を進めて" || got.Dest != dest.Channel("500") || got.ID != "900" || got.Recent != nil {
+		if got := b.channelMsg(t.Context(), m); got.Text != "<@alice> の件を進めて" || got.Place != talk.Channel("500") || got.ID != "900" || got.Recent != nil {
 			t.Errorf("unknown channel: %+v", got)
 		}
 		api.replies["GET /channels/500"] = coreChannel

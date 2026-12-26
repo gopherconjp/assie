@@ -10,9 +10,9 @@ components:
   cmd: { in: cmd }
   app: { in: internal/app }
   assistant: { in: internal/app/assistant }
-  dest: { in: internal/app/assistant/dest }
   question: { in: internal/app/assistant/question }
   sharedfile: { in: internal/app/assistant/sharedfile }
+  talk: { in: internal/app/assistant/talk }
   config: { in: internal/app/config }
   handover: { in: internal/app/handover }
   health: { in: internal/app/health }
@@ -39,13 +39,13 @@ deps:
     mayDependOn: [app, assistant, config, discord, permission, socket, store, turntools]
     canUse: [cobra]
   app:
-    mayDependOn: [assistant, claude, config, dest, discord, handover, health, permission, socket, store]
+    mayDependOn: [assistant, claude, config, discord, handover, health, permission, socket, store, talk]
   assistant:
-    mayDependOn: [claude, clip, config, dest, handover, health, mcp, permission, prompt, question, schedule, sharedfile, socket, store]
-  dest:
+    mayDependOn: [claude, clip, config, handover, health, mcp, permission, prompt, question, schedule, sharedfile, socket, store, talk]
+  talk:
     mayDependOn: [store]
   question:
-    mayDependOn: [config, dest, prompt, store]
+    mayDependOn: [config, prompt, store, talk]
   sharedfile:
     mayDependOn: [clip]
   config:
@@ -60,5 +60,5 @@ deps:
   turntools:
     mayDependOn: [assistant, config, discord, mcp, socket, store]
   discord:
-    mayDependOn: [assistant, clip, config, dest, permission, prompt, socket, store]
+    mayDependOn: [assistant, clip, config, permission, prompt, socket, store, talk]
     canUse: [discordgo]

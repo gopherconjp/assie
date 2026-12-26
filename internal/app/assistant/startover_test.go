@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -26,7 +26,7 @@ func failsWhileResuming(err error) *RunnerMock {
 }
 
 func everyPlace() map[string]Msg {
-	return map[string]Msg{"": dm("m", "調べて"), "c9": {Dest: dest.Channel("c9"), ID: "m", Text: "調べて"}, "c9/21": fromMember("m", "調べて"), "c9/guest/99": fromGuest("m", "調べて")}
+	return map[string]Msg{"": dm("m", "調べて"), "c9": {Place: talk.Channel("c9"), ID: "m", Text: "調べて"}, "c9/21": fromMember("m", "調べて"), "c9/guest/99": fromGuest("m", "調べて")}
 }
 
 func resumed(llm *RunnerMock) []string {
@@ -41,8 +41,8 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 			update(t, st, func(s *store.State) {
 				s.Sessions[key], s.Sessions["other"], s.Handoffs[key] = "old", "kept", "前の引き継ぎ"
 			})
-			talk(t, a, m)
-			talk(t, a, m)
+			converse(t, a, m)
+			converse(t, a, m)
 			if got := resumed(llm); !slices.Equal(got[:2], []string{"old", ""}) {
 				t.Errorf("%s: resumed=%q", key, got)
 			}
@@ -63,7 +63,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 		llm := replies(claude.Result{}, failure(claude.CauseConversation, false))
 		a, st, chat := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
-		talk(t, a, dm("m", "調べて"))
+		converse(t, a, dm("m", "調べて"))
 		if got := resumed(llm); !slices.Equal(got, []string{"old", ""}) {
 			t.Errorf("resumed=%q", got)
 		}
@@ -80,14 +80,14 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 			llm := failsWhileResuming(failure(claude.CauseConversation, true))
 			a, st, chat := newAgent(t, llm)
 			update(t, st, func(s *store.State) { s.Sessions[key], s.Handoffs[key] = "old", "前の引き継ぎ" })
-			talk(t, a, m)
+			converse(t, a, m)
 			if got := resumed(llm); !slices.Equal(got, []string{"old"}) {
 				t.Errorf("%s: resumed=%q", key, got)
 			}
 			if got := sent(chat); !strings.Contains(got[0], "うまく動きませんでした") || !strings.Contains(got[0], nextIsNew) {
 				t.Errorf("%s: sent=%q", key, got)
 			}
-			talk(t, a, m)
+			converse(t, a, m)
 			if got := lastReq(llm); got.Resume != "" || !strings.Contains(got.Prompt, lostNote) {
 				t.Errorf("%s: req=%+v", key, got)
 			}
@@ -105,7 +105,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 				update(t, st, func(s *store.State) { s.Sessions[key] = "old" })
 				const times = 2 * maxUnknownFailures
 				for range times {
-					talk(t, a, m)
+					converse(t, a, m)
 				}
 				if got := resumed(llm); !slices.Equal(got, slices.Repeat([]string{"old"}, times)) {
 					t.Errorf("%s: resumed=%q", key, got)
@@ -125,13 +125,13 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 			llm := failsWhileResuming(failure(claude.CauseUnknown, false))
 			a, st, chat := newAgent(t, llm)
 			update(t, st, func(s *store.State) { s.Sessions[key] = "old" })
-			talk(t, a, m)
+			converse(t, a, m)
 			a, st = restart(t, a, chat)
 			if id, _ := session(st, key); id != "old" || !strings.Contains(sent(chat)[0], nextContinues) {
 				t.Errorf("%s: session=%q sent=%q", key, id, sent(chat))
 			}
-			talk(t, a, m)
-			talk(t, a, m)
+			converse(t, a, m)
+			converse(t, a, m)
 			if got := resumed(llm); !slices.Equal(got, []string{"old", "old", ""}) {
 				t.Errorf("%s: resumed=%q", key, got)
 			}
@@ -152,7 +152,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 		a, st, _ := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
 		for range 3 * maxUnknownFailures {
-			talk(t, a, dm("m", "調べて"))
+			converse(t, a, dm("m", "調べて"))
 		}
 		if id, _ := session(st, ""); id != "old" {
 			t.Errorf("session=%q", id)
@@ -162,8 +162,8 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	t.Run("failed answer is not handed off", func(t *testing.T) {
 		llm := replies(claude.Result{SessionID: "new", ContextUsed: 1}, failure(claude.CauseElsewhere, false))
 		a, _, chat := newAgent(t, llm)
-		chat.AckFunc = func(context.Context, dest.Dest, string) error { return errors.New("no permission") }
-		talk(t, a, dm("m", "調べて"))
+		chat.AckFunc = func(context.Context, talk.Place, string) error { return errors.New("no permission") }
+		converse(t, a, dm("m", "調べて"))
 		if got := sent(chat); len(got) != 1 || !strings.HasSuffix(got[0], ": 秘密のパス") || len(llm.RunCalls()) != 1 {
 			t.Errorf("sent=%q runs=%d", got, len(llm.RunCalls()))
 		}
@@ -175,7 +175,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 			return "", failure(claude.CauseConversation, false)
 		}, answers("1 の答え"), answers("2 の答え"))
 		update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"1: 1 の答え\n\n" + startedOver, "2: 2 の答え"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -192,7 +192,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 			}
 			return "", failure(claude.CauseConversation, true)
 		}, answers("次の答え"))
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: 次の答え\n\n" + startedOver}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -209,7 +209,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 			return "", err
 		}, answers("答え"))
 		update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := resumed(llm); !slices.Equal(got, []string{"old", "old"}) {
 			t.Errorf("resumed=%q", got)
 		}
@@ -225,8 +225,8 @@ func TestAssistant_forgetLost(t *testing.T) {
 			return "", failure(claude.CauseConversation, false)
 		}, answers("答え"), answers("答え"))
 		update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
-		talk(t, a, dm("1", "調べて"))
-		talk(t, a, dm("2", "続けて"))
+		converse(t, a, dm("1", "調べて"))
+		converse(t, a, dm("2", "続けて"))
 		if got := sent(chat); !slices.Equal(got, []string{"答え\n\n" + startedOver, "答え"}) {
 			t.Errorf("sent=%q", got)
 		}
@@ -259,7 +259,7 @@ func TestAssistant_forgetLost(t *testing.T) {
 		for _, c := range cases {
 			a, st, chat, _ := working(t, c.run)
 			update(t, st, func(s *store.State) { s.Lost[""] = true })
-			talk(t, a, dm("1", "調べて"))
+			converse(t, a, dm("1", "調べて"))
 			if got := replied(chat); !slices.Equal(got, c.want) {
 				t.Errorf("%s: replied=%q", c.name, got)
 			}
@@ -272,11 +272,11 @@ func TestAssistant_forgetLost(t *testing.T) {
 	t.Run("unsent notice is said with the next answer", func(t *testing.T) {
 		a, st, chat := newAgent(t, replies(claude.Result{Text: "答え", SessionID: "s"}, nil))
 		update(t, st, func(s *store.State) { s.Lost[""] = true })
-		chat.SendFunc = func(context.Context, dest.Dest, string, string) error { return errors.New("refused") }
-		talk(t, a, dm("1", "調べて"))
-		chat.SendFunc = func(context.Context, dest.Dest, string, string) error { return nil }
-		talk(t, a, dm("2", "調べて"))
-		talk(t, a, dm("3", "調べて"))
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("refused") }
+		converse(t, a, dm("1", "調べて"))
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return nil }
+		converse(t, a, dm("2", "調べて"))
+		converse(t, a, dm("3", "調べて"))
 		if got := sent(chat); got[1] != "答え\n\n"+startedOver || got[2] != "答え" {
 			t.Errorf("sent=%q", got)
 		}
@@ -287,8 +287,8 @@ func Test_lostConversation(t *testing.T) {
 	llm := failsWhileResuming(failure(claude.CauseConversation, true))
 	a, st, _ := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
-	talk(t, a, dm("1", "Issue を作って"))
-	talk(t, a, dm("2", "Issue を作って"))
+	converse(t, a, dm("1", "Issue を作って"))
+	converse(t, a, dm("2", "Issue を作って"))
 	if p := prompts(llm); strings.Contains(p[0], lostNote) || !strings.Contains(p[1], lostNote) {
 		t.Errorf("prompts=%q", p)
 	}

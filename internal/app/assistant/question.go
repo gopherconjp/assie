@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/clip"
 )
@@ -38,7 +38,7 @@ func (a *Assistant) postQuestion(ctx context.Context, t *turn, args AskArgs) (st
 			return "", err
 		}
 	}
-	if where != dest.OwnerDM {
+	if where != talk.OwnerDM {
 		q.ChannelID, q.RequestID, q.Member, q.MemberName = where.Channel(), t.request.ID, where.Member(), t.request.From
 		q.Guest = where.Guest()
 		hide := a.accountHider(where)
@@ -108,7 +108,7 @@ func (a *Assistant) waitingQuestions(t *turn) (string, error) {
 		if t.readByOthers() {
 			return "", errors.New("チャンネルの会話が動いている間は、どの依頼からか分からないと、答えを待っている質問を見られません（返事をほかの人も読むため）")
 		}
-		where = dest.OwnerDM
+		where = talk.OwnerDM
 	}
 	waiting := []waitingView{}
 	for _, q := range a.questions.Waiting(where) {
@@ -165,11 +165,11 @@ func (a *Assistant) answerByReply(m Msg) (store.Question, bool) {
 	if m.ReplyTo == nil || text == "" {
 		return store.Question{}, false
 	}
-	return a.questions.Settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && dest.OfQuestion(q) == m.Dest }, func(q *store.Question) { q.Reply = text })
+	return a.questions.Settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && talk.OfQuestion(q) == m.Place }, func(q *store.Question) { q.Reply = text })
 }
 
 func answerMsg(q store.Question) Msg {
-	return Msg{Dest: dest.OfQuestion(q), ID: q.RequestID, From: q.MemberName, Text: q.Reply, answered: q}
+	return Msg{Place: talk.OfQuestion(q), ID: q.RequestID, From: q.MemberName, Text: q.Reply, answered: q}
 }
 
 func ownerAnswered(q store.Question) string {

@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/schedule"
@@ -114,7 +114,7 @@ func (a *Assistant) reportSkipped(ctx context.Context, skipped []error) {
 		fmt.Fprintf(&b, "\n- %s", reason)
 	}
 	if b.Len() > 0 {
-		if err := a.chat.Send(ctx, dest.OwnerDM, "", skippedNotice+b.String()); err != nil {
+		if err := a.chat.Send(ctx, talk.OwnerDM, "", skippedNotice+b.String()); err != nil {
 			a.log.Error("send skipped routines", "err", err)
 			return
 		}
@@ -190,7 +190,7 @@ func (a *Assistant) runRoutine(ctx context.Context, r config.Routine, gaps ...st
 	if text == "" {
 		return
 	}
-	if err := a.chat.Send(ctx, dest.OwnerDM, "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
+	if err := a.chat.Send(ctx, talk.OwnerDM, "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
 		a.log.Error("routine send", "name", r.Name, "err", err)
 	}
 }

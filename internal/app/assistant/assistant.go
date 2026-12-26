@@ -14,9 +14,9 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -27,15 +27,15 @@ type Chat interface {
 	PostItem(ctx context.Context, it store.Item) (string, error)
 	UpdateItem(ctx context.Context, it store.Item) error
 	PostPlaceholder(ctx context.Context, it store.Item) (string, error)
-	DeleteMessage(ctx context.Context, to dest.Dest, messageID string) error
+	DeleteMessage(ctx context.Context, to talk.Place, messageID string) error
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
-	Send(ctx context.Context, to dest.Dest, replyTo, text string) error
-	Ack(ctx context.Context, to dest.Dest, messageID string) error
-	ShowTyping(ctx context.Context, to dest.Dest) error
+	Send(ctx context.Context, to talk.Place, replyTo, text string) error
+	Ack(ctx context.Context, to talk.Place, messageID string) error
+	ShowTyping(ctx context.Context, to talk.Place) error
 	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 
@@ -260,7 +260,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 	if live == nil {
 		var cancel context.CancelFunc
 		timeout := a.cfg.Claude.Timeout
-		if t.request.Dest.Guest() {
+		if t.request.Place.Guest() {
 			timeout = min(timeout, guestTimeout)
 		}
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -282,7 +282,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		Env:             []string{TurnEnv + "=" + t.key},
 		Live:            live,
 	}
-	if t.request.Dest.Guest() {
+	if t.request.Place.Guest() {
 		cleanUp, err := a.limitToGuest(&req, t.key)
 		if err != nil {
 			return claude.Result{}, err

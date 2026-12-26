@@ -1,4 +1,4 @@
-package dest
+package talk
 
 import (
 	"errors"
@@ -8,40 +8,40 @@ import (
 )
 
 func TestChannel(t *testing.T) {
-	if d := Channel(""); d != (Dest{}) {
-		t.Errorf("dest=%+v", d)
+	if d := Channel(""); d != (Place{}) {
+		t.Errorf("place=%+v", d)
 	}
 	if d := Channel("c9"); d.Channel() != "c9" || d.Member() != "" || d.Guest() {
-		t.Errorf("dest=%+v", d)
+		t.Errorf("place=%+v", d)
 	}
 }
 
 func TestMember(t *testing.T) {
-	for _, d := range []Dest{Member("", "21"), Member("c9", "")} {
-		if d != (Dest{}) {
-			t.Errorf("dest=%+v", d)
+	for _, d := range []Place{Member("", "21"), Member("c9", "")} {
+		if d != (Place{}) {
+			t.Errorf("place=%+v", d)
 		}
 	}
 	if d := Member("c9", "21"); d.Channel() != "c9" || d.Member() != "21" || d.Guest() {
-		t.Errorf("dest=%+v", d)
+		t.Errorf("place=%+v", d)
 	}
 }
 
 func TestGuest(t *testing.T) {
-	for _, d := range []Dest{Guest("", "99"), Guest("c9", "")} {
-		if d != (Dest{}) {
-			t.Errorf("dest=%+v", d)
+	for _, d := range []Place{Guest("", "99"), Guest("c9", "")} {
+		if d != (Place{}) {
+			t.Errorf("place=%+v", d)
 		}
 	}
 	if d := Guest("c9", "99"); d.Channel() != "c9" || d.Member() != "99" || !d.Guest() {
-		t.Errorf("dest=%+v", d)
+		t.Errorf("place=%+v", d)
 	}
 }
 
 func TestOfQuestion(t *testing.T) {
 	for _, c := range []struct {
 		q    store.Question
-		want Dest
+		want Place
 	}{
 		{store.Question{}, OwnerDM},
 		{store.Question{ChannelID: "c9"}, Channel("c9")},
@@ -49,12 +49,12 @@ func TestOfQuestion(t *testing.T) {
 		{store.Question{ChannelID: "c9", Member: "99", Guest: true}, Guest("c9", "99")},
 	} {
 		if got := OfQuestion(c.q); got != c.want {
-			t.Errorf("%+v: dest=%+v", c.q, got)
+			t.Errorf("%+v: place=%+v", c.q, got)
 		}
 	}
 }
 
-func TestDest_Who(t *testing.T) {
+func TestPlace_Who(t *testing.T) {
 	if got := Member("c9", "21").Who(); got != "運営メンバー <@21>" {
 		t.Errorf("who=%q", got)
 	}
@@ -63,9 +63,9 @@ func TestDest_Who(t *testing.T) {
 	}
 }
 
-func TestDest_ChannelID(t *testing.T) {
+func TestPlace_ChannelID(t *testing.T) {
 	for _, c := range []struct {
-		d    Dest
+		d    Place
 		want string
 	}{
 		{OwnerDM, "dm"},
@@ -77,14 +77,14 @@ func TestDest_ChannelID(t *testing.T) {
 			t.Errorf("%+v: id=%q err=%v", c.d, id, err)
 		}
 	}
-	if id, err := (Dest{}).ChannelID("dm"); id != "" || !errors.Is(err, ErrNone) {
+	if id, err := (Place{}).ChannelID("dm"); id != "" || !errors.Is(err, ErrNoPlace) {
 		t.Errorf("id=%q err=%v", id, err)
 	}
 }
 
-func TestDest_Key(t *testing.T) {
+func TestPlace_Key(t *testing.T) {
 	for _, c := range []struct {
-		d    Dest
+		d    Place
 		want string
 	}{
 		{OwnerDM, ""},

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -35,7 +35,7 @@ func newBook(t *testing.T, qs ...store.Question) *fixture {
 	f.chat = &ChatMock{
 		PostQuestionFunc:   func(context.Context, store.Question) (string, error) { return "posted", nil },
 		UpdateQuestionFunc: func(context.Context, store.Question) error { return nil },
-		DeleteMessageFunc:  func(context.Context, dest.Dest, string) error { return nil },
+		DeleteMessageFunc:  func(context.Context, talk.Place, string) error { return nil },
 	}
 	f.Book = &Book{Store: st, Chat: f.chat, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return f.now }, Board: &config.Board{ExpireAfter: expireAfter}, Syncing: &sync.Mutex{}}
 	if err := st.Update(func(s *store.State) bool {
@@ -144,7 +144,7 @@ func TestWithout(t *testing.T) {
 
 func TestBook_Withdraw(t *testing.T) {
 	f := newBook(t, store.Question{ID: 1, MessageID: "m"}, store.Question{ID: 2, MessageID: "m"}, store.Question{ID: 3, MessageID: "m", ChannelID: "c9"}, store.Question{ID: 4, MessageID: "m", Expired: true})
-	got, err := f.Withdraw(dest.OwnerDM, []int{1, 3, 4})
+	got, err := f.Withdraw(talk.OwnerDM, []int{1, 3, 4})
 	if err != nil || !slices.Equal(ids(got), []int{1}) || !f.find(t, 1).WithdrawnAt.Equal(f.now) {
 		t.Errorf("withdrawn=%+v err=%v", got, err)
 	}
@@ -157,14 +157,14 @@ func TestBook_Withdraw(t *testing.T) {
 
 func TestBook_Waiting(t *testing.T) {
 	f := newBook(t, store.Question{ID: 1, MessageID: "m"}, store.Question{ID: 2}, store.Question{ID: 3, MessageID: "m", Expired: true}, store.Question{ID: 4, MessageID: "m", ChannelID: "c9"})
-	if got := ids(f.Waiting(dest.OwnerDM)); !slices.Equal(got, []int{1}) {
+	if got := ids(f.Waiting(talk.OwnerDM)); !slices.Equal(got, []int{1}) {
 		t.Errorf("owner=%v", got)
 	}
-	if got := ids(f.Waiting(dest.Channel("c9"))); !slices.Equal(got, []int{4}) {
+	if got := ids(f.Waiting(talk.Channel("c9"))); !slices.Equal(got, []int{4}) {
 		t.Errorf("channel=%v", got)
 	}
 	f.now = f.now.Add(expireAfter)
-	if got := f.Waiting(dest.OwnerDM); len(got) != 0 {
+	if got := f.Waiting(talk.OwnerDM); len(got) != 0 {
 		t.Errorf("overdue=%v", got)
 	}
 }
@@ -251,7 +251,7 @@ func TestBook_Sync(t *testing.T) {
 		for range 2 {
 			f.Sync(t.Context())
 		}
-		if got := f.chat.DeleteMessageCalls(); len(got) != 1 || got[0].MessageID != "gone" || got[0].To != dest.Channel("c9") {
+		if got := f.chat.DeleteMessageCalls(); len(got) != 1 || got[0].MessageID != "gone" || got[0].To != talk.Channel("c9") {
 			t.Errorf("deleted=%+v", got)
 		}
 		if got := f.chat.UpdateQuestionCalls(); len(got) != 1 || got[0].Q.ID != 3 {
@@ -264,12 +264,12 @@ func TestBook_Sync(t *testing.T) {
 
 	t.Run("tries again after a failure", func(t *testing.T) {
 		f := newBook(t, store.Question{ID: 1, MessageID: "m", Expired: true})
-		f.chat.DeleteMessageFunc = func(context.Context, dest.Dest, string) error { return errors.New("down") }
+		f.chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error { return errors.New("down") }
 		f.Sync(t.Context())
 		if f.find(t, 1).Deleted {
 			t.Error("a message that could not be deleted must stay marked")
 		}
-		f.chat.DeleteMessageFunc = func(context.Context, dest.Dest, string) error { return nil }
+		f.chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error { return nil }
 		f.Sync(t.Context())
 		if n := len(f.chat.DeleteMessageCalls()); n != 2 {
 			t.Errorf("deletes=%d", n)

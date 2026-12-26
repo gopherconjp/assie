@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -20,7 +20,7 @@ const NotWaiting = " は、答えを待っている質問ではありません�
 type Chat interface {
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
-	DeleteMessage(ctx context.Context, to dest.Dest, messageID string) error
+	DeleteMessage(ctx context.Context, to talk.Place, messageID string) error
 }
 
 type Book struct {
@@ -33,7 +33,7 @@ type Book struct {
 }
 
 func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsDone func(int) bool) (id int, replaced []int, err error) {
-	where := dest.OfQuestion(q)
+	where := talk.OfQuestion(q)
 	q.AskedAt = b.Now()
 	q.ID = int(q.AskedAt.UnixNano())
 	asked := false
@@ -41,7 +41,7 @@ func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsD
 	if err := b.Store.Update(func(s *store.State) bool {
 		var open []int
 		for _, p := range s.Questions {
-			if !p.Closed() && dest.OfQuestion(p) == where {
+			if !p.Closed() && talk.OfQuestion(p) == where {
 				open = append(open, p.ID)
 			}
 		}
@@ -81,8 +81,8 @@ func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsD
 	return q.ID, replaced, nil
 }
 
-func (b *Book) withdrawIfAsked(where dest.Dest, q *store.Question, ids []int) bool {
-	if q.Closed() || dest.OfQuestion(*q) != where || !slices.Contains(ids, q.ID) {
+func (b *Book) withdrawIfAsked(where talk.Place, q *store.Question, ids []int) bool {
+	if q.Closed() || talk.OfQuestion(*q) != where || !slices.Contains(ids, q.ID) {
 		return false
 	}
 	q.WithdrawnAt = b.Now()
@@ -97,7 +97,7 @@ func sameLabel(a, b store.Option) bool {
 	return a.Label == b.Label
 }
 
-func (b *Book) Withdraw(where dest.Dest, ids []int) (withdrawn []store.Question, err error) {
+func (b *Book) Withdraw(where talk.Place, ids []int) (withdrawn []store.Question, err error) {
 	err = b.change(func(q *store.Question) bool {
 		if !b.withdrawIfAsked(where, q, ids) {
 			return false
@@ -120,9 +120,9 @@ func (b *Book) selected(match func(store.Question) bool) []store.Question {
 	return out
 }
 
-func (b *Book) Waiting(where dest.Dest) []store.Question {
+func (b *Book) Waiting(where talk.Place) []store.Question {
 	return b.selected(func(q store.Question) bool {
-		return dest.OfQuestion(q) == where && !q.Closed() && q.MessageID != "" && !b.overdue(q)
+		return talk.OfQuestion(q) == where && !q.Closed() && q.MessageID != "" && !b.overdue(q)
 	})
 }
 
@@ -225,7 +225,7 @@ func (b *Book) Sync(ctx context.Context) {
 	for _, q := range todo {
 		var err error
 		if q.Done() {
-			err = b.Chat.DeleteMessage(ctx, dest.OfQuestion(q), q.MessageID)
+			err = b.Chat.DeleteMessage(ctx, talk.OfQuestion(q), q.MessageID)
 		} else {
 			err = b.Chat.UpdateQuestion(ctx, q)
 		}

@@ -7,13 +7,13 @@ import (
 	"context"
 	"sync"
 
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 // ChatMock is a mock of question.Chat.
 type ChatMock struct {
-	DeleteMessageFunc  func(ctx context.Context, to dest.Dest, messageID string) error
+	DeleteMessageFunc  func(ctx context.Context, to talk.Place, messageID string) error
 	PostQuestionFunc   func(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestionFunc func(ctx context.Context, q store.Question) error
 
@@ -26,11 +26,11 @@ type ChatMock struct {
 // ChatMockDeleteMessageCall is one call of Chat.DeleteMessage.
 type ChatMockDeleteMessageCall = struct {
 	Ctx       context.Context
-	To        dest.Dest
+	To        talk.Place
 	MessageID string
 }
 
-func (mock *ChatMock) DeleteMessage(ctx context.Context, to dest.Dest, messageID string) error {
+func (mock *ChatMock) DeleteMessage(ctx context.Context, to talk.Place, messageID string) error {
 	if mock.DeleteMessageFunc == nil {
 		panic("mimic: ChatMock.DeleteMessage called, but DeleteMessageFunc is nil")
 	}

@@ -13,8 +13,8 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -60,9 +60,9 @@ func prompts(m *RunnerMock) []string {
 func TestAssistant_postQuestion(t *testing.T) {
 	t.Run("ask only in DM and routines", func(t *testing.T) {
 		a, st, chat := newAgent(t, &RunnerMock{})
-		for _, p := range []place{notTalking, inChannel} {
+		for _, p := range []kind{notTalking, inChannel} {
 			if out, err := a.answer(t.Context(), in(a.turns.begin(p, ""), releaseQuery())); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") || out != "" {
-				t.Errorf("place=%v out=%q err=%v", p, out, err)
+				t.Errorf("kind=%v out=%q err=%v", p, out, err)
 			}
 		}
 		dm := a.turns.begin(inDM, "")
@@ -145,7 +145,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 			t.Errorf("out=%q", out)
 		}
 		q := postedQuestions(chat)[0]
-		if dest.OfQuestion(q) != dest.Member("c9", "21") || q.RequestID != "m1" {
+		if talk.OfQuestion(q) != talk.Member("c9", "21") || q.RequestID != "m1" {
 			t.Fatalf("posted=%+v", q)
 		}
 		for _, user := range []string{"22", "", "99"} {
@@ -176,7 +176,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 			t.Errorf("sentTo=%q", to)
 		}
 		calls := chat.DeleteMessageCalls()
-		if len(calls) != 1 || calls[0].To != dest.Member("c9", "21") || calls[0].MessageID != "question" || len(questions(st)) != 0 {
+		if len(calls) != 1 || calls[0].To != talk.Member("c9", "21") || calls[0].MessageID != "question" || len(questions(st)) != 0 {
 			t.Errorf("deleted=%+v left=%+v", calls, questions(st))
 		}
 	})
@@ -419,9 +419,9 @@ func TestAssistant_Answer(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, st, chat := newAgent(t, llm)
 		askInDM(t, a)
-		asking(t, a, llm, Msg{Dest: dest.Channel("c9"), ID: "o1", Text: "調べて"}, mergeQuery(""))
+		asking(t, a, llm, Msg{Place: talk.Channel("c9"), ID: "o1", Text: "調べて"}, mergeQuery(""))
 		qs := questions(st)
-		if dest.OfQuestion(qs[0]) != dest.OwnerDM || dest.OfQuestion(qs[1]) != dest.Channel("c9") || qs[1].RequestID != "o1" {
+		if talk.OfQuestion(qs[0]) != talk.OwnerDM || talk.OfQuestion(qs[1]) != talk.Channel("c9") || qs[1].RequestID != "o1" {
 			t.Fatalf("questions=%+v", qs)
 		}
 		for _, q := range qs {
@@ -449,7 +449,7 @@ func TestAssistant_Answer(t *testing.T) {
 		a.cfg.Discord.Guests.PerPerson = 1
 		asking(t, a, llm, fromGuest("m1", "名札を調べて"), mergeQuery(""))
 		q := postedQuestions(chat)[0]
-		if dest.OfQuestion(q) != dest.Guest("c9", "99") || q.RequestID != "m1" {
+		if talk.OfQuestion(q) != talk.Guest("c9", "99") || q.RequestID != "m1" {
 			t.Fatalf("posted=%+v", q)
 		}
 		for _, user := range []string{"21", "98", ""} {
@@ -555,7 +555,7 @@ func TestAssistant_recoverAnswers(t *testing.T) {
 			a, _, chat := newAgent(t, llm)
 			askInDM(t, a)
 			reply := event("question", "")
-			if err := a.Converse(t.Context(), Msg{Dest: dest.OwnerDM, ID: "m", Text: "まだ決めない", ReplyTo: &reply}); err != nil {
+			if err := a.Converse(t.Context(), Msg{Place: talk.OwnerDM, ID: "m", Text: "まだ決めない", ReplyTo: &reply}); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -597,7 +597,7 @@ func TestAssistant_SyncQuestions(t *testing.T) {
 			a, st, chat := newAgent(t, &RunnerMock{})
 			a.cfg.Board.ExpireAfter = 90 * time.Second
 			var up atomic.Bool
-			chat.DeleteMessageFunc = func(context.Context, dest.Dest, string) error {
+			chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error {
 				if !up.Load() {
 					return errors.New("down")
 				}
@@ -716,11 +716,11 @@ func TestAssistant_answerByReply(t *testing.T) {
 				m    Msg
 				want bool
 			}{
-				{Msg{Dest: dest.OwnerDM, ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
-				{Msg{Dest: dest.OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
-				{Msg{Dest: dest.OwnerDM, ID: "m", Text: "来週まで待って"}, false},
-				{Msg{Dest: dest.OwnerDM, ID: "m", Text: " ", ReplyTo: &reply}, false},
-				{Msg{Dest: dest.Channel("c9"), ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って"}, false},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: " ", ReplyTo: &reply}, false},
+				{Msg{Place: talk.Channel("c9"), ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
 			} {
 				llm := replies(claude.Result{Text: "ok"}, nil)
 				a, st, chat := newAgent(t, llm)
@@ -751,7 +751,7 @@ func TestAssistant_answerByReply(t *testing.T) {
 				if got := question.ViewBefore(a.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "来週まで待って" {
 					t.Errorf("asked=%+v", got)
 				}
-				talk(t, a, Msg{Dest: dest.OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})
+				converse(t, a, Msg{Place: talk.OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})
 				if p := prompts(llm)[1]; strings.Contains(p, "はいなら #12") {
 					t.Errorf("a closed question must not be followed again: %s", p)
 				}
@@ -768,15 +768,15 @@ func TestAssistant_answerByReply(t *testing.T) {
 				m    Msg
 				want bool
 			}{
-				{"asked", Msg{Dest: dest.Member("c9", "21"), ID: "m2", From: "alice", Text: forged, ReplyTo: &reply}, true},
-				{"another member", Msg{Dest: dest.Member("c9", "22"), ID: "m2", From: "bob", Text: forged, ReplyTo: &reply}, false},
-				{"owner", Msg{Dest: dest.Channel("c9"), ID: "m2", Text: forged, ReplyTo: &reply}, false},
-				{"owner in DM", Msg{Dest: dest.OwnerDM, ID: "m2", Text: forged, ReplyTo: &reply}, false},
+				{"asked", Msg{Place: talk.Member("c9", "21"), ID: "m2", From: "alice", Text: forged, ReplyTo: &reply}, true},
+				{"another member", Msg{Place: talk.Member("c9", "22"), ID: "m2", From: "bob", Text: forged, ReplyTo: &reply}, false},
+				{"owner", Msg{Place: talk.Channel("c9"), ID: "m2", Text: forged, ReplyTo: &reply}, false},
+				{"owner in DM", Msg{Place: talk.OwnerDM, ID: "m2", Text: forged, ReplyTo: &reply}, false},
 			} {
 				llm := replies(claude.Result{Text: "ok"}, nil)
 				a, st, chat := newAgent(t, llm)
 				asking(t, a, llm, fromMember("m1", "調べて"), mergeQuery("はいなら進める"))
-				talk(t, a, c.m)
+				converse(t, a, c.m)
 				synctest.Wait()
 				if answered := len(questions(st)) == 0; answered != c.want {
 					t.Errorf("%s: answered=%v", c.name, answered)
@@ -800,7 +800,7 @@ func TestAssistant_answerByReply(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.permissions.allowed = []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie *)", "Bash(/bin/assie asks *)", "Bash(/bin/assie board resend *)", "Bash(/other/assie ask *)"}
-		talk(t, a, fromMember("m", "調べて"))
+		converse(t, a, fromMember("m", "調べて"))
 		if got, want := lastReq(llm).AllowedTools, []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(got, want) {
 			t.Errorf("allowed=%q", got)
 		}
@@ -828,15 +828,15 @@ func TestAssistant_withdraw(t *testing.T) {
 			askInDM(t, a)
 		}
 		asked := questions(st)
-		for _, p := range []place{notTalking, inChannel} {
+		for _, p := range []kind{notTalking, inChannel} {
 			if _, err := a.answer(t.Context(), in(a.turns.begin(p, ""), query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{asked[0].ID}}))); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
-				t.Errorf("place=%v err=%v", p, err)
+				t.Errorf("kind=%v err=%v", p, err)
 			}
 		}
 		if err := a.Answer(t.Context(), "owner", asked[1].ID, "q2", 0); err != nil {
 			t.Fatal(err)
 		}
-		chat.DeleteMessageFunc = func(context.Context, dest.Dest, string) error { return errors.New("down") }
+		chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error { return errors.New("down") }
 		out, err := withdraw(a, asked[0].ID, asked[1].ID, 9)
 		left := prompt.Numbers([]int{asked[1].ID, 9}) + " は、答えを待っている質問ではありません"
 		if out != "" || err == nil || !strings.Contains(err.Error(), prompt.Numbers([]int{asked[0].ID})+" を取り下げました") || !strings.Contains(err.Error(), left) {
@@ -849,7 +849,7 @@ func TestAssistant_withdraw(t *testing.T) {
 			t.Errorf("deleted=%q", got)
 		}
 		b, st := restart(t, a, chat)
-		chat.DeleteMessageFunc = func(context.Context, dest.Dest, string) error { return nil }
+		chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error { return nil }
 		b.sweep(t.Context())
 		runJobs(b)
 		if got := deleted(chat); !slices.Equal(got, []string{"q1", "q1", "q2"}) {
@@ -934,8 +934,8 @@ func TestAssistant_withdraw(t *testing.T) {
 	t.Run("questions are handled only where they were asked", func(t *testing.T) {
 		a, st, chat := newAgent(t, &RunnerMock{})
 		numberPosts(chat)
-		at := func(d dest.Dest) *turn { return a.turns.hear(Msg{Dest: d, ID: "m"}) }
-		turns := []*turn{a.turns.begin(inDM, ""), at(dest.Channel("c9")), at(dest.Member("c9", "21")), at(dest.Member("c9", "22")), at(dest.Member("c8", "21"))}
+		at := func(d talk.Place) *turn { return a.turns.hear(Msg{Place: d, ID: "m"}) }
+		turns := []*turn{a.turns.begin(inDM, ""), at(talk.Channel("c9")), at(talk.Member("c9", "21")), at(talk.Member("c9", "22")), at(talk.Member("c8", "21"))}
 		for i, r := range turns {
 			q := mergeArgs("")
 			q.Text = "質問" + strconv.Itoa(i)
@@ -974,7 +974,7 @@ func TestAssistant_withdraw(t *testing.T) {
 			t.Errorf("deleted=%q", got)
 		}
 		a.turns.end(turns[4])
-		for _, r := range []*turn{turns[4], a.turns.talk(dest.Member("c9", "21")), {}} {
+		for _, r := range []*turn{turns[4], a.turns.talk(talk.Member("c9", "21")), {}} {
 			for _, q := range []Query{mergeQuery(""), {Name: QueryQuestions}, {Name: QueryWithdraw}} {
 				if _, err := a.answer(t.Context(), in(r, q)); err == nil {
 					t.Errorf("%s without a request to answer", q.Name)
@@ -1011,7 +1011,7 @@ func asking(t *testing.T, a *Assistant, llm *RunnerMock, m Msg, q Query) string 
 		out = ask(t, a, from(req, q))
 		return claude.Result{Text: "尋ねました", SessionID: "asked"}, nil
 	}
-	talk(t, a, m)
+	converse(t, a, m)
 	llm.RunFunc = before
 	return out
 }

@@ -21,7 +21,7 @@ func editNotesCommand() *cobra.Command {
 		Use:   "edit --version <版> --old '<今の文>' --new '<新しい文>'",
 		Short: "知見メモの一部を直す（チャンネルの会話では使えない）",
 		Long:  "文は一重引用符で囲む。今の文は、メモの中で 1 か所に決まる長さで渡す。今の文を空（''）にすると末尾に足し、新しい文を空にすると消す。末尾は判定の記録が続く所なので、型や好みは「# 知見」の見出しの下に書く。メモの中ほどは、長くなると読み手と内省役に渡らない。\n読んだあとにメモが変わっていたら、書かずに断る。読み直してやり直す。書けたら新しい版を返す。",
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if version == "" || !cmd.Flags().Changed("old") || !cmd.Flags().Changed("new") {
 				return errors.New("--version・--old・--new をそろえて渡してください" + hint(cmd))

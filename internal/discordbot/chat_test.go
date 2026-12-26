@@ -299,11 +299,11 @@ func TestBot_Ack(t *testing.T) {
 	})
 }
 
-func TestBot_Typing(t *testing.T) {
+func TestBot_ShowTyping(t *testing.T) {
 	t.Run("DM and channel", func(t *testing.T) {
 		b, api, _ := newBot(t)
 		for dest, to := range map[agent.Dest]string{agent.OwnerDM: "dm", agent.ChannelDest("500"): "500"} {
-			if err := b.Typing(t.Context(), dest); err != nil {
+			if err := b.ShowTyping(t.Context(), dest); err != nil {
 				t.Error(err)
 			}
 			only(t, api, "POST /channels/"+to+"/typing")
@@ -311,7 +311,7 @@ func TestBot_Typing(t *testing.T) {
 	})
 
 	t.Run("without a destination", func(t *testing.T) {
-		missingDest(t, func(b *Bot) error { return b.Typing(t.Context(), agent.Dest{}) })
+		missingDest(t, func(b *Bot) error { return b.ShowTyping(t.Context(), agent.Dest{}) })
 	})
 }
 

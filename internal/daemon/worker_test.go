@@ -126,7 +126,7 @@ func waitJob(t *testing.T, prompts func() string) {
 
 func newGatewayMock() *gatewayMock {
 	return &gatewayMock{
-		StandbyFunc:            func(context.Context) error { return nil },
+		StandByFunc:            func(context.Context) error { return nil },
 		StartFunc:              func(context.Context, discordbot.Inbox, discordbot.OwnerActions) error { return nil },
 		CatchUpFunc:            func(context.Context) {},
 		CloseFunc:              func() error { return nil },
@@ -140,7 +140,7 @@ func newGatewayMock() *gatewayMock {
 		UpdateItemFunc: func(context.Context, store.Item) error { return nil },
 		SendFunc:       func(context.Context, agent.Dest, string, string) error { return nil },
 		AckFunc:        func(context.Context, agent.Dest, string) error { return nil },
-		TypingFunc:     func(context.Context, agent.Dest) error { return nil },
+		ShowTypingFunc: func(context.Context, agent.Dest) error { return nil },
 	}
 }
 
@@ -418,7 +418,7 @@ func Test_serve(t *testing.T) {
 
 	t.Run("new version is not ready when Discord refuses it", func(t *testing.T) {
 		bot := newGatewayMock()
-		bot.StandbyFunc = func(context.Context) error { return errors.New("open DM: refused") }
+		bot.StandByFunc = func(context.Context) error { return errors.New("open DM: refused") }
 		w := newDaemonEnv(t).serve(t, bot, true)
 		if err := w.ended(t); err == nil || !strings.Contains(err.Error(), "open DM") {
 			t.Errorf("err=%v", err)
@@ -434,7 +434,7 @@ func Test_serve(t *testing.T) {
 		bot := newGatewayMock()
 		w := e.serve(t, bot, true)
 		w.hear(t, "ready")
-		if len(bot.StandbyCalls()) != 1 {
+		if len(bot.StandByCalls()) != 1 {
 			t.Error("ready before Discord was checked")
 		}
 		time.Sleep(100 * time.Millisecond)

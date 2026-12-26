@@ -140,12 +140,12 @@ func newBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 
 func newInbox(lastSeen string, cursors map[string]string) *InboxMock {
 	return &InboxMock{
-		LastSeenFunc:   func() string { return lastSeen },
-		CursorFunc:     func(channelID string) string { return cursors[channelID] },
-		SetCursorFunc:  func(string, string) error { return nil },
-		EnqueueFunc:    func(...store.Event) error { return nil },
-		CaughtUpFunc:   func() {},
-		FellBehindFunc: func() {},
+		LastSeenFunc:     func() string { return lastSeen },
+		CursorFunc:       func(channelID string) string { return cursors[channelID] },
+		SetCursorFunc:    func(string, string) error { return nil },
+		EnqueueFunc:      func(...store.Event) error { return nil },
+		MarkCaughtUpFunc: func() {},
+		MarkBehindFunc:   func() {},
 	}
 }
 
@@ -231,7 +231,7 @@ func TestBot_Start(t *testing.T) {
 		if err := b.s.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if n := len(in.FellBehindCalls()); n != 1 || len(in.CaughtUpCalls()) != 0 {
+		if n := len(in.MarkBehindCalls()); n != 1 || len(in.MarkCaughtUpCalls()) != 0 {
 			t.Errorf("fell behind %d times", n)
 		}
 	})
@@ -389,12 +389,12 @@ func TestBot_ingestLoop(t *testing.T) {
 			b.ingest <- arrived{message("900", "unknown", "alice")}
 			b.ingest <- arrived{message("901", "500", "alice")}
 			synctest.Wait()
-			if got := in.CaughtUpCalls(); len(got) != 0 {
+			if got := in.MarkCaughtUpCalls(); len(got) != 0 {
 				t.Errorf("caught up %d times before the backfill", len(got))
 			}
 			b.ingest <- missed{}
 			synctest.Wait()
-			if got := in.CaughtUpCalls(); len(got) != 1 {
+			if got := in.MarkCaughtUpCalls(); len(got) != 1 {
 				t.Errorf("caught up %d times", len(got))
 			}
 			if got := eventIDs(enqueued(in)); got != "901" {

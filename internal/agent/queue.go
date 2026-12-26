@@ -56,7 +56,7 @@ func (q *msgQueue) take(where Dest, b *batch, live *claude.Live) []Msg {
 	return msgs
 }
 
-func (q *msgQueue) joined(id string) {
+func (q *msgQueue) dropJoined(id string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.talking != nil {

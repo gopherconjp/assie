@@ -24,8 +24,8 @@ type Inbox interface {
 	Cursor(channelID string) string
 	SetCursor(channelID, messageID string) error
 	Enqueue(evs ...store.Event) error
-	FellBehind()
-	CaughtUp()
+	MarkBehind()
+	MarkCaughtUp()
 }
 
 type OwnerActions interface {
@@ -46,7 +46,7 @@ type OwnerActions interface {
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
 
-type intake interface{ intake() }
+type intake interface{ markIntake() }
 
 type (
 	missed   struct{}
@@ -57,9 +57,9 @@ type (
 	}
 )
 
-func (missed) intake()   {}
-func (arrived) intake()  {}
-func (finished) intake() {}
+func (missed) markIntake()   {}
+func (arrived) markIntake()  {}
+func (finished) markIntake() {}
 
 type Bot struct {
 	cfg   config.Discord
@@ -157,7 +157,7 @@ func (b *Bot) openDM() (*discordgo.Channel, error) {
 	return dm, nil
 }
 
-func (b *Bot) Standby(ctx context.Context) error {
+func (b *Bot) StandBy(ctx context.Context) error {
 	if _, err := b.openDM(); err != nil {
 		return err
 	}
@@ -175,12 +175,12 @@ func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error 
 	if err := b.owner.StartDMs(dm.ID, cmp.Or(dm.LastMessageID, snowflakeAt(time.Now()))); err != nil {
 		return fmt.Errorf("save dm cursor: %w", err)
 	}
-	b.s.AddHandler(func(*discordgo.Session, *discordgo.Disconnect) { b.inbox.FellBehind() })
+	b.s.AddHandler(func(*discordgo.Session, *discordgo.Disconnect) { b.inbox.MarkBehind() })
 	b.refresh()
 	if err := b.connect(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
-	b.s.AddHandler(func(*discordgo.Session, *discordgo.Resumed) { b.inbox.CaughtUp() })
+	b.s.AddHandler(func(*discordgo.Session, *discordgo.Resumed) { b.inbox.MarkCaughtUp() })
 	b.gate.open(func(a arrival) { b.handle(ctx, a) })
 	b.catchUpDMs(ctx)
 	b.ingesting.Go(b.ingestLoop)
@@ -217,7 +217,7 @@ func (b *Bot) ingestLoop() {
 			}
 			b.backfill()
 			err = b.settleRequests()
-			b.inbox.CaughtUp()
+			b.inbox.MarkCaughtUp()
 			b.owner.Release()
 		case arrived:
 			err = b.enqueue(in.message)

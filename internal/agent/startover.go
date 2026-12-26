@@ -47,7 +47,7 @@ func brokeBeforeActing(err error) bool {
 	return f.Cause == claude.CauseConversation && !f.Acted
 }
 
-func (a *Agent) toldNew(where Dest) {
+func (a *Agent) forgetLost(where Dest) {
 	key := where.stateKey()
 	a.updateSession(func(s *store.State) bool {
 		told := s.Lost[key]

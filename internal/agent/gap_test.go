@@ -28,7 +28,7 @@ func newMachine(t *testing.T, rs ...config.Routine) *machine {
 	a.cfg.Routines = rs
 	m := &machine{Agent: a, st: st, llm: llm, now: time.Date(2026, 12, 23, 23, 0, 0, 0, time.Local)}
 	a.now = func() time.Time { return m.now }
-	a.CaughtUp()
+	a.MarkCaughtUp()
 	return m
 }
 
@@ -315,7 +315,7 @@ func TestAgent_beat(t *testing.T) {
 	})
 }
 
-func TestAgent_CaughtUp(t *testing.T) {
+func TestAgent_MarkCaughtUp(t *testing.T) {
 	t.Run("first start is not a gap", func(t *testing.T) {
 		m := newMachine(t, afterGap("復帰", 5*time.Minute))
 		m.awake(t, 10*time.Minute)
@@ -328,7 +328,7 @@ func TestAgent_CaughtUp(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := slowRoutine(time.Hour)
 			a, st, _ := newAgent(t, llm)
-			a.CaughtUp()
+			a.MarkCaughtUp()
 			a.cfg.Claude.Timeout = 2 * time.Hour
 			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}, afterGap("復帰", 5*time.Minute)}
 			stop := running(t.Context(), a)
@@ -355,7 +355,7 @@ func TestAgent_CaughtUp(t *testing.T) {
 			time.Sleep(8 * time.Hour)
 			b, _ := restart(t, a, chat)
 			b.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
-			b.CaughtUp()
+			b.MarkCaughtUp()
 			stop := running(t.Context(), b)
 			until := time.Now()
 			time.Sleep(time.Hour)
@@ -377,7 +377,7 @@ func TestAgent_CaughtUp(t *testing.T) {
 			next := func() (*Agent, *store.Store) {
 				b, st := restart(t, a, chat)
 				b.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
-				b.CaughtUp()
+				b.MarkCaughtUp()
 				return b, st
 			}
 			old, _ := next()
@@ -422,16 +422,16 @@ func TestAgent_keepAlive(t *testing.T) {
 	})
 }
 
-func TestAgent_FellBehind(t *testing.T) {
+func TestAgent_MarkBehind(t *testing.T) {
 	m := newMachine(t, afterGap("復帰", 30*time.Minute))
 	m.beat()
 	m.asleep(8 * time.Hour)
-	m.FellBehind()
+	m.MarkBehind()
 	m.awake(t, 20*time.Minute)
 	if n := len(m.llm.RunCalls()); n != 0 {
 		t.Errorf("ran %d times while disconnected", n)
 	}
-	m.CaughtUp()
+	m.MarkCaughtUp()
 	m.awake(t, 20*time.Minute)
 	if n := len(m.llm.RunCalls()); n != 1 {
 		t.Errorf("ran %d times", n)

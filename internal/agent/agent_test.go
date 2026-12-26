@@ -54,7 +54,7 @@ func newChat() *ChatMock {
 		UpdatePickerFunc:    func(context.Context, string, Picker) error { return nil },
 		SendFunc:            func(context.Context, Dest, string, string) error { return nil },
 		AckFunc:             func(context.Context, Dest, string) error { return nil },
-		TypingFunc:          func(context.Context, Dest) error { return nil },
+		ShowTypingFunc:      func(context.Context, Dest) error { return nil },
 		BeforeFunc:          func(context.Context, string, string, int) ([]store.Event, error) { return nil, nil },
 	}
 }

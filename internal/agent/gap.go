@@ -15,11 +15,11 @@ const (
 	settleAfter  = 5 * time.Minute
 )
 
-func (a *Agent) FellBehind() {
+func (a *Agent) MarkBehind() {
 	a.caughtUp.Store(false)
 }
 
-func (a *Agent) CaughtUp() {
+func (a *Agent) MarkCaughtUp() {
 	a.caughtUp.Store(true)
 }
 

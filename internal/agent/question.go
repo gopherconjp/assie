@@ -180,7 +180,7 @@ func (a *Agent) Answer(untilStop context.Context, userID string, id int, message
 		if q.ID != id || choice < 0 || choice >= len(q.Options) {
 			return false
 		}
-		refused = a.mayAnswer(userID, q)
+		refused = a.checkAnswerer(userID, q)
 		return refused == nil
 	}, func(q *store.Question) { q.Chosen, q.ByOwner = &choice, userID == a.cfg.Discord.OwnerID })
 	if refused != nil {
@@ -193,7 +193,7 @@ func (a *Agent) Answer(untilStop context.Context, userID string, id int, message
 	return nil
 }
 
-func (a *Agent) mayAnswer(userID string, q store.Question) error {
+func (a *Agent) checkAnswerer(userID string, q store.Question) error {
 	switch {
 	case userID == a.cfg.Discord.OwnerID:
 		return nil

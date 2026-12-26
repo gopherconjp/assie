@@ -311,7 +311,7 @@ func (*chat) PostPicker(context.Context, agent.Picker) error               { ret
 func (*chat) UpdatePicker(context.Context, string, agent.Picker) error     { return nil }
 func (*chat) Send(context.Context, agent.Dest, string, string) error       { return nil }
 func (*chat) Ack(context.Context, agent.Dest, string) error                { return nil }
-func (*chat) Typing(context.Context, agent.Dest) error                     { return nil }
+func (*chat) ShowTyping(context.Context, agent.Dest) error                 { return nil }
 func (c *chat) Before(_ context.Context, _, _ string, limit int) ([]store.Event, error) {
 	c.served = c.before[max(len(c.before)-limit, 0):]
 	return c.served, nil

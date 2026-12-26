@@ -65,7 +65,7 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg, isNew b
 		},
 		save:       func(session string) { a.saveSession(where, session) },
 		failed:     func(err error) bool { return a.dropIfBroken(where, claude.CauseOf(err)) },
-		told:       func() { a.toldNew(where) },
+		told:       func() { a.forgetLost(where) },
 		isNew:      isNew,
 		unanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
 		first:      last,
@@ -75,7 +75,7 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg, isNew b
 	}
 }
 
-func (x *exchange) taken(id string) {
+func (x *exchange) onTake(id string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.next {
@@ -131,7 +131,7 @@ func (x *exchange) reply(id, text string) error {
 	return err
 }
 
-func (x *exchange) finished(res claude.Result, err error, more bool) {
+func (x *exchange) onFinish(res claude.Result, err error, more bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.held != nil && (x.held.to != x.first || len(x.waiting) > 0) {
@@ -222,7 +222,7 @@ func (x *exchange) sendHeld() (sent bool) {
 func midwayPrompt(m Msg) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "作業の途中で、オーナーから次の DM が届いた。答えられるようになったらすぐ、道具 `%s` で返事を送る（dm は %s）。送れたかどうかが返る。文章で書いても、この DM への返事にはならない。選択肢のボタンで尋ねたときも、尋ねたことをこの道具で返す。最後の返事には、送った返事を繰り返さず、元の作業の結果を書く。元の作業の返事をもう終えていて、ほかに伝えることがなければ、最後の返事は送った文と同じにする（二重には届かない）。DM で止められていなければ、元の作業を続ける。\n\n", replyTool, m.ID)
-	repliedSection(&b, ownerReplied, m)
-	prompt.Section(&b, "届いた DM", m.request())
+	writeRepliedSection(&b, ownerReplied, m)
+	prompt.WriteSection(&b, "届いた DM", m.request())
 	return b.String()
 }

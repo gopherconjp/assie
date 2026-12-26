@@ -29,7 +29,7 @@ func (a *Agent) workRoutines(untilStop, ctx context.Context) {
 			return
 		case <-tick.C:
 			if !a.routinesChanging() {
-				a.load.during(func() { a.runRoutines(untilStop, ctx) })
+				a.load.runWithin(func() { a.runRoutines(untilStop, ctx) })
 			}
 		}
 	}

@@ -25,7 +25,7 @@ func TestConnect(t *testing.T) {
 		if d := l.Deploy(); d == nil || d.State != Waiting {
 			t.Errorf("deploy=%+v", d)
 		}
-		if err := errors.Join(l.Serving(), l.RequestDeploy(), l.Leaving(), l.Fail(errors.New("x"), false)); err != nil {
+		if err := errors.Join(l.ReportServing(), l.RequestDeploy(), l.ReportLeaving(), l.Fail(errors.New("x"), false)); err != nil {
 			t.Fatal(err)
 		}
 		want := "{\"type\":\"ready\",\"version\":\"v1\"}\n{\"type\":\"serving\"}\n{\"type\":\"deploy\"}\n{\"type\":\"leaving\"}\n{\"type\":\"failed\",\"error\":\"x\"}\n"

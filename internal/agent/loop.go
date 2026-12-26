@@ -95,10 +95,10 @@ func (a *Agent) Run(untilStop context.Context) {
 		case <-untilStop.Done():
 			return
 		case <-sweepTimer.C:
-			a.load.during(func() { a.sweep(ctx) })
+			a.load.runWithin(func() { a.sweep(ctx) })
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			a.load.during(func() { a.reflectIfDue(untilStop) })
+			a.load.runWithin(func() { a.reflectIfDue(untilStop) })
 		}
 	}
 }
@@ -153,7 +153,7 @@ func (a *Agent) Reflect(untilStop context.Context) error {
 	notes := a.notes.Read()
 	read, err := a.readInContext(untilStop, notes, open, bad, batch)
 	if err != nil {
-		return a.failed(untilStop, ctx, err, batch, false, func() error {
+		return a.handleFailure(untilStop, ctx, err, batch, false, func() error {
 			_, err := a.read(untilStop, notes, open, nil, []store.Event{probe})
 			return err
 		})
@@ -171,7 +171,7 @@ func (a *Agent) Reflect(untilStop context.Context) error {
 	if len(sums) > 0 {
 		ops, err := a.reflect(untilStop, notes, recent, sums)
 		if err != nil {
-			return a.failed(untilStop, ctx, err, batch, true, tryReflector)
+			return a.handleFailure(untilStop, ctx, err, batch, true, tryReflector)
 		}
 		a.apply(ctx, ops)
 		a.syncItems(ctx)
@@ -187,7 +187,7 @@ func (a *Agent) Reflect(untilStop context.Context) error {
 		return err
 	}
 	if len(sums) > 0 || a.reflectorPasses(untilStop, ctx, tryReflector) {
-		a.outageOver(ctx)
+		a.endOutage(ctx)
 	}
 	return nil
 }
@@ -283,10 +283,10 @@ func (a *Agent) reflect(untilStop context.Context, notes string, board []store.I
 	return out.Ops, nil
 }
 
-func (a *Agent) failed(untilStop, ctx context.Context, err error, batch []store.Event, reflector bool, try func() error) error {
+func (a *Agent) handleFailure(untilStop, ctx context.Context, err error, batch []store.Event, reflector bool, try func() error) error {
 	if perr := try(); perr != nil {
 		if untilStop.Err() == nil {
-			a.outageFailed(ctx, perr, reflector)
+			a.recordOutage(ctx, perr, reflector)
 		}
 		return fmt.Errorf("%w（試しの発言も失敗: %w）", err, perr)
 	}

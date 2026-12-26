@@ -32,7 +32,7 @@ func Run(ctx context.Context, path string, debug bool) error {
 		return err
 	}
 	if err := store.LockUntilExit(cfg.StateDir, store.SupervisorLock); errors.Is(err, store.ErrLocked) {
-		return alreadyRunning(cfg.StateDir)
+		return rejectDuplicate(cfg.StateDir)
 	} else if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func Run(ctx context.Context, path string, debug bool) error {
 	return nil
 }
 
-func alreadyRunning(stateDir string) error {
+func rejectDuplicate(stateDir string) error {
 	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
 }
 

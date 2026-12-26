@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestTriggerRequestClearsWaitOnce(t *testing.T) {
+func Test_reflectTrigger_takeRequest(t *testing.T) {
 	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	var tr reflectTrigger
 	tr.waitUntil(now.Add(time.Minute))

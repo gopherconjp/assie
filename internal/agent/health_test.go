@@ -27,77 +27,79 @@ func healthOf(t *testing.T, a *Agent) (watch.Health, string) {
 	return h, out
 }
 
-func TestHealthCountsWhatWaitsForTheOwnerWithoutTheText(t *testing.T) {
-	a, st, _ := newAgent(t, &RunnerMock{})
-	update(t, st, func(s *store.State) {
-		for _, it := range []store.Item{{Kind: store.KindTask, Title: "秘密の件"}, {Kind: store.KindDecide}, {Kind: store.KindInfo}} {
-			s.AddItem(it, time.Now())
+func TestAgent_health(t *testing.T) {
+	t.Run("counts what waits for the owner without the text", func(t *testing.T) {
+		a, st, _ := newAgent(t, &RunnerMock{})
+		update(t, st, func(s *store.State) {
+			for _, it := range []store.Item{{Kind: store.KindTask, Title: "秘密の件"}, {Kind: store.KindDecide}, {Kind: store.KindInfo}} {
+				s.AddItem(it, time.Now())
+			}
+			s.AddItem(store.Item{Kind: store.KindTask}, time.Now()).Status = store.StatusDone
+			s.Questions = []store.Question{{ID: 1, Text: "秘密の質問"}, {ID: 2, Expired: true}, {ID: 4, Text: "秘密の質問"}, {ID: 3, ChannelID: "c", RequestID: "r", Member: "21"}}
+		})
+		a.ShowHealth(HealthSources{
+			Failures:    func() []watch.Failure { return []watch.Failure{{Kind: "reflect"}} },
+			Permissions: func() int { return 1 },
+		})
+		h, out := healthOf(t, a)
+		if h.Unanswered != 5 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
+			t.Errorf("health=%+v", h)
 		}
-		s.AddItem(store.Item{Kind: store.KindTask}, time.Now()).Status = store.StatusDone
-		s.Questions = []store.Question{{ID: 1, Text: "秘密の質問"}, {ID: 2, Expired: true}, {ID: 4, Text: "秘密の質問"}, {ID: 3, ChannelID: "c", RequestID: "r", Member: "21"}}
+		if strings.Contains(out, "秘密") {
+			t.Errorf("the text must stay on the machine: %s", out)
+		}
 	})
-	a.ShowHealth(HealthSources{
-		Failures:    func() []watch.Failure { return []watch.Failure{{Kind: "reflect"}} },
-		Permissions: func() int { return 1 },
-	})
-	h, out := healthOf(t, a)
-	if h.Unanswered != 5 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
-		t.Errorf("health=%+v", h)
-	}
-	if strings.Contains(out, "秘密") {
-		t.Errorf("the text must stay on the machine: %s", out)
-	}
-}
 
-func TestHealthCountsRunningAndWaitingWork(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	t.Run("counts running and waiting work", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			a, _, _ := newAgent(t, &RunnerMock{})
+			ctx, stop := context.WithCancel(t.Context())
+			finish := make(chan struct{})
+			for range 3 {
+				a.submit(ctx, a.jobs, func(context.Context) { <-finish })
+			}
+			done := make(chan struct{})
+			go func() { a.work(ctx, ctx, a.jobs); close(done) }()
+			synctest.Wait()
+			if h := a.health(); h.Running != 1 || h.Waiting != 2 {
+				t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
+			}
+			close(finish)
+			synctest.Wait()
+			if h := a.health(); h.Running != 0 || h.Waiting != 0 {
+				t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
+			}
+			stop()
+			<-done
+		})
+	})
+
+	t.Run("counts the running routine", func(t *testing.T) {
+		m := newMachine(t, config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"})
+		running := -1
+		m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+			running = m.health().Running
+			return claude.Result{Text: prompt.NoReport}, nil
+		}
+		m.runRoutines(t.Context(), t.Context())
+		if after := m.health().Running; running != 1 || after != 0 {
+			t.Errorf("running=%d after=%d", running, after)
+		}
+	})
+
+	t.Run("shows the deploy without the reason", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
-		ctx, stop := context.WithCancel(t.Context())
-		finish := make(chan struct{})
-		for range 3 {
-			a.submit(ctx, a.jobs, func(context.Context) { <-finish })
+		told := strings.NewReader(`{"type":"deploy","deploy":{"state":"failed","version":"v0.9.0","at":"2026-12-24T20:00:00Z","error":"秘密の理由"}}` + "\n")
+		link, _ := supervisor.Connect(t.Context(), told, io.Discard)
+		<-link.Orphaned()
+		a.RunUnder(link, "/copy/assie")
+		h, out := healthOf(t, a)
+		at := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC)
+		if d := h.Deploy; d == nil || d.State != "failed" || d.Version != "v0.9.0" || !d.At.Equal(at) {
+			t.Errorf("deploy=%+v", h.Deploy)
 		}
-		done := make(chan struct{})
-		go func() { a.work(ctx, ctx, a.jobs); close(done) }()
-		synctest.Wait()
-		if h := a.health(); h.Running != 1 || h.Waiting != 2 {
-			t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
+		if strings.Contains(out, "秘密") {
+			t.Errorf("the reason must stay on the machine: %s", out)
 		}
-		close(finish)
-		synctest.Wait()
-		if h := a.health(); h.Running != 0 || h.Waiting != 0 {
-			t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
-		}
-		stop()
-		<-done
 	})
-}
-
-func TestHealthCountsTheRunningRoutine(t *testing.T) {
-	m := newMachine(t, config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"})
-	running := -1
-	m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
-		running = m.health().Running
-		return claude.Result{Text: prompt.NoReport}, nil
-	}
-	m.runRoutines(t.Context(), t.Context())
-	if after := m.health().Running; running != 1 || after != 0 {
-		t.Errorf("running=%d after=%d", running, after)
-	}
-}
-
-func TestHealthShowsTheDeployWithoutTheReason(t *testing.T) {
-	a, _, _ := newAgent(t, &RunnerMock{})
-	told := strings.NewReader(`{"type":"deploy","deploy":{"state":"failed","version":"v0.9.0","at":"2026-12-24T20:00:00Z","error":"秘密の理由"}}` + "\n")
-	link, _ := supervisor.Connect(t.Context(), told, io.Discard)
-	<-link.Orphaned()
-	a.RunUnder(link, "/copy/assie")
-	h, out := healthOf(t, a)
-	at := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC)
-	if d := h.Deploy; d == nil || d.State != "failed" || d.Version != "v0.9.0" || !d.At.Equal(at) {
-		t.Errorf("deploy=%+v", h.Deploy)
-	}
-	if strings.Contains(out, "秘密") {
-		t.Errorf("the reason must stay on the machine: %s", out)
-	}
 }

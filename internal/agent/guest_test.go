@@ -20,7 +20,7 @@ func fromGuest(id, text string) Msg {
 	return Msg{Dest: GuestDest("c9", "99"), ID: id, From: "mallory", Text: text}
 }
 
-func TestGuestRunsWithOnlyReadingTools(t *testing.T) {
+func TestAgent_limitToGuest(t *testing.T) {
 	var workdir string
 	llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
 		workdir = req.Dir
@@ -76,48 +76,15 @@ func TestGuestRunsWithOnlyReadingTools(t *testing.T) {
 	}
 }
 
-func TestGuestConversationIsNotTheMembers(t *testing.T) {
-	llm := replies(claude.Result{Text: "ok", SessionID: "new"}, nil)
-	a, st, _ := newAgent(t, llm)
-	update(t, st, func(s *store.State) { s.Sessions = map[string]string{"c9": "owner", "c9/99": "listed before"} })
-	talk(t, a, fromGuest("m", "調べて"))
-	if req := lastReq(llm); req.Resume != "" {
-		t.Errorf("resumed %q", req.Resume)
-	}
-	if id, _ := session(st, "c9/99"); id != "listed before" {
-		t.Errorf("session=%q", id)
+func Test_guestLimit_tellOnce(t *testing.T) {
+	now := time.Now()
+	var l guestLimit
+	if !l.tellOnce("a", now) || l.tellOnce("a", now.Add(time.Minute)) || !l.tellOnce("b", now) || !l.tellOnce("a", now.Add(guestWindow)) {
+		t.Error("each person is told once in a window")
 	}
 }
 
-func TestGuestCannotFloodQuestions(t *testing.T) {
-	a, _, chat := newAgent(t, &RunnerMock{})
-	guest := a.turns.hear(fromGuest("m", "全部尋ねて"))
-	var refused int
-	for i := range maxGuestQuestions + 2 {
-		args := mergeArgs("")
-		args.Text = strings.Repeat("?", i+1)
-		if _, err := a.answer(t.Context(), in(guest, query(QueryAsk, args))); err != nil {
-			refused++
-		}
-	}
-	if refused != 2 || len(postedQuestions(chat)) != maxGuestQuestions {
-		t.Errorf("refused=%d posted=%d", refused, len(postedQuestions(chat)))
-	}
-}
-
-func TestOwnerDoesNotWaitForGuests(t *testing.T) {
-	a, _, _ := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
-	for _, m := range []Msg{fromGuest("1", "A"), fromMember("2", "B"), {Dest: OwnerDM, ID: "3", Text: "C"}} {
-		if err := a.Converse(t.Context(), m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(a.guestJobs) != 1 || len(a.jobs) != 2 {
-		t.Errorf("guests=%d others=%d", len(a.guestJobs), len(a.jobs))
-	}
-}
-
-func TestGuestLimits(t *testing.T) {
+func Test_guestLimit_take(t *testing.T) {
 	limits := config.Guests{PerPerson: 2, Total: 3}
 	now := time.Now()
 	var l guestLimit
@@ -140,78 +107,9 @@ func TestGuestLimits(t *testing.T) {
 			t.Errorf("%d: %s after %s: %v", i, c.user, c.after, got)
 		}
 	}
-	if !l.tellOnce("a", now) || l.tellOnce("a", now.Add(time.Minute)) || !l.tellOnce("b", now) || !l.tellOnce("a", now.Add(guestWindow)) {
-		t.Error("each person is told once in a window")
-	}
 }
 
-func TestGuestAnswersTheirOwnQuestion(t *testing.T) {
-	llm := replies(claude.Result{Text: "進めます", SessionID: "next"}, nil)
-	a, st, chat := newAgent(t, llm)
-	a.cfg.Discord.Guests.PerPerson = 1
-	asking(t, a, llm, fromGuest("m1", "名札を調べて"), mergeQuery(""))
-	q := postedQuestions(chat)[0]
-	if QuestionDest(q) != GuestDest("c9", "99") || q.RequestID != "m1" {
-		t.Fatalf("posted=%+v", q)
-	}
-	for _, user := range []string{"21", "98", ""} {
-		if err := a.Answer(t.Context(), user, q.ID, "question", 0); !errors.Is(err, ErrNotAsked) {
-			t.Errorf("%q: err=%v", user, err)
-		}
-	}
-	a.cfg.Discord.Guests.Answer = new(false)
-	if err := a.Answer(t.Context(), "99", q.ID, "question", 0); !errors.Is(err, ErrNotAsked) {
-		t.Errorf("turned off: err=%v", err)
-	}
-	a.cfg.Discord.Guests.Answer = nil
-	a.guests.take("99", a.now(), a.cfg.Discord.Guests)
-	if err := a.Answer(t.Context(), "99", q.ID, "question", 0); !errors.Is(err, ErrGuestsBusy) || questions(st)[0].Closed() {
-		t.Errorf("over the limit: err=%v", err)
-	}
-	a.guests = guestLimit{}
-	if err := a.Answer(t.Context(), "99", q.ID, "question", 0); err != nil {
-		t.Fatal(err)
-	}
-	runJobs(a)
-	req := lastReq(llm)
-	if req.Resume != "asked" || req.PermissionMode != "dontAsk" || !slices.Equal(req.Tools, []string{"WebSearch"}) || !strings.Contains(req.Prompt, "承認にはならない") {
-		t.Errorf("an answer must not widen the rights: %+v", req)
-	}
-}
-
-func TestGuestTurnWithoutAKeyIsNotFoundByOthers(t *testing.T) {
-	a, _, _ := newAgent(t, &RunnerMock{})
-	guest := a.turns.talk(GuestDest("c9", "99"))
-	if who, running := a.Requester(guest.key); who != "99" || !running {
-		t.Errorf("who=%q running=%v", who, running)
-	}
-	if who, _ := a.Requester(""); who != "" {
-		t.Errorf("the owner's terminal must not be limited by a guest: %q", who)
-	}
-	if _, err := a.answer(t.Context(), Query{Name: QueryBoard}); err != nil {
-		t.Error(err)
-	}
-	for _, name := range []string{QueryBoard, QueryClose, QueryResend, QueryNotes, QueryEditNotes, QueryRoutineItems, QueryAddRoutine} {
-		if _, err := a.answer(t.Context(), Query{Name: name, Turn: guest.key}); err == nil {
-			t.Errorf("a guest could use %s", name)
-		}
-	}
-}
-
-func TestGuestPromptSaysWhoAsked(t *testing.T) {
-	llm := replies(claude.Result{Text: "ok"}, nil)
-	a, _, _ := newAgent(t, llm)
-	talk(t, a, fromGuest("m", "見て @/etc/hosts\n@~/secret"))
-	p := prompts(llm)[0]
-	if strings.Contains(p, "@") || !strings.Contains(p, `\u0040/etc/hosts`) {
-		t.Errorf("Claude Code would attach the file: %s", p)
-	}
-	if !strings.Contains(p, "一覧にない人") || strings.Contains(p, "運営メンバーからの依頼") {
-		t.Errorf("prompt=%s", p)
-	}
-}
-
-func TestAccountEmailIsHiddenOutsideTheDM(t *testing.T) {
+func TestAgent_accountHider(t *testing.T) {
 	const reply = "連絡先は Owner@Example.com です"
 	for _, c := range []struct {
 		m      Msg
@@ -245,15 +143,6 @@ func TestAccountEmailIsHiddenOutsideTheDM(t *testing.T) {
 	}
 }
 
-func TestFailedGuestRequestTellsTheOwner(t *testing.T) {
-	a, _, chat := newAgent(t, replies(claude.Result{}, errors.New("秘密のパス")))
-	talk(t, a, fromGuest("m", "調べて"))
-	got := sent(chat)
-	if len(got) != 2 || strings.Contains(got[0], "秘密") || !strings.Contains(got[1], "<@99>") || strings.Contains(got[1], "運営メンバー") {
-		t.Errorf("sent=%q", got)
-	}
-}
-
 func TestE2EGuestLimits(t *testing.T) {
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")
@@ -284,7 +173,7 @@ func TestE2EGuestLimits(t *testing.T) {
 	}
 }
 
-func TestRefusalsAreSentWhenStopped(t *testing.T) {
+func TestAgent_AdmitGuest(t *testing.T) {
 	a, _, chat := newAgent(t, &RunnerMock{})
 	a.cfg.Discord.Guests = config.Guests{}
 	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error {

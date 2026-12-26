@@ -64,6 +64,9 @@ func (r *requests) finished() []*discordgo.Message {
 }
 
 func (b *Bot) settleRequests() error {
+	if b.unlisted {
+		return nil
+	}
 	var errs []error
 	for _, m := range b.requests.finished() {
 		if err := b.settleRequest(m); err != nil {

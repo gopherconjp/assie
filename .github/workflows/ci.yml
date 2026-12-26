@@ -15,10 +15,24 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-lint-${{ github.sha }}
+          restore-keys: go-lint-
       - uses: jdx/mise-action@v5.6.2
         with:
           version: 2026.12.15
       - run: mise run lint
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-lint-${{ github.sha }}
 
   test:
     runs-on: ubuntu-26.04
@@ -26,10 +40,26 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ github.sha }}
+          restore-keys: go-test-
       - uses: jdx/mise-action@v5.6.2
         with:
           version: 2026.12.15
       - run: mise run test
+        env:
+          GOFLAGS: -count=1
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ github.sha }}
 
   actions-lock:
     runs-on: ubuntu-26.04

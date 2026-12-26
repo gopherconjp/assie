@@ -23,11 +23,10 @@ func queryCommand(name, asked, short, long string) *cobra.Command {
 }
 
 func ask(cmd *cobra.Command, name string, args any) error {
-	q, err := query.New(name, args)
+	q, err := query.New(name, os.Getenv(query.TurnEnv), args)
 	if err != nil {
 		return err
 	}
-	q.Turn = os.Getenv(query.TurnEnv)
 	return query.Send(cmd.Context(), config.ForClient().QuerySocket(), q, cmd.OutOrStdout())
 }
 

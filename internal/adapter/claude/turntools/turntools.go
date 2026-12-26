@@ -42,11 +42,10 @@ type guestQuestion struct {
 
 func sendFrom(turn string, paths config.Paths) func(ctx context.Context, name string, args any) (string, error) {
 	return func(ctx context.Context, name string, args any) (string, error) {
-		q, err := query.New(name, args)
+		q, err := query.New(name, turn, args)
 		if err != nil {
 			return "", err
 		}
-		q.Turn = turn
 		var out strings.Builder
 		err = query.Send(ctx, paths.QuerySocket(), q, &out)
 		return out.String(), err

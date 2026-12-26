@@ -92,15 +92,15 @@ const (
 	RemoveRoutine = "remove-routine"
 )
 
-func New(name string, args any) (Query, error) {
+func New(name, turn string, args any) (Query, error) {
 	if args == nil {
-		return Query{Name: name}, nil
+		return Query{Name: name, Turn: turn}, nil
 	}
 	b, err := json.Marshal(args)
 	if err != nil {
 		return Query{}, fmt.Errorf("encode %s: %w", name, err)
 	}
-	return Query{Name: name, Args: b}, nil
+	return Query{Name: name, Turn: turn, Args: b}, nil
 }
 
 func Send(ctx context.Context, path string, q Query, w io.Writer) error {

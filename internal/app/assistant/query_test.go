@@ -23,7 +23,7 @@ import (
 )
 
 func queryOf(name string, args any) query.Query {
-	q, err := query.New(name, args)
+	q, err := query.New(name, "", args)
 	if err != nil {
 		panic(err)
 	}

@@ -17,13 +17,15 @@ import (
 
 func TestNew(t *testing.T) {
 	for _, c := range []struct {
+		turn string
 		args any
 		want string
 	}{
-		{nil, `{"name":"close"}`},
-		{CloseArgs{ItemID: 1, Reason: "<送った>"}, `{"name":"close","item_id":1,"reason":"<送った>"}`},
+		{"", nil, `{"name":"close"}`},
+		{"k1", nil, `{"name":"close","turn":"k1"}`},
+		{"k1", CloseArgs{ItemID: 1, Reason: "<送った>"}, `{"name":"close","turn":"k1","item_id":1,"reason":"<送った>"}`},
 	} {
-		q, err := New(Close, c.args)
+		q, err := New(Close, c.turn, c.args)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +44,7 @@ func TestNew(t *testing.T) {
 			t.Errorf("(-want +got):\n%s", diff)
 		}
 	}
-	if q, err := New(Close, func() {}); err == nil || !strings.HasPrefix(err.Error(), "encode close: ") || q.Name != "" {
+	if q, err := New(Close, "k1", func() {}); err == nil || !strings.HasPrefix(err.Error(), "encode close: ") || q.Name != "" {
 		t.Errorf("q=%+v err=%v", q, err)
 	}
 }
@@ -61,17 +63,15 @@ func TestSend(t *testing.T) {
 	t.Cleanup(ln.Close)
 	go func() {
 		_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q Query) (string, error) {
-			args, err := ReadArgs[WithdrawArgs](q)
-			return q.Name + " " + q.Turn + cmp.Diff([]int{3, 4}, args.QuestionIDs), err
+			return q.Name + " " + q.Turn + " " + string(q.Args), nil
 		}, slog.New(slog.DiscardHandler))
 	}()
-	q, err := New(Withdraw, WithdrawArgs{QuestionIDs: []int{3, 4}})
+	q, err := New(Withdraw, "k1", WithdrawArgs{QuestionIDs: []int{3, 4}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	q.Turn = "k1"
 	var out bytes.Buffer
-	if err := Send(t.Context(), path, q, &out); err != nil || strings.TrimSpace(out.String()) != "withdraw k1" {
+	if err := Send(t.Context(), path, q, &out); err != nil || strings.TrimSpace(out.String()) != `withdraw k1 {"question_ids":[3,4]}` {
 		t.Errorf("out=%q err=%v", out.String(), err)
 	}
 }

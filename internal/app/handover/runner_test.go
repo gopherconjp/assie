@@ -170,6 +170,7 @@ func TestRunner_Run(t *testing.T) {
 		{"swaps even if the old worker hangs while leaving", Limits{Leave: 100 * time.Millisecond}, []script{{start: asksDeploy.start, leave: `echo '{"type":"leaving"}'; ` + hang}, {}}, "v2 start", []string{"v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := supervise(t, c.limits, c.scripts...)
 			f.wait("log", c.wait)
 			f.finish(c.want...)
@@ -177,6 +178,7 @@ func TestRunner_Run(t *testing.T) {
 	}
 
 	t.Run("swaps after the old worker leaves", func(t *testing.T) {
+		t.Parallel()
 		const tells = `echo "$name $line" >> status` + "\n"
 		f := supervise(t, Limits{}, script{start: tells + asksDeploy.start, leave: "while [ ! -e go ]; do sleep 0.02; done; exit 0"}, script{start: tells + serving})
 		f.wait("log", "v1 leave")
@@ -198,6 +200,7 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("keeps the old worker when preparation fails", func(t *testing.T) {
+		t.Parallel()
 		for name, c := range map[string]struct {
 			next   script
 			reason string
@@ -208,7 +211,8 @@ func TestRunner_Run(t *testing.T) {
 			"hanging":  {script{begin: hang}, "時間内に終わりませんでした"},
 		} {
 			t.Run(name, func(t *testing.T) {
-				f := supervise(t, Limits{Prepare: time.Second}, asksDeploy, c.next)
+				t.Parallel()
+				f := supervise(t, Limits{Prepare: 500 * time.Millisecond}, asksDeploy, c.next)
 				f.wait("status", c.reason)
 				if got := f.read("status"); !strings.Contains(got, "v1 ") || !strings.Contains(got, failedStatus) {
 					t.Errorf("status=%s", got)
@@ -219,6 +223,7 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("keeps the old worker when the executable is missing", func(t *testing.T) {
+		t.Parallel()
 		f := supervise(t, Limits{}, script{start: serving + "\nrm source; echo '{\"type\":\"deploy\"}'"})
 		f.wait("status", failedStatus)
 		if got := f.read("status"); !strings.Contains(got, `"state":"preparing"`) {
@@ -228,14 +233,16 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("goes back when the new worker fails", func(t *testing.T) {
+		t.Parallel()
 		for name, next := range map[string]script{
 			"at start":      {start: "exit 1"},
 			"hanging":       {start: hang},
 			"after serving": {start: serving + "\nsleep 0.1; exit 1"},
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				first := script{start: serving + "\nif [ -e next ]; then " + deploy + "; fi"}
-				f := supervise(t, Limits{Start: time.Second}, first, next)
+				f := supervise(t, Limits{Start: 500 * time.Millisecond}, first, next)
 				f.wait("status", failedStatus)
 				f.wait("log", "v2 start\nv1 begin\nv1 start")
 				f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v1 begin", "v1 start", "v1 stop")
@@ -244,6 +251,7 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("ends with the worker when there is nothing to go back to", func(t *testing.T) {
+		t.Parallel()
 		f := supervise(t, Limits{}, script{start: "exit 1"})
 		if err := f.ended(); err == nil {
 			t.Error("the failure must be reported")
@@ -255,6 +263,7 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("deploy again replaces the waiting worker", func(t *testing.T) {
+		t.Parallel()
 		again := `if [ -e later ]; then mv later source; echo '{"type":"deploy"}'; else exit 0; fi`
 		f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: again}, script{}, script{})
 		f.wait("log", "v3 start")
@@ -269,10 +278,10 @@ func TestRunner_Run(t *testing.T) {
 
 	t.Run("limits do not outlive their step", func(t *testing.T) {
 		t.Parallel()
-		first := script{start: asksDeploy.start, leave: "sleep 1.5; exit 0"}
-		f := supervise(t, Limits{Prepare: time.Second, Start: time.Second, Settle: 100 * time.Millisecond}, first, script{})
+		first := script{start: asksDeploy.start, leave: "sleep 0.7; exit 0"}
+		f := supervise(t, Limits{Prepare: 500 * time.Millisecond, Start: 500 * time.Millisecond, Settle: 100 * time.Millisecond}, first, script{})
 		f.wait("log", "v2 start")
-		time.Sleep(1500 * time.Millisecond)
+		time.Sleep(700 * time.Millisecond)
 		if n := f.copies(); n != 1 {
 			t.Errorf("%d copies are left after the swap settled", n)
 		}
@@ -312,12 +321,14 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("deploy again restarts the preparation", func(t *testing.T) {
+		t.Parallel()
 		first := script{start: serving + "\n" + deploy + "\nwhile ! grep -q 'v2 begin' log; do sleep 0.02; done; mv later source; echo '{\"type\":\"deploy\"}'"}
 		f := supervise(t, Limits{}, first, script{begin: hang}, script{})
 		f.wait("log", "v3 start")
 	})
 
 	t.Run("failed deploy still shows the waiting worker", func(t *testing.T) {
+		t.Parallel()
 		again := `if [ -e later ]; then mv later source; echo '{"type":"deploy"}'; else exit 0; fi`
 		f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: again}, script{}, script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`})
 		f.wait("status", "broken config")
@@ -328,6 +339,7 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("failed deploy stays in the status after the swap", func(t *testing.T) {
+		t.Parallel()
 		again := `if [ -e later ]; then mv later source; echo '{"type":"deploy"}'; while ! grep -q 'broken config' status; do read -r line; echo "$name $line" >> status; done; fi; exit 0`
 		f := supervise(t, Limits{}, script{start: asksDeploy.start, leave: again}, script{}, script{begin: `echo '{"type":"failed","error":"broken config"}'; exit 1`})
 		f.wait("status", `v2 {"type":"deploy","deploy":{"state":"failed"`)
@@ -338,6 +350,7 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("crashed worker leaves nothing running", func(t *testing.T) {
+		t.Parallel()
 		f := supervise(t, Limits{}, script{start: "(while :; do echo x >> alive; sleep 0.05; done) >/dev/null &\nsleep 0.3; exit 1"})
 		if err := f.ended(); err == nil {
 			t.Error("the failure must be reported")
@@ -350,6 +363,7 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("old worker comes back when the waiting one dies", func(t *testing.T) {
+		t.Parallel()
 		const (
 			leaving = `echo '{"type":"leaving"}'; : > said`
 			dropped = "while ! grep -q failed status; do read -r line; echo \"$line\" >> status; done"
@@ -359,6 +373,7 @@ func TestRunner_Run(t *testing.T) {
 			"before it closed": {dropped + "; " + leaving, "exit 1"},
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				first := script{start: deployOnce, leave: c.leave + "; exit 0"}
 				f := supervise(t, Limits{}, first, script{begin: ready + "; " + c.next})
 				f.wait("log", "v1 leave\nv1 begin\nv1 start")
@@ -368,6 +383,7 @@ func TestRunner_Run(t *testing.T) {
 	})
 
 	t.Run("stop reports the worker failure", func(t *testing.T) {
+		t.Parallel()
 		f := supervise(t, Limits{}, script{stop: "exit 1"})
 		f.wait("log", "v1 start")
 		f.stop()

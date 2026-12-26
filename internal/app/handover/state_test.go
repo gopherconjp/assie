@@ -40,7 +40,7 @@ func Test_run_keepState(t *testing.T) {
 	t.Run("state is kept until the new worker settles", func(t *testing.T) {
 		t.Parallel()
 		first := script{start: asksDeploy.start, leave: writeState + "; chmod 640 state; exit 0"}
-		f := supervise(t, Limits{Settle: time.Second}, first, script{start: "cat " + keptState + " > seen; " + writeState + "; " + serving})
+		f := supervise(t, Limits{Settle: 500 * time.Millisecond}, first, script{start: "cat " + keptState + " > seen; " + writeState + "; " + serving})
 		f.wait("state", "v1\nv2\n")
 		if got := f.read("seen"); got != "v1\n" {
 			t.Errorf("the copy at the start of the new worker: %q", got)

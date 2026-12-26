@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"runtime/debug"
 	"time"
@@ -26,7 +25,7 @@ var answerers = map[string]answerFunc{
 	query.Routines:  withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.routineList()) }),
 	query.Status:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.status()) }),
 	query.Health:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.health()) }),
-	query.Deploy:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return a.requestDeploy() }),
+	query.Deploy:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return a.process.requestDeploy() }),
 	query.Board:     withoutArgs((*Assistant).openBoard),
 	query.Questions: withoutArgs((*Assistant).waitingQuestions),
 	query.Resend:    withArgs((*Assistant).resendFromAgent),
@@ -48,7 +47,7 @@ func (a *Assistant) answer(ctx context.Context, q query.Query) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 	}
-	return answer(context.WithoutCancel(ctx), a, a.turns.of(q.Turn), q)
+	return answer(context.WithoutCancel(ctx), a, a.talks.turns.of(q.Turn), q)
 }
 
 func withArgs[T any](answer func(*Assistant, context.Context, *turn, T) (string, error)) answerFunc {
@@ -134,45 +133,15 @@ type watchView struct {
 
 const deployAccepted = "入れ替えを受け付けました。新しい版の準備ができて、動いている作業と待っている依頼がなくなったら切り替わります。待たずに続けてかまいません。進み具合と失敗の理由は assie status の deploy に出ます。"
 
-func (a *Assistant) requestDeploy() (string, error) {
-	if a.link == nil {
-		return "", errors.New("入れ替えを受け付けられません。launchd から再起動してください")
-	}
-	if err := a.link.RequestDeploy(); err != nil {
-		return "", fmt.Errorf("入れ替えを受け付けられません: %w", err)
-	}
-	return deployAccepted, nil
-}
-
-func (a *Assistant) deploy() *handover.Status {
-	if a.link == nil {
-		return nil
-	}
-	d := a.link.Deploy()
-	if d == nil {
-		return nil
-	}
-	shown := *d
-	shown.At = localSecond(d.At)
-	return &shown
-}
-
-func (a *Assistant) supervisorVersion() string {
-	if a.link == nil {
-		return ""
-	}
-	return a.link.SupervisorVersion()
-}
-
 func (a *Assistant) status() statusView {
-	allowed, mode := a.permissions.last()
+	allowed, mode := a.settings.permissions.last()
 	d := a.cfg.Discord
 	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
 	mode, modeSwitched := a.effective(settingMode, mode)
 	return statusView{
 		Version:           Version(),
-		SupervisorVersion: a.supervisorVersion(),
-		StartedAt:         localSecond(a.startedAt),
+		SupervisorVersion: a.process.supervisorVersion(),
+		StartedAt:         localSecond(a.process.startedAt),
 		AgentModel:        model,
 		ModelSwitched:     modelSwitched,
 		PermissionMode:    mode,
@@ -180,7 +149,7 @@ func (a *Assistant) status() statusView {
 		AllowedTools:      a.agentTools(allowed),
 		ContextCommands:   contextCommandNames(a.cfg.ContextCommands),
 		Watch:             watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},
-		Deploy:            a.deploy(),
+		Deploy:            a.process.deploy(),
 	}
 }
 

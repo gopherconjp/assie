@@ -132,8 +132,8 @@ func (a *Assistant) addItem(o prompt.Op) {
 }
 
 func (a *Assistant) syncItems(ctx context.Context) {
-	a.cards.syncing.Lock()
-	defer a.cards.syncing.Unlock()
+	a.posts.cards.syncing.Lock()
+	defer a.posts.cards.syncing.Unlock()
 	var todo []store.Item
 	a.st.View(func(s store.State) {
 		for _, it := range s.Items {
@@ -275,7 +275,7 @@ func (a *Assistant) Decide(untilStop context.Context, id int, act Action, reason
 			a.log.Error("note", "err", err)
 		}
 	}
-	if it.Status == store.StatusRunning && !a.submit(untilStop, a.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
+	if it.Status == store.StatusRunning && !a.work.submit(untilStop, a.work.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
 	return nil

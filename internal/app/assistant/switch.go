@@ -117,10 +117,10 @@ func (a *Assistant) effective(k setting, configured string) (value string, switc
 }
 
 func (a *Assistant) offer(untilStop, ctx context.Context, k setting) error {
-	a.pickers.offering.Lock()
-	defer a.pickers.offering.Unlock()
+	a.settings.pickers.offering.Lock()
+	defer a.settings.pickers.offering.Unlock()
 	p := a.newPicker(untilStop, k)
-	a.pickers.open(p)
+	a.settings.pickers.open(p)
 	return a.chat.PostPicker(ctx, p)
 }
 
@@ -134,7 +134,7 @@ func (a *Assistant) newPicker(untilStop context.Context, k setting) Picker {
 		reset.Description = "起動時に config.yaml から読んだ " + configured + " を使う"
 		p.Choices, listErr = a.modelChoices(untilStop)
 	} else {
-		_, configured = a.permissions.reload()
+		_, configured = a.settings.permissions.reload()
 		p.Choices = slices.Clone(modes)
 	}
 	current, switched := a.effective(k, configured)
@@ -176,7 +176,7 @@ func (a *Assistant) modelChoices(untilStop context.Context) ([]Choice, error) {
 
 func (a *Assistant) Pick(untilStop context.Context, messageID, key string, n int) error {
 	ctx := context.WithoutCancel(untilStop)
-	p, ok := a.pickers.take(key, n)
+	p, ok := a.settings.pickers.take(key, n)
 	if !ok {
 		return ErrPickerClosed
 	}
@@ -200,7 +200,7 @@ func (a *Assistant) Pick(untilStop context.Context, messageID, key string, n int
 func (a *Assistant) pick(untilStop context.Context, p Picker, c Choice) string {
 	err := a.tryModel(untilStop, p.setting, c)
 	if err == nil {
-		err = a.pickers.runIfLatest(p, func() error { return a.saveSetting(p.setting, c.value) })
+		err = a.settings.pickers.runIfLatest(p, func() error { return a.saveSetting(p.setting, c.value) })
 	}
 	if err != nil {
 		a.log.Warn("switch", "setting", p.setting, "value", c.value, "err", err)
@@ -242,6 +242,6 @@ func (a *Assistant) saveSetting(k setting, value string) error {
 		_ = set(old)
 		return fmt.Errorf("保存できませんでした: %w", err)
 	}
-	a.queue.stopJoining()
+	a.talks.queue.stopJoining()
 	return nil
 }

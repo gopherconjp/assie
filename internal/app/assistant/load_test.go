@@ -31,7 +31,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 		if a.Accept() {
 			t.Error("nothing may be accepted after leaving")
 		}
-		if a.submit(t.Context(), a.jobs, func(context.Context) {}) || len(a.jobs) != 0 {
+		if a.work.submit(t.Context(), a.work.jobs, func(context.Context) {}) || len(a.work.jobs) != 0 {
 			t.Error("nothing may be queued after leaving")
 		}
 		a.Go(func() { t.Error("nothing may start after leaving") })

@@ -40,7 +40,7 @@ func TestAssistant_limitToGuest(t *testing.T) {
 	}}
 	a, st, chat := newAgent(t, llm)
 	a.cfg.Claude.Timeout = time.Hour
-	a.permissions.allowed, a.permissions.mode = []string{"Read", "Agent", "Bash(gh *)", "WebFetch", "mcp__mail__search"}, "bypassPermissions"
+	a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read", "Agent", "Bash(gh *)", "WebFetch", "mcp__mail__search"}, "bypassPermissions"
 	converse(t, a, fromGuest("m", "調べて"))
 	got := reqs(llm)
 	if len(got) != 1 {
@@ -127,21 +127,21 @@ func TestAssistant_accountHider(t *testing.T) {
 		{Msg{Place: talk.OwnerDM, ID: "m", Text: "だれ？"}, false},
 	} {
 		a, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
-		a.accountEmail = func() (string, error) { return "owner@example.com", nil }
+		a.llm.accountEmail = func() (string, error) { return "owner@example.com", nil }
 		converse(t, a, c.m)
 		if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") == c.hidden {
 			t.Errorf("%+v: sent=%q", c.m.Place, got)
 		}
 	}
 	unknown, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
-	unknown.accountEmail = func() (string, error) { return "", errors.New("moved") }
+	unknown.llm.accountEmail = func() (string, error) { return "", errors.New("moved") }
 	converse(t, unknown, fromGuest("m", "だれ？"))
 	if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") {
 		t.Errorf("an unknown address must not be let through: %q", got)
 	}
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, _, chat := newAgent(t, llm)
-	a.accountEmail = func() (string, error) { return "owner@example.com", nil }
+	a.llm.accountEmail = func() (string, error) { return "owner@example.com", nil }
 	asking(t, a, llm, fromGuest("m", "だれ？"), queryOf(query.Ask, query.AskArgs{Text: reply, Options: []store.Option{{Label: reply, Description: reply}, {Label: "b", Description: "b"}}}))
 	q := postedQuestions(chat)[0]
 	if s := q.Text + q.Options[0].Label + q.Options[0].Description; strings.Contains(s, "Example.com") || strings.Count(s, hiddenEmail) != 3 {

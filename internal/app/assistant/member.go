@@ -41,7 +41,7 @@ func (a *Assistant) limitToMember(req *claude.Request, allowed []string) (cleanU
 	if err != nil {
 		return nil, err
 	}
-	req.AppendSystem = prompt.MemberSystem(a.self)
+	req.AppendSystem = prompt.MemberSystem(a.process.self)
 	req.AllowedTools = a.agentTools(slices.DeleteFunc(slices.Clone(allowed), func(rule string) bool { return !onlyReads(rule) && !a.onlyAsks(rule) }))
 	req.PermissionMode = "default"
 	req.Tools = memberTools
@@ -92,7 +92,7 @@ func onlyReads(rule string) bool {
 }
 
 func (a *Assistant) onlyAsks(rule string) bool {
-	return a.self != "" && allowsOnly(rule, a.self+" "+query.Ask)
+	return a.process.self != "" && allowsOnly(rule, a.process.self+" "+query.Ask)
 }
 
 func allowsOnly(rule, command string) bool {
@@ -106,7 +106,7 @@ func allowsOnly(rule, command string) bool {
 }
 
 func (a *Assistant) Requester(key string) (userID string, running bool) {
-	t := a.turns.of(key)
+	t := a.talks.turns.of(key)
 	return t.member(), t.key == key
 }
 

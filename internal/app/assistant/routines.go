@@ -31,7 +31,7 @@ func (a *Assistant) workRoutines(untilStop, ctx context.Context) {
 			return
 		case <-tick.C:
 			if !a.routinesChanging() {
-				a.load.runWithin(func() { a.runRoutines(untilStop, ctx) })
+				a.work.load.runWithin(func() { a.runRoutines(untilStop, ctx) })
 			}
 		}
 	}
@@ -60,9 +60,9 @@ func (a *Assistant) runRoutines(untilStop, ctx context.Context) {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
 		ran[r.Key()] = true
-		a.running.Add(1)
+		a.work.running.Add(1)
 		a.runRoutine(ctx, r.Routine, gaps...)
-		a.running.Add(-1)
+		a.work.running.Add(-1)
 		if a.routinesChanging() {
 			return
 		}
@@ -174,10 +174,10 @@ func (a *Assistant) routines() ([]registered, []error) {
 }
 
 func (a *Assistant) runRoutine(ctx context.Context, r config.Routine, gaps ...store.Gap) {
-	t := a.turns.begin(notTalking, r.Name)
-	t.learnDone(a.questions.Done())
-	res, err := a.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, question.ViewBefore(a.questions.AskedBy(r.Name))), "")
-	a.turns.end(t)
+	t := a.talks.turns.begin(notTalking, r.Name)
+	t.learnDone(a.posts.questions.Done())
+	res, err := a.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, question.ViewBefore(a.posts.questions.AskedBy(r.Name))), "")
+	a.talks.turns.end(t)
 	var text, unsent string
 	if err != nil {
 		text = "実行に失敗しました: " + err.Error()

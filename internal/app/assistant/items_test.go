@@ -20,7 +20,7 @@ import (
 
 func readNotes(t *testing.T, a *Assistant) string {
 	t.Helper()
-	b, err := os.ReadFile(a.notes.Path)
+	b, err := os.ReadFile(a.files.notes.Path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestAssistant_Decide(t *testing.T) {
 			if !strings.Contains(notes, c.note) || (c.note == "") != (notes == "") {
 				t.Errorf("%s: notes=%q", c.name, notes)
 			}
-			if queued := len(a.jobs) == 1; queued != (c.status == store.StatusRunning) {
+			if queued := len(a.work.jobs) == 1; queued != (c.status == store.StatusRunning) {
 				t.Errorf("%s: queued=%v", c.name, queued)
 			}
 		}

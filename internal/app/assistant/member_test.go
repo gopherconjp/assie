@@ -41,9 +41,9 @@ func TestAssistant_limitToMember(t *testing.T) {
 			return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 		}}
 		a, st, _ := newAgent(t, llm)
-		a.permissions.mode = "bypassPermissions"
-		a.permissions.allowed = []string{"Read", "Grep", "Edit(//w/**)", "Agent", "WebSearch", "WebFetch", "mcp__mail__search", "Bash(gh issue view *)", "Bash(gh pr list:*)", "Bash(gh issue create *)", "Bash(gh issue viewer *)", "Bash(gh *)", "Bash(gh issue view *),Bash(rm *)", "Bash(/bin/assie notes *)"}
-		writeFile(t, a.principlesPath, "オーナーの好み")
+		a.settings.permissions.mode = "bypassPermissions"
+		a.settings.permissions.allowed = []string{"Read", "Grep", "Edit(//w/**)", "Agent", "WebSearch", "WebFetch", "mcp__mail__search", "Bash(gh issue view *)", "Bash(gh pr list:*)", "Bash(gh issue create *)", "Bash(gh issue viewer *)", "Bash(gh *)", "Bash(gh issue view *),Bash(rm *)", "Bash(/bin/assie notes *)"}
+		writeFile(t, a.files.principlesPath, "オーナーの好み")
 		update(t, st, func(s *store.State) { s.PermissionMode = "auto" })
 		converse(t, a, fromMember("m", "調べて"))
 		got := reqs(llm)
@@ -88,7 +88,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 					t.Errorf("missing %q in %s", want, req.AppendSystem)
 				}
 			}
-			for _, hidden := range []string{a.notes.Path, a.cfg.RoutinesPath(), "assie notes", "resend", "オーナーの好み"} {
+			for _, hidden := range []string{a.files.notes.Path, a.cfg.RoutinesPath(), "assie notes", "resend", "オーナーの好み"} {
 				if strings.Contains(req.AppendSystem, hidden) {
 					t.Errorf("%q must not be told to a member's request", hidden)
 				}
@@ -100,7 +100,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.permissions.allowed, a.permissions.mode = []string{"Read", "Bash(gh *)"}, "acceptEdits"
+		a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read", "Bash(gh *)"}, "acceptEdits"
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
 		req := reqs(llm)[0]
 		if !slices.Contains(req.AllowedTools, "Bash(gh *)") || req.PermissionMode != "acceptEdits" || req.NoSettings || len(req.Tools) != 0 || strings.Contains(req.AppendSystem, "オーナーではない") {
@@ -268,8 +268,8 @@ func TestAssistant_Requester(t *testing.T) {
 	t.Run("running turn", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		routine := a.turns.begin(notTalking, "monitor")
-		member := a.turns.talk(talk.Member("c9", "21"))
+		routine := a.talks.turns.begin(notTalking, "monitor")
+		member := a.talks.turns.talk(talk.Member("c9", "21"))
 		check := func(key, who string, running bool) {
 			t.Helper()
 			if got, ok := a.Requester(key); got != who || ok != running {
@@ -289,8 +289,8 @@ func TestAssistant_Requester(t *testing.T) {
 				}
 			}
 		}
-		a.turns.end(member)
-		owner := a.turns.talk(talk.Channel("c9"))
+		a.talks.turns.end(member)
+		owner := a.talks.turns.talk(talk.Channel("c9"))
 		check(member.key, "", false)
 		check(owner.key, "", true)
 	})
@@ -298,7 +298,7 @@ func TestAssistant_Requester(t *testing.T) {
 	t.Run("guest turn without a key is not found by others", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		guest := a.turns.talk(talk.Guest("c9", "99"))
+		guest := a.talks.turns.talk(talk.Guest("c9", "99"))
 		if who, running := a.Requester(guest.key); who != "99" || !running {
 			t.Errorf("who=%q running=%v", who, running)
 		}
@@ -324,7 +324,7 @@ func TestE2EMemberLimits(t *testing.T) {
 	}
 	cli := claude.CLI{Bin: "claude"}
 	a, _, _ := newAgent(t, cli)
-	a.self = ""
+	a.process.self = ""
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

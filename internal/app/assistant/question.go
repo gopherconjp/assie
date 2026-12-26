@@ -48,14 +48,14 @@ func (a *Assistant) postQuestion(ctx context.Context, t *turn, args query.AskArg
 			q.Options[i] = store.Option{Label: hide(o.Label), Description: hide(o.Description)}
 		}
 	}
-	id, replaced, err := a.questions.Post(ctx, q, args.Replace, t.knowsDone)
+	id, replaced, err := a.posts.questions.Post(ctx, q, args.Replace, t.knowsDone)
 	if err != nil {
 		return "", err
 	}
 	t.learnDone(replaced)
 	posted := fmt.Sprintf("質問を出しました（番号 %d）。", id)
 	if len(args.Replace) > 0 {
-		a.questions.Sync(ctx)
+		a.posts.questions.Sync(ctx)
 		if left := question.NotWaiting(args.Replace, replaced); left != "" {
 			posted += left + "。新しい質問が要らなくなったら、取り下げてください。"
 		}
@@ -71,7 +71,7 @@ func (a *Assistant) withdraw(ctx context.Context, t *turn, args query.WithdrawAr
 	if !ok {
 		return "", errors.New("質問を取り下げられるのは、依頼を受けた会話の間と、ルーティンの実行中だけです")
 	}
-	withdrawn, err := a.questions.Withdraw(where, args.QuestionIDs)
+	withdrawn, err := a.posts.questions.Withdraw(where, args.QuestionIDs)
 	var done []int
 	var next strings.Builder
 	for _, q := range withdrawn {
@@ -84,7 +84,7 @@ func (a *Assistant) withdraw(ctx context.Context, t *turn, args query.WithdrawAr
 	if err != nil && len(done) > 0 {
 		return "", fmt.Errorf("%s を取り下げましたが、まだ保存できていません。1分ごとに保存をやり直し、保存できるまで、メッセージは残ります: %w%s", prompt.Numbers(done), err, next.String())
 	}
-	a.questions.Sync(ctx)
+	a.posts.questions.Sync(ctx)
 	out := ""
 	if len(done) > 0 {
 		out = prompt.Numbers(done) + " を取り下げました。メッセージは消します。" + next.String() + "\n"
@@ -112,7 +112,7 @@ func (a *Assistant) waitingQuestions(t *turn) (string, error) {
 		where = talk.OwnerDM
 	}
 	waiting := []waitingView{}
-	for _, q := range a.questions.Waiting(where) {
+	for _, q := range a.posts.questions.Waiting(where) {
 		v := waitingView{ID: q.ID, Question: q.Text, AskedAt: prompt.LocalTime(q.AskedAt), Routine: q.Routine}
 		for _, o := range q.Options {
 			v.Options = append(v.Options, o.Label)
@@ -124,7 +124,7 @@ func (a *Assistant) waitingQuestions(t *turn) (string, error) {
 
 func (a *Assistant) Answer(untilStop context.Context, userID string, id int, messageID string, choice int) error {
 	var refused error
-	q, ok := a.questions.Settle(messageID, func(q store.Question) bool {
+	q, ok := a.posts.questions.Settle(messageID, func(q store.Question) bool {
 		if q.ID != id || choice < 0 || choice >= len(q.Options) {
 			return false
 		}
@@ -166,7 +166,7 @@ func (a *Assistant) answerByReply(m Msg) (store.Question, bool) {
 	if m.ReplyTo == nil || text == "" {
 		return store.Question{}, false
 	}
-	return a.questions.Settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && question.PlaceOf(q) == m.Place }, func(q *store.Question) { q.Reply = text })
+	return a.posts.questions.Settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && question.PlaceOf(q) == m.Place }, func(q *store.Question) { q.Reply = text })
 }
 
 func answerMsg(q store.Question) Msg {
@@ -182,7 +182,7 @@ func ownerAnswered(q store.Question) string {
 }
 
 func (a *Assistant) recoverAnswers(untilStop context.Context) {
-	for _, q := range a.questions.Undelivered() {
+	for _, q := range a.posts.questions.Undelivered() {
 		a.enqueueMsg(untilStop, answerMsg(q))
 	}
 }
@@ -192,7 +192,7 @@ func (a *Assistant) markDelivered(msgs []Msg) {
 	for _, m := range msgs {
 		ids = append(ids, m.answered.ID)
 	}
-	a.questions.MarkDelivered(ids)
+	a.posts.questions.MarkDelivered(ids)
 }
 
 func answerNotice(msgs []Msg) string {
@@ -207,5 +207,5 @@ func answerNotice(msgs []Msg) string {
 }
 
 func (a *Assistant) SyncQuestions(untilStop context.Context) {
-	a.questions.Sync(context.WithoutCancel(untilStop))
+	a.posts.questions.Sync(context.WithoutCancel(untilStop))
 }

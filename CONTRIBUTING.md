@@ -2,7 +2,7 @@
 
 ## 準備
 
-必要なものは [README](README.md#入れ方) と同じです。Go は `mise install` で入ります。Go 製の開発ツールは `go.mod` と `tools/dev/go.mod` の `tool` で版を固定していて、初めて使うときにビルドされます（[ADR 20261226044201](docs/adr/20261226044201-go-tool.md)）。
+必要なものは [README](README.md#入れ方) と同じです。Go は `mise install` で入ります。Go 製の開発ツールは `go.mod` と `tools/dev/go.mod` の `tool` で版を固定していて、初めて使うときにビルドされます（[ADR 20261226044201](docs/adr/20261226044201-go-tool.md)）。golangci-lint の版は `tools/lint/go.mod` で固定し、`tools/lint` のリンターと一緒にビルドします（[ADR 20261226051211](docs/adr/20261226051211-golangci-lint-main.md)）。
 
 クローン後に `git config --local core.hooksPath .githooks` を設定する。コミット前は lint、push 前はテストが動く。 PR では CI（`.github/workflows/ci.yml`）でも lint とテストが動き、通らないと main にマージできない。
 

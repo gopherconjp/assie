@@ -20,7 +20,7 @@ run = "go test -race ./..."
 
 [tasks."test:lint"]
 dir = "tools/lint"
-run = "go test $(go list ./... | grep -v /golangci-lint$)"
+run = "go test ./*/..."
 
 [tasks.fuzz]
 description = "Fuzz every Fuzz function one by one for FUZZ_TIME each (default 2m, keep above 1m) and keep failing inputs in testdata/fuzz"
@@ -171,7 +171,7 @@ run = 'GOTOOLCHAIN=go$(go mod edit -json | jq -r .Go) GOOS=darwin GOARCH=arm64 C
 [tasks.lint-build]
 description = "Build golangci-lint with the plugins in tools/lint"
 env = { CGO_ENABLED = "0" }
-run = "go build -C tools/lint -o ../../bin/golangci-lint-custom ./golangci-lint"
+run = "go build -C tools/lint -buildvcs=false -o ../../bin/golangci-lint-custom ."
 
 [tasks.fmt]
 description = "Format Go and apply go fix"

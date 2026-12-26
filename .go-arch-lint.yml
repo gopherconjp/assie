@@ -8,7 +8,8 @@ allow:
 components:
   main: { in: . }
   tools.eval: { in: tools/eval }
-  tools.lint: { in: tools/lint/* }
+  tools.lint.main: { in: tools/lint }
+  tools.lint.linters: { in: tools/lint/* }
   cmd: { in: cmd }
   app.app: { in: internal/app }
   app.assistant.assistant: { in: internal/app/assistant }
@@ -71,6 +72,9 @@ deps:
   tools.eval:
     mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.assistant, app.assistant.talk, app.config, app.store]
     canUse: [yaml]
-  tools.lint:
-    mayDependOn: [tools.lint]
-    canUse: [analysis, golangci-lint, plugin-module-register]
+  tools.lint.main:
+    mayDependOn: [tools.lint.linters]
+    canUse: [golangci-lint]
+  tools.lint.linters:
+    mayDependOn: [tools.lint.linters]
+    canUse: [analysis, plugin-module-register]

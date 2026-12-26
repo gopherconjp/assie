@@ -26,6 +26,8 @@ func TestOther(t *testing.T) {} // want `^TestOther に対応する`
 
 func TestKnownBehavior(t *testing.T) {}
 
+func TestE2EDueWithRealCLI(t *testing.T) {}
+
 func Testing(t *testing.T) {}
 
 func BenchmarkDueLate(b *testing.B) {}

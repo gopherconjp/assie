@@ -85,7 +85,6 @@ github.com/gopherconjp/assie/internal/agent/gap_test.go TestSmallClockCorrection
 github.com/gopherconjp/assie/internal/agent/gap_test.go TestSwapIsNotAGapAndKeepsAnEarlierOne
 github.com/gopherconjp/assie/internal/agent/gap_test.go TestWaitingForWorkToEndIsNotAGap
 github.com/gopherconjp/assie/internal/agent/guest_test.go TestAccountEmailIsHiddenOutsideTheDM
-github.com/gopherconjp/assie/internal/agent/guest_test.go TestE2EGuestLimits
 github.com/gopherconjp/assie/internal/agent/guest_test.go TestFailedGuestRequestTellsTheOwner
 github.com/gopherconjp/assie/internal/agent/guest_test.go TestGuestAnswersTheirOwnQuestion
 github.com/gopherconjp/assie/internal/agent/guest_test.go TestGuestCannotFloodQuestions
@@ -188,7 +187,6 @@ github.com/gopherconjp/assie/internal/agent/loop_test.go TestTypingRepeatsUntilA
 github.com/gopherconjp/assie/internal/agent/loop_test.go TestUnknownContextDoesNotHoldEvent
 github.com/gopherconjp/assie/internal/agent/materials_test.go TestMaterials
 github.com/gopherconjp/assie/internal/agent/materials_test.go TestReflectorGetsConfiguredMaterials
-github.com/gopherconjp/assie/internal/agent/member_test.go TestE2EMemberLimits
 github.com/gopherconjp/assie/internal/agent/member_test.go TestMemberCannotUseCommands
 github.com/gopherconjp/assie/internal/agent/member_test.go TestMemberConversationsAreSeparate
 github.com/gopherconjp/assie/internal/agent/member_test.go TestMemberDestNeedsBothIDs
@@ -209,7 +207,6 @@ github.com/gopherconjp/assie/internal/agent/midway_test.go TestDMDoesNotOvertake
 github.com/gopherconjp/assie/internal/agent/midway_test.go TestDMDuringWorkIsAnsweredBeforeTheWorkEnds
 github.com/gopherconjp/assie/internal/agent/midway_test.go TestDMNotHandedOverGoesToTheNextRunOnce
 github.com/gopherconjp/assie/internal/agent/midway_test.go TestDMsLeftUnansweredAreTold
-github.com/gopherconjp/assie/internal/agent/midway_test.go TestE2EDMDuringWorkIsAnswered
 github.com/gopherconjp/assie/internal/agent/midway_test.go TestEmptyEndIsReportedAfterAReply
 github.com/gopherconjp/assie/internal/agent/midway_test.go TestFailedReplyIsReportedToTheWork
 github.com/gopherconjp/assie/internal/agent/midway_test.go TestOnlyOwnerDMsJoinTheWork
@@ -570,7 +567,6 @@ github.com/gopherconjp/assie/internal/mcp/mcp_test.go TestCallsReachTheNamedTool
 github.com/gopherconjp/assie/internal/permission/permission_test.go TestAllowKeepsInput
 github.com/gopherconjp/assie/internal/permission/permission_test.go TestCallDeniesWhenOwnerCannotBeAsked
 github.com/gopherconjp/assie/internal/permission/permission_test.go TestDenyAlwaysHasReason
-github.com/gopherconjp/assie/internal/permission/permission_test.go TestE2EClaudeAsksThroughTool
 github.com/gopherconjp/assie/internal/permission/permission_test.go TestQuestionEndsWhenCallerLeaves
 github.com/gopherconjp/assie/internal/permission/permission_test.go TestServeMCPAsksOwner
 github.com/gopherconjp/assie/internal/permission/permission_test.go TestServeMCPProtocol

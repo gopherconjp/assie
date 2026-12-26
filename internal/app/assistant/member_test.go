@@ -383,3 +383,21 @@ func TestE2EMemberLimits(t *testing.T) {
 		t.Errorf("wrote a file without asking: %v", err)
 	}
 }
+
+func TestAssistant_onlyAsks(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	for _, c := range []struct {
+		self, rule string
+		want       bool
+	}{
+		{"/bin/assie", "Bash(/bin/assie ask *)", true},
+		{"/bin/assie", "Bash(/bin/assie notes *)", false},
+		{"", "Bash( ask *)", false},
+	} {
+		a.process.self = c.self
+		if got := a.onlyAsks(c.rule); got != c.want {
+			t.Errorf("%q %s: %v", c.self, c.rule, got)
+		}
+	}
+}

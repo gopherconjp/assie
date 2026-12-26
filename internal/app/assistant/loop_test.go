@@ -39,6 +39,23 @@ func running(ctx context.Context, a *Assistant) (stop func()) {
 
 func TestAssistant_Run(t *testing.T) {
 	t.Parallel()
+	t.Run("answers a guest while the owner's work runs", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+			stop := running(t.Context(), a)
+			defer stop()
+			release := make(chan struct{})
+			defer close(release)
+			a.work.submit(t.Context(), a.work.jobs, func(context.Context) { <-release })
+			say(t, a, fromGuest("m", "調べて"))
+			synctest.Wait()
+			if to := sentTo(chat); !slices.Equal(to, []string{"c9/m"}) {
+				t.Errorf("answered %q", to)
+			}
+		})
+	})
+
 	t.Run("reflects after quiet and waits after failure", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

@@ -762,12 +762,13 @@ func TestAssistant_answerByReply(t *testing.T) {
 	t.Run("reply answers the question", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			reply, other := event("5", "切れた本文"), event("6", "別の発言")
+			reply, earlier, other := event("5", "切れた本文"), event("4", "前の発言"), event("6", "別の発言")
 			for _, c := range []struct {
 				m    Msg
 				want bool
 			}{
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &earlier}, false},
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って"}, false},
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: " ", ReplyTo: &reply}, false},

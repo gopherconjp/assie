@@ -645,3 +645,21 @@ func TestAssistant_typing(t *testing.T) {
 		}
 	})
 }
+
+func TestAssistant_submitOrLog(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	var log bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&log, nil))
+	ctx, stop := context.WithCancel(t.Context())
+	job := func(context.Context) {}
+	a.submitOrLog(ctx, a.work.jobs, job)
+	if log.Len() != 0 || len(a.work.jobs) != 1 {
+		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
+	}
+	stop()
+	a.submitOrLog(ctx, a.work.jobs, job)
+	if !strings.Contains(log.String(), "dropped a conversation") || len(a.work.jobs) != 1 {
+		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
+	}
+}

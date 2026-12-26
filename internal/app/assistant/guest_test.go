@@ -77,6 +77,10 @@ func TestAssistant_limitToGuest(t *testing.T) {
 	if to := sentTo(chat); !slices.Equal(to, []string{"c9/m"}) {
 		t.Errorf("only the channel hears the answer: %q", to)
 	}
+	a.process.self = ""
+	if _, err := a.limitToGuest(&claude.Request{}, "key"); err == nil {
+		t.Error("a guest must not run when the guest tools cannot start")
+	}
 }
 
 func Test_guestLimit_tellOnce(t *testing.T) {

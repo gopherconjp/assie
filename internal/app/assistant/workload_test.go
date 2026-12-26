@@ -25,5 +25,9 @@ func Test_workload_submit(t *testing.T) {
 		if h := a.health(); h.Waiting != cap(a.work.jobs) {
 			t.Errorf("waiting=%d", h.Waiting)
 		}
+		runJobs(a)
+		if !leaving(a)() {
+			t.Error("a refused job must not keep the agent")
+		}
 	})
 }

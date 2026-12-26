@@ -3,6 +3,7 @@ package assistant
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -16,8 +17,15 @@ import (
 func Test_process_requestDeploy(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
-	if _, err := a.answer(t.Context(), query.Query{Name: query.Deploy}); err == nil {
-		t.Error("without a supervisor the request must fail")
+	if said, err := a.process.requestDeploy(); said != "" || err == nil || !strings.Contains(err.Error(), "launchd") {
+		t.Errorf("without a supervisor the request must fail and tell what to do: said=%q err=%v", said, err)
+	}
+	gone, broken := io.Pipe()
+	_ = gone.Close()
+	lost, _ := handover.Connect(t.Context(), strings.NewReader(""), broken)
+	a.RunUnder(lost, "")
+	if said, err := a.process.requestDeploy(); said != "" || !errors.Is(err, io.ErrClosedPipe) || !strings.HasPrefix(err.Error(), "入れ替えを受け付けられません") {
+		t.Errorf("a lost supervisor must fail the request: said=%q err=%v", said, err)
 	}
 	in, parent := io.Pipe()
 	var out bytes.Buffer
@@ -49,5 +57,12 @@ func Test_process_requestDeploy(t *testing.T) {
 	req := reqs(a.llm.(*RunnerMock))[0]
 	if !strings.Contains(req.MCPConfig, "/copy/assie") || strings.Contains(req.AppendSystem, "/copy/assie") {
 		t.Errorf("the permission prompt runs from the copy, and the commands do not: %s", req.MCPConfig)
+	}
+}
+
+func Test_process_supervisorVersion(t *testing.T) {
+	t.Parallel()
+	if v := new(process).supervisorVersion(); v != "" {
+		t.Errorf("version=%q without a supervisor", v)
 	}
 }

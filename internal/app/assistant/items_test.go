@@ -191,6 +191,17 @@ func TestAssistant_Decide(t *testing.T) {
 		}
 	})
 
+	t.Run("tells that the work will not run when stopping", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newAgent(t, &RunnerMock{})
+		id := addOpenItem(t, st, store.Item{Kind: store.KindTask})
+		ctx, stop := context.WithCancel(t.Context())
+		stop()
+		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || len(a.work.jobs) != 0 {
+			t.Errorf("err=%v queued=%d", err, len(a.work.jobs))
+		}
+	})
+
 	t.Run("refuses unknown", func(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})

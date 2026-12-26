@@ -294,6 +294,9 @@ func TestNew(t *testing.T) {
 	if len(b.work.jobs) != 0 || len(b.talks.queue.waiting) != 0 {
 		t.Errorf("jobs=%d waiting=%v", len(b.work.jobs), b.talks.queue.waiting)
 	}
+	if owners, guests := cap(b.work.jobs), cap(b.work.guestJobs); owners != 100 || guests != 130 {
+		t.Errorf("room for %d jobs and %d guest jobs", owners, guests)
+	}
 }
 
 func addOpenItem(t *testing.T, st *store.Store, it store.Item) int {

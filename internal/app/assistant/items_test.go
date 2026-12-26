@@ -191,14 +191,12 @@ func TestAssistant_Decide(t *testing.T) {
 		}
 	})
 
-	t.Run("tells that the work will not run when stopping", func(t *testing.T) {
+	t.Run("tells that the approved work will not run when stopped meanwhile", func(t *testing.T) {
 		t.Parallel()
-		a, st, _ := newAgent(t, &RunnerMock{})
+		ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask})
-		ctx, stop := context.WithCancel(t.Context())
-		stop()
-		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || len(a.work.jobs) != 0 {
-			t.Errorf("err=%v queued=%d", err, len(a.work.jobs))
+		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || itemOf(st, id).Status != store.StatusRunning || len(a.work.jobs) != 0 {
+			t.Errorf("err=%v status=%s queued=%d", err, itemOf(st, id).Status, len(a.work.jobs))
 		}
 	})
 

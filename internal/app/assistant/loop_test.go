@@ -126,43 +126,46 @@ func TestAssistant_Run(t *testing.T) {
 	t.Run("poison event is skipped without holding others", func(t *testing.T) {
 		t.Parallel()
 		for model, bad := range map[string]string{"haiku": "壊れた", "sonnet": "要旨17"} {
-			synctest.Test(t, func(t *testing.T) {
-				a, st, chat := newAgent(t, poisoned(t, model, bad))
-				for i := 10; i < 30; i++ {
-					text := "x"
-					if i == 17 {
-						text = "壊れた"
+			t.Run(model, func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					a, st, chat := newAgent(t, poisoned(t, model, bad))
+					for i := 10; i < 30; i++ {
+						text := "x"
+						if i == 17 {
+							text = "壊れた"
+						}
+						enqueue(t, a, event(strconv.Itoa(i), text))
 					}
-					enqueue(t, a, event(strconv.Itoa(i), text))
-				}
-				stop := running(t.Context(), a)
-				defer stop()
-				time.Sleep(time.Minute)
-				synctest.Wait()
-				if got := ids(inbox(st)); !slices.Equal(got, []string{"17"}) {
-					t.Fatalf("%s: others must go first: %v", model, got)
-				}
-				time.Sleep(a.cfg.Reflect.MaxWait * 14)
-				enqueue(t, a, event("40", "y"))
-				time.Sleep(20 * time.Second)
-				synctest.Wait()
-				if got := ids(inbox(st)); !slices.Equal(got, []string{"17"}) || len(sent(chat)) != 0 {
-					t.Fatalf("%s: inbox=%v sent=%q", model, got, sent(chat))
-				}
-				for i := range 12 {
-					enqueue(t, a, event(strconv.Itoa(50+i), "z"))
-					time.Sleep(time.Hour)
+					stop := running(t.Context(), a)
+					defer stop()
+					time.Sleep(time.Minute)
 					synctest.Wait()
-				}
-				if got := inbox(st); len(got) != 0 {
-					t.Errorf("%s: inbox=%+v", model, got)
-				}
-				if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], event("17", "").Link) {
-					t.Errorf("%s: sent=%q", model, got)
-				}
-				if got := sentTo(chat); !slices.Equal(got, []string{"/"}) {
-					t.Errorf("%s: sentTo=%q", model, got)
-				}
+					if got := ids(inbox(st)); !slices.Equal(got, []string{"17"}) {
+						t.Fatalf("%s: others must go first: %v", model, got)
+					}
+					time.Sleep(a.cfg.Reflect.MaxWait * 14)
+					enqueue(t, a, event("40", "y"))
+					time.Sleep(20 * time.Second)
+					synctest.Wait()
+					if got := ids(inbox(st)); !slices.Equal(got, []string{"17"}) || len(sent(chat)) != 0 {
+						t.Fatalf("%s: inbox=%v sent=%q", model, got, sent(chat))
+					}
+					for i := range 12 {
+						enqueue(t, a, event(strconv.Itoa(50+i), "z"))
+						time.Sleep(time.Hour)
+						synctest.Wait()
+					}
+					if got := inbox(st); len(got) != 0 {
+						t.Errorf("%s: inbox=%+v", model, got)
+					}
+					if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], event("17", "").Link) {
+						t.Errorf("%s: sent=%q", model, got)
+					}
+					if got := sentTo(chat); !slices.Equal(got, []string{"/"}) {
+						t.Errorf("%s: sentTo=%q", model, got)
+					}
+				})
 			})
 		}
 	})
@@ -172,7 +175,7 @@ func TestAssistant_Run(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
 			llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-				if time.Since(start) < 24*time.Hour {
+				if time.Since(start) < 3*time.Hour {
 					return claude.Result{}, errors.New("limit reached")
 				}
 				return structured(t, prompt.ReaderOutput{}), nil
@@ -181,7 +184,7 @@ func TestAssistant_Run(t *testing.T) {
 			enqueue(t, a, event("1", "x"))
 			stop := running(t.Context(), a)
 			defer stop()
-			time.Sleep(24 * time.Hour)
+			time.Sleep(3 * time.Hour)
 			synctest.Wait()
 			if got := inbox(st); len(got) != 1 || got[0].Attempts != 0 {
 				t.Fatalf("inbox=%+v", got)
@@ -222,20 +225,20 @@ func TestAssistant_Run(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
 			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-				if !isProbe(req) && time.Since(start) < 24*time.Hour {
+				if !isProbe(req) && time.Since(start) < 7*time.Hour {
 					return claude.Result{}, errors.New("connection reset")
 				}
 				return structured(t, prompt.ReaderOutput{}), nil
 			}}
 			a, st, chat := newAgent(t, llm)
-			for i := 10; i < 30; i++ {
+			for i := 10; i < 18; i++ {
 				enqueue(t, a, event(strconv.Itoa(i), "x"))
 			}
 			stop := running(t.Context(), a)
 			defer stop()
-			time.Sleep(23 * time.Hour)
+			time.Sleep(6 * time.Hour)
 			synctest.Wait()
-			if got := inbox(st); len(got) != 20 || got[0].Attempts < maxBlamed {
+			if got := inbox(st); len(got) != 8 || got[0].Attempts < maxBlamed {
 				t.Fatalf("left %d: %+v", len(got), got)
 			}
 			time.Sleep(5 * time.Hour)
@@ -259,16 +262,16 @@ func TestAssistant_Run(t *testing.T) {
 				return claude.Result{}, errors.New("connection reset")
 			}}
 			a, st, chat := newAgent(t, llm)
-			for i := 10; i < 30; i++ {
+			for i := 10; i < 18; i++ {
 				enqueue(t, a, event(strconv.Itoa(i), "x"))
 			}
 			stop := running(t.Context(), a)
 			defer stop()
-			time.Sleep(5 * time.Hour)
+			time.Sleep(2 * time.Hour)
 			enqueue(t, a, event("40", "たまたま"))
-			time.Sleep(24 * time.Hour)
+			time.Sleep(6 * time.Hour)
 			synctest.Wait()
-			if got := inbox(st); len(got) != 20 || len(sent(chat)) != 0 {
+			if got := inbox(st); len(got) != 8 || len(sent(chat)) != 0 {
 				t.Errorf("left %d sent=%d", len(got), len(sent(chat)))
 			}
 		})

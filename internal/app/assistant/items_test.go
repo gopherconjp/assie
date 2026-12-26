@@ -120,14 +120,13 @@ func TestAssistant_apply(t *testing.T) {
 		a.apply(context.Background(), []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: long, Detail: long + long, Action: long}})
 		var it store.Item
 		st.View(func(s store.State) { it = s.Items[0] })
-		if n := len([]rune(it.Action)); n != store.MaxAction {
-			t.Errorf("action length %d", n)
-		}
-		if n := len([]rune(it.Detail)); n != store.MaxDetail {
-			t.Errorf("detail length %d", n)
-		}
-		if n := len([]rune(it.Title)); n != store.MaxTitle {
-			t.Errorf("title length %d", n)
+		for _, c := range []struct {
+			field, got string
+			want       int
+		}{{"action", it.Action, store.MaxAction}, {"detail", it.Detail, store.MaxDetail}, {"title", it.Title, store.MaxTitle}} {
+			if n := len([]rune(c.got)); n != c.want {
+				t.Errorf("%s length %d, want %d", c.field, n, c.want)
+			}
 		}
 	})
 }
@@ -472,11 +471,13 @@ func Test_boardFor(t *testing.T) {
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 	s := store.State{Items: []store.Item{{ID: 1, Status: store.StatusOpen}, {ID: 2, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed)}, {ID: 3, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed - 1)}}}
 	id := func(it store.Item) int { return it.ID }
-	if got := pluck(boardFor(s, now, false), id); !slices.Equal(got, []int{1}) {
-		t.Errorf("open=%v", got)
-	}
-	if got := pluck(boardFor(s, now, true), id); !slices.Equal(got, []int{1, 2}) {
-		t.Errorf("recent=%v", got)
+	for _, c := range []struct {
+		recent bool
+		want   []int
+	}{{false, []int{1}}, {true, []int{1, 2}}} {
+		if got := pluck(boardFor(s, now, c.recent), id); !slices.Equal(got, c.want) {
+			t.Errorf("recent=%v: %v want %v", c.recent, got, c.want)
+		}
 	}
 }
 

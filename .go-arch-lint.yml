@@ -7,28 +7,28 @@ allow:
   deepScan: false
 components:
   main: { in: . }
-  eval: { in: tools/eval }
-  lint: { in: tools/lint/* }
+  tools.eval: { in: tools/eval }
+  tools.lint: { in: tools/lint/* }
   cmd: { in: cmd }
-  app: { in: internal/app }
-  assistant: { in: internal/app/assistant }
-  query: { in: internal/app/assistant/query }
-  question: { in: internal/app/assistant/question }
-  sharedfile: { in: internal/app/assistant/sharedfile }
-  talk: { in: internal/app/assistant/talk }
-  config: { in: internal/app/config }
-  handover: { in: internal/app/handover }
-  health: { in: internal/app/health }
-  store: { in: internal/app/store }
-  claude: { in: internal/adapter/claude }
-  permission: { in: internal/adapter/claude/permission }
-  prompt: { in: internal/adapter/claude/prompt }
-  turntools: { in: internal/adapter/claude/turntools }
-  discord: { in: internal/adapter/discord }
-  clip: { in: internal/pkg/clip }
-  mcp: { in: internal/pkg/mcp }
-  schedule: { in: internal/pkg/schedule }
-  socket: { in: internal/pkg/socket }
+  app.app: { in: internal/app }
+  app.assistant.assistant: { in: internal/app/assistant }
+  app.assistant.query: { in: internal/app/assistant/query }
+  app.assistant.question: { in: internal/app/assistant/question }
+  app.assistant.sharedfile: { in: internal/app/assistant/sharedfile }
+  app.assistant.talk: { in: internal/app/assistant/talk }
+  app.config: { in: internal/app/config }
+  app.handover: { in: internal/app/handover }
+  app.health: { in: internal/app/health }
+  app.store: { in: internal/app/store }
+  adapter.claude.claude: { in: internal/adapter/claude }
+  adapter.claude.permission: { in: internal/adapter/claude/permission }
+  adapter.claude.prompt: { in: internal/adapter/claude/prompt }
+  adapter.claude.turntools: { in: internal/adapter/claude/turntools }
+  adapter.discord: { in: internal/adapter/discord }
+  pkg.clip: { in: internal/pkg/clip }
+  pkg.mcp: { in: internal/pkg/mcp }
+  pkg.schedule: { in: internal/pkg/schedule }
+  pkg.socket: { in: internal/pkg/socket }
 vendors:
   analysis: { in: [golang.org/x/tools/go/analysis, golang.org/x/tools/go/analysis/analysistest] }
   cobra: { in: github.com/spf13/cobra }
@@ -41,35 +41,35 @@ deps:
   main:
     mayDependOn: [cmd]
   cmd:
-    mayDependOn: [app, assistant, config, discord, permission, query, socket, store, turntools]
+    mayDependOn: [adapter.claude.permission, adapter.claude.turntools, adapter.discord, app.app, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.socket]
     canUse: [cobra]
-  app:
-    mayDependOn: [assistant, claude, config, discord, handover, health, permission, query, socket, store, talk]
-  assistant:
-    mayDependOn: [claude, clip, config, handover, health, mcp, permission, prompt, query, question, schedule, sharedfile, socket, store, talk]
-  query:
-    mayDependOn: [config, socket, store]
-  question:
-    mayDependOn: [config, prompt, store, talk]
-  sharedfile:
-    mayDependOn: [clip]
-  config:
-    mayDependOn: [schedule]
+  app.app:
+    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.discord, app.assistant.assistant, app.assistant.query, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.socket]
+  app.assistant.assistant:
+    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.query, app.assistant.question, app.assistant.sharedfile, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.clip, pkg.mcp, pkg.schedule, pkg.socket]
+  app.assistant.query:
+    mayDependOn: [app.config, app.store, pkg.socket]
+  app.assistant.question:
+    mayDependOn: [adapter.claude.prompt, app.assistant.talk, app.config, app.store]
+  app.assistant.sharedfile:
+    mayDependOn: [pkg.clip]
+  app.config:
+    mayDependOn: [pkg.schedule]
     canUse: [yaml]
-  claude:
-    mayDependOn: [clip]
-  permission:
-    mayDependOn: [mcp, socket]
-  prompt:
-    mayDependOn: [clip, store]
-  turntools:
-    mayDependOn: [assistant, config, discord, mcp, query, socket, store]
-  discord:
-    mayDependOn: [assistant, clip, config, permission, prompt, query, question, socket, store, talk]
+  adapter.claude.claude:
+    mayDependOn: [pkg.clip]
+  adapter.claude.permission:
+    mayDependOn: [pkg.mcp, pkg.socket]
+  adapter.claude.prompt:
+    mayDependOn: [app.store, pkg.clip]
+  adapter.claude.turntools:
+    mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp, pkg.socket]
+  adapter.discord:
+    mayDependOn: [adapter.claude.permission, adapter.claude.prompt, app.assistant.assistant, app.assistant.query, app.assistant.question, app.assistant.talk, app.config, app.store, pkg.clip, pkg.socket]
     canUse: [discordgo]
-  eval:
-    mayDependOn: [assistant, claude, config, prompt, store, talk]
+  tools.eval:
+    mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.assistant, app.assistant.talk, app.config, app.store]
     canUse: [yaml]
-  lint:
-    mayDependOn: [lint]
+  tools.lint:
+    mayDependOn: [tools.lint]
     canUse: [analysis, plugin-module-register]

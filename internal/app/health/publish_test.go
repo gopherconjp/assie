@@ -55,11 +55,10 @@ func TestPage_Publish(t *testing.T) {
 			t.Errorf("err=%v", err)
 		}
 		srv.Close()
-		if err := (Page{URL: srv.URL}).Publish(t.Context(), Report{State: Up}); err == nil {
-			t.Error("an unreachable page must be an error")
-		}
-		if err := (Page{URL: "https://x test/"}).Publish(t.Context(), Report{State: Up}); err == nil {
-			t.Error("a broken URL must be an error")
+		for name, url := range map[string]string{"unreachable page": srv.URL, "broken URL": "https://x test/"} {
+			if err := (Page{URL: url}).Publish(t.Context(), Report{State: Up}); err == nil {
+				t.Errorf("%s must be an error", name)
+			}
 		}
 	})
 

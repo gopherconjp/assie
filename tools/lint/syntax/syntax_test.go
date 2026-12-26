@@ -56,3 +56,25 @@ func TestFuncs(t *testing.T) {
 		break
 	}
 }
+
+func TestTakesT(t *testing.T) {
+	tests := []struct {
+		params string
+		want   bool
+	}{
+		{"t *testing.T", true},
+		{"b *testing.B", false},
+		{"t testing.T", false},
+		{"t *T", false},
+		{"", false},
+		{"t *testing.T, n int", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.params, func(t *testing.T) {
+			f := parse(t, token.NewFileSet(), "a.go", "package a\nfunc f("+tt.params+") {}")
+			if got := syntax.TakesT(f.Decls[0].(*ast.FuncDecl).Type); got != tt.want {
+				t.Errorf("TakesT() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

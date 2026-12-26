@@ -49,41 +49,27 @@ func TestAssistant_runRoutines(t *testing.T) {
 		})
 	})
 
-	t.Run("routine that comes due meanwhile runs in the same round", func(t *testing.T) {
-		m := newMachine(t,
-			config.Routine{Name: "朝", At: "09:00", Prompt: "p"},
-			config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"},
-			config.Routine{Name: "b", Every: 4 * time.Hour, Prompt: "p"})
-		m.now = time.Date(2026, 12, 24, 8, 59, 0, 0, time.Local)
-		started := takes(m, map[string]time.Duration{"朝": time.Minute, "a": 40 * time.Minute, "b": 40 * time.Minute})
-		m.runRoutines(t.Context(), t.Context())
-		if got, want := started(), []string{"a 08:59", "朝 09:39", "b 09:40"}; !slices.Equal(got, want) {
-			t.Errorf("started=%q want %q", got, want)
-		}
-	})
-
-	t.Run("routine longer than its interval does not hold back the others", func(t *testing.T) {
-		m := newMachine(t,
-			config.Routine{Name: "a", Every: 5 * time.Minute, Prompt: "p"},
-			config.Routine{Name: "b", Every: 5 * time.Minute, Prompt: "p"})
-		started := takes(m, map[string]time.Duration{"a": 10 * time.Minute, "b": 10 * time.Minute})
-		m.runRoutines(t.Context(), t.Context())
-		if got, want := started(), []string{"a 23:00", "b 23:10"}; !slices.Equal(got, want) {
-			t.Errorf("started=%q want %q", got, want)
-		}
-	})
-
-	t.Run("routine due at the start runs however long it waits", func(t *testing.T) {
-		m := newMachine(t,
-			config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"},
-			config.Routine{Name: "朝", At: "09:00", Prompt: "p"})
-		m.now = time.Date(2026, 12, 24, 9, 50, 0, 0, time.Local)
-		started := takes(m, map[string]time.Duration{"a": 15 * time.Minute, "朝": time.Minute})
-		m.runRoutines(t.Context(), t.Context())
-		if got, want := started(), []string{"a 09:50", "朝 10:05"}; !slices.Equal(got, want) {
-			t.Errorf("started=%q want %q", got, want)
-		}
-	})
+	for _, c := range []struct {
+		name     string
+		now      time.Time
+		routines []config.Routine
+		takes    map[string]time.Duration
+		want     []string
+	}{
+		{"routine that comes due meanwhile runs in the same round", time.Date(2026, 12, 24, 8, 59, 0, 0, time.Local), []config.Routine{{Name: "朝", At: "09:00", Prompt: "p"}, {Name: "a", Every: 4 * time.Hour, Prompt: "p"}, {Name: "b", Every: 4 * time.Hour, Prompt: "p"}}, map[string]time.Duration{"朝": time.Minute, "a": 40 * time.Minute, "b": 40 * time.Minute}, []string{"a 08:59", "朝 09:39", "b 09:40"}},
+		{"routine longer than its interval does not hold back the others", time.Date(2026, 12, 23, 23, 0, 0, 0, time.Local), []config.Routine{{Name: "a", Every: 5 * time.Minute, Prompt: "p"}, {Name: "b", Every: 5 * time.Minute, Prompt: "p"}}, map[string]time.Duration{"a": 10 * time.Minute, "b": 10 * time.Minute}, []string{"a 23:00", "b 23:10"}},
+		{"routine due at the start runs however long it waits", time.Date(2026, 12, 24, 9, 50, 0, 0, time.Local), []config.Routine{{Name: "a", Every: 4 * time.Hour, Prompt: "p"}, {Name: "朝", At: "09:00", Prompt: "p"}}, map[string]time.Duration{"a": 15 * time.Minute, "朝": time.Minute}, []string{"a 09:50", "朝 10:05"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMachine(t, c.routines...)
+			m.now = c.now
+			started := takes(m, c.takes)
+			m.runRoutines(t.Context(), t.Context())
+			if got := started(); !slices.Equal(got, c.want) {
+				t.Errorf("started=%q want %q", got, c.want)
+			}
+		})
+	}
 
 	t.Run("no routine starts after the stop signal", func(t *testing.T) {
 		m := newMachine(t,

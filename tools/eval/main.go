@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -201,7 +200,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	}
 	rec := &recorder{CLI: r.cli}
 	ch := &chat{before: before}
-	a := assistant.New(cfg, st, rec, ch, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a := assistant.New(cfg, st, rec, ch, "", slog.New(slog.DiscardHandler))
 	if err := a.Enqueue(msgs...); err != nil {
 		return verdict{}, "", err
 	}

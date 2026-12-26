@@ -169,7 +169,7 @@ func (e *daemonEnv) serve(t *testing.T, bot *gatewayMock, check bool) *served {
 		}
 	}()
 	link, ctx := handover.Connect(t.Context(), in, out)
-	failures := health.NewFailureLog(slog.NewTextHandler(io.Discard, nil))
+	failures := health.NewFailureLog(slog.NewTextHandler(io.Discard, nil)) //nolint:sloglint
 	opts := WorkerOptions{Config: e.config, StateDir: e.state, Self: e.bin, Check: check}
 	go func() {
 		err := serve(ctx, opts, connectTo(bot), link, slog.New(failures), failures)
@@ -338,7 +338,7 @@ func Test_serve(t *testing.T) {
 		e := newDaemonEnv(t)
 		w := e.serveReady(t, newGatewayMock())
 		for name, path := range e.sockets() {
-			conn, err := net.Dial("unix", path)
+			conn, err := new(net.Dialer).DialContext(t.Context(), "unix", path)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}

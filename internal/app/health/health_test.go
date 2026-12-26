@@ -1,14 +1,13 @@
 package health
 
 import (
-	"fmt"
-	"io"
 	"log/slog"
+	"strconv"
 	"testing"
 )
 
 func TestFailureLog_Failures(t *testing.T) {
-	l := NewFailureLog(slog.NewTextHandler(io.Discard, nil))
+	l := NewFailureLog(slog.NewTextHandler(t.Output(), nil))
 	log := slog.New(l)
 	log.Warn("ack")
 	log.With("a", 1).WithGroup("g").Error("reflect", "err", "依頼の本文")
@@ -17,9 +16,9 @@ func TestFailureLog_Failures(t *testing.T) {
 		t.Errorf("failures=%+v", got)
 	}
 	for i := range 2 * keepFailures {
-		log.Error(fmt.Sprint(i))
+		log.Error(strconv.Itoa(i))
 	}
-	if got := l.Failures(); len(got) != keepFailures || got[keepFailures-1].Kind != fmt.Sprint(2*keepFailures-1) {
+	if got := l.Failures(); len(got) != keepFailures || got[keepFailures-1].Kind != strconv.Itoa(2*keepFailures-1) {
 		t.Errorf("failures=%+v", got)
 	}
 }

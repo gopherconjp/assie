@@ -44,6 +44,9 @@ linters:
       - path: _mock_test\.go$
         linters:
           - testpair
+      - path: _test\.go$
+        linters:
+          - funcname
       - path: ^cmd/root\.go$
         text: ^(noArgs|unknownCommand) は処理をする関数
         linters:

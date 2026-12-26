@@ -89,6 +89,9 @@ func TestDue(t *testing.T) {
 		if !Due(Spec{}, saturday, sunday.Add(20*time.Second)) {
 			t.Error("midnight routine did not run on the day that starts at 01:00")
 		}
+		if Due(Spec{}, saturday, sunday.Add(time.Hour+time.Second)) {
+			t.Error("midnight routine ran more than an hour after the day started")
+		}
 	})
 }
 

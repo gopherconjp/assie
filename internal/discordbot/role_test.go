@@ -7,7 +7,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func TestGuestIsAnsweredForTheBotsRoleButNotASharedOne(t *testing.T) {
+func TestBot_ownRoles(t *testing.T) {
 	b, api, _ := newBot(t)
 	api.replies["GET /channels/500"] = coreChannel
 	api.replies["GET /guilds/g/members/bot"] = `{"roles":["staff","own"]}`

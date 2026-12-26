@@ -84,6 +84,21 @@ func replied(chat *ChatMock) []string {
 	return pluck(chat.SendCalls(), func(c ChatMockSendCall) string { return c.ReplyTo + ": " + c.Text })
 }
 
+type midwayCase struct {
+	name string
+	work func(t *testing.T, a *Assistant, l *claude.Live) (string, error)
+	want []string
+}
+
+func (c midwayCase) run(t *testing.T) {
+	t.Helper()
+	a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) { return c.work(t, a, l) })
+	converse(t, a, dm("1", "直して"))
+	if got := replied(chat); !slices.Equal(got, c.want) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
 func TestAssistant_replyMidway(t *testing.T) {
 	t.Parallel()
 	t.Run("DM during work is answered before the work ends", func(t *testing.T) {
@@ -108,11 +123,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 		}
 	})
 
-	for _, c := range []struct {
-		name string
-		work func(t *testing.T, a *Assistant, l *claude.Live) (string, error)
-		want []string
-	}{
+	for _, c := range []midwayCase{
 		{"progress of background work is replaced after a reply", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
 			t.Helper()
 			say(t, a, dm("2", "進み具合は？"))
@@ -179,11 +190,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) { return c.work(t, a, l) })
-			converse(t, a, dm("1", "直して"))
-			if got := replied(chat); !slices.Equal(got, c.want) {
-				t.Errorf("replied=%q", got)
-			}
+			c.run(t)
 		})
 	}
 
@@ -228,11 +235,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 
 func Test_exchange_end(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name string
-		work func(t *testing.T, a *Assistant, l *claude.Live) (string, error)
-		want []string
-	}{
+	for _, c := range []midwayCase{
 		{"DMs left unanswered are told", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
 			t.Helper()
 			say(t, a, dm("2", "A"), dm("3", "B"), dm("4", "C"))
@@ -274,11 +277,7 @@ func Test_exchange_end(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) { return c.work(t, a, l) })
-			converse(t, a, dm("1", "直して"))
-			if got := replied(chat); !slices.Equal(got, c.want) {
-				t.Errorf("replied=%q", got)
-			}
+			c.run(t)
 		})
 	}
 

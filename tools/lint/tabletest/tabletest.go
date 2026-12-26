@@ -134,7 +134,7 @@ func fieldAssign(s ast.Stmt) (*ast.AssignStmt, bool) {
 }
 
 func repeatsCheck(fset *token.FileSet, prev, next ast.Stmt) bool {
-	return shape(prev) == shape(next) && inputFuncs(prev) == inputFuncs(next) && input(fset, prev) != input(fset, next)
+	return shape(prev) == shape(next) && funcs(prev) == funcs(next) && input(fset, prev) != input(fset, next)
 }
 
 func input(fset *token.FileSet, s ast.Stmt) string {
@@ -292,15 +292,11 @@ func hasFunc(e ast.Expr) bool {
 	})
 }
 
-func inputFuncs(s ast.Stmt) string {
+func funcs(s ast.Stmt) string {
 	var b strings.Builder
 	for n := range ast.Preorder(s) {
-		if call, ok := n.(*ast.CallExpr); ok {
-			for _, arg := range call.Args {
-				if isInputFunc(arg) {
-					writeNode(&b, arg)
-				}
-			}
+		if fn, ok := n.(*ast.FuncLit); ok {
+			writeNode(&b, fn)
 		}
 	}
 	return b.String()

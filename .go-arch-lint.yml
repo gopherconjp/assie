@@ -33,6 +33,7 @@ vendors:
   analysis: { in: [golang.org/x/tools/go/analysis, golang.org/x/tools/go/analysis/analysistest] }
   cobra: { in: github.com/spf13/cobra }
   discordgo: { in: github.com/bwmarrin/discordgo }
+  golangci-lint: { in: [github.com/golangci/golangci-lint/v2/pkg/commands, github.com/golangci/golangci-lint/v2/pkg/exitcodes] }
   go-cmp: { in: github.com/google/go-cmp/cmp }
   plugin-module-register: { in: github.com/golangci/plugin-module-register/register }
   yaml: { in: gopkg.in/yaml.v3 }
@@ -72,4 +73,4 @@ deps:
     canUse: [yaml]
   tools.lint:
     mayDependOn: [tools.lint]
-    canUse: [analysis, plugin-module-register]
+    canUse: [analysis, golangci-lint, plugin-module-register]

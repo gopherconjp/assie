@@ -8,7 +8,6 @@ skip-release-note:
           tools/**,\
           .github/**,\
           .githooks/**,\
-          .custom-gcl.yml,\
           .gitattributes,\
           .go-arch-lint.yml,\
           .golangci.yml,\

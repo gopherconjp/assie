@@ -1,7 +1,7 @@
 package assistant
 
-//go:generate mimic gen -o chat_mock_test.go -pkg assistant -skip-ensure . Chat
-//go:generate mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/adapter/claude Runner
+//go:generate go tool mimic gen -o chat_mock_test.go -pkg assistant -skip-ensure . Chat
+//go:generate go tool mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/adapter/claude Runner
 
 import (
 	"context"

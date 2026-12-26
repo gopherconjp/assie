@@ -1,6 +1,6 @@
 package question
 
-//go:generate mimic gen -o chat_mock_test.go -pkg question -skip-ensure . Chat
+//go:generate go tool mimic gen -o chat_mock_test.go -pkg question -skip-ensure . Chat
 
 import (
 	"context"

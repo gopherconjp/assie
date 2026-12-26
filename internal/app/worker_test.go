@@ -1,6 +1,6 @@
 package app
 
-//go:generate mimic gen -o gateway_mock_test.go -pkg app -skip-ensure . gateway
+//go:generate go tool mimic gen -o gateway_mock_test.go -pkg app -skip-ensure . gateway
 
 import (
 	"bufio"

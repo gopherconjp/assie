@@ -2,8 +2,6 @@
 
 開発の決まりは [CONTRIBUTING.md](CONTRIBUTING.md) に従う。
 
-## ADR
-
 判断を変えるときや、新しい判断をしたときは、新しい ADR を書き、元の ADR へリンクする。数行の補足や名前の変更だけなら、ADR は作らない。
 
 ## rules の書き方

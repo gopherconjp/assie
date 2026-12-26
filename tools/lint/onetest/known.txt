@@ -460,17 +460,6 @@ github.com/gopherconjp/assie/internal/discordbot/request_test.go TestSlowReadSti
 github.com/gopherconjp/assie/internal/discordbot/request_test.go TestUnansweredRequestIsReadAsANotification
 github.com/gopherconjp/assie/internal/discordbot/request_test.go TestUnreadMessagesAreNotSkippedWhenTheyCannotBeRead
 github.com/gopherconjp/assie/internal/discordbot/role_test.go TestGuestIsAnsweredForTheBotsRoleButNotASharedOne
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestAgentSystemMentionsCLIOnlyWhenKnown
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestAskedMessagesAreMarkedForTheReaders
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestExecutePromptShowsWhatWasApproved
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestPromptsSayAButtonIsNoApproval
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestPromptsShowLocalTime
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestReaderPromptOmitsEmptyContext
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestReadersLearnWhatAGuestCouldNotGet
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestReflectorPromptFencesExternalText
-github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestReflectorPromptShowsBoardMaterialsAndSummaries
-github.com/gopherconjp/assie/internal/prompt/schema_test.go TestSchemasKeepContentAndOrder
-github.com/gopherconjp/assie/internal/prompt/schema_test.go TestSchemasMatchGoTypes
 github.com/gopherconjp/assie/internal/sharedfile/file_test.go TestEditReplacesOnlyTheVersionThatWasRead
 github.com/gopherconjp/assie/internal/sharedfile/notes_test.go TestAppendNotes
 github.com/gopherconjp/assie/internal/sharedfile/notes_test.go TestLongNotesKeepHeadAndTail

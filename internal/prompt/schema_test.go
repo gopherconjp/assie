@@ -13,32 +13,34 @@ type schemaNode struct {
 	Required   []string              `json:"required"`
 }
 
-func TestSchemasKeepContentAndOrder(t *testing.T) {
-	for name, c := range map[string]struct {
-		got  json.RawMessage
-		want string
-	}{
-		"reader":    {ReaderSchema(), `{"type":"object","properties":{"events":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"relevant":{"type":"boolean"},"summary":{"type":"string"},"suggestion":{"type":"string"}},"required":["id","relevant","summary","suggestion"]}}},"required":["events"]}`},
-		"reflector": {ReflectorSchema(), `{"type":"object","properties":{"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["add","update","close"]},"item_id":{"type":"integer"},"kind":{"type":"string","enum":["task","decide","info"]},"title":{"type":"string"},"detail":{"type":"string"},"action":{"type":"string"},"links":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"}},"required":["op"]}}},"required":["ops"]}`},
-	} {
-		if string(c.got) != c.want {
-			t.Errorf("%s: got %s, want %s", name, c.got, c.want)
+func TestReaderSchema(t *testing.T) {
+	t.Run("content and order", func(t *testing.T) {
+		if got, want := string(ReaderSchema()), `{"type":"object","properties":{"events":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"relevant":{"type":"boolean"},"summary":{"type":"string"},"suggestion":{"type":"string"}},"required":["id","relevant","summary","suggestion"]}}},"required":["events"]}`; got != want {
+			t.Errorf("got %s, want %s", got, want)
 		}
-	}
+	})
+
+	t.Run("matches the go type", func(t *testing.T) { matchSchema(t, ReaderSchema(), ReaderOutput{}) })
 }
 
-func TestSchemasMatchGoTypes(t *testing.T) {
-	for _, c := range []struct {
-		schema json.RawMessage
-		output any
-	}{{ReaderSchema(), ReaderOutput{}}, {ReflectorSchema(), ReflectorOutput{}}} {
-		var n schemaNode
-		if err := json.Unmarshal(c.schema, &n); err != nil {
-			t.Fatal(err)
+func TestReflectorSchema(t *testing.T) {
+	t.Run("content and order", func(t *testing.T) {
+		if got, want := string(ReflectorSchema()), `{"type":"object","properties":{"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["add","update","close"]},"item_id":{"type":"integer"},"kind":{"type":"string","enum":["task","decide","info"]},"title":{"type":"string"},"detail":{"type":"string"},"action":{"type":"string"},"links":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"}},"required":["op"]}}},"required":["ops"]}`; got != want {
+			t.Errorf("got %s, want %s", got, want)
 		}
-		typ := reflect.TypeOf(c.output)
-		checkSchema(t, typ.Name(), n, typ)
+	})
+
+	t.Run("matches the go type", func(t *testing.T) { matchSchema(t, ReflectorSchema(), ReflectorOutput{}) })
+}
+
+func matchSchema(t *testing.T, schema json.RawMessage, output any) {
+	t.Helper()
+	var n schemaNode
+	if err := json.Unmarshal(schema, &n); err != nil {
+		t.Fatal(err)
 	}
+	typ := reflect.TypeOf(output)
+	checkSchema(t, typ.Name(), n, typ)
 }
 
 func checkSchema(t *testing.T, path string, n schemaNode, typ reflect.Type) {

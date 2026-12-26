@@ -14,8 +14,6 @@ Go のコードを変えた PR には、mutation testing の結果がコメン�
 
 操作の順番は、プロパティベーステスト（[pbt](https://github.com/ymotongpoo/pbt)）で確かめる。普段のテストは毎回同じ順番と `testdata/pbt` の失敗例を試し、新しい順番は CI が毎日 `mise run pbt` で探す。失敗した順番は artifact の `pbt-failures` に残るので、ファズテストと同じように、修正と一緒にコミットする（[ADR 20261226210538](docs/adr/20261226210538-property-based-testing.md)）。
 
-プロパティベーステストを足したり、操作や合格の条件を変えたりしたら、守りたい処理を 1 つずつ壊した複製で動かし、テストが落ちることを確かめる。通ったままなら、操作・合格の条件・試す順番の数のどれかが足りない。テストだけを変えた PR では mutation testing が試す行がなく、見逃しに気付けない。
-
 GitHub Actions で使う action は、`uses:` に版のタグを書き、コミットを `.github/workflows/actions.lock` で固定する。`uses:` を変えたら `mise run actions-lock` で作り直し、一緒にコミットする（`gh auth login` が要る。[ADR 20261226042901](docs/adr/20261226042901-actions-lock.md)）。
 
 ## コマンド

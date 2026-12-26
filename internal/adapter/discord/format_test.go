@@ -205,10 +205,19 @@ func Test_permissionMessage(t *testing.T) {
 		}
 	})
 
+	t.Run("fits Discord limits", func(t *testing.T) {
+		t.Parallel()
+		long := strings.Repeat("a", 2000)
+		embed, _ := permissionMessage(permission.Request{ToolName: long, Input: json.RawMessage(`{}`), From: long})
+		if title, from := utf8.RuneCountInString(embed.Title), utf8.RuneCountInString(embed.Fields[0].Value); title != 256 || from != 1024 {
+			t.Errorf("title=%d from=%d", title, from)
+		}
+	})
+
 	t.Run("shows which work asks", func(t *testing.T) {
 		t.Parallel()
 		embed, _ := permissionMessage(permission.Request{ToolName: "Bash", Input: json.RawMessage(`{}`), From: "ルーティン「x」"})
-		if len(embed.Fields) != 1 || embed.Fields[0].Value != "ルーティン「x」" {
+		if len(embed.Fields) != 1 || embed.Fields[0].Name != "どの作業から" || embed.Fields[0].Value != "ルーティン「x」" {
 			t.Errorf("fields=%+v", embed.Fields)
 		}
 	})

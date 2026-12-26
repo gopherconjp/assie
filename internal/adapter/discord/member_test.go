@@ -19,7 +19,9 @@ func calling(m *discordgo.Message) *discordgo.Message {
 }
 
 func TestBot_requester(t *testing.T) {
+	t.Parallel()
 	t.Run("only chosen members are answered", func(t *testing.T) {
+		t.Parallel()
 		from := func(change func(*discordgo.Message)) *discordgo.Message {
 			m := calling(message("510", "500", "21"))
 			change(m)
@@ -71,6 +73,7 @@ func TestBot_requester(t *testing.T) {
 	})
 
 	t.Run("anyone who mentions is answered by default", func(t *testing.T) {
+		t.Parallel()
 		const ack = "PUT /channels/500/messages/510/reactions/👀/@me"
 		change := func(fn func(*discordgo.Message)) *discordgo.Message {
 			m := guestCall("510", "99")
@@ -114,6 +117,7 @@ func TestBot_requester(t *testing.T) {
 	})
 
 	t.Run("listed member is not a guest", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.replies["GET /channels/500"] = coreChannel
 		b.cfg.MemberIDs = []string{"21"}
@@ -126,7 +130,9 @@ func TestBot_requester(t *testing.T) {
 }
 
 func TestBot_answerMember(t *testing.T) {
+	t.Parallel()
 	t.Run("member command is answered in the channel", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.replies["GET /channels/500"] = coreChannel
 		b.cfg.MemberIDs = []string{"21"}
@@ -138,6 +144,7 @@ func TestBot_answerMember(t *testing.T) {
 	})
 
 	t.Run("guest over the limit is told once and left to the readers", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.replies["GET /channels/500"] = coreChannel
 		var answered, told []string
@@ -162,6 +169,7 @@ func TestBot_answerMember(t *testing.T) {
 }
 
 func TestBot_memberMsg(t *testing.T) {
+	t.Parallel()
 	b, _, _ := newBot(t)
 	m := calling(with(message("510", "500", "21"), "<@bot> 調べて"))
 	m.Member = &discordgo.Member{Nick: "alice"}
@@ -172,7 +180,9 @@ func TestBot_memberMsg(t *testing.T) {
 }
 
 func Test_marks_who(t *testing.T) {
+	t.Parallel()
 	t.Run("old marks are forgotten", func(t *testing.T) {
+		t.Parallel()
 		var k marks
 		k.add("0", listedMember)
 		k.add("1", guest)
@@ -190,6 +200,7 @@ func Test_marks_who(t *testing.T) {
 	})
 
 	t.Run("backfill keeps the mark of an answered mention", func(t *testing.T) {
+		t.Parallel()
 		b, api, st := newBot(t)
 		b.cfg.MemberIDs = []string{"21"}
 		if err := b.inbox.SetCursor("500", "400"); err != nil {
@@ -211,6 +222,7 @@ func Test_marks_who(t *testing.T) {
 	})
 
 	t.Run("mark stays after the mention is taken in", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, _, st := newMemberBot(t)
 			b.openGate(t)
@@ -246,6 +258,7 @@ func letRead(api *fakeDiscord, permissions int64) {
 }
 
 func TestBot_visibleTo(t *testing.T) {
+	t.Parallel()
 	b, api, _ := newBot(t)
 	b.owner = memberTurn{b.owner, "21"}
 	letRead(api, canReadCore)
@@ -289,6 +302,7 @@ func TestBot_visibleTo(t *testing.T) {
 }
 
 func TestBot_permissionsOf(t *testing.T) {
+	t.Parallel()
 	for route, want := range map[string]string{"GET /guilds/g": "get guild: ", "GET /channels/500": "get channel: ", "GET /guilds/g/members/21": "get member: "} {
 		b, api, _ := newBot(t)
 		letRead(api, canReadCore)
@@ -304,6 +318,7 @@ func TestBot_permissionsOf(t *testing.T) {
 }
 
 func TestBot_recentFor(t *testing.T) {
+	t.Parallel()
 	for permissions, want := range map[int64]int{canReadCore: 1, discordgo.PermissionViewChannel: 0} {
 		b, api, _ := newBot(t)
 		letRead(api, permissions)

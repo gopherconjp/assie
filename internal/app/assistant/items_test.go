@@ -28,7 +28,9 @@ func readNotes(t *testing.T, a *Assistant) string {
 }
 
 func TestAssistant_apply(t *testing.T) {
+	t.Parallel()
 	t.Run("updates open item", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Title: "旧", Detail: "旧詳細", Links: []string{"l1"}})
 		a.apply(t.Context(), []prompt.Op{{Op: prompt.OpUpdate, ItemID: id, Links: []string{"l1", " l2 ", " "}}})
@@ -45,6 +47,7 @@ func TestAssistant_apply(t *testing.T) {
 	})
 
 	t.Run("respects status", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			status        store.Status
 			update, close bool
@@ -72,6 +75,7 @@ func TestAssistant_apply(t *testing.T) {
 	})
 
 	t.Run("logs unknown op", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		var out bytes.Buffer
 		a.log = slog.New(slog.NewTextHandler(&out, nil))
@@ -86,6 +90,7 @@ func TestAssistant_apply(t *testing.T) {
 	})
 
 	t.Run("adds with known kind", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		for _, kind := range []store.Kind{"task", "decide", "info", "other"} {
 			a.apply(t.Context(), []prompt.Op{{Op: prompt.OpAdd, Kind: kind, Title: "t", Detail: "d", Action: "a", Links: []string{"l", "l"}}})
@@ -100,6 +105,7 @@ func TestAssistant_apply(t *testing.T) {
 	})
 
 	t.Run("fixes what task runs", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		for i, c := range []struct {
 			kind         store.Kind
@@ -115,6 +121,7 @@ func TestAssistant_apply(t *testing.T) {
 	})
 
 	t.Run("item fields clipped to shown length", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		long := strings.Repeat("あ", store.MaxAction+500)
 		a.apply(context.Background(), []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: long, Detail: long + long, Action: long}})
@@ -132,7 +139,9 @@ func TestAssistant_apply(t *testing.T) {
 }
 
 func TestAssistant_Decide(t *testing.T) {
+	t.Parallel()
 	t.Run("actions", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name   string
 			it     store.Item
@@ -170,6 +179,7 @@ func TestAssistant_Decide(t *testing.T) {
 	})
 
 	t.Run("refuses unknown", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{})
 		if err := a.Decide(t.Context(), id, "other", ""); err == nil || itemOf(st, id).Status != store.StatusOpen {
@@ -181,6 +191,7 @@ func TestAssistant_Decide(t *testing.T) {
 	})
 
 	t.Run("refused after shutdown", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: "y"})
 		ctx, cancel := context.WithCancel(context.Background())
@@ -196,6 +207,7 @@ func TestAssistant_Decide(t *testing.T) {
 	})
 
 	t.Run("approve executes and records", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if req.Model != "opus" || req.NoTools || !strings.Contains(req.Prompt, "#50 の子 Issue を作る") {
 				return claude.Result{}, errors.New("unexpected request")
@@ -227,6 +239,7 @@ func TestAssistant_Decide(t *testing.T) {
 	})
 
 	t.Run("reject with reason notes", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "設定を変える"})
 		if err := a.Decide(context.Background(), id, ActionReject, "個人の設定だけ"); err != nil {
@@ -239,6 +252,7 @@ func TestAssistant_Decide(t *testing.T) {
 	})
 
 	t.Run("approve fills action of older task", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{Text: "済"}, nil }}
 		a, st, _ := newAgent(t, llm)
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "名札を発注する"})
@@ -255,6 +269,7 @@ func TestAssistant_Decide(t *testing.T) {
 	})
 
 	t.Run("failed execution can be retried", func(t *testing.T) {
+		t.Parallel()
 		fail := true
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 			if fail {
@@ -286,6 +301,7 @@ func TestAssistant_Decide(t *testing.T) {
 	})
 
 	t.Run("decision is shown when stopped", func(t *testing.T) {
+		t.Parallel()
 		ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Kind: store.KindInfo, Title: "a"})
 		if err := a.Decide(ctx, id, ActionAck, ""); err != nil {
@@ -297,6 +313,7 @@ func TestAssistant_Decide(t *testing.T) {
 	})
 
 	t.Run("approved item runs when state cannot be saved", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: "済み"}, nil)
 		a, st, chat := newAgent(t, llm)
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
@@ -323,7 +340,9 @@ func TestAssistant_Decide(t *testing.T) {
 }
 
 func TestAssistant_syncItems(t *testing.T) {
+	t.Parallel()
 	t.Run("posts only what changed", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		fail := true
 		chat.PostItemFunc = func(_ context.Context, it store.Item) (string, error) {
@@ -353,6 +372,7 @@ func TestAssistant_syncItems(t *testing.T) {
 	})
 
 	t.Run("retries failed edit", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Kind: store.KindInfo, Title: "お知らせ"})
 		var ok []store.Item
@@ -376,6 +396,7 @@ func TestAssistant_syncItems(t *testing.T) {
 	})
 
 	t.Run("item is posted once when its message cannot be saved", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		update(t, st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, time.Now()) })
 		blockSaves(t, a)
@@ -388,7 +409,9 @@ func TestAssistant_syncItems(t *testing.T) {
 }
 
 func TestAssistant_expireOpen(t *testing.T) {
+	t.Parallel()
 	t.Run("open items", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		a.cfg.Board.ExpireAfter = 72 * time.Hour
 		old := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "古い候補"})
@@ -415,6 +438,7 @@ func TestAssistant_expireOpen(t *testing.T) {
 	})
 
 	t.Run("boundary and status", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		created := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 		update(t, st, func(s *store.State) {
@@ -438,6 +462,7 @@ func TestAssistant_expireOpen(t *testing.T) {
 	})
 
 	t.Run("expired item is noted once when state cannot be saved", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "古い候補"})
 		a.now = func() time.Time { return time.Now().Add(73 * time.Hour) }
@@ -451,6 +476,7 @@ func TestAssistant_expireOpen(t *testing.T) {
 }
 
 func TestAssistant_recoverRunning(t *testing.T) {
+	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
 	running, open := addOpenItem(t, st, store.Item{}), addOpenItem(t, st, store.Item{})
 	setStatus(t, st, running, store.StatusRunning)
@@ -468,6 +494,7 @@ func TestAssistant_recoverRunning(t *testing.T) {
 }
 
 func Test_boardFor(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 	s := store.State{Items: []store.Item{{ID: 1, Status: store.StatusOpen}, {ID: 2, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed)}, {ID: 3, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed - 1)}}}
 	id := func(it store.Item) int { return it.ID }
@@ -482,6 +509,7 @@ func Test_boardFor(t *testing.T) {
 }
 
 func Test_boardSummary(t *testing.T) {
+	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
 	for _, it := range []struct {
 		status store.Status
@@ -495,7 +523,9 @@ func Test_boardSummary(t *testing.T) {
 }
 
 func TestAssistant_changeItem(t *testing.T) {
+	t.Parallel()
 	t.Run("card is updated after the clock moved back", func(t *testing.T) {
+		t.Parallel()
 		m := newMachine(t)
 		id := addOpenItem(t, m.st, store.Item{Kind: store.KindTask, Title: "t"})
 		edit := func(title string) {
@@ -510,6 +540,7 @@ func TestAssistant_changeItem(t *testing.T) {
 	})
 
 	t.Run("saves the wall clock", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		a.addItem(prompt.Op{Kind: store.KindTask, Title: "t"})
 		a.changeItem(t.Context(), 1, func(*store.Item) bool { return true })
@@ -518,6 +549,7 @@ func TestAssistant_changeItem(t *testing.T) {
 }
 
 func TestAssistant_addItem(t *testing.T) {
+	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
 	a.addItem(prompt.Op{Kind: store.KindTask, Title: "t"})
 	st.View(func(s store.State) { wallClock(t, s.Item(1).CreatedAt) })

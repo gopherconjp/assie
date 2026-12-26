@@ -39,7 +39,9 @@ func runLive(t *testing.T, script string, l *Live) (Result, CLI, error) {
 }
 
 func TestCLI_execLive(t *testing.T) {
+	t.Parallel()
 	t.Run("hands over messages during the run", func(t *testing.T) {
+		t.Parallel()
 		l := NewLive(20 * time.Second)
 		got := record(l)
 		l.OnTaken = func(id string) {
@@ -71,6 +73,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 
 	t.Run("keeps reading until every message is answered", func(t *testing.T) {
+		t.Parallel()
 		l := NewLive(20 * time.Second)
 		got := record(l)
 		l.Push("7", "間際")
@@ -85,6 +88,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 
 	t.Run("keeps the last result of background work", func(t *testing.T) {
+		t.Parallel()
 		res, _, err := runLive(t, `result 始めた; cat >/dev/null; result 終わった`, NewLive(20*time.Second))
 		if err != nil || res.Text != "終わった" {
 			t.Errorf("res=%+v err=%v", res, err)
@@ -92,6 +96,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 
 	t.Run("failures", func(t *testing.T) {
+		t.Parallel()
 		push := func(l *Live) { l.Push("7", "x") }
 		cases := []struct {
 			name, script, want string
@@ -117,6 +122,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 
 	t.Run("times out", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name, script string
 			least        time.Duration
@@ -141,6 +147,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 
 	t.Run("reports work cut after a result", func(t *testing.T) {
+		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 		defer cancel()
 		l := NewLive(20 * time.Second)
@@ -152,6 +159,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 
 	t.Run("reads on while a callback is slow", func(t *testing.T) {
+		t.Parallel()
 		l := NewLive(20 * time.Second)
 		got := record(l)
 		release := make(chan struct{})
@@ -178,6 +186,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 
 	t.Run("stops at a broken conversation", func(t *testing.T) {
+		t.Parallel()
 		const tool = `echo '{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","name":"Bash"}]}}'`
 		cases := []struct {
 			name, script string
@@ -210,6 +219,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 
 	t.Run("lets claude clean up after a broken conversation", func(t *testing.T) {
+		t.Parallel()
 		l := NewLive(20 * time.Second)
 		_, cli, err := runLive(t, `trap 'echo done > "$(dirname "$0")/cleaned"; exit 143' TERM; echo '`+tooLong+`'; while :; do sleep 0.1; done`, l)
 		if err == nil {

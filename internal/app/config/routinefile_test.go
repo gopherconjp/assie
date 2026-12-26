@@ -35,7 +35,9 @@ func names(t *testing.T, b []byte) []string {
 }
 
 func TestAddRoutine(t *testing.T) {
+	t.Parallel()
 	t.Run("keeps what is written", func(t *testing.T) {
+		t.Parallel()
 		added := Routine{Name: "yes", At: "21:00", Days: []int{0, 6}, Prompt: "一行目\n二行目: x"}
 		for _, before := range []string{"", "[]\n", "# 説明だけ", handWritten} {
 			out, err := AddRoutine([]byte(before), added)
@@ -58,6 +60,7 @@ func TestAddRoutine(t *testing.T) {
 	})
 
 	t.Run("files that cannot be edited", func(t *testing.T) {
+		t.Parallel()
 		for _, body := range []string{
 			"- name: a: b\n",
 			"name: a\n",
@@ -71,7 +74,9 @@ func TestAddRoutine(t *testing.T) {
 }
 
 func TestChangeRoutine(t *testing.T) {
+	t.Parallel()
 	t.Run("touches only what is given", func(t *testing.T) {
+		t.Parallel()
 		names := []string{"朝の確認", "監視", "復帰"}
 		file := handWritten + "- {name: 復帰, after_gap: 1h, prompt: 続き}\n"
 		for _, c := range []struct {
@@ -105,6 +110,7 @@ func TestChangeRoutine(t *testing.T) {
 	})
 
 	t.Run("files that cannot be edited", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			body  string
 			given Routine
@@ -121,7 +127,9 @@ func TestChangeRoutine(t *testing.T) {
 }
 
 func TestRemoveRoutine(t *testing.T) {
+	t.Parallel()
 	t.Run("removes the numbered one", func(t *testing.T) {
+		t.Parallel()
 		out, err := RemoveRoutine([]byte(handWritten), 1, "朝の確認")
 		if err != nil {
 			t.Fatal(err)
@@ -135,6 +143,7 @@ func TestRemoveRoutine(t *testing.T) {
 	})
 
 	t.Run("files that cannot be edited", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			body    string
 			number  int
@@ -154,6 +163,7 @@ func TestRemoveRoutine(t *testing.T) {
 }
 
 func TestRoutineItems(t *testing.T) {
+	t.Parallel()
 	items, err := RoutineItems([]byte("- {name: 壊れた, every: 30min, prompt: p}\n- name: b\n  prompt: q\n"))
 	if err != nil || len(items) != 2 || !strings.Contains(items[0], "30min") || !strings.Contains(items[1], "prompt: q") {
 		t.Errorf("items=%q err=%v", items, err)

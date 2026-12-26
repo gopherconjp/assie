@@ -29,7 +29,9 @@ func healthOf(t *testing.T, a *Assistant) (health.Health, string) {
 }
 
 func TestAssistant_health(t *testing.T) {
+	t.Parallel()
 	t.Run("counts what waits for the owner without the text", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		update(t, st, func(s *store.State) {
 			for _, it := range []store.Item{{Kind: store.KindTask, Title: "秘密の件"}, {Kind: store.KindDecide}, {Kind: store.KindInfo}} {
@@ -52,6 +54,7 @@ func TestAssistant_health(t *testing.T) {
 	})
 
 	t.Run("counts running and waiting work", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, _ := newAgent(t, &RunnerMock{})
 			ctx, stop := context.WithCancel(t.Context())
@@ -76,6 +79,7 @@ func TestAssistant_health(t *testing.T) {
 	})
 
 	t.Run("counts the running routine", func(t *testing.T) {
+		t.Parallel()
 		m := newMachine(t, config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"})
 		running := -1
 		m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
@@ -89,6 +93,7 @@ func TestAssistant_health(t *testing.T) {
 	})
 
 	t.Run("shows the deploy without the reason", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		told := strings.NewReader(`{"type":"deploy","deploy":{"state":"failed","version":"v0.9.0","at":"2026-12-24T20:00:00Z","error":"秘密の理由"}}` + "\n")
 		link, _ := handover.Connect(t.Context(), told, io.Discard)

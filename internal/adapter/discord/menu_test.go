@@ -52,7 +52,9 @@ func openModePicker(t *testing.T, b *Bot, api *fakeDiscord) string {
 }
 
 func TestBot_pick(t *testing.T) {
+	t.Parallel()
 	t.Run("only owners selection in DM switches", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			for _, user := range []string{"bot", "alice"} {
@@ -90,6 +92,7 @@ func TestBot_pick(t *testing.T) {
 	})
 
 	t.Run("old select does not switch", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			old := openModePicker(t, b, api)
@@ -103,6 +106,7 @@ func TestBot_pick(t *testing.T) {
 	})
 
 	t.Run("pick is applied while stopping", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			id := openModePicker(t, b, api)
@@ -122,7 +126,9 @@ func TestBot_pick(t *testing.T) {
 }
 
 func TestBot_PostMenu(t *testing.T) {
+	t.Parallel()
 	t.Run("menu shows every button", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		b.onMessage(t.Context(), b.s, dmFrom("owner", "メニュー"))
 		call := only(t, api, postDM, "使えるコマンド")
@@ -146,18 +152,22 @@ func TestBot_PostMenu(t *testing.T) {
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error { return c.PostMenu(ctx, "") })
 	})
 }
 
 func TestBot_pressMenu(t *testing.T) {
+	t.Parallel()
 	t.Run("menu press runs the command once", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct{ command, body string }{
 			{assistant.CommandBoard, "開いている項目はありません"},
 			{assistant.CommandMode, "本体の権限モード"},
 		}
 		for _, c := range cases {
 			t.Run(c.command, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					b, api, _ := newBot(t)
 					id := menuID{command: c.command}.String()
@@ -183,6 +193,7 @@ func TestBot_pressMenu(t *testing.T) {
 	})
 
 	t.Run("reflect button starts reflecting once", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, _ := newBot(t)
 			owner := &reflectCounter{OwnerActions: b.owner}
@@ -209,10 +220,12 @@ type reflectCounter struct {
 func (c *reflectCounter) RequestReflect() { c.requests++ }
 
 func TestBot_PostPicker(t *testing.T) {
+	t.Parallel()
 	givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error { return c.PostPicker(ctx, assistant.Picker{}) })
 }
 
 func TestBot_UpdatePicker(t *testing.T) {
+	t.Parallel()
 	givesUpAtDeadline(t, "PATCH "+boardCard, func(ctx context.Context, c assistant.Chat) error {
 		return c.UpdatePicker(ctx, "card", assistant.Picker{})
 	})

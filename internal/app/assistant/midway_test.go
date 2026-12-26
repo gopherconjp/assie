@@ -85,7 +85,9 @@ func replied(chat *ChatMock) []string {
 }
 
 func TestAssistant_replyMidway(t *testing.T) {
+	t.Parallel()
 	t.Run("DM during work is answered before the work ends", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "進み具合は？"), dm("3", "明日の予定は？"))
 			l.OnTaken("2")
@@ -107,6 +109,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 	})
 
 	t.Run("progress of background work is replaced after a reply", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "進み具合は？"))
 			l.OnTaken("2")
@@ -123,6 +126,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 	})
 
 	t.Run("partly sent reply is not repeated", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "A"))
 			l.OnTaken("2")
@@ -143,6 +147,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 	})
 
 	t.Run("reply goes only to DMs handed over", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "A"))
 			l.OnTaken("2")
@@ -180,6 +185,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 	})
 
 	t.Run("failed reply is reported to the work", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "A"), dm("3", "B"))
 			l.OnTaken("2")
@@ -203,6 +209,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 	})
 
 	t.Run("same reply is sent once", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "A"))
 			var wg sync.WaitGroup
@@ -221,6 +228,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 	})
 
 	t.Run("rest of the next answer goes to its own DM", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "もう1つ"))
 			if _, err := finishWith(l, "直しました。", true); err != nil {
@@ -238,7 +246,9 @@ func TestAssistant_replyMidway(t *testing.T) {
 }
 
 func Test_exchange_end(t *testing.T) {
+	t.Parallel()
 	t.Run("DMs left unanswered are told", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "A"), dm("3", "B"), dm("4", "C"))
 			l.OnTaken("2")
@@ -254,6 +264,7 @@ func Test_exchange_end(t *testing.T) {
 	})
 
 	t.Run("reply during background work is not told as unanswered", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "進み具合は？"))
 			l.OnTaken("2")
@@ -270,6 +281,7 @@ func Test_exchange_end(t *testing.T) {
 	})
 
 	t.Run("DM answered in the next round is not told", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "A"), dm("3", "間際"))
 			l.OnTaken("2")
@@ -288,6 +300,7 @@ func Test_exchange_end(t *testing.T) {
 	})
 
 	t.Run("DM at the very end gets its own answer", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct{ byCommand, last string }{
 			{"", "済みました。"},
 			{"済みました。", "済みました。"},
@@ -318,6 +331,7 @@ func Test_exchange_end(t *testing.T) {
 	})
 
 	t.Run("empty end is reported after a reply", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "進み具合は？"))
 			l.OnTaken("2")
@@ -331,6 +345,7 @@ func Test_exchange_end(t *testing.T) {
 	})
 
 	t.Run("work cut after its answer is reported", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
 			if _, err := finish(l, "始めました。"); err != nil {
 				return "", err
@@ -347,6 +362,7 @@ func Test_exchange_end(t *testing.T) {
 	})
 
 	t.Run("answer is not repeated when the next run never starts", func(t *testing.T) {
+		t.Parallel()
 		for _, crash := range []error{nil, errors.New("crashed")} {
 			a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 				say(t, a, dm("2", "間際"))
@@ -362,6 +378,7 @@ func Test_exchange_end(t *testing.T) {
 }
 
 func Test_exchange_onFinish(t *testing.T) {
+	t.Parallel()
 	a, _, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
 		if _, err := finish(l, "始めました。"); err != nil {
 			return "", err
@@ -383,6 +400,7 @@ func Test_exchange_onFinish(t *testing.T) {
 }
 
 func Test_exchange_onTake(t *testing.T) {
+	t.Parallel()
 	a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 		say(t, a, dm("2", "渡った"), dm("3", "渡らない1"), dm("4", "渡らない2"))
 		l.OnTaken("2")
@@ -399,7 +417,9 @@ func Test_exchange_onTake(t *testing.T) {
 }
 
 func TestAssistant_newExchange(t *testing.T) {
+	t.Parallel()
 	t.Run("DM after the run waits for the next one", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			l.Close()
 			say(t, a, dm("2", "次"))
@@ -415,6 +435,7 @@ func TestAssistant_newExchange(t *testing.T) {
 	})
 
 	t.Run("stop during work hands over nothing more", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			ctx, stop := context.WithCancel(t.Context())
 			stop()
@@ -436,6 +457,7 @@ func TestAssistant_newExchange(t *testing.T) {
 	})
 
 	t.Run("only owner DMs join the work", func(t *testing.T) {
+		t.Parallel()
 		var pushed string
 		before := event("9", "返信先の発言")
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
@@ -471,6 +493,7 @@ func TestAssistant_newExchange(t *testing.T) {
 	})
 
 	t.Run("question answers wait for their turn", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			pressFirst(t, a)
 			if pushed := pushedTo(l); pushed != "" {
@@ -489,6 +512,7 @@ func TestAssistant_newExchange(t *testing.T) {
 	})
 
 	t.Run("reply is allowed only where DMs join", func(t *testing.T) {
+		t.Parallel()
 		a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"))
 		converse(t, a, dm("1", "直して"))
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "直して"})
@@ -503,6 +527,7 @@ func TestAssistant_newExchange(t *testing.T) {
 	})
 
 	t.Run("DM does not overtake a waiting answer", func(t *testing.T) {
+		t.Parallel()
 		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			pressFirst(t, a)
 			say(t, a, dm("2", "やっぱりいいえで"))
@@ -516,6 +541,7 @@ func TestAssistant_newExchange(t *testing.T) {
 	})
 
 	t.Run("DM after a switch waits for the next run", func(t *testing.T) {
+		t.Parallel()
 		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			if err := a.saveSetting(settingMode, "default"); err != nil {
 				t.Error(err)
@@ -550,6 +576,7 @@ func pressFirst(t *testing.T, a *Assistant) {
 	}
 }
 
+//nolint:paralleltest
 func TestE2EDMDuringWorkIsAnswered(t *testing.T) {
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")

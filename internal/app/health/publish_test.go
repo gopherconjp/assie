@@ -11,7 +11,9 @@ import (
 )
 
 func TestPage_Publish(t *testing.T) {
+	t.Parallel()
 	t.Run("sends the token and the state", func(t *testing.T) {
+		t.Parallel()
 		var got Report
 		var header http.Header
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +33,7 @@ func TestPage_Publish(t *testing.T) {
 	})
 
 	t.Run("report is what the dashboard reads", func(t *testing.T) {
+		t.Parallel()
 		jst := time.FixedZone("JST", 9*60*60)
 		at := func(hour, minute, second int) time.Time { return time.Date(2026, 12, 24, hour, minute, second, 0, jst) }
 		got, err := json.MarshalIndent(Report{State: Up, LastAlive: at(21, 0, 0), Health: &Health{Version: "v0.8.0", SupervisorVersion: "v0.7.4", StartedAt: at(19, 12, 7), Deploy: &Deploy{State: "waiting", Version: "v0.9.0", At: at(20, 0, 0)}, Running: 1, Waiting: 2, Unanswered: 3}, Errors: []Failure{{At: at(18, 30, 0), Kind: "reflect"}}}, "", "  ")
@@ -50,6 +53,7 @@ func TestPage_Publish(t *testing.T) {
 	})
 
 	t.Run("takes only the answer of the page", func(t *testing.T) {
+		t.Parallel()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>login</html>")) }))
 		if err := (Page{URL: srv.URL}).Publish(t.Context(), Report{State: Up}); err == nil || !strings.Contains(err.Error(), "200 OK") {
 			t.Errorf("err=%v", err)
@@ -63,6 +67,7 @@ func TestPage_Publish(t *testing.T) {
 	})
 
 	t.Run("fails when access asks to log in", func(t *testing.T) {
+		t.Parallel()
 		calls := 0
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			calls++

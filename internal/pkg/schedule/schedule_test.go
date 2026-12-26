@@ -6,6 +6,7 @@ import (
 )
 
 func TestSpec_Key(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		spec Spec
 		want string
@@ -27,7 +28,9 @@ func TestSpec_Key(t *testing.T) {
 }
 
 func TestDue(t *testing.T) {
+	t.Parallel()
 	t.Run("times and gaps", func(t *testing.T) {
+		t.Parallel()
 		jst := time.FixedZone("JST", 9*3600)
 		at := func(day, h, m int) time.Time { return time.Date(2026, 12, day, h, m, 0, 0, jst) }
 		weekdays := []time.Weekday{1, 2, 3, 4, 5}
@@ -69,6 +72,7 @@ func TestDue(t *testing.T) {
 	})
 
 	t.Run("day without midnight", func(t *testing.T) {
+		t.Parallel()
 		havana, err := time.LoadLocation("America/Havana")
 		if err != nil {
 			t.Fatal(err)

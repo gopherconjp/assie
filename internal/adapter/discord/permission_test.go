@@ -13,7 +13,9 @@ import (
 )
 
 func TestBot_AskPermission(t *testing.T) {
+	t.Parallel()
 	t.Run("waits for the owner", func(t *testing.T) {
+		t.Parallel()
 		const post, edit = "POST /channels/dm/messages", "PATCH /channels/dm/messages/sent"
 		timedOut := permission.Decision{Message: "時間内にオーナーの答えがありませんでした"}
 		cases := []struct {
@@ -26,6 +28,7 @@ func TestBot_AskPermission(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					b, api, _ := newBot(t)
 					api.refused[edit] = true
@@ -74,6 +77,7 @@ func TestBot_AskPermission(t *testing.T) {
 	})
 
 	t.Run("reports post failure", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.refused["POST /channels/dm/messages"] = true
 		if _, err := b.AskPermission(t.Context(), permission.Request{}); err == nil || !strings.Contains(err.Error(), "post permission request") {
@@ -86,6 +90,7 @@ func TestBot_AskPermission(t *testing.T) {
 }
 
 func Test_permissionAsker_answer(t *testing.T) {
+	t.Parallel()
 	b, _, _ := newBot(t)
 	b.permissions.waiting["k"] = make(chan permission.Decision, 1)
 	if !b.permissions.answer("k", true) || !b.permissions.answer("k", false) {

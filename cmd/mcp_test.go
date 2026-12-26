@@ -23,6 +23,7 @@ func (f fromAsker) AskPermission(_ context.Context, req permission.Request) (per
 }
 
 func Test_permissionMCPCommand(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(shortDir(t), "p.sock")
 	ln := listen(t, path)
 	asked := make(fromAsker, 1)

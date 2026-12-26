@@ -34,7 +34,9 @@ func resumed(llm *RunnerMock) []string {
 }
 
 func TestAssistant_dropIfBroken(t *testing.T) {
+	t.Parallel()
 	t.Run("broken conversation is asked again in a new one", func(t *testing.T) {
+		t.Parallel()
 		for key, m := range everyPlace() {
 			llm := failsWhileResuming(failure(claude.CauseConversation, false))
 			a, st, chat := newAgent(t, llm)
@@ -60,6 +62,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("broken conversation is asked again only once", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{}, failure(claude.CauseConversation, false))
 		a, st, chat := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions[""] = "old" })
@@ -76,6 +79,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("broken conversation is not asked again after it acted", func(t *testing.T) {
+		t.Parallel()
 		for key, m := range everyPlace() {
 			llm := failsWhileResuming(failure(claude.CauseConversation, true))
 			a, st, chat := newAgent(t, llm)
@@ -98,6 +102,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("failures elsewhere never drop the conversation", func(t *testing.T) {
+		t.Parallel()
 		for key, m := range everyPlace() {
 			for _, err := range []error{failure(claude.CauseElsewhere, false), failure(claude.CauseElsewhere, true), errors.New("準備に失敗")} {
 				llm := failsWhileResuming(err)
@@ -121,6 +126,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("repeated unknown failures start over", func(t *testing.T) {
+		t.Parallel()
 		for key, m := range everyPlace() {
 			llm := failsWhileResuming(failure(claude.CauseUnknown, false))
 			a, st, chat := newAgent(t, llm)
@@ -142,6 +148,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("an answer forgets earlier unknown failures", func(t *testing.T) {
+		t.Parallel()
 		fails := true
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if fails = !fails; fails {
@@ -160,6 +167,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("failed answer is not handed off", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{SessionID: "new", ContextUsed: 1}, failure(claude.CauseElsewhere, false))
 		a, _, chat := newAgent(t, llm)
 		chat.AckFunc = func(context.Context, talk.Place, string) error { return errors.New("no permission") }
@@ -170,6 +178,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("DM not taken by a broken conversation is answered once", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat, llm := working(t, func(a *Assistant, _ *claude.Live) (string, error) {
 			say(t, a, dm("2", "渡らない"))
 			return "", failure(claude.CauseConversation, false)
@@ -185,6 +194,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("conversation that breaks before the next DM is dropped", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "間際"))
 			if _, err := finishWith(l, "直しました。", true); err != nil {
@@ -202,6 +212,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 
 	t.Run("one unknown failure is counted once", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "渡らない"))
 			err := failure(claude.CauseUnknown, false)
@@ -220,7 +231,9 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 }
 
 func TestAssistant_forgetLost(t *testing.T) {
+	t.Parallel()
 	t.Run("answer says once that the conversation is new", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat, llm := working(t, func(*Assistant, *claude.Live) (string, error) {
 			return "", failure(claude.CauseConversation, false)
 		}, answers("答え"), answers("答え"))
@@ -236,6 +249,7 @@ func TestAssistant_forgetLost(t *testing.T) {
 	})
 
 	t.Run("first answer says that the conversation is new", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name string
 			run  func(*Assistant, *claude.Live) (string, error)
@@ -270,6 +284,7 @@ func TestAssistant_forgetLost(t *testing.T) {
 	})
 
 	t.Run("unsent notice is said with the next answer", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, replies(claude.Result{Text: "答え", SessionID: "s"}, nil))
 		update(t, st, func(s *store.State) { s.Lost[""] = true })
 		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("refused") }
@@ -284,6 +299,7 @@ func TestAssistant_forgetLost(t *testing.T) {
 }
 
 func Test_lostConversation(t *testing.T) {
+	t.Parallel()
 	llm := failsWhileResuming(failure(claude.CauseConversation, true))
 	a, st, _ := newAgent(t, llm)
 	update(t, st, func(s *store.State) { s.Sessions[""] = "old" })

@@ -3,6 +3,7 @@ package store
 import "testing"
 
 func TestKind_Label(t *testing.T) {
+	t.Parallel()
 	for kind, want := range map[Kind]string{
 		KindTask:   "やること",
 		KindDecide: "決めること",
@@ -16,6 +17,7 @@ func TestKind_Label(t *testing.T) {
 }
 
 func TestStatus_Label(t *testing.T) {
+	t.Parallel()
 	for status, want := range map[Status]string{
 		StatusOpen:     "あなたの番",
 		StatusRunning:  "進めています",

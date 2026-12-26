@@ -63,6 +63,7 @@ func ask(t *testing.T, a *Assistant, q query.Query) string {
 	return out
 }
 
+//nolint:paralleltest
 func TestAssistant_routineList(t *testing.T) {
 	old := time.Local
 	time.Local = time.FixedZone("JST", 9*60*60)
@@ -103,7 +104,9 @@ func TestAssistant_routineList(t *testing.T) {
 }
 
 func TestAssistant_status(t *testing.T) {
+	t.Parallel()
 	t.Run("shows only listed fields", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		a.self = "/bin/assie"
 		a.permissions.allowed, a.permissions.mode = []string{"Read"}, "default"
@@ -132,6 +135,7 @@ func TestAssistant_status(t *testing.T) {
 	})
 
 	t.Run("shows the version of the supervisor", func(t *testing.T) {
+		t.Parallel()
 		for said, want := range map[string]string{
 			`{"type":"start","version":"v0.0.1"}`: "v0.0.1",
 			`{"type":"start"}`:                    "",
@@ -152,6 +156,7 @@ func TestAssistant_status(t *testing.T) {
 }
 
 func TestAssistant_ServeQueries(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	dir, err := os.MkdirTemp("", "query")
 	if err != nil {
@@ -176,6 +181,7 @@ func TestAssistant_ServeQueries(t *testing.T) {
 }
 
 func TestAssistant_answer(t *testing.T) {
+	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	dm := a.turns.begin(inDM, "")
@@ -195,6 +201,7 @@ func TestAssistant_answer(t *testing.T) {
 }
 
 func Test_buildVersion(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"v0.6.0": "v0.6.0", "v0.6.0+dirty": "v0.6.0+dirty", "(devel)": "(devel)", "": "unknown"} {
 		if got := buildVersion(&debug.BuildInfo{Main: debug.Module{Version: in}}); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
@@ -203,6 +210,7 @@ func Test_buildVersion(t *testing.T) {
 }
 
 func TestAssistant_requestDeploy(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
 	if _, err := a.answer(t.Context(), query.Query{Name: query.Deploy}); err == nil {
 		t.Error("without a supervisor the request must fail")

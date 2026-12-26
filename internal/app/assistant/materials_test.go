@@ -10,7 +10,9 @@ import (
 )
 
 func Test_materialCommands_run(t *testing.T) {
+	t.Parallel()
 	t.Run("outputs", func(t *testing.T) {
+		t.Parallel()
 		m := materialCommands{dir: t.TempDir(), commands: []config.ContextCommand{{Name: "ok", Run: []string{"cat", "f"}}, {Name: "long", Run: []string{"cat", "long"}}, {Name: "full", Run: []string{"cat", "full"}}, {Name: "ng", Run: []string{"false"}}}}
 		writeFile(t, filepath.Join(m.dir, "f"), "中身")
 		writeFile(t, filepath.Join(m.dir, "long"), strings.Repeat("あ", maxMaterial+1))
@@ -25,6 +27,7 @@ func Test_materialCommands_run(t *testing.T) {
 	})
 
 	t.Run("reflector gets configured materials", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(structured(t, prompt.ReflectorOutput{}), nil)
 		base, st, chat := newAgent(t, llm)
 		cfg := *base.cfg

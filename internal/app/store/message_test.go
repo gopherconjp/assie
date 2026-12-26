@@ -3,6 +3,7 @@ package store
 import "testing"
 
 func TestCompareMessageIDs(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		a, b string
 		want int
@@ -20,6 +21,7 @@ func TestCompareMessageIDs(t *testing.T) {
 }
 
 func TestState_Advance(t *testing.T) {
+	t.Parallel()
 	s := State{Cursors: map[string]string{}}
 	for _, c := range []struct {
 		id    string

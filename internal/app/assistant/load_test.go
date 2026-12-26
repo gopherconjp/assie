@@ -21,7 +21,9 @@ func leaving(a *Assistant) func() bool {
 }
 
 func TestAssistant_LeaveWhenIdle(t *testing.T) {
+	t.Parallel()
 	t.Run("leaves at once when idle", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		if !leaving(a)() {
 			t.Error("an idle agent must leave at once")
@@ -37,6 +39,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 	})
 
 	t.Run("leaves after everything accepted", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
 		say(t, a, dm("1", "a"))
 		left := leaving(a)
@@ -52,6 +55,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 	})
 
 	t.Run("DM handed to the running work keeps the agent", func(t *testing.T) {
+		t.Parallel()
 		var left func() bool
 		stays := func(when string) {
 			t.Helper()
@@ -81,6 +85,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 	})
 
 	t.Run("running work keeps the agent", func(t *testing.T) {
+		t.Parallel()
 		for name, setup := range map[string]func(*testing.T, *Assistant){
 			"routine": func(_ *testing.T, a *Assistant) {
 				a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
@@ -91,6 +96,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					var runErr error
 					llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
@@ -125,6 +131,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 	})
 
 	t.Run("stays until the state is saved", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		unblock := blockSaves(t, a)
 		_ = st.Update(func(s *store.State) bool { s.DMCursor = "1"; return true })
@@ -141,6 +148,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 }
 
 func TestAssistant_Stay(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	if !a.Accept() {
 		t.Fatal("must accept")
@@ -163,6 +171,7 @@ func TestAssistant_Stay(t *testing.T) {
 }
 
 func TestAssistant_Go(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		end := make(chan struct{})

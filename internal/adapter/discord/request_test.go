@@ -58,7 +58,9 @@ func (b *Bot) restarted(t *testing.T, api *fakeDiscord) *Bot {
 }
 
 func TestBot_settleRequests(t *testing.T) {
+	t.Parallel()
 	t.Run("only unfinished requests are read after a restart", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			name          string
 			history, asks []string
@@ -73,6 +75,7 @@ func TestBot_settleRequests(t *testing.T) {
 			{"finished in another order", []string{"42", "41"}, []string{"41", "42"}, []string{"42", "41"}, "", "42"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					b, api, st, held := newRequestBot(t, c.history...)
 					b.ask(t, c.asks...)
@@ -93,6 +96,7 @@ func TestBot_settleRequests(t *testing.T) {
 	})
 
 	t.Run("finished request reads only what came before it", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, _, held := newRequestBot(t, "40")
 			b.ask(t, "41")
@@ -112,6 +116,7 @@ func TestBot_settleRequests(t *testing.T) {
 	})
 
 	t.Run("reconnect does not read a running request", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, _, st, _ := newRequestBot(t, "41")
 			b.ask(t, "41")
@@ -124,6 +129,7 @@ func TestBot_settleRequests(t *testing.T) {
 	})
 
 	t.Run("unread messages are not skipped when they cannot be read", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st, held := newRequestBot(t, "41", "40")
 			b.ask(t, "41")
@@ -146,6 +152,7 @@ func TestBot_settleRequests(t *testing.T) {
 	})
 
 	t.Run("closing finishes what is left in order", func(t *testing.T) {
+		t.Parallel()
 		for name, c := range map[string]struct {
 			before        []intake
 			inbox, cursor string
@@ -155,6 +162,7 @@ func TestBot_settleRequests(t *testing.T) {
 			"after a missed reconnect":    {[]intake{missed{}}, "", "10"},
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					b, api, st, held := newRequestBot(t, "41")
 					api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
@@ -177,6 +185,7 @@ func TestBot_settleRequests(t *testing.T) {
 	})
 
 	t.Run("closing does not wait for a stuck read", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, _, held := newRequestBot(t, "41")
 			b.ask(t, "41")
@@ -194,6 +203,7 @@ func TestBot_settleRequests(t *testing.T) {
 	})
 
 	t.Run("slow read still finishes the request", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, _, held := newRequestBot(t, "41")
 			b.ask(t, "41")
@@ -213,6 +223,7 @@ func TestBot_settleRequests(t *testing.T) {
 	})
 
 	t.Run("unanswered request is read as a notification", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, _, st, held := newRequestBot(t, "41")
 			b.ask(t, "41", "42")
@@ -226,6 +237,7 @@ func TestBot_settleRequests(t *testing.T) {
 	})
 
 	t.Run("finished forum post gets a cursor behind the last seen", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, _ := newBot(t)
 			if err := b.inbox.SetCursor("500", "650"); err != nil {
@@ -242,6 +254,7 @@ func TestBot_settleRequests(t *testing.T) {
 }
 
 func Test_requests_forget(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b, _, _, held := newRequestBot(t, "42")
 		b.ask(t, "41", "42")
@@ -254,6 +267,7 @@ func Test_requests_forget(t *testing.T) {
 }
 
 func TestBot_settleRequest(t *testing.T) {
+	t.Parallel()
 	b, _, _ := newBot(t)
 	stopped, stop := context.WithCancel(t.Context())
 	stop()

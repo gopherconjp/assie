@@ -12,6 +12,7 @@ import (
 )
 
 func TestView(t *testing.T) {
+	t.Parallel()
 	at, chosen := time.Date(2026, 12, 26, 9, 0, 0, 0, time.Local), 1
 	options := []store.Option{{Label: "a", Description: "あ"}, {Label: "b", Description: "い"}}
 	for _, c := range []struct {
@@ -29,6 +30,7 @@ func TestView(t *testing.T) {
 }
 
 func TestViewBefore(t *testing.T) {
+	t.Parallel()
 	at, chosen := time.Date(2026, 12, 26, 9, 0, 0, 0, time.Local), 0
 	q := store.Question{Text: "q", Options: []store.Option{{Label: "a", Description: "あ"}}, AskedAt: at, Then: "次", Chosen: &chosen}
 	delivered, withdrawn := q, store.Question{Text: "w", AskedAt: at, WithdrawnAt: at}
@@ -41,6 +43,7 @@ func TestViewBefore(t *testing.T) {
 }
 
 func TestDescribe(t *testing.T) {
+	t.Parallel()
 	q := store.Question{Text: "q", Reply: "はい"}
 	if got := Describe(q); got != prompt.WrapExternal(View(q)) {
 		t.Errorf("got=%q", got)
@@ -52,6 +55,7 @@ func TestDescribe(t *testing.T) {
 }
 
 func TestShowThen(t *testing.T) {
+	t.Parallel()
 	if got := ShowThen(store.Question{Then: "マージ\nする"}); got != thenLabel+`: "マージ\nする"` {
 		t.Errorf("got=%q", got)
 	}

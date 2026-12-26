@@ -46,7 +46,9 @@ func itemOf(st *store.Store, id int) store.Item {
 }
 
 func TestAssistant_closeFromDM(t *testing.T) {
+	t.Parallel()
 	t.Run("close during DM", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		a, st, chat := newAgent(t, llm)
 		errs := closeDuringRun(a, llm, nil, 1, 2, 3, 4, 99)
@@ -80,6 +82,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 	})
 
 	t.Run("closed items are reported when run fails", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		a, st, chat := newAgent(t, llm)
 		closeDuringRun(a, llm, errors.New("timeout"), 1)
@@ -91,6 +94,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 	})
 
 	t.Run("close outside DM is refused", func(t *testing.T) {
+		t.Parallel()
 		for name, run := range map[string]func(*testing.T, *Assistant, *store.Store){
 			"チャンネル": func(t *testing.T, a *Assistant, _ *store.Store) {
 				t.Helper()
@@ -111,6 +115,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				llm := &RunnerMock{}
 				a, st, _ := newAgent(t, llm)
 				errs := closeDuringRun(a, llm, nil, 1)
@@ -127,6 +132,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 	})
 
 	t.Run("close reports save failure", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 		dm := a.turns.begin(inDM, "")
@@ -146,6 +152,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 	})
 
 	t.Run("close does not return external title", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 		dm := a.turns.begin(inDM, "")
@@ -156,7 +163,9 @@ func TestAssistant_closeFromDM(t *testing.T) {
 }
 
 func TestAssistant_openBoard(t *testing.T) {
+	t.Parallel()
 	t.Run("lists open items as external data", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "開いている項目"})
 		setStatus(t, st, addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "閉じた項目"}), store.StatusDone)
@@ -167,6 +176,7 @@ func TestAssistant_openBoard(t *testing.T) {
 	})
 
 	t.Run("board is refused in channel", func(t *testing.T) {
+		t.Parallel()
 		var errs []error
 		llm := &RunnerMock{}
 		a, st, _ := newAgent(t, llm)

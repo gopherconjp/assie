@@ -74,7 +74,7 @@ func (e *daemonEnv) launch(t *testing.T) *process {
 	d := &process{cmd: exec.CommandContext(t.Context(), e.bin, "daemon", "--config", e.config), done: make(chan error, 1)}
 	d.cmd.Env = append(os.Environ(),
 		"HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
-		"DISCORD_TOKEN=dummy", asDaemonEnv+"=1")
+		"DISCORD_TOKEN=dummy", asDaemonEnv+"=1", "GORACE=atexit_sleep_ms=0")
 	d.cmd.Stderr = &d.stderr
 	if err := d.cmd.Start(); err != nil {
 		t.Fatal(err)

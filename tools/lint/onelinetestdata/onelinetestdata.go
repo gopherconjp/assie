@@ -5,14 +5,16 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strings"
 
 	"github.com/golangci/plugin-module-register/register"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/gopherconjp/assie/tools/lint/internal/plugin"
+	"github.com/gopherconjp/assie/tools/lint/internal/syntax"
 )
 
 func init() {
-	register.Plugin("onelinetestdata", New)
+	plugin.Register(Analyzer, register.LoadModeTypesInfo)
 }
 
 var Analyzer = &analysis.Analyzer{
@@ -23,7 +25,7 @@ var Analyzer = &analysis.Analyzer{
 
 func run(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
-		if !strings.HasSuffix(pass.Fset.File(f.Package).Name(), "_test.go") || ast.IsGenerated(f) {
+		if _, isTest := syntax.SourceOfTest(pass.Fset, f); !isTest || ast.IsGenerated(f) {
 			continue
 		}
 		tables, reported := findTables(pass, f), map[ast.Expr]bool{}
@@ -122,18 +124,4 @@ func needsLines(pass *analysis.Pass, e ast.Expr) bool {
 		return !found
 	})
 	return found
-}
-
-type plugin struct{}
-
-func New(any) (register.LinterPlugin, error) {
-	return plugin{}, nil
-}
-
-func (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{Analyzer}, nil
-}
-
-func (plugin) GetLoadMode() string {
-	return register.LoadModeTypesInfo
 }

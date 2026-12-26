@@ -9,10 +9,13 @@ import (
 
 	"github.com/golangci/plugin-module-register/register"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/gopherconjp/assie/tools/lint/internal/plugin"
+	"github.com/gopherconjp/assie/tools/lint/internal/syntax"
 )
 
 func init() {
-	register.Plugin("funcname", New)
+	plugin.Register(Analyzer, register.LoadModeSyntax)
 }
 
 //go:embed verbs.txt
@@ -28,9 +31,8 @@ var Analyzer = &analysis.Analyzer{
 
 func run(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
-		for _, d := range f.Decls {
-			fn, ok := d.(*ast.FuncDecl)
-			if !ok || isEntryPoint(fn) {
+		for fn := range syntax.Funcs(f) {
+			if isEntryPoint(fn) {
 				continue
 			}
 			name := fn.Name.Name
@@ -77,18 +79,4 @@ func isWordRune(rs []rune, i int) bool {
 		return true
 	}
 	return unicode.IsUpper(rs[i-1]) && (i+1 == len(rs) || !unicode.IsLower(rs[i+1]))
-}
-
-type plugin struct{}
-
-func New(any) (register.LinterPlugin, error) {
-	return plugin{}, nil
-}
-
-func (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{Analyzer}, nil
-}
-
-func (plugin) GetLoadMode() string {
-	return register.LoadModeSyntax
 }

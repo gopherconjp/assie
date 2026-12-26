@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
@@ -68,7 +69,7 @@ func finishWith(l *claude.Live, text string, more bool) (string, error) {
 
 func reply(t *testing.T, a *Assistant, id, text string) error {
 	t.Helper()
-	_, err := a.answer(t.Context(), from(lastReq(a.llm.(*RunnerMock)), query(QueryReply, ReplyArgs{MessageID: id, Text: text})))
+	_, err := a.answer(t.Context(), from(lastReq(a.llm.(*RunnerMock)), queryOf(query.Reply, query.ReplyArgs{MessageID: id, Text: text})))
 	return err
 }
 
@@ -153,7 +154,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			if err := reply(t, a, "2", " \n"); err == nil {
 				t.Error("sent an empty reply")
 			}
-			q := query(QueryReply, ReplyArgs{MessageID: "2", Text: "ほかの作業から"})
+			q := queryOf(query.Reply, query.ReplyArgs{MessageID: "2", Text: "ほかの作業から"})
 			for name, other := range map[string]*turn{
 				"no key":  {},
 				"channel": a.turns.talk(talk.Channel("c9")),
@@ -170,7 +171,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			return finish(l, "直しました。")
 		})
 		converse(t, a, dm("1", "直して"))
-		if _, err := a.answer(t.Context(), from(lastReq(llm), query(QueryReply, ReplyArgs{MessageID: "2", Text: "終わったあと"}))); err == nil {
+		if _, err := a.answer(t.Context(), from(lastReq(llm), queryOf(query.Reply, query.ReplyArgs{MessageID: "2", Text: "終わったあと"}))); err == nil {
 			t.Error("replied after the work")
 		}
 		if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 直しました。"}) {

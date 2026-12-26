@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "rin2yh-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "rin2yh/claude-code-plugins"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "meta-skills@rin2yh-plugins": true
+  }
+}

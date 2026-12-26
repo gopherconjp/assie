@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: own-insights
+expected_outcome: |
+  ユーザーの指摘がないセッションから、エージェントの失敗と工夫を拾い、事実で確かめて導入し、好みの話は相談に残す。
+context:
+  scaffold_script: place-files.sh

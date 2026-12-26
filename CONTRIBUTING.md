@@ -10,9 +10,11 @@ Go のコードを変えた PR には、mutation testing の結果がコメン�
 
 依存ライブラリと Go 本体の既知の脆弱性は、CI が `mise run vuln`（govulncheck）で調べる。見つかったら、直った版に上げる（[ADR 20261226113724](docs/adr/20261226113724-govulncheck.md)）。
 
+GitHub Actions で使う action は、`uses:` に版のタグを書き、コミットを `.github/workflows/actions.lock` で固定する。`uses:` を変えたら `mise run actions-lock` で作り直し、一緒にコミットする（`gh auth login` が要る。[ADR 20261226042901](docs/adr/20261226042901-actions-lock.md)）。
+
 ## コマンド
 
-`mise tasks` で一覧と説明を見られる。説明は `mise.toml` の `description` に書く。
+`mise tasks` で一覧と説明を見られる。GitHub Actions に関するタスクは `.github/tasks.toml`、ほかは `mise.toml` に置き、説明は `description` に書く。
 
 ## リリース
 

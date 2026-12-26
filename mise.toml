@@ -4,9 +4,13 @@ go = "1.27.5"
 "go:github.com/fe3dback/go-arch-lint" = "1.19.3"
 "go:github.com/sivchari/mimic/cmd/mimic" = "0.1.1"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
+"go:github.com/github/gh-actions-lock/cmd/gh-actions-lock" = "0.5.1"
 
 [env]
 GOLANGCI_LINT_CACHE = "{{config_root}}/bin/golangci-lint-cache"
+
+[task_config]
+includes = [".github/tasks.toml"]
 
 [tasks.build]
 description = "Build the assie binary"
@@ -120,8 +124,8 @@ description = "Draw the package dependencies in .go-arch-lint.yml to docs/packag
 run = "go-arch-lint graph --out docs/packages.svg"
 
 [tasks.lint]
-description = "Lint Go (with the plugins in tools/lint), check package dependencies and their graph, and check for go fix modernizations"
-depends = ["lint:golangci", "lint:arch", "lint:graph", "lint:fix"]
+description = "Lint Go (with the plugins in tools/lint), check package dependencies and their graph, check for go fix modernizations, and check that actions.lock covers the workflows"
+depends = ["lint:golangci", "lint:arch", "lint:graph", "lint:fix", "lint:actions"]
 
 [tasks."lint:golangci"]
 depends = ["lint-build"]

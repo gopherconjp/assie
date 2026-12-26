@@ -1,14 +1,3 @@
-github.com/gopherconjp/assie/cmd/daemon_test.go TestVersionNeedsNeitherDaemonNorConfig
-github.com/gopherconjp/assie/cmd/daemon_test.go TestWatchReadsTheGivenConfig
-github.com/gopherconjp/assie/cmd/mcp_test.go TestMCPCommandsOfferTheirOwnTools
-github.com/gopherconjp/assie/cmd/mcp_test.go TestPermissionMCPTellsWhichWorkAsks
-github.com/gopherconjp/assie/cmd/query_test.go TestCommandsReachTheDaemon
-github.com/gopherconjp/assie/cmd/query_test.go TestQueriesCarryTheTurn
-github.com/gopherconjp/assie/cmd/query_test.go TestQueriesReachTheDaemonAsWritten
-github.com/gopherconjp/assie/cmd/root_test.go TestCommandHelpDoesNotRunTheCommand
-github.com/gopherconjp/assie/cmd/root_test.go TestEveryCommandHasItsOwnHelp
-github.com/gopherconjp/assie/cmd/root_test.go TestHelpShowsEveryCommandInItsGroup
-github.com/gopherconjp/assie/cmd/root_test.go TestInvalidArguments
 github.com/gopherconjp/assie/internal/agent/agent_test.go TestConverseMergesQueuedRequests
 github.com/gopherconjp/assie/internal/agent/agent_test.go TestConverseResumesSession
 github.com/gopherconjp/assie/internal/agent/agent_test.go TestConverseRotatesLongConversation

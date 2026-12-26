@@ -1,12 +1,14 @@
 version: 3
 workdir: .
-exclude:
-  - tools
+excludeFiles:
+  - /testdata/
 allow:
   depOnAnyVendor: false
   deepScan: false
 components:
   main: { in: . }
+  eval: { in: tools/eval }
+  lint: { in: tools/lint/* }
   cmd: { in: cmd }
   app: { in: internal/app }
   assistant: { in: internal/app/assistant }
@@ -25,9 +27,11 @@ components:
   schedule: { in: internal/pkg/schedule }
   socket: { in: internal/pkg/socket }
 vendors:
+  analysis: { in: [golang.org/x/tools/go/analysis, golang.org/x/tools/go/analysis/analysistest] }
   cobra: { in: github.com/spf13/cobra }
   discordgo: { in: github.com/bwmarrin/discordgo }
   go-cmp: { in: github.com/google/go-cmp/cmp }
+  plugin-module-register: { in: github.com/golangci/plugin-module-register/register }
   yaml: { in: gopkg.in/yaml.v3 }
 commonVendors: [go-cmp]
 deps:
@@ -56,3 +60,9 @@ deps:
   discord:
     mayDependOn: [assistant, clip, config, permission, prompt, socket, store]
     canUse: [discordgo]
+  eval:
+    mayDependOn: [assistant, claude, config, prompt, store]
+    canUse: [yaml]
+  lint:
+    mayDependOn: [lint]
+    canUse: [analysis, plugin-module-register]

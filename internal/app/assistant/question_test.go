@@ -544,6 +544,33 @@ func TestAssistant_recoverAnswers(t *testing.T) {
 		}
 	})
 
+	t.Run("a stop during recovery keeps the answers for the next start", func(t *testing.T) {
+		llm := replies(claude.Result{Text: "ok"}, nil)
+		a, st, chat := newAgent(t, llm)
+		askInDM(t, a)
+		if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "question", 0); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := restart(t, a, chat)
+		for len(b.jobs) > 0 {
+			<-b.jobs
+		}
+		c := New(a.cfg, b.st, llm, chat, "/bin/assie", b.log)
+		stopped, stop := context.WithCancel(t.Context())
+		stop()
+		if err := c.Recover(stopped); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(c.jobs); n != 0 {
+			t.Errorf("queued %d jobs after the stop", n)
+		}
+		d, _ := restart(t, a, chat)
+		runJobs(d)
+		if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], `"answer": "v0.2.2"`) {
+			t.Errorf("prompts=%q", got)
+		}
+	})
+
 	t.Run("undelivered reply survives restart", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: "ok"}, nil)

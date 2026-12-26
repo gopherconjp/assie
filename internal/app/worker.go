@@ -167,7 +167,7 @@ func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *ha
 	a := assistant.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.Self, log)
 	a.RunUnder(link, copied)
 	a.ShowHealth(assistant.HealthSources{Failures: failures.Failures, Permissions: bot.WaitingPermissions})
-	if err := a.Recover(); err != nil {
+	if err := a.Recover(ctx); err != nil {
 		return fmt.Errorf("前回の途中で止まった作業を復旧できませんでした: %w", err)
 	}
 	endpoints := []endpoint{

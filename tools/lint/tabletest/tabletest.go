@@ -90,20 +90,17 @@ type subtest struct {
 func newSubtest(pos token.Pos, body *ast.BlockStmt) subtest {
 	sub := subtest{pos: pos, fields: map[string]string{}}
 	var steps strings.Builder
-	afterCheck := false
-	for _, s := range body.List {
+	for i, s := range body.List {
 		if isCheck(s) {
 			sub.checks = append(sub.checks, shape(s))
-			afterCheck = true
 			continue
 		}
 		if field, ok := fieldAssign(s); ok && len(sub.checks) == 0 {
 			sub.fields[shape(field.Lhs[0])] = shape(field.Rhs[0])
 			continue
 		}
-		if afterCheck {
+		if i > 0 && isCheck(body.List[i-1]) {
 			steps.WriteString("check ")
-			afterCheck = false
 		}
 		writeNode(&steps, s)
 	}
@@ -227,12 +224,11 @@ func writeShape(b *strings.Builder, v reflect.Value) {
 		case *ast.CallExpr:
 			b.WriteString("call(")
 			writeNode(b, n.Fun)
-			args := n.Args
-			if len(args) > 0 && takesType(n.Fun) {
-				writeNode(b, args[0])
-				args = args[1:]
+			for i, arg := range n.Args {
+				if hasFunc(arg) || i == 0 && takesType(n.Fun) {
+					writeNode(b, arg)
+				}
 			}
-			writeArgs(b, args)
 			fmt.Fprint(b, n.Ellipsis.IsValid(), ")")
 			return
 		case *ast.BinaryExpr:
@@ -279,14 +275,6 @@ func writeShape(b *strings.Builder, v reflect.Value) {
 func takesType(fun ast.Expr) bool {
 	id, ok := fun.(*ast.Ident)
 	return ok && (id.Name == "new" || id.Name == "make")
-}
-
-func writeArgs(b *strings.Builder, args []ast.Expr) {
-	for _, arg := range args {
-		if hasFunc(arg) {
-			writeNode(b, arg)
-		}
-	}
 }
 
 func writeValue(b *strings.Builder, e ast.Expr) {

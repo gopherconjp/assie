@@ -72,10 +72,8 @@ func TestTakesT(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.params, func(t *testing.T) {
 			f := parse(t, token.NewFileSet(), "a.go", "package a\nfunc f("+tt.params+") {}")
-			for fn := range syntax.Funcs(f) {
-				if got := syntax.TakesT(fn.Type); got != tt.want {
-					t.Errorf("TakesT() = %v, want %v", got, tt.want)
-				}
+			if got := syntax.TakesT(f.Decls[0].(*ast.FuncDecl).Type); got != tt.want {
+				t.Errorf("TakesT() = %v, want %v", got, tt.want)
 			}
 		})
 	}

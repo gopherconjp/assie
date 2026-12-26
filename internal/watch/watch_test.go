@@ -121,225 +121,330 @@ func (d *daemon) pass(t time.Duration) {
 	d.mu.Lock()
 }
 
-func TestRestartsOnceAfterFiveMinutesOfSilence(t *testing.T) {
-	d := &daemon{revives: true}
-	var answered time.Time
-	watching(t, d, func(string, func()) {
-		d.pass(10*time.Minute + 30*time.Second)
-		answered = time.Now().Add(-30 * time.Second)
-		d.down = true
-		d.pass(5 * time.Minute)
-		if len(d.restarts) != 0 || d.lastState() != Silent {
-			t.Fatalf("too early: restarts=%v state=%s", d.restarts, d.lastState())
-		}
-		d.pass(time.Minute)
-		if len(d.restarts) != 1 || d.lastState() != Up {
-			t.Fatalf("restarts=%v state=%s", d.restarts, d.lastState())
-		}
-		if !slices.ContainsFunc(d.reports, func(r Report) bool { return r.State == Down }) {
-			t.Error("the page must see the stop before the restart ends")
-		}
-		d.pass(time.Hour)
-	})
-	if len(d.restarts) != 1 || len(d.notices) != 1 || !strings.Contains(d.notices[0], "再起動しました") || !strings.Contains(d.notices[0], "最後に応答があったのは "+answered.Local().Format("1/2 15:04")+" です。") {
-		t.Errorf("restarts=%v notices=%q", d.restarts, d.notices)
-	}
-	if errs := d.reports[len(d.reports)-1].Errors; len(errs) != 1 || errs[0].Kind != stoppedKind {
-		t.Errorf("errors=%v", errs)
-	}
-}
-
-func TestGivesUpOnceAndTellsTheRecovery(t *testing.T) {
-	d := &daemon{}
-	watching(t, d, func(_ string, restart func()) {
-		d.down = true
-		d.pass(time.Hour)
-		restart()
-		d.pass(time.Hour)
-		if len(d.restarts) != 1 || len(d.notices) != 1 || !strings.Contains(d.notices[0], "再起動しても戻りません") || !strings.Contains(d.notices[0], "エラー: bootstrap failed") {
-			t.Fatalf("restarts=%v notices=%q", d.restarts, d.notices)
-		}
-		if d.lastState() != Down {
-			t.Errorf("state=%s", d.lastState())
-		}
-		d.down = false
-		d.pass(time.Hour)
-		if len(d.notices) != 2 || !strings.Contains(d.notices[1], "復旧しました") {
-			t.Fatalf("notices=%q", d.notices)
-		}
-		d.down, d.revives = true, true
-		d.pass(time.Hour)
-		if len(d.restarts) != 2 || len(d.notices) != 3 {
-			t.Errorf("the next stop must be handled again: restarts=%v notices=%q", d.restarts, d.notices)
-		}
-	})
-}
-
-func TestShortSilenceIsNotAStop(t *testing.T) {
-	d := &daemon{}
-	watching(t, d, func(string, func()) {
-		for range 3 {
+func TestWatcher_Run(t *testing.T) {
+	t.Run("restarts once after five minutes of silence", func(t *testing.T) {
+		d := &daemon{revives: true}
+		var answered time.Time
+		watching(t, d, func(string, func()) {
+			d.pass(10*time.Minute + 30*time.Second)
+			answered = time.Now().Add(-30 * time.Second)
 			d.down = true
-			d.pass(4 * time.Minute)
+			d.pass(5 * time.Minute)
+			if len(d.restarts) != 0 || d.lastState() != Silent {
+				t.Fatalf("too early: restarts=%v state=%s", d.restarts, d.lastState())
+			}
+			d.pass(time.Minute)
+			if len(d.restarts) != 1 || d.lastState() != Up {
+				t.Fatalf("restarts=%v state=%s", d.restarts, d.lastState())
+			}
+			if !slices.ContainsFunc(d.reports, func(r Report) bool { return r.State == Down }) {
+				t.Error("the page must see the stop before the restart ends")
+			}
+			d.pass(time.Hour)
+		})
+		if len(d.restarts) != 1 || len(d.notices) != 1 || !strings.Contains(d.notices[0], "再起動しました") || !strings.Contains(d.notices[0], "最後に応答があったのは "+answered.Local().Format("1/2 15:04")+" です。") {
+			t.Errorf("restarts=%v notices=%q", d.restarts, d.notices)
+		}
+		if errs := d.reports[len(d.reports)-1].Errors; len(errs) != 1 || errs[0].Kind != stoppedKind {
+			t.Errorf("errors=%v", errs)
+		}
+	})
+
+	t.Run("gives up once and tells the recovery", func(t *testing.T) {
+		d := &daemon{}
+		watching(t, d, func(_ string, restart func()) {
+			d.down = true
+			d.pass(time.Hour)
+			restart()
+			d.pass(time.Hour)
+			if len(d.restarts) != 1 || len(d.notices) != 1 || !strings.Contains(d.notices[0], "再起動しても戻りません") || !strings.Contains(d.notices[0], "エラー: bootstrap failed") {
+				t.Fatalf("restarts=%v notices=%q", d.restarts, d.notices)
+			}
+			if d.lastState() != Down {
+				t.Errorf("state=%s", d.lastState())
+			}
 			d.down = false
-			d.pass(2 * time.Minute)
+			d.pass(time.Hour)
+			if len(d.notices) != 2 || !strings.Contains(d.notices[1], "復旧しました") {
+				t.Fatalf("notices=%q", d.notices)
+			}
+			d.down, d.revives = true, true
+			d.pass(time.Hour)
+			if len(d.restarts) != 2 || len(d.notices) != 3 {
+				t.Errorf("the next stop must be handled again: restarts=%v notices=%q", d.restarts, d.notices)
+			}
+		})
+	})
+
+	t.Run("short silence is not a stop", func(t *testing.T) {
+		d := &daemon{}
+		watching(t, d, func(string, func()) {
+			for range 3 {
+				d.down = true
+				d.pass(4 * time.Minute)
+				d.down = false
+				d.pass(2 * time.Minute)
+			}
+		})
+		if len(d.restarts) != 0 || len(d.notices) != 0 {
+			t.Errorf("restarts=%v notices=%q", d.restarts, d.notices)
 		}
 	})
-	if len(d.restarts) != 0 || len(d.notices) != 0 {
-		t.Errorf("restarts=%v notices=%q", d.restarts, d.notices)
-	}
-}
 
-func TestSleepStartsTheCountOver(t *testing.T) {
-	d := &daemon{}
-	watching(t, d, func(string, func()) {
-		d.down = true
-		for range 5 {
-			d.pass(4 * time.Minute)
-			d.asleep = time.Hour
-			d.pass(time.Hour + time.Minute)
+	t.Run("sleep starts the count over", func(t *testing.T) {
+		d := &daemon{}
+		watching(t, d, func(string, func()) {
+			d.down = true
+			for range 5 {
+				d.pass(4 * time.Minute)
+				d.asleep = time.Hour
+				d.pass(time.Hour + time.Minute)
+			}
+			if len(d.restarts) != 0 {
+				t.Fatalf("restarted right after a sleep: %v", d.restarts)
+			}
+			d.pass(6 * time.Minute)
+		})
+		if len(d.restarts) != 1 {
+			t.Errorf("restarts=%v", d.restarts)
 		}
+	})
+
+	t.Run("nap longer than two intervals starts the count over", func(t *testing.T) {
+		d := &daemon{}
+		watching(t, d, func(string, func()) {
+			d.down = true
+			for range 5 {
+				d.pass(3 * time.Minute)
+				d.asleep = 90 * time.Second
+				d.pass(150 * time.Second)
+			}
+		})
 		if len(d.restarts) != 0 {
-			t.Fatalf("restarted right after a sleep: %v", d.restarts)
+			t.Errorf("restarts=%v", d.restarts)
 		}
-		d.pass(6 * time.Minute)
 	})
-	if len(d.restarts) != 1 {
-		t.Errorf("restarts=%v", d.restarts)
-	}
-}
 
-func TestNapLongerThanTwoIntervalsStartsTheCountOver(t *testing.T) {
-	d := &daemon{}
-	watching(t, d, func(string, func()) {
-		d.down = true
-		for range 5 {
+	t.Run("waits longer while swapping", func(t *testing.T) {
+		d := &daemon{swapping: true}
+		watching(t, d, func(string, func()) {
+			d.pass(time.Minute)
+			d.down = true
+			d.pass(9 * time.Minute)
+			if len(d.restarts) != 0 {
+				t.Fatalf("restarted in the middle of a deploy: %v", d.restarts)
+			}
 			d.pass(3 * time.Minute)
-			d.asleep = 90 * time.Second
-			d.pass(150 * time.Second)
+		})
+		if len(d.restarts) != 1 {
+			t.Errorf("a stuck deploy must not hide the stop: %v", d.restarts)
 		}
 	})
-	if len(d.restarts) != 0 {
-		t.Errorf("restarts=%v", d.restarts)
-	}
-}
 
-func TestWaitsLongerWhileSwapping(t *testing.T) {
-	d := &daemon{swapping: true}
-	watching(t, d, func(string, func()) {
-		d.pass(time.Minute)
-		d.down = true
-		d.pass(9 * time.Minute)
-		if len(d.restarts) != 0 {
-			t.Fatalf("restarted in the middle of a deploy: %v", d.restarts)
+	t.Run("ends when the daemon is replaced", func(t *testing.T) {
+		old := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		for _, c := range []struct {
+			name     string
+			before   *Health
+			after    *Health
+			swapping bool
+			ends     bool
+		}{
+			{"deployed", &Health{StartedAt: old}, &Health{StartedAt: old.Add(time.Hour)}, false, true},
+			{"back to an earlier start", &Health{StartedAt: old}, &Health{StartedAt: old.Add(-time.Hour)}, false, true},
+			{"in the middle of a deploy", &Health{StartedAt: old}, &Health{StartedAt: old.Add(time.Hour)}, true, false},
+			{"same daemon in another zone", &Health{StartedAt: old}, &Health{StartedAt: old.In(time.FixedZone("JST", 9*60*60))}, false, false},
+			{"from a version without health", nil, &Health{StartedAt: old}, false, false},
+			{"to a version without health", &Health{StartedAt: old}, nil, false, false},
+			{"to a version without the start time", &Health{StartedAt: old}, &Health{Version: "v2"}, false, false},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					d := &daemon{health: c.before}
+					path := filepath.Join(t.TempDir(), "watch.json")
+					ctx, cancel := context.WithCancel(t.Context())
+					done := make(chan error, 1)
+					go func() { done <- d.watcher(path).Run(ctx) }()
+					time.Sleep(every + every/2)
+					d.mu.Lock()
+					if len(d.reports) != 2 {
+						t.Errorf("reports=%d before the change", len(d.reports))
+					}
+					d.health, d.swapping = c.after, c.swapping
+					d.mu.Unlock()
+					time.Sleep(every)
+					synctest.Wait()
+					if len(done) == 1 != c.ends {
+						t.Errorf("ended=%v", len(done) == 1)
+					}
+					if len(d.reports) != 3 {
+						t.Errorf("reports=%d, the change must be reported first", len(d.reports))
+					}
+					cancel()
+					if err := <-done; errors.Is(err, ErrReplaced) != c.ends || !c.ends && err != nil {
+						t.Errorf("err=%v", err)
+					}
+				})
+			})
 		}
-		d.pass(3 * time.Minute)
 	})
-	if len(d.restarts) != 1 {
-		t.Errorf("a stuck deploy must not hide the stop: %v", d.restarts)
-	}
-}
 
-func TestEndsWhenTheDaemonIsReplaced(t *testing.T) {
-	old := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
-	for _, c := range []struct {
-		name     string
-		before   *Health
-		after    *Health
-		swapping bool
-		ends     bool
-	}{
-		{"deployed", &Health{StartedAt: old}, &Health{StartedAt: old.Add(time.Hour)}, false, true},
-		{"back to an earlier start", &Health{StartedAt: old}, &Health{StartedAt: old.Add(-time.Hour)}, false, true},
-		{"in the middle of a deploy", &Health{StartedAt: old}, &Health{StartedAt: old.Add(time.Hour)}, true, false},
-		{"same daemon in another zone", &Health{StartedAt: old}, &Health{StartedAt: old.In(time.FixedZone("JST", 9*60*60))}, false, false},
-		{"from a version without health", nil, &Health{StartedAt: old}, false, false},
-		{"to a version without health", &Health{StartedAt: old}, nil, false, false},
-		{"to a version without the start time", &Health{StartedAt: old}, &Health{Version: "v2"}, false, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
+	t.Run("ends once the deploy is done", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+			d := &daemon{health: &Health{StartedAt: at}}
+			done := make(chan error, 1)
+			go func() { done <- d.watcher(filepath.Join(t.TempDir(), "watch.json")).Run(t.Context()) }()
+			time.Sleep(every / 2)
+			d.mu.Lock()
+			d.health, d.swapping = &Health{StartedAt: at.Add(time.Hour)}, true
+			d.mu.Unlock()
+			time.Sleep(3 * every)
+			d.mu.Lock()
+			d.swapping = false
+			d.mu.Unlock()
+			if err := <-done; !errors.Is(err, ErrReplaced) {
+				t.Errorf("err=%v", err)
+			}
+		})
+	})
+
+	t.Run("notice is kept until it is sent", func(t *testing.T) {
+		d := &daemon{mute: true}
+		watching(t, d, func(_ string, restart func()) {
+			d.down = true
+			d.pass(time.Hour)
+			restart()
+			d.mute = false
+			d.pass(2 * time.Minute)
+		})
+		if len(d.notices) != 1 || !strings.Contains(d.notices[0], "戻りません") {
+			t.Errorf("notices=%q", d.notices)
+		}
+	})
+
+	t.Run("keeps errors across restarts of the daemon", func(t *testing.T) {
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		d := &daemon{health: &Health{Version: "v1", Errors: []Failure{{At: at, Kind: "reflect"}}}}
+		watching(t, d, func(string, func()) {
+			d.pass(5 * time.Minute)
+			d.health = &Health{Version: "v2", Errors: []Failure{{At: at.Add(time.Hour), Kind: "send"}}}
+			d.pass(5 * time.Minute)
+		})
+		r := d.reports[len(d.reports)-1]
+		if r.Health.Version != "v2" || len(r.Health.Errors) != 0 {
+			t.Errorf("health=%+v", r.Health)
+		}
+		if len(r.Errors) != 2 || r.Errors[0].Kind != "reflect" || r.Errors[1].Kind != "send" {
+			t.Errorf("errors=%+v", r.Errors)
+		}
+	})
+
+	t.Run("counts the silence whatever the probe takes", func(t *testing.T) {
+		d := &daemon{revives: true, takes: 7 * time.Second}
+		watching(t, d, func(string, func()) {
+			d.down = true
+			d.pass(8 * time.Minute)
+		})
+		if len(d.restarts) != 1 {
+			t.Errorf("restarts=%v", d.restarts)
+		}
+	})
+
+	t.Run("restart is recorded before it runs", func(t *testing.T) {
+		d := &daemon{}
+		watching(t, d, func(string, func()) {
+			d.down = true
+			d.pass(7 * time.Minute)
+		})
+		if !strings.Contains(d.record, `"restarted":true`) {
+			t.Errorf("record=%s", d.record)
+		}
+	})
+
+	t.Run("watch killed during the restart does not restart again", func(t *testing.T) {
+		for _, back := range []bool{false, true} {
+			d := &daemon{down: true}
 			synctest.Test(t, func(t *testing.T) {
-				d := &daemon{health: c.before}
 				path := filepath.Join(t.TempDir(), "watch.json")
-				ctx, cancel := context.WithCancel(t.Context())
-				done := make(chan error, 1)
-				go func() { done <- d.watcher(path).Run(ctx) }()
-				time.Sleep(every + every/2)
-				d.mu.Lock()
-				if len(d.reports) != 2 {
-					t.Errorf("reports=%d before the change", len(d.reports))
+				if err := os.WriteFile(path, []byte(`{"restarted":true}`), 0o600); err != nil {
+					t.Fatal(err)
 				}
-				d.health, d.swapping = c.after, c.swapping
-				d.mu.Unlock()
-				time.Sleep(every)
-				synctest.Wait()
-				if len(done) == 1 != c.ends {
-					t.Errorf("ended=%v", len(done) == 1)
-				}
-				if len(d.reports) != 3 {
-					t.Errorf("reports=%d, the change must be reported first", len(d.reports))
-				}
-				cancel()
-				if err := <-done; errors.Is(err, ErrReplaced) != c.ends || !c.ends && err != nil {
-					t.Errorf("err=%v", err)
+				d.down = !back
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+				defer cancel()
+				if err := d.watcher(path).Run(ctx); err != nil {
+					t.Fatal(err)
 				}
 			})
-		})
-	}
-}
+			want := "再起動しても戻りません"
+			if back {
+				want = "再起動しました"
+			}
+			if len(d.restarts) != 0 || len(d.notices) != 1 || !strings.Contains(d.notices[0], want) {
+				t.Errorf("back=%v restarts=%v notices=%q", back, d.restarts, d.notices)
+			}
+			if !back && (strings.Contains(d.notices[0], "最後に応答") || strings.Contains(d.notices[0], "エラー")) {
+				t.Errorf("nothing is known about the last answer or an error: %q", d.notices[0])
+			}
+		}
+	})
 
-func TestEndsOnceTheDeployIsDone(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
-		d := &daemon{health: &Health{StartedAt: at}}
-		done := make(chan error, 1)
-		go func() { done <- d.watcher(filepath.Join(t.TempDir(), "watch.json")).Run(t.Context()) }()
-		time.Sleep(every / 2)
-		d.mu.Lock()
-		d.health, d.swapping = &Health{StartedAt: at.Add(time.Hour)}, true
-		d.mu.Unlock()
-		time.Sleep(3 * every)
-		d.mu.Lock()
-		d.swapping = false
-		d.mu.Unlock()
-		if err := <-done; !errors.Is(err, ErrReplaced) {
-			t.Errorf("err=%v", err)
+	t.Run("waits two minutes for the restarted daemon", func(t *testing.T) {
+		for _, c := range []struct {
+			returns time.Duration
+			notices []string
+		}{
+			{110 * time.Second, []string{"再起動しました"}},
+			{130 * time.Second, []string{"再起動しても戻りません", "復旧しました"}},
+		} {
+			d := &daemon{returns: c.returns}
+			watching(t, d, func(string, func()) {
+				d.down = true
+				d.pass(15 * time.Minute)
+			})
+			if len(d.restarts) != 1 || !slices.EqualFunc(d.notices, c.notices, strings.Contains) {
+				t.Errorf("%s: restarts=%v notices=%q", c.returns, d.restarts, d.notices)
+			}
+			if strings.Contains(d.notices[0], "エラー") {
+				t.Errorf("the restart did not fail: %q", d.notices[0])
+			}
+		}
+	})
+
+	t.Run("stopping the watch says nothing", func(t *testing.T) {
+		d := &daemon{}
+		w := d.watcher(filepath.Join(t.TempDir(), "watch.json"))
+		ctx, cancel := context.WithCancel(t.Context())
+		w.Probe = func(context.Context) (*Health, error) { cancel(); return nil, errDown }
+		if err := w.Run(ctx); err != nil || len(d.reports) != 0 || len(d.notices) != 0 {
+			t.Errorf("reports=%v notices=%q err=%v", d.reports, d.notices, err)
+		}
+	})
+
+	t.Run("watches without the page", func(t *testing.T) {
+		for name, change := range map[string]func(*Watcher, *daemon){
+			"no page":          func(w *Watcher, _ *daemon) { w.Publish = nil },
+			"unreachable page": func(_ *Watcher, d *daemon) { d.offline = true },
+		} {
+			d := &daemon{down: true, revives: true}
+			synctest.Test(t, func(t *testing.T) {
+				w := d.watcher(filepath.Join(t.TempDir(), "watch.json"))
+				change(w, d)
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+				defer cancel()
+				if err := w.Run(ctx); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if len(d.restarts) != 1 || len(d.notices) != 1 {
+				t.Errorf("%s: restarts=%v notices=%q", name, d.restarts, d.notices)
+			}
 		}
 	})
 }
 
-func TestNoticeIsKeptUntilItIsSent(t *testing.T) {
-	d := &daemon{mute: true}
-	watching(t, d, func(_ string, restart func()) {
-		d.down = true
-		d.pass(time.Hour)
-		restart()
-		d.mute = false
-		d.pass(2 * time.Minute)
-	})
-	if len(d.notices) != 1 || !strings.Contains(d.notices[0], "戻りません") {
-		t.Errorf("notices=%q", d.notices)
-	}
-}
-
-func TestKeepsErrorsAcrossRestartsOfTheDaemon(t *testing.T) {
-	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
-	d := &daemon{health: &Health{Version: "v1", Errors: []Failure{{At: at, Kind: "reflect"}}}}
-	watching(t, d, func(string, func()) {
-		d.pass(5 * time.Minute)
-		d.health = &Health{Version: "v2", Errors: []Failure{{At: at.Add(time.Hour), Kind: "send"}}}
-		d.pass(5 * time.Minute)
-	})
-	r := d.reports[len(d.reports)-1]
-	if r.Health.Version != "v2" || len(r.Health.Errors) != 0 {
-		t.Errorf("health=%+v", r.Health)
-	}
-	if len(r.Errors) != 2 || r.Errors[0].Kind != "reflect" || r.Errors[1].Kind != "send" {
-		t.Errorf("errors=%+v", r.Errors)
-	}
-}
-
-func TestStartsOverWithABrokenRecord(t *testing.T) {
+func TestWatcher_load(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "watch.json")
 	if err := os.WriteFile(path, []byte(`{"gave_up":true,"notices":["x"],"last_alive":1}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -353,79 +458,7 @@ func TestStartsOverWithABrokenRecord(t *testing.T) {
 	}
 }
 
-func TestCountsTheSilenceWhateverTheProbeTakes(t *testing.T) {
-	d := &daemon{revives: true, takes: 7 * time.Second}
-	watching(t, d, func(string, func()) {
-		d.down = true
-		d.pass(8 * time.Minute)
-	})
-	if len(d.restarts) != 1 {
-		t.Errorf("restarts=%v", d.restarts)
-	}
-}
-
-func TestRestartIsRecordedBeforeItRuns(t *testing.T) {
-	d := &daemon{}
-	watching(t, d, func(string, func()) {
-		d.down = true
-		d.pass(7 * time.Minute)
-	})
-	if !strings.Contains(d.record, `"restarted":true`) {
-		t.Errorf("record=%s", d.record)
-	}
-}
-
-func TestWatchKilledDuringTheRestartDoesNotRestartAgain(t *testing.T) {
-	for _, back := range []bool{false, true} {
-		d := &daemon{down: true}
-		synctest.Test(t, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "watch.json")
-			if err := os.WriteFile(path, []byte(`{"restarted":true}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			d.down = !back
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
-			defer cancel()
-			if err := d.watcher(path).Run(ctx); err != nil {
-				t.Fatal(err)
-			}
-		})
-		want := "再起動しても戻りません"
-		if back {
-			want = "再起動しました"
-		}
-		if len(d.restarts) != 0 || len(d.notices) != 1 || !strings.Contains(d.notices[0], want) {
-			t.Errorf("back=%v restarts=%v notices=%q", back, d.restarts, d.notices)
-		}
-		if !back && (strings.Contains(d.notices[0], "最後に応答") || strings.Contains(d.notices[0], "エラー")) {
-			t.Errorf("nothing is known about the last answer or an error: %q", d.notices[0])
-		}
-	}
-}
-
-func TestWaitsTwoMinutesForTheRestartedDaemon(t *testing.T) {
-	for _, c := range []struct {
-		returns time.Duration
-		notices []string
-	}{
-		{110 * time.Second, []string{"再起動しました"}},
-		{130 * time.Second, []string{"再起動しても戻りません", "復旧しました"}},
-	} {
-		d := &daemon{returns: c.returns}
-		watching(t, d, func(string, func()) {
-			d.down = true
-			d.pass(15 * time.Minute)
-		})
-		if len(d.restarts) != 1 || !slices.EqualFunc(d.notices, c.notices, strings.Contains) {
-			t.Errorf("%s: restarts=%v notices=%q", c.returns, d.restarts, d.notices)
-		}
-		if strings.Contains(d.notices[0], "エラー") {
-			t.Errorf("the restart did not fail: %q", d.notices[0])
-		}
-	}
-}
-
-func TestHangingProbeIsCutOff(t *testing.T) {
+func TestWatcher_probe(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := (&daemon{}).watcher(filepath.Join(t.TempDir(), "watch.json"))
 		w.Probe = func(ctx context.Context) (*Health, error) { <-ctx.Done(); return nil, ctx.Err() }
@@ -436,38 +469,7 @@ func TestHangingProbeIsCutOff(t *testing.T) {
 	})
 }
 
-func TestStoppingTheWatchSaysNothing(t *testing.T) {
-	d := &daemon{}
-	w := d.watcher(filepath.Join(t.TempDir(), "watch.json"))
-	ctx, cancel := context.WithCancel(t.Context())
-	w.Probe = func(context.Context) (*Health, error) { cancel(); return nil, errDown }
-	if err := w.Run(ctx); err != nil || len(d.reports) != 0 || len(d.notices) != 0 {
-		t.Errorf("reports=%v notices=%q err=%v", d.reports, d.notices, err)
-	}
-}
-
-func TestWatchesWithoutThePage(t *testing.T) {
-	for name, change := range map[string]func(*Watcher, *daemon){
-		"no page":          func(w *Watcher, _ *daemon) { w.Publish = nil },
-		"unreachable page": func(_ *Watcher, d *daemon) { d.offline = true },
-	} {
-		d := &daemon{down: true, revives: true}
-		synctest.Test(t, func(t *testing.T) {
-			w := d.watcher(filepath.Join(t.TempDir(), "watch.json"))
-			change(w, d)
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
-			defer cancel()
-			if err := w.Run(ctx); err != nil {
-				t.Fatal(err)
-			}
-		})
-		if len(d.restarts) != 1 || len(d.notices) != 1 {
-			t.Errorf("%s: restarts=%v notices=%q", name, d.restarts, d.notices)
-		}
-	}
-}
-
-func TestKeepsOnlyTheLatestErrors(t *testing.T) {
+func TestWatcher_collect(t *testing.T) {
 	w := (&daemon{}).watcher("")
 	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	for i := range keepFailures + 5 {

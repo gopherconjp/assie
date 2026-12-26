@@ -1,14 +1,13 @@
 package health
 
 import (
-	"io"
 	"log/slog"
 	"strconv"
 	"testing"
 )
 
 func TestFailureLog_Failures(t *testing.T) {
-	l := NewFailureLog(slog.NewTextHandler(io.Discard, nil)) //nolint:sloglint
+	l := NewFailureLog(slog.NewTextHandler(t.Output(), nil))
 	log := slog.New(l)
 	log.Warn("ack")
 	log.With("a", 1).WithGroup("g").Error("reflect", "err", "依頼の本文")

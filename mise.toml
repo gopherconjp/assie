@@ -129,7 +129,7 @@ run = "go fix -diff ./..."
 
 [tasks.lint-build]
 description = "Build golangci-lint with the plugins in tools/lint"
-sources = [".custom-gcl.yml", "tools/lint/**/*.go", "tools/lint/go.mod"]
+sources = [".custom-gcl.yml", "tools/lint/**/*"]
 outputs = ["bin/golangci-lint-custom"]
 env = { CGO_ENABLED = "0" }
 run = ["golangci-lint custom", "bin/golangci-lint-custom cache clean"]

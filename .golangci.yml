@@ -2,6 +2,7 @@ version: "2"
 linters:
   enable:
     - errorlint
+    - funcname
     - gocritic
     - misspell
     - nocomment
@@ -12,6 +13,9 @@ linters:
     - unconvert
   settings:
     custom:
+      funcname:
+        type: module
+        description: "requires functions that do something to start with a verb and functions that return a value not to start with Get (docs/adr/20261226104701-function-names.md)"
       nocomment:
         type: module
         description: "forbids comments except //go: directives and //nolint (docs/adr/20261222210619-no-code-comments.md)"
@@ -31,6 +35,97 @@ linters:
       - path: _mock_test\.go$
         linters:
           - testpair
+      - path: _test\.go$
+        linters:
+          - funcname
+      - path: ^cmd/root\.go$
+        text: ^(noArgs|unknownCommand) は処理をする関数
+        linters:
+          - funcname
+      - path: ^cmd/routines\.go$
+        text: ^(currentFlag|routineFlags|routineVersionFlag) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/converse\.go$
+        text: ^(repliedSection) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/gap\.go$
+        text: ^(CaughtUp|FellBehind) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/load\.go$
+        text: ^(during) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/loop\.go$
+        text: ^(failed) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/member\.go$
+        text: ^(memberRequest) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/midway\.go$
+        text: ^(finished|taken) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/outage\.go$
+        text: ^(outageFailed|outageOver) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/question\.go$
+        text: ^(mayAnswer) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/queue\.go$
+        text: ^(joined) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/startover\.go$
+        text: ^(toldNew) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/agent/switch\.go$
+        text: ^(ifLatest) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/claude/claude\.go$
+        text: ^(failure) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/daemon/daemon\.go$
+        text: ^(alreadyRunning) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/discordbot/bot\.go$
+        text: ^(Standby|intake) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/discordbot/chat\.go$
+        text: ^(Typing) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/prompt/prompt\.go$
+        text: ^(Section) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/supervisor/link\.go$
+        text: ^(Leaving|Serving) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/supervisor/supervisor\.go$
+        text: ^(dropped|heard|served|unlimited|within) は処理をする関数
+        linters:
+          - funcname
+      - path: ^internal/watch/watch\.go$
+        text: ^(answered) は処理をする関数
+        linters:
+          - funcname
+      - path: ^tools/eval/main\.go$
+        text: ^(Typing) は処理をする関数
+        linters:
+          - funcname
 formatters:
   enable:
     - gofumpt

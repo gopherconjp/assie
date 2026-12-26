@@ -1,5 +1,7 @@
 # 開発に参加する
 
+開発の決まりは [.claude/rules](.claude/rules/) に書いてある。
+
 ## 準備
 
 必要なものは [README](README.md#入れ方) と同じです。Go は `mise install` で入ります。Go 製の開発ツールは `go.mod` と `tools/dev/go.mod` の `tool` で版を固定していて、初めて使うときにビルドされます（[ADR 20261226044201](docs/adr/20261226044201-go-tool.md)）。
@@ -18,10 +20,6 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 
 - 既定は patch を上げる。minor・major を上げたいときは、リリース PR に `tagpr:minor`・`tagpr:major` のラベルを付ける。
 - 手元で確かめるときは `CGO_ENABLED=0 go run github.com/goreleaser/goreleaser/v2@v2.20.6 release --snapshot --clean`。
-
-## 触るファイルごとの決まり
-
-[.claude/rules](.claude/rules/) にある。Claude Code は自動で読む。ほかの人とエージェントは、触る前に読む。
 
 ## パッケージの依存
 

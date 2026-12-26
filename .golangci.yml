@@ -30,6 +30,8 @@ linters:
     - revive
     - sloglint
     - testpair
+    - thelper
+    - tparallel
     - unconvert
     - unparam
     - usestdlibvars

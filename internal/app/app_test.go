@@ -178,6 +178,7 @@ func waitingItem() string {
 }
 
 func TestRun(t *testing.T) {
+	t.Parallel()
 	t.Run("second daemon leaves the first alone", func(t *testing.T) {
 		t.Parallel()
 		e := newDaemonEnv(t)

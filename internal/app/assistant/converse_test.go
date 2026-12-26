@@ -267,7 +267,10 @@ func TestAssistant_Converse(t *testing.T) {
 	t.Run("state is written only when changed", func(t *testing.T) {
 		makeAllDue := func(_ *testing.T, a *Assistant) { a.makeAllDue() }
 		say := func(text string) func(*testing.T, *Assistant) {
-			return func(t *testing.T, a *Assistant) { converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: text}) }
+			return func(t *testing.T, a *Assistant) {
+				t.Helper()
+				converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: text})
+			}
 		}
 		cases := []struct {
 			name  string

@@ -92,9 +92,11 @@ func TestAssistant_closeFromDM(t *testing.T) {
 	t.Run("close outside DM is refused", func(t *testing.T) {
 		for name, run := range map[string]func(*testing.T, *Assistant, *store.Store){
 			"チャンネル": func(t *testing.T, a *Assistant, _ *store.Store) {
+				t.Helper()
 				converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "閉じて"})
 			},
 			"承認後の実行": func(t *testing.T, a *Assistant, st *store.Store) {
+				t.Helper()
 				id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "承認する", Action: "y"})
 				if err := a.Decide(t.Context(), id, ActionApprove, ""); err != nil {
 					t.Fatal(err)
@@ -102,6 +104,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 				runJobs(a)
 			},
 			"DM のあと": func(t *testing.T, a *Assistant, _ *store.Store) {
+				t.Helper()
 				a.turns.end(a.turns.begin(inDM, ""))
 				_, _ = a.runAgent(t.Context(), "x", "")
 			},

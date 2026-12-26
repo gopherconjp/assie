@@ -38,6 +38,7 @@ func running(ctx context.Context, a *Assistant) (stop func()) {
 }
 
 func TestAssistant_Run(t *testing.T) {
+	t.Parallel()
 	t.Run("reflects after quiet and waits after failure", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			down := true
@@ -502,6 +503,7 @@ func TestAssistant_RequestReflect(t *testing.T) {
 }
 
 func poisoned(t *testing.T, model string, bad ...string) *RunnerMock {
+	t.Helper()
 	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 		if req.Model == model && slices.ContainsFunc(bad, func(b string) bool { return strings.Contains(req.Prompt, b) }) {
 			return claude.Result{}, errors.New("refused")

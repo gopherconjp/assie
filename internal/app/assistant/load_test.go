@@ -85,7 +85,10 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 			"routine": func(_ *testing.T, a *Assistant) {
 				a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
 			},
-			"reflect": func(t *testing.T, a *Assistant) { enqueue(t, a, event("1", "x")) },
+			"reflect": func(t *testing.T, a *Assistant) {
+				t.Helper()
+				enqueue(t, a, event("1", "x"))
+			},
 		} {
 			t.Run(name, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {

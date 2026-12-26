@@ -156,6 +156,7 @@ var asksDeploy = script{start: serving + "\n" + deploy}
 const failedStatus = `"state":"failed"`
 
 func TestRunner_Run(t *testing.T) {
+	t.Parallel()
 	t.Run("stops the worker", func(t *testing.T) {
 		f := supervise(t, Limits{}, script{})
 		f.wait("log", "v1 start")

@@ -29,6 +29,7 @@ func outageOf(st *store.Store) *store.Outage {
 }
 
 func downUntil(t *testing.T, up time.Time, err error) *RunnerMock {
+	t.Helper()
 	return &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 		if time.Now().Before(up) {
 			return claude.Result{}, err
@@ -38,6 +39,7 @@ func downUntil(t *testing.T, up time.Time, err error) *RunnerMock {
 }
 
 func stages(t *testing.T, out prompt.ReaderOutput, reflectorErr func() error) *RunnerMock {
+	t.Helper()
 	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 		if req.Model != "sonnet" {
 			return structured(t, out), nil

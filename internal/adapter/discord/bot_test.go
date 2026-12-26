@@ -284,6 +284,7 @@ func TestBot_Start(t *testing.T) {
 }
 
 func TestBot_Close(t *testing.T) {
+	t.Parallel()
 	t.Run("close waits for ingest", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b, api, in := newInboxBot(t, "", nil)
@@ -638,6 +639,7 @@ func TestBot_backfill(t *testing.T) {
 			replies["GET "+path] = string(body)
 		}
 		newPlaceBot := func(t *testing.T, cfg config.Discord) (*Bot, *InboxMock) {
+			t.Helper()
 			b, api, in := newInboxBot(t, "", nil)
 			b.cfg, api.replies = cfg, replies
 			return b, in

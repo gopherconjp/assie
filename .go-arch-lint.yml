@@ -27,6 +27,7 @@ components:
   adapter.discord: { in: internal/adapter/discord }
   pkg.clip: { in: internal/pkg/clip }
   pkg.mcp: { in: internal/pkg/mcp }
+  pkg.mcptest: { in: internal/pkg/mcptest }
   pkg.schedule: { in: internal/pkg/schedule }
   pkg.socket: { in: internal/pkg/socket }
 vendors:
@@ -34,8 +35,9 @@ vendors:
   cobra: { in: github.com/spf13/cobra }
   discordgo: { in: github.com/bwmarrin/discordgo }
   go-cmp: { in: github.com/google/go-cmp/cmp }
+  mcp-sdk: { in: github.com/modelcontextprotocol/go-sdk/mcp }
   plugin-module-register: { in: github.com/golangci/plugin-module-register/register }
-  yaml: { in: gopkg.in/yaml.v3 }
+  yaml: { in: go.yaml.in/yaml/v3 }
 commonVendors: [go-cmp]
 deps:
   main:
@@ -59,14 +61,20 @@ deps:
   adapter.claude.claude:
     mayDependOn: [pkg.clip]
   adapter.claude.permission:
-    mayDependOn: [pkg.mcp, pkg.socket]
+    mayDependOn: [pkg.mcp, pkg.mcptest, pkg.socket]
+    canUse: [mcp-sdk]
   adapter.claude.prompt:
     mayDependOn: [app.store, pkg.clip]
   adapter.claude.turntools:
-    mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp, pkg.socket]
+    mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp, pkg.mcptest, pkg.socket]
+    canUse: [mcp-sdk]
   adapter.discord:
     mayDependOn: [adapter.claude.permission, adapter.claude.prompt, app.assistant.assistant, app.assistant.query, app.assistant.question, app.assistant.talk, app.config, app.store, pkg.clip, pkg.socket]
     canUse: [discordgo]
+  pkg.mcp:
+    canUse: [mcp-sdk]
+  pkg.mcptest:
+    canUse: [mcp-sdk]
   tools.eval:
     mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.assistant, app.assistant.talk, app.config, app.store]
     canUse: [yaml]

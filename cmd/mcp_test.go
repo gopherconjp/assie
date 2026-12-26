@@ -1,14 +1,13 @@
 package cmd
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
@@ -22,19 +21,46 @@ func (f fromAsker) AskPermission(_ context.Context, req permission.Request) (per
 	return permission.Decision{Allow: true}, nil
 }
 
+func talkMCP(t *testing.T, request string, args ...string) string {
+	t.Helper()
+	in, toServer := io.Pipe()
+	fromServer, out := io.Pipe()
+	root := newRoot()
+	root.SetIn(in)
+	root.SetOut(out)
+	root.SetArgs(args)
+	done := make(chan error, 1)
+	go func() {
+		err := root.Execute()
+		_ = out.Close()
+		done <- err
+	}()
+	lines := bufio.NewScanner(fromServer)
+	for _, line := range []string{`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`, request} {
+		if _, err := io.WriteString(toServer, line+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		if !lines.Scan() {
+			t.Fatalf("no reply to %s: %v", line, lines.Err())
+		}
+		if line != request {
+			_, _ = io.WriteString(toServer, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+		}
+	}
+	_ = toServer.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	return lines.Text()
+}
+
 func Test_permissionMCPCommand(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(shortDir(t), "p.sock")
 	ln := listen(t, path)
 	asked := make(fromAsker, 1)
 	go func() { _ = permission.Serve(t.Context(), ln, asked, slog.New(slog.DiscardHandler)) }()
-	root := newRoot()
-	root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"from":"偽の出どころ"}}}`))
-	root.SetOut(io.Discard)
-	root.SetArgs([]string{permission.MCPCommand, "--socket", path, "--from", "DM の会話"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	talkMCP(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"from":"偽の出どころ"}}}`, permission.MCPCommand, "--socket", path, "--from", "DM の会話")
 	select {
 	case from := <-asked:
 		if from != "DM の会話" {
@@ -51,17 +77,9 @@ func Test_turnMCPCommand(t *testing.T) {
 		command string
 		want    []string
 	}{
-		{assistant.GuestMCPCommand, []string{assistant.ToolFetch, assistant.ToolAsk, assistant.ToolQuestions, assistant.ToolWithdraw}},
+		{assistant.GuestMCPCommand, []string{assistant.ToolAsk, assistant.ToolFetch, assistant.ToolQuestions, assistant.ToolWithdraw}},
 		{assistant.DMMCPCommand, []string{assistant.ToolReply}},
 	} {
-		root := newRoot()
-		var out bytes.Buffer
-		root.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
-		root.SetOut(&out)
-		root.SetArgs([]string{c.command})
-		if err := root.Execute(); err != nil {
-			t.Fatalf("%s: %v", c.command, err)
-		}
 		var reply struct {
 			Result struct {
 				Tools []struct {
@@ -69,8 +87,8 @@ func Test_turnMCPCommand(t *testing.T) {
 				} `json:"tools"`
 			} `json:"result"`
 		}
-		if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
-			t.Fatalf("%s: %v: %s", c.command, err, out.String())
+		if err := json.Unmarshal([]byte(talkMCP(t, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, c.command)), &reply); err != nil {
+			t.Fatalf("%s: %v", c.command, err)
 		}
 		var got []string
 		for _, tool := range reply.Result.Tools {

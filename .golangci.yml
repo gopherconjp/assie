@@ -83,7 +83,7 @@ linters:
         - fmt.Fprintln(
       ignore-package-globs:
         - github.com/gopherconjp/assie/*
-        - gopkg.in/yaml.v3
+        - go.yaml.in/yaml/v3
         - io/fs
         - net/http
         - os

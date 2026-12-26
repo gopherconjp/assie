@@ -59,7 +59,7 @@ func CheckThen(then string) error {
 	if err := checkLength("答えのあとにすること（--then）", then, maxThen); err != nil {
 		return err
 	}
-	if strings.Contains(then, "```") || strings.ContainsFunc(then, func(r rune) bool { return chars.Hidden(r) && r != '\ufe0e' && r != '\ufe0f' }) {
+	if strings.Contains(then, "```") || strings.ContainsFunc(then, chars.HiddenInProse) {
 		return errors.New("答えのあとにすること（--then）に、``` と、見えない文字は書けません（渡す文をそのまま見せるため）")
 	}
 	return nil

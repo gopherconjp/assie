@@ -66,6 +66,7 @@ type Bot struct {
 	cfg   config.Discord
 	s     *discordgo.Session
 	open  func() error
+	close func() error
 	inbox Inbox
 	owner OwnerActions
 	log   *slog.Logger
@@ -105,7 +106,7 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	leaving, leave := context.WithCancel(context.Background())
 	ready, sawReady := context.WithCancel(context.Background())
 	b := &Bot{
-		cfg: cfg, s: s, open: s.Open, log: log, permissions: newPermissionAsker(s, log),
+		cfg: cfg, s: s, open: s.Open, close: s.Close, log: log, permissions: newPermissionAsker(s, log),
 		ingest: make(chan intake, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
 		leaving: leaving, leave: leave,
 		ready: ready, sawReady: sawReady,
@@ -244,7 +245,7 @@ func (b *Bot) Close() error {
 	b.stopIngest()
 
 	closed := make(chan error, 1)
-	go func() { closed <- b.s.Close() }()
+	go func() { closed <- b.close() }()
 	select {
 	case err := <-closed:
 		return err

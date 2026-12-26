@@ -423,7 +423,7 @@ func TestAssistant_resendFromAgent(t *testing.T) {
 	t.Run("board and items", func(t *testing.T) {
 		t.Parallel()
 		a, st, _, dm := boardOf(t, &RunnerMock{}, maxResend+2)
-		talking := a.turns.begin(inDM, "")
+		talking := a.talks.turns.begin(inDM, "")
 		if out := ask(t, a, in(talking, queryOf(query.Resend, query.ResendArgs{ItemIDs: []int{3, 1, 3}}))); !strings.HasPrefix(out, "#1、#3 を") || strings.Contains(out, "残り") || strings.Contains(out, "t1") {
 			t.Errorf("out=%s", out)
 		}

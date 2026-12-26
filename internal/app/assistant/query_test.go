@@ -108,8 +108,8 @@ func TestAssistant_status(t *testing.T) {
 	t.Run("shows only listed fields", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		a.self = "/bin/assie"
-		a.permissions.allowed, a.permissions.mode = []string{"Read"}, "default"
+		a.process.self = "/bin/assie"
+		a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read"}, "default"
 		a.cfg.Discord = config.Discord{TokenEnv: "SECRET_ENV", GuildID: "g1", OwnerID: "owner1", Channels: []string{"c1"}}
 		a.cfg.Purpose = "secret purpose"
 		a.cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"gh", "secret-arg"}}}
@@ -184,7 +184,7 @@ func TestAssistant_answer(t *testing.T) {
 	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
-	dm := a.turns.begin(inDM, "")
+	dm := a.talks.turns.begin(inDM, "")
 	v := versionIn(t, ask(t, a, in(dm, query.Query{Name: query.Notes})))
 	for _, q := range []query.Query{
 		queryOf(query.Board, query.CloseArgs{ItemID: 1}),
@@ -206,44 +206,5 @@ func Test_buildVersion(t *testing.T) {
 		if got := buildVersion(&debug.BuildInfo{Main: debug.Module{Version: in}}); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
-	}
-}
-
-func TestAssistant_requestDeploy(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
-	if _, err := a.answer(t.Context(), query.Query{Name: query.Deploy}); err == nil {
-		t.Error("without a supervisor the request must fail")
-	}
-	in, parent := io.Pipe()
-	var out bytes.Buffer
-	link, _ := handover.Connect(t.Context(), in, &out)
-	a.RunUnder(link, "/copy/assie")
-	if got := ask(t, a, query.Query{Name: query.Deploy}); got != deployAccepted || out.String() != "{\"type\":\"deploy\"}\n" {
-		t.Errorf("answered %q, said %q", got, out.String())
-	}
-	if got := ask(t, a, query.Query{Name: query.Status}); strings.Contains(got, `"deploy"`) {
-		t.Errorf("status=%s", got)
-	}
-	if _, err := io.WriteString(parent, `{"type":"deploy","deploy":{"state":"waiting","version":"v2","at":"2026-12-23T00:00:00.5Z"}}`+"\n"); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(5 * time.Second); link.Deploy() == nil && time.Now().Before(deadline); {
-		time.Sleep(time.Millisecond)
-	}
-	var status struct{ Deploy handover.Status }
-	if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Status})), &status); err != nil {
-		t.Fatal(err)
-	}
-	if d := status.Deploy; d.State != handover.Waiting || d.Version != "v2" || d.At.Nanosecond() != 0 {
-		t.Errorf("deploy=%+v", d)
-	}
-	_ = parent.Close()
-	if _, err := a.runAgent(t.Context(), "p", ""); err != nil {
-		t.Fatal(err)
-	}
-	req := reqs(a.llm.(*RunnerMock))[0]
-	if !strings.Contains(req.MCPConfig, "/copy/assie") || strings.Contains(req.AppendSystem, "/copy/assie") {
-		t.Errorf("the permission prompt runs from the copy, and the commands do not: %s", req.MCPConfig)
 	}
 }

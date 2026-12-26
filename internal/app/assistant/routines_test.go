@@ -261,6 +261,9 @@ func TestAssistant_runRoutine(t *testing.T) {
 			if got := sent(chat); !slices.Equal(got, c.want) {
 				t.Errorf("%q: sent=%q", c.text, got)
 			}
+			if resumed := reqs(llm)[0].Resume; resumed != "" {
+				t.Errorf("a routine starts anew, but resumed %q", resumed)
+			}
 			if p := reqs(llm)[0].Prompt; !strings.Contains(p, "「mail」") || !strings.Contains(p, "メールを見る") || !strings.Contains(p, prompt.NoReport) {
 				t.Errorf("prompt=%q", p)
 			}

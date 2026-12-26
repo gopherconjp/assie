@@ -39,6 +39,23 @@ func running(ctx context.Context, a *Assistant) (stop func()) {
 
 func TestAssistant_Run(t *testing.T) {
 	t.Parallel()
+	t.Run("answers a guest while the owner's work runs", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+			stop := running(t.Context(), a)
+			defer stop()
+			release := make(chan struct{})
+			defer close(release)
+			a.work.submit(t.Context(), a.work.jobs, func(context.Context) { <-release })
+			say(t, a, fromGuest("m", "調べて"))
+			synctest.Wait()
+			if to := sentTo(chat); !slices.Equal(to, []string{"c9/m"}) {
+				t.Errorf("answered %q", to)
+			}
+		})
+	})
+
 	t.Run("reflects after quiet and waits after failure", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -346,8 +363,8 @@ func TestAssistant_Run(t *testing.T) {
 					if got := replied(chat); !slices.Equal(got, []string{c.want}) {
 						t.Errorf("replied=%q", got)
 					}
-					if n := len(llm.RunCalls()); n != 1 || len(a.jobs) != 0 {
-						t.Errorf("runs=%d jobs=%d", n, len(a.jobs))
+					if n := len(llm.RunCalls()); n != 1 || len(a.work.jobs) != 0 {
+						t.Errorf("runs=%d jobs=%d", n, len(a.work.jobs))
 					}
 					if it := itemOf(st, 2); it.Status != store.StatusOpen {
 						t.Errorf("item=%+v", it)
@@ -422,7 +439,7 @@ func TestAssistant_shouldReflect(t *testing.T) {
 		if !a.shouldReflect() {
 			t.Fatal("did not reflect after quiet")
 		}
-		a.trigger.waitUntil(now.Add(time.Minute))
+		a.digest.trigger.waitUntil(now.Add(time.Minute))
 		if a.shouldReflect() {
 			t.Fatal("reflected before retryAt")
 		}
@@ -443,7 +460,7 @@ func TestAssistant_shouldReflect(t *testing.T) {
 		if !a.shouldReflect() {
 			t.Error("must reflect exactly at quiet")
 		}
-		a.trigger.waitUntil(now)
+		a.digest.trigger.waitUntil(now)
 		if !a.shouldReflect() {
 			t.Error("must retry exactly at retryAt")
 		}
@@ -845,9 +862,9 @@ func TestAssistant_Reflect(t *testing.T) {
 		a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
 		enqueue(t, a, event("1", "壊れた"))
 		update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
-		a.limit = 4
-		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) || a.limit != 4 {
-			t.Errorf("err=%v limit=%d", err, a.limit)
+		a.digest.limit = 4
+		if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) || a.digest.limit != 4 {
+			t.Errorf("err=%v limit=%d", err, a.digest.limit)
 		}
 	})
 
@@ -968,14 +985,14 @@ func TestAssistant_Reflect(t *testing.T) {
 	t.Run("pass restores pace", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, poisoned(t, "haiku"))
-		a.limit, a.freshFails = 12, 2
+		a.digest.limit, a.digest.freshFails = 12, 2
 		for _, want := range []int{24, 48, maxBatch} {
 			enqueue(t, a, event(strconv.Itoa(want), "x"))
 			if err := a.Reflect(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if a.limit != want || a.freshFails != 0 {
-				t.Errorf("limit=%d want %d freshFails=%d", a.limit, want, a.freshFails)
+			if a.digest.limit != want || a.digest.freshFails != 0 {
+				t.Errorf("limit=%d want %d freshFails=%d", a.digest.limit, want, a.digest.freshFails)
 			}
 		}
 	})
@@ -996,8 +1013,8 @@ func TestAssistant_Reflect(t *testing.T) {
 			}
 			now = next
 		}
-		if a.freshFails != 1 {
-			t.Errorf("retries must not count as fresh failures: %d", a.freshFails)
+		if a.digest.freshFails != 1 {
+			t.Errorf("retries must not count as fresh failures: %d", a.digest.freshFails)
 		}
 	})
 

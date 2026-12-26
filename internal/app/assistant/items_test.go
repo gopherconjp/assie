@@ -20,7 +20,7 @@ import (
 
 func readNotes(t *testing.T, a *Assistant) string {
 	t.Helper()
-	b, err := os.ReadFile(a.notes.Path)
+	b, err := os.ReadFile(a.files.notes.Path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
@@ -185,9 +185,18 @@ func TestAssistant_Decide(t *testing.T) {
 			if !strings.Contains(notes, c.note) || (c.note == "") != (notes == "") {
 				t.Errorf("%s: notes=%q", c.name, notes)
 			}
-			if queued := len(a.jobs) == 1; queued != (c.status == store.StatusRunning) {
+			if queued := len(a.work.jobs) == 1; queued != (c.status == store.StatusRunning) {
 				t.Errorf("%s: queued=%v", c.name, queued)
 			}
+		}
+	})
+
+	t.Run("tells that the approved work will not run when stopped meanwhile", func(t *testing.T) {
+		t.Parallel()
+		ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
+		id := addOpenItem(t, st, store.Item{Kind: store.KindTask})
+		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || itemOf(st, id).Status != store.StatusRunning || len(a.work.jobs) != 0 {
+			t.Errorf("err=%v status=%s queued=%d", err, itemOf(st, id).Status, len(a.work.jobs))
 		}
 	})
 

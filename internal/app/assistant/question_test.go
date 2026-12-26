@@ -45,8 +45,8 @@ func postedQuestions(c *ChatMock) []store.Question {
 
 func askInDM(t *testing.T, a *Assistant) {
 	t.Helper()
-	dm := a.turns.begin(inDM, "")
-	defer a.turns.end(dm)
+	dm := a.talks.turns.begin(inDM, "")
+	defer a.talks.turns.end(dm)
 	ask(t, a, in(dm, releaseQuery()))
 }
 
@@ -64,11 +64,11 @@ func TestAssistant_postQuestion(t *testing.T) {
 		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		for _, p := range []kind{notTalking, inChannel} {
-			if out, err := a.answer(t.Context(), in(a.turns.begin(p, ""), releaseQuery())); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") || out != "" {
+			if out, err := a.answer(t.Context(), in(a.talks.turns.begin(p, ""), releaseQuery())); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") || out != "" {
 				t.Errorf("kind=%v out=%q err=%v", p, out, err)
 			}
 		}
-		dm := a.turns.begin(inDM, "")
+		dm := a.talks.turns.begin(inDM, "")
 		chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", errors.New("DM closed") }
 		if _, err := a.answer(t.Context(), in(dm, releaseQuery())); err == nil || !strings.Contains(err.Error(), "DM closed") {
 			t.Errorf("err=%v", err)
@@ -94,9 +94,9 @@ func TestAssistant_postQuestion(t *testing.T) {
 			{"DM with unreadable then", "```", false, false},
 		} {
 			a, _, chat := newAgent(t, &RunnerMock{})
-			r := a.turns.begin(inDM, "")
+			r := a.talks.turns.begin(inDM, "")
 			if c.routine {
-				r = a.turns.begin(notTalking, "monitor")
+				r = a.talks.turns.begin(notTalking, "monitor")
 			}
 			_, err := a.answer(t.Context(), in(r, mergeQuery(c.then)))
 			if (err == nil) != c.ok || (len(postedQuestions(chat)) == 1) != c.ok || (err != nil && !strings.Contains(err.Error(), "--then")) {
@@ -108,7 +108,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 	t.Run("guest cannot flood questions", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, &RunnerMock{})
-		guest := a.turns.hear(fromGuest("m", "全部尋ねて"))
+		guest := a.talks.turns.hear(fromGuest("m", "全部尋ねて"))
 		var refused int
 		for i := range maxGuestQuestions + 2 {
 			args := mergeArgs("")
@@ -141,7 +141,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "進めます", SessionID: "next"}, nil)
 		a, st, chat := newAgent(t, llm)
-		a.permissions.allowed = []string{"Bash(gh *)"}
+		a.settings.permissions.allowed = []string{"Bash(gh *)"}
 		out := asking(t, a, llm, fromMember("m1", "名札を調べて"), mergeQuery("はいなら下書きを書く"))
 		if strings.Contains(out, "DM") || !strings.Contains(out, "答えを待たずに") {
 			t.Errorf("out=%q", out)
@@ -186,7 +186,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 	t.Run("question from agent is posted when stopped", func(t *testing.T) {
 		t.Parallel()
 		ctx, a, _, _ := stoppedByPosts(t, &RunnerMock{})
-		if _, err := a.answer(ctx, in(a.turns.begin(inDM, ""), releaseQuery())); err != nil {
+		if _, err := a.answer(ctx, in(a.talks.turns.begin(inDM, ""), releaseQuery())); err != nil {
 			t.Error(err)
 		}
 	})
@@ -226,7 +226,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 			}
 		})
 		now = now.Add(time.Second)
-		ask(t, a, in(a.turns.begin(notTalking, "other"), mergeQuery("x")))
+		ask(t, a, in(a.talks.turns.begin(notTalking, "other"), mergeQuery("x")))
 		idle := func(func(query.Query) query.Query) {}
 		if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 3 || !strings.Contains(p, `"then": "#13"`) || !strings.Contains(p, `"answer": ""`) {
 			t.Errorf("only its own waiting questions: %s", p)
@@ -235,12 +235,12 @@ func TestAssistant_postQuestion(t *testing.T) {
 		if err := a.Answer(t.Context(), "owner", questions(st)[1].ID, "question", 1); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.answer(t.Context(), in(a.turns.begin(notTalking, "monitor"), mergeQuery("x"))); err == nil {
+		if _, err := a.answer(t.Context(), in(a.talks.turns.begin(notTalking, "monitor"), mergeQuery("x"))); err == nil {
 			t.Error("an answer not yet handed over must still block the same question")
 		}
 		runJobs(a)
 		now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
-		a.questions.Expire()
+		a.posts.questions.Expire()
 		a.SyncQuestions(t.Context())
 		if p := runMonitor(t, a, llm, idle); !strings.Contains(p, `"answer": "いいえ"`) {
 			t.Errorf("the answer must stay visible: %s", p)
@@ -355,7 +355,7 @@ func TestAssistant_Answer(t *testing.T) {
 		if strings.Contains(first, "前に出した質問") {
 			t.Errorf("prompt=%s", first)
 		}
-		if n := len(a.turns.running); n != 0 {
+		if n := len(a.talks.turns.running); n != 0 {
 			t.Errorf("turns=%d", n)
 		}
 		posted := postedQuestions(chat)
@@ -401,7 +401,7 @@ func TestAssistant_Answer(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, st, _ := newAgent(t, llm)
-		a.permissions.mode = "acceptEdits"
+		a.settings.permissions.mode = "acceptEdits"
 		asking(t, a, llm, fromMember("m1", "調べて"), mergeQuery(""))
 		if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "question", 1); err != nil {
 			t.Fatal(err)
@@ -581,7 +581,7 @@ func TestAssistant_recoverAnswers(t *testing.T) {
 		if err := b.Recover(stopped); err != nil {
 			t.Fatal(err)
 		}
-		if n := len(b.jobs); n != 0 {
+		if n := len(b.work.jobs); n != 0 {
 			t.Errorf("queued %d jobs after the stop", n)
 		}
 		c, _ := restart(t, a, chat)
@@ -694,7 +694,7 @@ func TestAssistant_SyncQuestions(t *testing.T) {
 		if got := questions(st); !got[1].Expired || got[2].Expired {
 			t.Errorf("questions=%+v", got)
 		}
-		a.questions.Expire()
+		a.posts.questions.Expire()
 		if got := questions(st); len(got) != 3 || got[0].Expired || !got[2].Expired {
 			t.Errorf("questions=%+v", got)
 		}
@@ -762,12 +762,13 @@ func TestAssistant_answerByReply(t *testing.T) {
 	t.Run("reply answers the question", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			reply, other := event("5", "切れた本文"), event("6", "別の発言")
+			reply, earlier, other := event("5", "切れた本文"), event("4", "前の発言"), event("6", "別の発言")
 			for _, c := range []struct {
 				m    Msg
 				want bool
 			}{
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &earlier}, false},
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って"}, false},
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: " ", ReplyTo: &reply}, false},
@@ -782,7 +783,7 @@ func TestAssistant_answerByReply(t *testing.T) {
 					t.Fatal(err)
 				}
 				synctest.Wait()
-				if got := question.ViewBefore(a.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "" {
+				if got := question.ViewBefore(a.posts.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "" {
 					t.Errorf("an answer not yet handed over must look unanswered: %+v", got)
 				}
 				runJobs(a)
@@ -799,7 +800,7 @@ func TestAssistant_answerByReply(t *testing.T) {
 				if !c.want {
 					continue
 				}
-				if got := question.ViewBefore(a.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "来週まで待って" {
+				if got := question.ViewBefore(a.posts.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "来週まで待って" {
 					t.Errorf("asked=%+v", got)
 				}
 				converse(t, a, Msg{Place: talk.OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})
@@ -852,7 +853,7 @@ func TestAssistant_answerByReply(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.permissions.allowed = []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie *)", "Bash(/bin/assie asks *)", "Bash(/bin/assie board resend *)", "Bash(/other/assie ask *)"}
+		a.settings.permissions.allowed = []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie *)", "Bash(/bin/assie asks *)", "Bash(/bin/assie board resend *)", "Bash(/other/assie ask *)"}
 		converse(t, a, fromMember("m", "調べて"))
 		if got, want := lastReq(llm).AllowedTools, []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(got, want) {
 			t.Errorf("allowed=%q", got)
@@ -867,8 +868,8 @@ func numberPosts(chat *ChatMock) {
 }
 
 func withdraw(a *Assistant, ids ...int) (string, error) {
-	dm := a.turns.begin(inDM, "")
-	defer a.turns.end(dm)
+	dm := a.talks.turns.begin(inDM, "")
+	defer a.talks.turns.end(dm)
 	return a.answer(context.Background(), in(dm, queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: ids})))
 }
 
@@ -884,7 +885,7 @@ func TestAssistant_withdraw(t *testing.T) {
 		}
 		asked := questions(st)
 		for _, p := range []kind{notTalking, inChannel} {
-			if _, err := a.answer(t.Context(), in(a.turns.begin(p, ""), queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: []int{asked[0].ID}}))); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
+			if _, err := a.answer(t.Context(), in(a.talks.turns.begin(p, ""), queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: []int{asked[0].ID}}))); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
 				t.Errorf("kind=%v err=%v", p, err)
 			}
 		}
@@ -928,7 +929,7 @@ func TestAssistant_withdraw(t *testing.T) {
 		askInDM(t, a)
 		askInDM(t, a)
 		first, second := questions(st)[0].ID, questions(st)[1].ID
-		dm := a.turns.begin(inDM, "")
+		dm := a.talks.turns.begin(inDM, "")
 		if _, err := a.answer(t.Context(), in(dm, replacing(releaseArgs(), first, 9))); err == nil || !strings.Contains(err.Error(), "質問を出しませんでした: #9 は、") || len(postedQuestions(chat)) != 2 {
 			t.Errorf("err=%v", err)
 		}
@@ -992,15 +993,15 @@ func TestAssistant_withdraw(t *testing.T) {
 		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		numberPosts(chat)
-		at := func(d talk.Place) *turn { return a.turns.hear(Msg{Place: d, ID: "m"}) }
-		turns := []*turn{a.turns.begin(inDM, ""), at(talk.Channel("c9")), at(talk.Member("c9", "21")), at(talk.Member("c9", "22")), at(talk.Member("c8", "21"))}
+		at := func(d talk.Place) *turn { return a.talks.turns.hear(Msg{Place: d, ID: "m"}) }
+		turns := []*turn{a.talks.turns.begin(inDM, ""), at(talk.Channel("c9")), at(talk.Member("c9", "21")), at(talk.Member("c9", "22")), at(talk.Member("c8", "21"))}
 		for i, r := range turns {
 			q := mergeArgs("")
 			q.Text = "質問" + strconv.Itoa(i)
 			ask(t, a, in(r, queryOf(query.Ask, q)))
 		}
 		qs := questions(st)
-		routine := a.turns.begin(notTalking, "monitor")
+		routine := a.talks.turns.begin(notTalking, "monitor")
 		for i, r := range append(slices.Clone(turns), routine) {
 			own := i % len(turns)
 			got := ask(t, a, in(r, query.Query{Name: query.Questions}))
@@ -1031,8 +1032,8 @@ func TestAssistant_withdraw(t *testing.T) {
 		if got := deleted(chat); !slices.Equal(got, []string{"q3", "q4"}) {
 			t.Errorf("deleted=%q", got)
 		}
-		a.turns.end(turns[4])
-		for _, r := range []*turn{turns[4], a.turns.talk(talk.Member("c9", "21")), {}} {
+		a.talks.turns.end(turns[4])
+		for _, r := range []*turn{turns[4], a.talks.turns.talk(talk.Member("c9", "21")), {}} {
 			for _, q := range []query.Query{mergeQuery(""), {Name: query.Questions}, {Name: query.Withdraw}} {
 				if _, err := a.answer(t.Context(), in(r, q)); err == nil {
 					t.Errorf("%s without a request to answer", q.Name)
@@ -1057,7 +1058,7 @@ func TestAssistant_waitingQuestions(t *testing.T) {
 	if got := ask(t, a, list); got != want {
 		t.Errorf("got=%s want=%s", got, want)
 	}
-	if out, err := a.answer(t.Context(), in(a.turns.begin(inChannel, ""), list)); out != "" || err == nil {
+	if out, err := a.answer(t.Context(), in(a.talks.turns.begin(inChannel, ""), list)); out != "" || err == nil {
 		t.Errorf("out=%q err=%v", out, err)
 	}
 }

@@ -162,15 +162,15 @@ func TestAssistant_replyMidway(t *testing.T) {
 			q := queryOf(query.Reply, query.ReplyArgs{MessageID: "2", Text: "ほかの作業から"})
 			for name, other := range map[string]*turn{
 				"no key":  {},
-				"channel": a.turns.talk(talk.Channel("c9")),
-				"member":  a.turns.talk(talk.Member("c9", "21")),
-				"guest":   a.turns.talk(talk.Guest("c9", "99")),
-				"routine": a.turns.begin(notTalking, "朝"),
+				"channel": a.talks.turns.talk(talk.Channel("c9")),
+				"member":  a.talks.turns.talk(talk.Member("c9", "21")),
+				"guest":   a.talks.turns.talk(talk.Guest("c9", "99")),
+				"routine": a.talks.turns.begin(notTalking, "朝"),
 			} {
 				if _, err := a.answer(t.Context(), in(other, q)); err == nil {
 					t.Errorf("%s: replied from another work", name)
 				}
-				a.turns.end(other)
+				a.talks.turns.end(other)
 			}
 			mustReply(t, a, "2", "半分です。")
 			return finish(l, "直しました。")
@@ -516,7 +516,7 @@ func TestAssistant_newExchange(t *testing.T) {
 		a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"))
 		converse(t, a, dm("1", "直して"))
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "直して"})
-		a.self = ""
+		a.process.self = ""
 		converse(t, a, dm("3", "直して"))
 		got := pluck(reqs(llm), func(r claude.Request) []bool {
 			return []bool{r.Live != nil, slices.Contains(r.AllowedTools, "mcp__assie-dm__reply"), strings.Contains(r.MCPConfig, `"dm-mcp"`)}
@@ -603,10 +603,10 @@ func answerDuringRealWork(t *testing.T, model string) {
 		t.Fatal(err)
 	}
 	a, _, chat := newAgent(t, claude.CLI{Bin: bin})
-	a.self, a.cfg.StateDir = self, dir
+	a.process.self, a.cfg.StateDir = self, dir
 	a.cfg.Claude.AskPermission = new(false)
 	a.cfg.Claude.AgentModel, a.cfg.Claude.AllowedTools = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
-	a.permissions.allowed = a.cfg.Claude.AllowedTools
+	a.settings.permissions.allowed = a.cfg.Claude.AllowedTools
 	ln, err := socket.Listen(t.Context(), a.cfg.QuerySocket())
 	if err != nil {
 		t.Fatal(err)

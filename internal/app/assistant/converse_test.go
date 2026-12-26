@@ -49,7 +49,7 @@ func TestAssistant_answerCommand(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, st, chat := newAgent(t, llm)
-			a.permissions.mode = "default"
+			a.settings.permissions.mode = "default"
 			llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 				if req.Prompt == "聞いて" {
 					q := queryOf(query.Ask, query.AskArgs{Text: "どれ", Options: []store.Option{{Label: "!mode", Description: "auto"}, {Label: "!model", Description: "haiku"}}})
@@ -347,8 +347,8 @@ func TestAssistant_Converse(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if len(a.guestJobs) != 1 || len(a.jobs) != 2 {
-			t.Errorf("guests=%d others=%d", len(a.guestJobs), len(a.jobs))
+		if len(a.work.guestJobs) != 1 || len(a.work.jobs) != 2 {
+			t.Errorf("guests=%d others=%d", len(a.work.guestJobs), len(a.work.jobs))
 		}
 	})
 
@@ -644,4 +644,22 @@ func TestAssistant_typing(t *testing.T) {
 			t.Errorf("typing=%d", len(got))
 		}
 	})
+}
+
+func TestAssistant_submitOrLog(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	var log bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&log, nil))
+	ctx, stop := context.WithCancel(t.Context())
+	job := func(context.Context) {}
+	a.submitOrLog(ctx, a.work.jobs, job)
+	if log.Len() != 0 || len(a.work.jobs) != 1 {
+		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
+	}
+	stop()
+	a.submitOrLog(ctx, a.work.jobs, job)
+	if !strings.Contains(log.String(), "dropped a conversation") || len(a.work.jobs) != 1 {
+		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
+	}
 }

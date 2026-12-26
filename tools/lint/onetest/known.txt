@@ -460,14 +460,6 @@ github.com/gopherconjp/assie/internal/discordbot/request_test.go TestSlowReadSti
 github.com/gopherconjp/assie/internal/discordbot/request_test.go TestUnansweredRequestIsReadAsANotification
 github.com/gopherconjp/assie/internal/discordbot/request_test.go TestUnreadMessagesAreNotSkippedWhenTheyCannotBeRead
 github.com/gopherconjp/assie/internal/discordbot/role_test.go TestGuestIsAnsweredForTheBotsRoleButNotASharedOne
-github.com/gopherconjp/assie/internal/socket/socket_test.go TestBrokenRequestIsLoggedAndClosed
-github.com/gopherconjp/assie/internal/socket/socket_test.go TestCallGivesUpOnASilentServer
-github.com/gopherconjp/assie/internal/socket/socket_test.go TestCallReportsClosedConnection
-github.com/gopherconjp/assie/internal/socket/socket_test.go TestListenReportsBadPath
-github.com/gopherconjp/assie/internal/socket/socket_test.go TestServeReportsAcceptFailure
-github.com/gopherconjp/assie/internal/socket/socket_test.go TestStopDoesNotWaitForPeers
-github.com/gopherconjp/assie/internal/socket/socket_test.go TestStopWaitsForTheReplyBeingWritten
-github.com/gopherconjp/assie/internal/socket/socket_test.go TestTextRoundTrip
 github.com/gopherconjp/assie/internal/store/label_test.go TestLabels
 github.com/gopherconjp/assie/internal/store/lock_test.go TestLockIsPrivateAndNotInherited
 github.com/gopherconjp/assie/internal/store/lock_test.go TestLockUntilExitReportsUnusableDir

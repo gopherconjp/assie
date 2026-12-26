@@ -36,6 +36,7 @@ func (f *fakeWorkers) waitMissing(file string) {
 }
 
 func Test_run_keepState(t *testing.T) {
+	t.Parallel()
 	t.Run("state is kept until the new worker settles", func(t *testing.T) {
 		t.Parallel()
 		first := script{start: asksDeploy.start, leave: writeState + "; chmod 640 state; exit 0"}
@@ -100,6 +101,7 @@ func Test_run_keepState(t *testing.T) {
 }
 
 func Test_run_restoreState(t *testing.T) {
+	t.Parallel()
 	t.Run("goes back with the kept state only when the latest is unreadable", func(t *testing.T) {
 		t.Parallel()
 		first := script{begin: readState, start: deployOnce, leave: writeState + "; exit 0"}

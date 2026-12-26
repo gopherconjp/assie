@@ -31,6 +31,8 @@ linters:
     - sloglint
     - tabletest
     - testpair
+    - thelper
+    - tparallel
     - unconvert
     - unparam
     - usestdlibvars

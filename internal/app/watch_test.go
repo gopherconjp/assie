@@ -78,21 +78,25 @@ func Test_runWatch(t *testing.T) {
 			fails                         string
 		}{
 			{name: "no config", token: "dummy", spoil: func(t *testing.T, _, path string) {
+				t.Helper()
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
 			}, fails: "config.yaml"},
 			{name: "unreadable env", token: "dummy", spoil: func(t *testing.T, dir, _ string) {
+				t.Helper()
 				if err := os.Mkdir(filepath.Join(dir, "env"), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}, fails: "env"},
 			{name: "already watching", token: "dummy", spoil: func(t *testing.T, dir, _ string) {
+				t.Helper()
 				if err := store.LockUntilExit(dir, store.WatchLock); err != nil {
 					t.Fatal(err)
 				}
 			}, fails: "watch はすでに動いています"},
 			{name: "lock that cannot be opened", token: "dummy", spoil: func(t *testing.T, dir, _ string) {
+				t.Helper()
 				if err := os.Mkdir(filepath.Join(dir, "watch.lock"), 0o700); err != nil {
 					t.Fatal(err)
 				}

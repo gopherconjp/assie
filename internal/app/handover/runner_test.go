@@ -156,6 +156,7 @@ var asksDeploy = script{start: serving + "\n" + deploy}
 const failedStatus = `"state":"failed"`
 
 func TestRunner_Run(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		limits  Limits

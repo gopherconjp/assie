@@ -5,10 +5,12 @@ import (
 
 	"github.com/golangci/plugin-module-register/register"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/gopherconjp/assie/tools/lint/plugin"
 )
 
 func init() {
-	register.Plugin("nocomment", New)
+	plugin.Register(Analyzer, register.LoadModeSyntax)
 }
 
 var Analyzer = &analysis.Analyzer{
@@ -32,18 +34,4 @@ func run(pass *analysis.Pass) (any, error) {
 		}
 	}
 	return nil, nil
-}
-
-type plugin struct{}
-
-func New(any) (register.LinterPlugin, error) {
-	return plugin{}, nil
-}
-
-func (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{Analyzer}, nil
-}
-
-func (plugin) GetLoadMode() string {
-	return register.LoadModeSyntax
 }

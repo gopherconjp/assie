@@ -10,6 +10,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/clip"
 )
@@ -70,7 +71,7 @@ func (b *Bot) pressMenu(ctx context.Context, i *discordgo.InteractionCreate, c m
 		return
 	}
 	b.deferUpdate(i)
-	b.converse(ctx, assistant.Msg{Dest: assistant.OwnerDM, ID: i.Message.ID, Text: c.command})
+	b.converse(ctx, assistant.Msg{Place: talk.OwnerDM, ID: i.Message.ID, Text: c.command})
 }
 
 const maxSelectText = 100
@@ -95,7 +96,7 @@ func (b *Bot) PostPicker(ctx context.Context, p assistant.Picker) error {
 }
 
 func (b *Bot) UpdatePicker(ctx context.Context, messageID string, p assistant.Picker) error {
-	if err := b.editCard(ctx, assistant.OwnerDM, messageID, pickerEmbed(p), []discordgo.MessageComponent{}); err != nil {
+	if err := b.editCard(ctx, talk.OwnerDM, messageID, pickerEmbed(p), []discordgo.MessageComponent{}); err != nil {
 		return fmt.Errorf("edit picker: %w", err)
 	}
 	return nil

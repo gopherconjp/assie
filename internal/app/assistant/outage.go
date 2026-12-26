@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/clip"
 )
@@ -84,7 +85,7 @@ func (a *Assistant) recordOutage(ctx context.Context, cause error, reflector boo
 	if o.Notified || o.Failures < outageMinFailures || now.Sub(o.Since) < outageNotifyAfter {
 		return
 	}
-	if err := a.chat.Send(ctx, OwnerDM, "", outageNotice(o.Since, cause)); err != nil {
+	if err := a.chat.Send(ctx, talk.OwnerDM, "", outageNotice(o.Since, cause)); err != nil {
 		a.log.Error("send outage notice", "err", err)
 		return
 	}
@@ -144,7 +145,7 @@ func (a *Assistant) notifyRecovery(ctx context.Context) {
 		return
 	}
 	text := fmt.Sprintf("通知の消化が直り、%s に再開しました（%s から止まっていました）。", prompt.LocalTime(o.Until), prompt.LocalTime(o.Since))
-	if err := a.chat.Send(ctx, OwnerDM, "", text); err != nil {
+	if err := a.chat.Send(ctx, talk.OwnerDM, "", text); err != nil {
 		a.log.Error("send recovery notice", "err", err)
 		return
 	}

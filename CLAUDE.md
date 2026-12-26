@@ -4,7 +4,7 @@
 
 ## ADR
 
-判断を変えるときや、新しい判断をしたときは、新しい ADR を書き、元の ADR へリンクする。数行の補足や名前の変更だけなら、ADR は作らない。すでにある ADR の扱いは [.claude/rules/adr.md](.claude/rules/adr.md) に従う。
+判断を変えるときや、新しい判断をしたときは、新しい ADR を書き、元の ADR へリンクする。数行の補足や名前の変更だけなら、ADR は作らない。書き方と、すでにある ADR の扱いは、書く前に [.claude/rules/adr.md](.claude/rules/adr.md) を読む。
 
 ## push する前に
 

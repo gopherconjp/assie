@@ -43,8 +43,8 @@ description: セッションを振り返り、ユーザーの指摘と、エー�
 | 既存のリンターの設定（`.golangci.yml`、`.go-arch-lint.yml`） | golangci-lint にあるリンターやその設定、依存の向きで見つかる |
 | 独自リンター（`tools/lint/<名前>`） | Go の構文や型から決まった条件で見つかり、既存のリンターにはない |
 | `mise run lint` のタスク | Go 以外のファイルを、決まった条件で確かめられる |
-| `CONTRIBUTING.md` | コマンドの使い方や開発の手順など、人も同じところでつまずくもの。エージェントも `CLAUDE.md` からここを読む |
-| `.claude/rules/<話題>.md` | 判断が要り、特定のファイルを触るときだけ関係する。`paths` で対象を絞る |
+| `.claude/rules/<話題>.md` | 特定のファイルを触るときだけ関係する。`paths` で対象を絞る。人も `CONTRIBUTING.md` の表からここを読む |
+| `CONTRIBUTING.md` | 触るファイルに関係なく、人も使う準備・コマンド・リリースの手順。エージェントも `CLAUDE.md` からここを読む |
 | `CLAUDE.md` | エージェントの進め方のうち、どの作業にも関係するもの。毎回読み込まれるので数行にとどめる |
 
 同じ決まりは 1 か所にだけ書く。2 か所に書くと、片方だけが古くなる。
@@ -82,7 +82,7 @@ golangci-lint にあるかどうかは、`mise run lint-build` のあとに `bin
 3. `.custom-gcl.yml` の `plugins`、`.golangci.yml` の `enable` と `settings.custom` に足す。
 4. `mise run test:lint` を通してから、全件を試す。
 
-**rules**: 先頭に対象を書き、本文は 1 項目 1 文にする。理由が分からないと応用できないものには、理由も添える。`paths` には、間違えたあとに開くファイルではなく、間違える前に触るファイルを書き、実際のファイルに当たることを確かめる。
+**rules**: 先頭に対象を書き、本文は 1 項目 1 文にする。理由が分からないと応用できないものには、理由も添える。新しいファイルを作ったら、`CONTRIBUTING.md` の表に足す。`paths` には、間違えたあとに開くファイルではなく、間違える前に触るファイルを書き、実際のファイルに当たることを確かめる。
 
 ```markdown
 ---
@@ -93,7 +93,7 @@ paths:
 
 **CONTRIBUTING.md と CLAUDE.md**: 関係する節に足す。合う節がなければ、新しい節を作る。
 
-リンターを足したときは、`CLAUDE.md` と `CONTRIBUTING.md` の決まりに沿って新しい ADR を書き、関係する ADR へリンクする。設定の値を変えるだけのときや、rules・`CONTRIBUTING.md`・`CLAUDE.md` に数行足すだけのときは、ADR は作らない。
+リンターを足したときは、`CLAUDE.md` と `.claude/rules/adr.md` の決まりに沿って新しい ADR を書き、関係する ADR へリンクする。設定の値を変えるだけのときや、rules・`CONTRIBUTING.md`・`CLAUDE.md` に数行足すだけのときは、ADR は作らない。
 
 コミットの前に、変えたものに応じて `mise run lint` と `mise run test` を動かす。`mise` がなければ、`mise.toml` と `.github/tasks.toml` にあるコマンドを、`[env]` の値を付けて直接動かす。通らず、すぐに直せないものは、変更を戻して「相談」に移す。動かせない環境では、確かめていないことを報告に書く。リンターは、試した結果がなければ「導入」にしない。
 

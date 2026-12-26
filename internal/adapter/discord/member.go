@@ -134,7 +134,7 @@ func (b *Bot) permissionsOf(ctx context.Context, userID, channelID string) (int6
 	}
 	ch.GuildID = b.cfg.GuildID
 	now := discordgo.NewState()
-	if err := now.GuildAdd(&discordgo.Guild{ID: b.cfg.GuildID, OwnerID: guild.OwnerID, Roles: guild.Roles, Channels: []*discordgo.Channel{ch}, Members: []*discordgo.Member{m}}); err != nil {
+	if err = now.GuildAdd(&discordgo.Guild{ID: b.cfg.GuildID, OwnerID: guild.OwnerID, Roles: guild.Roles, Channels: []*discordgo.Channel{ch}, Members: []*discordgo.Member{m}}); err != nil {
 		return 0, fmt.Errorf("add guild: %w", err)
 	}
 	perms, err := now.UserChannelPermissions(userID, channelID)

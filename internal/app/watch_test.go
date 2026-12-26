@@ -33,7 +33,7 @@ func Test_askHealth(t *testing.T) {
 			}
 			defer func() { _ = os.RemoveAll(dir) }()
 			path := filepath.Join(dir, "s")
-			if _, err := askHealth(t.Context(), path); err == nil {
+			if _, err = askHealth(t.Context(), path); err == nil {
 				t.Error("no socket must be an error")
 			}
 			ln, err := socket.Listen(t.Context(), path)

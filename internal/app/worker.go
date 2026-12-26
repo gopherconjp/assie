@@ -99,8 +99,8 @@ func runWorker(ctx context.Context, opts WorkerOptions, connect newGateway) erro
 	}()
 	err := serve(ctx, opts, connect, link, log, failures)
 	if err != nil {
-		if err := link.Fail(err, errors.Is(err, store.ErrUnreadable)); err != nil {
-			log.Warn("report the failure", "err", err)
+		if failErr := link.Fail(err, errors.Is(err, store.ErrUnreadable)); failErr != nil {
+			log.Warn("report the failure", "err", failErr)
 		}
 	}
 	return err
@@ -122,13 +122,13 @@ func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *ha
 	if err != nil {
 		return err
 	}
-	if _, err := takeServiceToken(); err != nil {
+	if _, err = takeServiceToken(); err != nil {
 		return err
 	}
-	if err := os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
+	if err = os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
 		return fmt.Errorf("set %s: %w", config.StateDirEnv, err)
 	}
-	if _, err := store.Open(cfg.StateDir); err != nil {
+	if _, err = store.Open(cfg.StateDir); err != nil {
 		return err
 	}
 	bot, err := connect(cfg.Discord, token, log)
@@ -136,20 +136,21 @@ func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *ha
 		return err
 	}
 	closeBot := sync.OnceFunc(func() {
-		if err := bot.Close(); err != nil {
-			log.Warn("discord close", "err", err)
+		if closeErr := bot.Close(); closeErr != nil {
+			log.Warn("discord close", "err", closeErr)
 		}
 	})
 	defer closeBot()
 	if opts.Check {
-		if err := bot.StandBy(ctx); err != nil {
+		if err = bot.StandBy(ctx); err != nil {
 			return err
 		}
 	}
-	if start, err := link.WaitStart(ctx, assistant.Version()); err != nil || !start {
+	start, err := link.WaitStart(ctx, assistant.Version())
+	if err != nil || !start {
 		return err
 	}
-	if err := lockState(ctx, cfg.StateDir); err != nil {
+	if err = lockState(ctx, cfg.StateDir); err != nil {
 		return err
 	}
 	st, err := store.Open(cfg.StateDir)
@@ -167,7 +168,7 @@ func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *ha
 	a := assistant.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.Self, log)
 	a.RunUnder(link, copied)
 	a.ShowHealth(assistant.HealthSources{Failures: failures.Failures, Permissions: bot.WaitingPermissions})
-	if err := a.Recover(ctx); err != nil {
+	if err = a.Recover(ctx); err != nil {
 		return fmt.Errorf("前回の途中で止まった作業を復旧できませんでした: %w", err)
 	}
 	endpoints := []endpoint{
@@ -183,12 +184,12 @@ func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *ha
 	if err != nil {
 		return err
 	}
-	if err := bot.Start(ctx, a, a); err != nil {
+	if err = bot.Start(ctx, a, a); err != nil {
 		return errors.Join(err, socks.close())
 	}
 	socks.serve(cancel)
 	log.Info("assie started", "state", cfg.StateDir)
-	if err := link.ReportServing(); err != nil {
+	if err = link.ReportServing(); err != nil {
 		log.Warn("report the start", "err", err)
 	}
 	go leaveWhenAsked(ctx, link, a, bot, cancel, log)

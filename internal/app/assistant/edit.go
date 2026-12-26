@@ -127,7 +127,7 @@ func (a *Assistant) checkRoutine(file []byte, number int) error {
 	i := cmp.Or(number, len(rs)) - 1
 	var others []registered
 	for _, r := range slices.Concat(a.cfg.Routines, rs[:i], rs[i+1:]) {
-		if added, err := register(others, r); err == nil {
+		if added, invalid := register(others, r); invalid == nil {
 			others = append(others, added)
 		}
 	}

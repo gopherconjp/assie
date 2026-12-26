@@ -45,7 +45,7 @@ func runWatch(ctx context.Context, path string, debug bool) error {
 	if err != nil {
 		return err
 	}
-	if err := store.LockUntilExit(cfg.StateDir, store.WatchLock); errors.Is(err, store.ErrLocked) {
+	if err = store.LockUntilExit(cfg.StateDir, store.WatchLock); errors.Is(err, store.ErrLocked) {
 		return fmt.Errorf("watch はすでに動いています（state_dir: %s）", cfg.StateDir)
 	} else if err != nil {
 		return err

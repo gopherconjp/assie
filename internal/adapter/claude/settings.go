@@ -47,15 +47,15 @@ func LimitsOnly(dir string) (string, error) {
 		{filepath.Join(dir, ".claude", "settings.json"), dir},
 		{filepath.Join(dir, ".claude", "settings.local.json"), dir},
 	} {
-		b, err := os.ReadFile(f.path)
-		if errors.Is(err, fs.ErrNotExist) {
+		file, readErr := os.ReadFile(f.path)
+		if errors.Is(readErr, fs.ErrNotExist) {
 			continue
 		}
-		if err != nil {
-			return "", err
+		if readErr != nil {
+			return "", readErr
 		}
 		var s settings
-		if err := json.Unmarshal(b, &s); err != nil {
+		if err = json.Unmarshal(file, &s); err != nil {
 			return "", fmt.Errorf("%s: %w", f.path, err)
 		}
 		kept.Permissions.Deny = append(kept.Permissions.Deny, absoluteRules(s.Permissions.Deny, f.root)...)

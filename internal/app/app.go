@@ -31,7 +31,7 @@ func Run(ctx context.Context, path string, debug bool) error {
 	if err != nil {
 		return err
 	}
-	if err := store.LockUntilExit(cfg.StateDir, store.SupervisorLock); errors.Is(err, store.ErrLocked) {
+	if err = store.LockUntilExit(cfg.StateDir, store.SupervisorLock); errors.Is(err, store.ErrLocked) {
 		return rejectDuplicate(cfg.StateDir)
 	} else if err != nil {
 		return err

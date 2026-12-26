@@ -143,7 +143,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 		return verdict{}, "", err
 	}
 	var c evalCase
-	if err := yaml.Unmarshal(b, &c); err != nil {
+	if err = yaml.Unmarshal(b, &c); err != nil {
 		return verdict{}, "", fmt.Errorf("parse: %w", err)
 	}
 	if strings.TrimSpace(c.Messages) == "" || strings.TrimSpace(c.Expect) == "" {
@@ -164,13 +164,13 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	}
 	cfg.ApplyDefaults()
 	if c.Notes != "" {
-		if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte(c.Notes), 0o600); err != nil {
+		if err = os.WriteFile(filepath.Join(dir, "notes.md"), []byte(c.Notes), 0o600); err != nil {
 			return verdict{}, "", err
 		}
 	}
 	if c.Materials != "" {
 		mp := filepath.Join(dir, "materials.txt")
-		if err := os.WriteFile(mp, []byte(c.Materials), 0o600); err != nil {
+		if err = os.WriteFile(mp, []byte(c.Materials), 0o600); err != nil {
 			return verdict{}, "", err
 		}
 		cfg.ContextCommands = []config.ContextCommand{{Name: "Issue の一覧", Run: []string{"cat", mp}}}
@@ -180,7 +180,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 		return verdict{}, "", err
 	}
 	if len(c.Board) > 0 {
-		if err := st.Update(func(s *store.State) bool {
+		if err = st.Update(func(s *store.State) bool {
 			for _, it := range c.Board {
 				p := s.AddItem(it, time.Now())
 				p.MessageID, p.SyncedAt = "board", p.UpdatedAt
@@ -201,10 +201,10 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	rec := &recorder{CLI: r.cli}
 	ch := &chat{before: before}
 	a := assistant.New(cfg, st, rec, ch, "", slog.New(slog.DiscardHandler))
-	if err := a.Enqueue(msgs...); err != nil {
+	if err = a.Enqueue(msgs...); err != nil {
 		return verdict{}, "", err
 	}
-	if err := a.Reflect(ctx); err != nil {
+	if err = a.Reflect(ctx); err != nil {
 		return verdict{}, "", fmt.Errorf("reflect: %w", err)
 	}
 

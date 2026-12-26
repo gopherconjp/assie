@@ -36,7 +36,7 @@ func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsD
 	q.ID = int(q.AskedAt.UnixNano())
 	asked := false
 	gone := ""
-	if err := b.Store.Update(func(s *store.State) bool {
+	if err = b.Store.Update(func(s *store.State) bool {
 		var open []int
 		for _, p := range s.Questions {
 			if !p.Closed() && PlaceOf(p) == where {

@@ -53,7 +53,7 @@ func ask(t *testing.T, a *Assistant, q query.Query) string {
 		t.Fatal(err)
 	}
 	var received query.Query
-	if err := json.Unmarshal(b, &received); err != nil {
+	if err = json.Unmarshal(b, &received); err != nil {
 		t.Fatal(err)
 	}
 	out, err := a.answer(t.Context(), received)

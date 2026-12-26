@@ -73,7 +73,7 @@ func TestParse(t *testing.T) {
 		if err != nil || res.Text != "ok" || string(res.Structured) != `{"a":1}` || res.SessionID != "s" {
 			t.Fatalf("res=%+v err=%v", res, err)
 		}
-		if _, err := Parse([]byte(`{"result":"limit","is_error":true,"subtype":"error_max_turns"}`)); err == nil {
+		if _, err = Parse([]byte(`{"result":"limit","is_error":true,"subtype":"error_max_turns"}`)); err == nil {
 			t.Fatal("want error")
 		}
 		res, err = Parse([]byte(`{"result":"x","structured_output":null}`))

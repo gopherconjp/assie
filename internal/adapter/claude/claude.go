@@ -17,7 +17,7 @@ import (
 	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
-type Request struct {
+type Request struct { //nolint:structsize // claude コマンドのフラグと並べている
 	Model           string
 	System          string
 	AppendSystem    string

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -91,7 +92,7 @@ func onlyReads(rule string) bool {
 }
 
 func (a *Assistant) onlyAsks(rule string) bool {
-	return a.self != "" && allowsOnly(rule, a.self+" "+QueryAsk)
+	return a.self != "" && allowsOnly(rule, a.self+" "+query.Ask)
 }
 
 func allowsOnly(rule, command string) bool {

@@ -14,6 +14,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -279,7 +280,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		Persist:         true,
 		Dir:             a.cfg.Claude.Workdir,
 		DisallowedTools: a.denyRules(),
-		Env:             []string{TurnEnv + "=" + t.key},
+		Env:             []string{query.TurnEnv + "=" + t.key},
 		Live:            live,
 	}
 	if t.request.Place.Guest() {

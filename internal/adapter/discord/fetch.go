@@ -9,7 +9,7 @@ import (
 	"regexp"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
@@ -67,5 +67,5 @@ func (b *Bot) ServeFetch(ctx context.Context, l *socket.Listener) error {
 }
 
 func Fetch(ctx context.Context, path, target string, limit int, w io.Writer) error {
-	return socket.CallText(ctx, path, fetchRequest{Target: target, Limit: limit, Turn: os.Getenv(assistant.TurnEnv)}, w)
+	return socket.CallText(ctx, path, fetchRequest{Target: target, Limit: limit, Turn: os.Getenv(query.TurnEnv)}, w)
 }

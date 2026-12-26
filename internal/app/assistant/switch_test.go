@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -353,7 +354,7 @@ func TestAssistant_effective(t *testing.T) {
 		a.permissions.mode = "default"
 		status := func() string {
 			var got map[string]any
-			if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &got); err != nil {
+			if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Status})), &got); err != nil {
 				t.Fatal(err)
 			}
 			b, _ := json.Marshal([]any{got["agent_model"], got["agent_model_switched"], got["permission_mode"], got["permission_mode_switched"]})

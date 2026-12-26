@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestCallsReachTheNamedTool(t *testing.T) {
+func TestServe(t *testing.T) {
 	echo := Tool{Name: "echo", InputSchema: Object(map[string]any{}), Call: func(_ context.Context, arguments json.RawMessage) (string, error) { return string(arguments), nil }}
 	fail := Tool{Name: "fail", InputSchema: Object(map[string]any{}), Call: func(context.Context, json.RawMessage) (string, error) { return "", errors.New("だめ") }}
 	in := strings.Join([]string{

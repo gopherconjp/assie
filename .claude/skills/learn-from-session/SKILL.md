@@ -58,14 +58,16 @@ golangci-lint にあるかどうかは、`mise run lint-build` のあとに `bin
 
 始める前に `git status` を見て、作業中の変更と混ざらないようにする。導入は 1 件ずつ別のコミットにし、あとから 1 件だけ戻せるようにする。コミット前のフックが lint を動かすので、確認も 1 件ごとに済ませる。コミットや push をしてよいかは、そのセッションの決まりに従う。
 
-**リンターの設定**: `.golangci.yml` を変え、問題になった形を一時ファイルに書いて見つかることを確かめ、そのファイルを消す。次に `bin/golangci-lint-custom run --max-issues-per-linter 0 --max-same-issues 0` で全件を出し（既定では件数が絞られる）、見つかった箇所を直す。例外は `//nolint:<名前>` にして理由を報告に書く。
+**リンターの試し方**: `mise run lint-build` のあとに `mise exec -- bin/golangci-lint-custom run --max-issues-per-linter 0 --max-same-issues 0` で全件を出す。上限を外さないと件数が絞られ、`mise exec` を外すと古いキャッシュの結果が返ることがある。見つかった箇所は直し、例外は `//nolint:<名前>` にして理由を報告に書く。
+
+**リンターの設定**: `.golangci.yml` を変え、問題になった形を一時ファイルに書いて見つかることを確かめ、そのファイルを消してから全件を試す。
 
 **独自リンター**: 近い既存のもの（`tools/lint/tabletest` など）を手本にする。
 
 1. 先に `tools/lint/<名前>/testdata/src/a` へ、見つけたいコードと、見つけてはいけない似たコードを書く。セッションで問題になった形を必ず入れる。
 2. `tools/lint/<名前>/<名前>.go` と `<名前>_test.go` を書く。指摘の文には、どう直すかを入れる。
 3. `.custom-gcl.yml` の `plugins`、`.golangci.yml` の `enable` と `settings.custom` に足す。
-4. `mise run test:lint` と `mise run lint` を通す。
+4. `mise run test:lint` を通してから、全件を試す。
 
 **rules**: 先頭に対象を書き、本文は 1 項目 1 文にする。理由が分からないと応用できないものには、理由も添える。`paths` が実際のファイルに当たることを確かめる。
 

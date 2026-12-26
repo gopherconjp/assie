@@ -25,7 +25,22 @@ const (
 
 var replyTool = mcp.ToolName(DMMCPServer, ToolReply)
 
-type exchange struct { //nolint:structsize // 役割ごとに分ける予定
+type exchange struct {
+	outlet
+
+	mu       sync.Mutex
+	live     *claude.Live
+	arrivals arrivals
+	first    string
+	origin   string
+	notice   string
+	next     bool
+	isNew    bool
+	counted  bool
+	held     *outcome
+}
+
+type outlet struct {
 	where        talk.Place
 	log          *slog.Logger
 	send         func(replyTo, text string) error
@@ -33,18 +48,29 @@ type exchange struct { //nolint:structsize // 役割ごとに分ける予定
 	onFail       func(error) (continues bool)
 	onTell       func()
 	onUnanswered func(messageID string, reason error)
+}
 
-	mu      sync.Mutex
-	live    *claude.Live
-	first   string
-	origin  string
-	notice  string
+type arrivals struct {
 	waiting []string
 	replies map[string]string
-	next    bool
-	isNew   bool
-	counted bool
-	held    *outcome
+}
+
+func (r *arrivals) add(id string) {
+	if r.replies[id] == "" {
+		r.waiting = append(r.waiting, id)
+	}
+}
+
+func (r *arrivals) answer(id, text string) {
+	if r.replies == nil {
+		r.replies = map[string]string{}
+	}
+	r.replies[id] = text
+	r.waiting = slices.DeleteFunc(r.waiting, func(w string) bool { return w == id })
+}
+
+func (r *arrivals) repeats(id, text string) bool {
+	return r.replies[id] != "" && (text == "" || slices.Contains(slices.Collect(maps.Values(r.replies)), text))
 }
 
 type outcome struct {
@@ -55,7 +81,11 @@ type outcome struct {
 
 func (a *Assistant) newExchange(ctx context.Context, where talk.Place, msgs []Msg, isNew bool) *exchange {
 	last := msgs[len(msgs)-1].ID
-	return &exchange{
+	return &exchange{outlet: a.newOutlet(ctx, where), isNew: isNew, first: last, origin: last, notice: answerNotice(msgs)}
+}
+
+func (a *Assistant) newOutlet(ctx context.Context, where talk.Place) outlet {
+	return outlet{
 		where: where,
 		log:   a.log,
 		send: func(replyTo, text string) error {
@@ -68,12 +98,7 @@ func (a *Assistant) newExchange(ctx context.Context, where talk.Place, msgs []Ms
 		save:         func(session string) { a.saveSession(where, session) },
 		onFail:       func(err error) bool { return a.dropIfBroken(where, claude.CauseOf(err)) },
 		onTell:       func() { a.forgetLost(where) },
-		isNew:        isNew,
 		onUnanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
-		first:        last,
-		origin:       last,
-		notice:       answerNotice(msgs),
-		replies:      map[string]string{},
 	}
 }
 
@@ -84,9 +109,7 @@ func (x *exchange) onTake(id string) {
 		x.origin, x.notice, x.next = id, "", false
 		return
 	}
-	if x.replies[id] == "" {
-		x.waiting = append(x.waiting, id)
-	}
+	x.arrivals.add(id)
 }
 
 const leftUnanswered = "この DM には、返事をしないまま作業が終わりました。作業の返事にも答えがなければ、もう一度送ってください。"
@@ -122,13 +145,12 @@ func (x *exchange) reply(id, text string) error {
 	if x.live == nil || !x.live.Pushed(id) {
 		return errNotMidway
 	}
-	if x.replies[id] == text {
+	if x.arrivals.replies[id] == text {
 		return nil
 	}
 	err := x.send(id, text)
 	if err == nil || errors.Is(err, ErrPartlySent) {
-		x.replies[id] = text
-		x.waiting = slices.DeleteFunc(x.waiting, func(w string) bool { return w == id })
+		x.arrivals.answer(id, text)
 	}
 	return err
 }
@@ -136,7 +158,7 @@ func (x *exchange) reply(id, text string) error {
 func (x *exchange) onFinish(res claude.Result, err error, more bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.held != nil && (x.held.to != x.first || len(x.waiting) > 0) {
+	if x.held != nil && (x.held.to != x.first || len(x.arrivals.waiting) > 0) {
 		x.sendHeld()
 	}
 	x.hold(res, err)
@@ -167,7 +189,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) (answered bo
 	x.live = nil
 	x.held.text += closed
 	answered = x.sendHeld()
-	for _, id := range x.waiting {
+	for _, id := range x.arrivals.waiting {
 		_ = x.send(id, leftUnanswered)
 	}
 	return answered
@@ -191,7 +213,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 			next = nextContinues
 		}
 		o.text = "うまく動きませんでした（" + next + "）" + detail + x.notice
-	case x.replies[o.to] != "" && (o.text == "" || slices.Contains(slices.Collect(maps.Values(x.replies)), o.text)):
+	case x.arrivals.repeats(o.to, o.text):
 		o.text = ""
 	case o.text == "":
 		o.text = "（返事が空でした）"

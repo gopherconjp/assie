@@ -20,7 +20,7 @@ run = "go test -race ./..."
 
 [tasks."test:lint"]
 dir = "tools/lint"
-run = "go test ./*/..."
+run = "go test ./*/"
 
 [tasks.fuzz]
 description = "Fuzz every Fuzz function one by one for FUZZ_TIME each (default 2m, keep above 1m) and keep failing inputs in testdata/fuzz"

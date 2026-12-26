@@ -11,6 +11,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/health"
@@ -19,7 +20,7 @@ import (
 
 func healthOf(t *testing.T, a *Assistant) (health.Health, string) {
 	t.Helper()
-	out := ask(t, a, Query{Name: QueryHealth})
+	out := ask(t, a, query.Query{Name: query.Health})
 	var h health.Health
 	if err := json.Unmarshal([]byte(out), &h); err != nil {
 		t.Fatal(err)

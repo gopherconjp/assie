@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/config"
 )
@@ -36,7 +37,7 @@ func readBack(t *testing.T, path string) string {
 func TestAssistant_editNotes(t *testing.T) {
 	t.Run("adds and replaces", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
-		v := versionIn(t, ask(t, a, Query{Name: QueryNotes}))
+		v := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
 		for _, c := range []struct{ old, new, want string }{
 			{"", "# 知見", "# 知見\n"},
 			{"", "- 好み: 短く\n", "# 知見\n- 好み: 短く\n"},
@@ -44,18 +45,18 @@ func TestAssistant_editNotes(t *testing.T) {
 			{"- 好み: 長く\n", "- 好み: 普通", "# 知見\n- 好み: 普通\n"},
 			{"- 好み: 普通\n", "", "# 知見\n"},
 		} {
-			v = versionIn(t, ask(t, a, query(QueryEditNotes, EditNotesArgs{Version: v, Old: c.old, New: c.new})))
+			v = versionIn(t, ask(t, a, queryOf(query.EditNotes, query.EditNotesArgs{Version: v, Old: c.old, New: c.new})))
 			if got := readBack(t, a.notes.Path); got != c.want {
 				t.Errorf("notes=%q want %q", got, c.want)
 			}
 		}
-		if out := ask(t, a, Query{Name: QueryNotes}); versionIn(t, out) != v || !strings.HasSuffix(out, "# 知見\n") {
+		if out := ask(t, a, query.Query{Name: query.Notes}); versionIn(t, out) != v || !strings.HasSuffix(out, "# 知見\n") {
 			t.Errorf("out=%q", out)
 		}
 		writeFile(t, a.notes.Path, "同じ\n同じ\n")
-		v = versionIn(t, ask(t, a, Query{Name: QueryNotes}))
+		v = versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
 		for _, c := range []struct{ old, new string }{{"同じ", "x"}, {"ない", "x"}, {"", ""}} {
-			if _, err := a.answer(t.Context(), query(QueryEditNotes, EditNotesArgs{Version: v, Old: c.old, New: c.new})); err == nil {
+			if _, err := a.answer(t.Context(), queryOf(query.EditNotes, query.EditNotesArgs{Version: v, Old: c.old, New: c.new})); err == nil {
 				t.Errorf("%q must be refused", c.old)
 			}
 		}
@@ -71,8 +72,8 @@ func TestAssistant_editNotes(t *testing.T) {
 		if err := os.Symlink(target, a.notes.Path); err != nil {
 			t.Fatal(err)
 		}
-		v := versionIn(t, ask(t, a, Query{Name: QueryNotes}))
-		ask(t, a, query(QueryEditNotes, EditNotesArgs{Version: v, Old: "前", New: "後"}))
+		v := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
+		ask(t, a, queryOf(query.EditNotes, query.EditNotesArgs{Version: v, Old: "前", New: "後"}))
 		if got := readBack(t, target); got != "後\n" {
 			t.Errorf("target=%q", got)
 		}
@@ -84,18 +85,18 @@ func Test_editFile(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		const routines = "- {name: 手で足した, every: 1h, prompt: p}\n"
 		added := config.Routine{Name: "追加", Every: time.Hour, Prompt: "p"}
-		notes := versionIn(t, ask(t, a, Query{Name: QueryNotes}))
-		file := versionIn(t, ask(t, a, Query{Name: QueryRoutineItems}))
+		notes := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
+		file := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
 		if err := a.AppendNote("判定"); err != nil {
 			t.Fatal(err)
 		}
 		writeFile(t, a.cfg.RoutinesPath(), routines)
-		for _, q := range []Query{
-			query(QueryEditNotes, EditNotesArgs{Version: notes, New: "x"}),
-			query(QueryEditNotes, EditNotesArgs{New: "x"}),
-			query(QueryAddRoutine, AddRoutineArgs{Version: file, Routine: added}),
-			query(QueryChangeRoutine, ChangeRoutineArgs{Version: file, Number: 1, Routine: added}),
-			query(QueryRemoveRoutine, RemoveRoutineArgs{Version: file, Number: 1}),
+		for _, q := range []query.Query{
+			queryOf(query.EditNotes, query.EditNotesArgs{Version: notes, New: "x"}),
+			queryOf(query.EditNotes, query.EditNotesArgs{New: "x"}),
+			queryOf(query.AddRoutine, query.AddRoutineArgs{Version: file, Routine: added}),
+			queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: file, Number: 1, Routine: added}),
+			queryOf(query.RemoveRoutine, query.RemoveRoutineArgs{Version: file, Number: 1}),
 		} {
 			if _, err := a.answer(t.Context(), q); err == nil || !strings.Contains(err.Error(), "読み直して") {
 				t.Errorf("%s: err=%v", q.Name, err)
@@ -112,9 +113,9 @@ func Test_editFile(t *testing.T) {
 	t.Run("concurrent writes keep every change", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		const n = 20
-		retry := func(read string, write func(version string) Query) {
+		retry := func(read string, write func(version string) query.Query) {
 			for {
-				out, err := a.answer(t.Context(), Query{Name: read})
+				out, err := a.answer(t.Context(), query.Query{Name: read})
 				if err != nil {
 					t.Error(err)
 					return
@@ -136,13 +137,13 @@ func Test_editFile(t *testing.T) {
 				}
 			})
 			wg.Go(func() {
-				retry(QueryNotes, func(version string) Query {
-					return query(QueryEditNotes, EditNotesArgs{Version: version, New: "好み" + id})
+				retry(query.Notes, func(version string) query.Query {
+					return queryOf(query.EditNotes, query.EditNotesArgs{Version: version, New: "好み" + id})
 				})
 			})
 			wg.Go(func() {
-				retry(QueryRoutineItems, func(version string) Query {
-					return query(QueryAddRoutine, AddRoutineArgs{Version: version, Routine: config.Routine{Name: id, Every: time.Hour, Prompt: "p"}})
+				retry(query.RoutineItems, func(version string) query.Query {
+					return queryOf(query.AddRoutine, query.AddRoutineArgs{Version: version, Routine: config.Routine{Name: id, Every: time.Hour, Prompt: "p"}})
 				})
 			})
 		}
@@ -158,14 +159,14 @@ func Test_editFile(t *testing.T) {
 
 	t.Run("others cannot edit files", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
-		v := versionIn(t, ask(t, a, Query{Name: QueryNotes}))
-		queries := []Query{
-			{Name: QueryNotes},
-			query(QueryEditNotes, EditNotesArgs{Version: v, New: "x"}),
-			{Name: QueryRoutineItems},
-			query(QueryAddRoutine, AddRoutineArgs{Version: v, Routine: config.Routine{Name: "a", Every: time.Hour, Prompt: "p"}}),
-			query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 1, Routine: config.Routine{Prompt: "p"}}),
-			query(QueryRemoveRoutine, RemoveRoutineArgs{Version: v, Number: 1}),
+		v := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
+		queries := []query.Query{
+			{Name: query.Notes},
+			queryOf(query.EditNotes, query.EditNotesArgs{Version: v, New: "x"}),
+			{Name: query.RoutineItems},
+			queryOf(query.AddRoutine, query.AddRoutineArgs{Version: v, Routine: config.Routine{Name: "a", Every: time.Hour, Prompt: "p"}}),
+			queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 1, Routine: config.Routine{Prompt: "p"}}),
+			queryOf(query.RemoveRoutine, query.RemoveRoutineArgs{Version: v, Number: 1}),
 		}
 		refused := func(when string, turn string) {
 			t.Helper()
@@ -180,42 +181,42 @@ func Test_editFile(t *testing.T) {
 		refused("channel", channel.key)
 		refused("channel without the key", "")
 		routine := a.turns.begin(notTalking, "監視")
-		ask(t, a, in(routine, Query{Name: QueryNotes}))
+		ask(t, a, in(routine, query.Query{Name: query.Notes}))
 		a.turns.end(channel)
 		refused("ended channel", channel.key)
 		dm := a.turns.begin(inDM, "")
 		for _, turn := range []*turn{routine, dm, {}} {
-			v = versionIn(t, ask(t, a, in(turn, Query{Name: QueryNotes})))
-			ask(t, a, in(turn, query(QueryEditNotes, EditNotesArgs{Version: v, New: "x"})))
+			v = versionIn(t, ask(t, a, in(turn, query.Query{Name: query.Notes})))
+			ask(t, a, in(turn, queryOf(query.EditNotes, query.EditNotesArgs{Version: v, New: "x"})))
 		}
 	})
 
 	t.Run("routines", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
-		v := versionIn(t, ask(t, a, Query{Name: QueryRoutineItems}))
-		v = versionIn(t, ask(t, a, query(QueryAddRoutine, AddRoutineArgs{Version: v, Routine: config.Routine{Name: "朝", At: "09:00", Prompt: "p"}})))
-		v = versionIn(t, ask(t, a, query(QueryAddRoutine, AddRoutineArgs{Version: v, Routine: config.Routine{Name: "監視", Every: time.Hour, Prompt: "済み: 3"}})))
-		v = versionIn(t, ask(t, a, query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 2, Current: "監視", Routine: config.Routine{Prompt: "済み: 4"}})))
-		if out := ask(t, a, query(QueryRemoveRoutine, RemoveRoutineArgs{Version: v, Number: 1, Current: "朝"})); strings.Contains(out, versionLabel) || !strings.Contains(out, "routines file") {
+		v := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
+		v = versionIn(t, ask(t, a, queryOf(query.AddRoutine, query.AddRoutineArgs{Version: v, Routine: config.Routine{Name: "朝", At: "09:00", Prompt: "p"}})))
+		v = versionIn(t, ask(t, a, queryOf(query.AddRoutine, query.AddRoutineArgs{Version: v, Routine: config.Routine{Name: "監視", Every: time.Hour, Prompt: "済み: 3"}})))
+		v = versionIn(t, ask(t, a, queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 2, Current: "監視", Routine: config.Routine{Prompt: "済み: 4"}})))
+		if out := ask(t, a, queryOf(query.RemoveRoutine, query.RemoveRoutineArgs{Version: v, Number: 1, Current: "朝"})); strings.Contains(out, versionLabel) || !strings.Contains(out, "routines file") {
 			t.Errorf("numbers have moved, so the version must be read again: %s", out)
 		}
-		v = versionIn(t, ask(t, a, Query{Name: QueryRoutineItems}))
-		if out := ask(t, a, Query{Name: QueryRoutineItems}); !strings.Contains(out, "## 1\n") || !strings.Contains(out, "済み: 4") || strings.Contains(out, "朝") || versionIn(t, out) != v {
+		v = versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
+		if out := ask(t, a, query.Query{Name: query.RoutineItems}); !strings.Contains(out, "## 1\n") || !strings.Contains(out, "済み: 4") || strings.Contains(out, "朝") || versionIn(t, out) != v {
 			t.Errorf("out=%s", out)
 		}
 		before := readBack(t, a.cfg.RoutinesPath())
-		for _, q := range []Query{
-			query(QueryAddRoutine, AddRoutineArgs{Version: v, Routine: config.Routine{Name: "短い", Every: time.Minute, Prompt: "p"}}),
-			query(QueryAddRoutine, AddRoutineArgs{Version: v, Routine: config.Routine{Name: "監視", Every: time.Hour, Prompt: "重なり"}}),
-			query(QueryAddRoutine, AddRoutineArgs{Version: v, Routine: config.Routine{Name: "mail", Every: 4 * time.Hour, Prompt: "設定と重なる"}}),
-			query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 1, Current: "監視", Routine: config.Routine{Name: "mail", Every: 4 * time.Hour}}),
-			query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 1, Current: "監視", Routine: config.Routine{At: "25:00"}}),
-			query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 1, Current: "監視"}),
-			query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 1, Current: "朝", Routine: config.Routine{Prompt: "p"}}),
-			query(QueryRemoveRoutine, RemoveRoutineArgs{Version: v, Number: 1, Current: "朝"}),
-			query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 2, Routine: config.Routine{Prompt: "p"}}),
-			query(QueryRemoveRoutine, RemoveRoutineArgs{Version: v, Number: 2}),
+		for _, q := range []query.Query{
+			queryOf(query.AddRoutine, query.AddRoutineArgs{Version: v, Routine: config.Routine{Name: "短い", Every: time.Minute, Prompt: "p"}}),
+			queryOf(query.AddRoutine, query.AddRoutineArgs{Version: v, Routine: config.Routine{Name: "監視", Every: time.Hour, Prompt: "重なり"}}),
+			queryOf(query.AddRoutine, query.AddRoutineArgs{Version: v, Routine: config.Routine{Name: "mail", Every: 4 * time.Hour, Prompt: "設定と重なる"}}),
+			queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 1, Current: "監視", Routine: config.Routine{Name: "mail", Every: 4 * time.Hour}}),
+			queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 1, Current: "監視", Routine: config.Routine{At: "25:00"}}),
+			queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 1, Current: "監視"}),
+			queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 1, Current: "朝", Routine: config.Routine{Prompt: "p"}}),
+			queryOf(query.RemoveRoutine, query.RemoveRoutineArgs{Version: v, Number: 1, Current: "朝"}),
+			queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 2, Routine: config.Routine{Prompt: "p"}}),
+			queryOf(query.RemoveRoutine, query.RemoveRoutineArgs{Version: v, Number: 2}),
 		} {
 			if _, err := a.answer(t.Context(), q); err == nil {
 				t.Errorf("must be refused: %s %s", q.Name, q.Args)
@@ -230,8 +231,8 @@ func Test_editFile(t *testing.T) {
 func TestAssistant_checkRoutine(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	writeFile(t, a.cfg.RoutinesPath(), "- {name: 壊れた, every: 30min, prompt: p}\n- {name: 曜日, at: \"9:00\", days: [mon], prompt: p}\n")
-	v := versionIn(t, ask(t, a, Query{Name: QueryRoutineItems}))
-	ask(t, a, query(QueryChangeRoutine, ChangeRoutineArgs{Version: v, Number: 1, Current: "壊れた", Routine: config.Routine{Every: 30 * time.Minute}}))
+	v := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
+	ask(t, a, queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 1, Current: "壊れた", Routine: config.Routine{Every: 30 * time.Minute}}))
 	if rs, skipped := a.routines(); len(rs) != 1 || len(skipped) != 1 {
 		t.Errorf("routines=%v skipped=%v", rs, skipped)
 	}
@@ -241,8 +242,8 @@ func Test_showFile(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.notes.Path = t.TempDir()
 	writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
-	for _, name := range []string{QueryNotes, QueryRoutineItems} {
-		if out, err := a.answer(t.Context(), Query{Name: name}); err == nil {
+	for _, name := range []string{query.Notes, query.RoutineItems} {
+		if out, err := a.answer(t.Context(), query.Query{Name: name}); err == nil {
 			t.Errorf("%s: out=%q", name, out)
 		}
 	}
@@ -251,16 +252,16 @@ func Test_showFile(t *testing.T) {
 func TestAssistant_showRoutineItems(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	writeFile(t, a.cfg.RoutinesPath(), "-\n- {name: a, every: 1h, prompt: p}\n- {name: b, every: 1h, prompt: p}\n")
-	out := ask(t, a, Query{Name: QueryRoutineItems})
+	out := ask(t, a, query.Query{Name: query.RoutineItems})
 	if !strings.Contains(out, "## 1\n{name: a") || strings.Contains(out, "## 3") {
 		t.Errorf("out=%s", out)
 	}
-	change := ChangeRoutineArgs{Version: versionIn(t, out), Number: 2, Current: "b", Routine: config.Routine{Every: time.Minute}}
-	if _, err := a.answer(t.Context(), query(QueryChangeRoutine, change)); err == nil {
+	change := query.ChangeRoutineArgs{Version: versionIn(t, out), Number: 2, Current: "b", Routine: config.Routine{Every: time.Minute}}
+	if _, err := a.answer(t.Context(), queryOf(query.ChangeRoutine, change)); err == nil {
 		t.Error("an invalid routine was written")
 	}
 	change.Routine.Every = 2 * time.Hour
-	ask(t, a, query(QueryChangeRoutine, change))
+	ask(t, a, queryOf(query.ChangeRoutine, change))
 	if rs, skipped := a.routines(); len(rs) != 2 || rs[1].Every != 2*time.Hour || len(skipped) != 0 {
 		t.Errorf("routines=%v skipped=%v", rs, skipped)
 	}
@@ -271,7 +272,7 @@ func TestAssistant_changeRoutine(t *testing.T) {
 	file := "- {name: a, every: 1h, prompt: p}\n"
 	writeFile(t, a.cfg.RoutinesPath(), file)
 	for _, r := range []config.Routine{{AfterGap: time.Hour, At: "09:00"}, {Every: time.Hour, AfterGap: time.Hour}} {
-		if _, err := a.changeRoutine(ChangeRoutineArgs{Version: sharedfile.Version([]byte(file)), Number: 1, Current: "a", Routine: r}); err == nil || !strings.Contains(err.Error(), "exactly one") {
+		if _, err := a.changeRoutine(query.ChangeRoutineArgs{Version: sharedfile.Version([]byte(file)), Number: 1, Current: "a", Routine: r}); err == nil || !strings.Contains(err.Error(), "exactly one") {
 			t.Errorf("%+v: err=%v", r, err)
 		}
 	}

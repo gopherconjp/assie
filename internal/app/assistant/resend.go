@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -101,7 +102,7 @@ func boardNotice(done int, left []store.Item) string {
 	return b.String()
 }
 
-func (a *Assistant) resendFromAgent(ctx context.Context, t *turn, args ResendArgs) (string, error) {
+func (a *Assistant) resendFromAgent(ctx context.Context, t *turn, args query.ResendArgs) (string, error) {
 	if _, ok := t.withOwner(); !ok {
 		return "", errors.New("項目を出し直せるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}

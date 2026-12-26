@@ -12,6 +12,7 @@ components:
   cmd: { in: cmd }
   app: { in: internal/app }
   assistant: { in: internal/app/assistant }
+  query: { in: internal/app/assistant/query }
   question: { in: internal/app/assistant/question }
   sharedfile: { in: internal/app/assistant/sharedfile }
   talk: { in: internal/app/assistant/talk }
@@ -40,12 +41,14 @@ deps:
   main:
     mayDependOn: [cmd]
   cmd:
-    mayDependOn: [app, assistant, config, discord, permission, socket, store, turntools]
+    mayDependOn: [app, assistant, config, discord, permission, query, socket, store, turntools]
     canUse: [cobra]
   app:
-    mayDependOn: [assistant, claude, config, discord, handover, health, permission, socket, store, talk]
+    mayDependOn: [assistant, claude, config, discord, handover, health, permission, query, socket, store, talk]
   assistant:
-    mayDependOn: [claude, clip, config, handover, health, mcp, permission, prompt, question, schedule, sharedfile, socket, store, talk]
+    mayDependOn: [claude, clip, config, handover, health, mcp, permission, prompt, query, question, schedule, sharedfile, socket, store, talk]
+  query:
+    mayDependOn: [config, socket, store]
   question:
     mayDependOn: [config, prompt, store, talk]
   sharedfile:
@@ -60,9 +63,9 @@ deps:
   prompt:
     mayDependOn: [clip, store]
   turntools:
-    mayDependOn: [assistant, config, discord, mcp, socket, store]
+    mayDependOn: [assistant, config, discord, mcp, query, socket, store]
   discord:
-    mayDependOn: [assistant, clip, config, permission, prompt, question, socket, store, talk]
+    mayDependOn: [assistant, clip, config, permission, prompt, query, question, socket, store, talk]
     canUse: [discordgo]
   eval:
     mayDependOn: [assistant, claude, config, prompt, store, talk]

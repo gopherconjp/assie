@@ -15,41 +15,42 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
-func query(name string, args any) Query {
-	q, err := NewQuery(name, args)
+func queryOf(name string, args any) query.Query {
+	q, err := query.New(name, args)
 	if err != nil {
 		panic(err)
 	}
 	return q
 }
 
-func in(r *turn, q Query) Query {
+func in(r *turn, q query.Query) query.Query {
 	q.Turn = r.key
 	return q
 }
 
-func from(req claude.Request, q Query) Query {
+func from(req claude.Request, q query.Query) query.Query {
 	for _, e := range req.Env {
-		if key, ok := strings.CutPrefix(e, TurnEnv+"="); ok {
+		if key, ok := strings.CutPrefix(e, query.TurnEnv+"="); ok {
 			q.Turn = key
 		}
 	}
 	return q
 }
 
-func ask(t *testing.T, a *Assistant, q Query) string {
+func ask(t *testing.T, a *Assistant, q query.Query) string {
 	t.Helper()
 	b, err := json.Marshal(q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var received Query
+	var received query.Query
 	if err := json.Unmarshal(b, &received); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestAssistant_routineList(t *testing.T) {
 	time.Local = time.FixedZone("JST", 9*60*60)
 	t.Cleanup(func() { time.Local = old })
 	a, st, _ := newAgent(t, &RunnerMock{})
-	if got := ask(t, a, Query{Name: QueryRoutines}); got != "{\n \"routines\": []\n}" {
+	if got := ask(t, a, query.Query{Name: query.Routines}); got != "{\n \"routines\": []\n}" {
 		t.Errorf("empty list: %s", got)
 	}
 	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
@@ -81,7 +82,7 @@ func TestAssistant_routineList(t *testing.T) {
 		Routines []map[string]any
 		Skipped  []string
 	}
-	if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryRoutines})), &got); err != nil {
+	if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Routines})), &got); err != nil {
 		t.Fatal(err)
 	}
 	want := []map[string]any{{"name": "mail", "every": "4h0m0s", "last": "2026-12-23T05:00:00+09:00", "source": "config.yaml"}, {"name": "朝の確認", "at": "09:00", "days": []any{1.0, 5.0}, "source": "routines.yaml"}, {"name": "復帰", "after_gap": "30m0s", "source": "routines.yaml"}}
@@ -96,7 +97,7 @@ func TestAssistant_routineList(t *testing.T) {
 	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte("- name: a: b\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out := ask(t, a, Query{Name: QueryRoutines}); !strings.Contains(out, `"mail"`) || !strings.Contains(out, "skipped") {
+	if out := ask(t, a, query.Query{Name: query.Routines}); !strings.Contains(out, `"mail"`) || !strings.Contains(out, "skipped") {
 		t.Errorf("broken file must be reported: %s", out)
 	}
 }
@@ -109,7 +110,7 @@ func TestAssistant_status(t *testing.T) {
 		a.cfg.Discord = config.Discord{TokenEnv: "SECRET_ENV", GuildID: "g1", OwnerID: "owner1", Channels: []string{"c1"}}
 		a.cfg.Purpose = "secret purpose"
 		a.cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"gh", "secret-arg"}}}
-		out := ask(t, a, Query{Name: QueryStatus})
+		out := ask(t, a, query.Query{Name: query.Status})
 		var got map[string]any
 		if err := json.Unmarshal([]byte(out), &got); err != nil {
 			t.Fatal(err)
@@ -140,7 +141,7 @@ func TestAssistant_status(t *testing.T) {
 			<-link.Orphaned()
 			a.RunUnder(link, "/copy/assie")
 			var got map[string]any
-			if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &got); err != nil {
+			if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Status})), &got); err != nil {
 				t.Fatal(err)
 			}
 			if got["supervisor_version"] != want || got["version"] != Version() {
@@ -150,7 +151,7 @@ func TestAssistant_status(t *testing.T) {
 	})
 }
 
-func TestAsk(t *testing.T) {
+func TestAssistant_ServeQueries(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	dir, err := os.MkdirTemp("", "query")
 	if err != nil {
@@ -164,31 +165,31 @@ func TestAsk(t *testing.T) {
 	}
 	go func() { _ = a.ServeQueries(t.Context(), ln) }()
 	var out bytes.Buffer
-	if err := Ask(t.Context(), path, Query{Name: QueryRoutines}, &out); err != nil || !strings.Contains(out.String(), `"routines"`) {
+	if err := query.Send(t.Context(), path, query.Query{Name: query.Routines}, &out); err != nil || !strings.Contains(out.String(), `"routines"`) {
 		t.Fatalf("out=%q err=%v", out.String(), err)
 	}
 	for _, name := range []string{"x", ""} {
-		if err := Ask(t.Context(), path, Query{Name: name}, &out); err == nil || err.Error() != fmt.Sprintf("常駐プロセスが知らない問い合わせです: %q", name) {
+		if err := query.Send(t.Context(), path, query.Query{Name: name}, &out); err == nil || err.Error() != fmt.Sprintf("常駐プロセスが知らない問い合わせです: %q", name) {
 			t.Errorf("%q must be an unknown query: %v", name, err)
 		}
 	}
 }
 
-func Test_readArgs(t *testing.T) {
+func TestAssistant_answer(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	dm := a.turns.begin(inDM, "")
-	v := versionIn(t, ask(t, a, in(dm, Query{Name: QueryNotes})))
-	for _, q := range []Query{
-		query(QueryBoard, CloseArgs{ItemID: 1}),
-		query(QueryClose, map[string]any{"item_id": 1, "reason": "送った", "all": true}),
-		query(QueryEditNotes, map[string]any{"version": v, "new": "x", "number": 1}),
+	v := versionIn(t, ask(t, a, in(dm, query.Query{Name: query.Notes})))
+	for _, q := range []query.Query{
+		queryOf(query.Board, query.CloseArgs{ItemID: 1}),
+		queryOf(query.Close, map[string]any{"item_id": 1, "reason": "送った", "all": true}),
+		queryOf(query.EditNotes, map[string]any{"version": v, "new": "x", "number": 1}),
 	} {
 		if _, err := a.answer(t.Context(), in(dm, q)); err == nil || !strings.Contains(err.Error(), q.Name+" の引数を読めません") {
 			t.Errorf("%s: err=%v", q.Name, err)
 		}
 	}
-	if len(a.openItems()) != 1 || versionIn(t, ask(t, a, in(dm, Query{Name: QueryNotes}))) != v {
+	if len(a.openItems()) != 1 || versionIn(t, ask(t, a, in(dm, query.Query{Name: query.Notes}))) != v {
 		t.Error("a refused query changed something")
 	}
 }
@@ -203,17 +204,17 @@ func Test_buildVersion(t *testing.T) {
 
 func TestAssistant_requestDeploy(t *testing.T) {
 	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
-	if _, err := a.answer(t.Context(), Query{Name: QueryDeploy}); err == nil {
+	if _, err := a.answer(t.Context(), query.Query{Name: query.Deploy}); err == nil {
 		t.Error("without a supervisor the request must fail")
 	}
 	in, parent := io.Pipe()
 	var out bytes.Buffer
 	link, _ := handover.Connect(t.Context(), in, &out)
 	a.RunUnder(link, "/copy/assie")
-	if got := ask(t, a, Query{Name: QueryDeploy}); got != deployAccepted || out.String() != "{\"type\":\"deploy\"}\n" {
+	if got := ask(t, a, query.Query{Name: query.Deploy}); got != deployAccepted || out.String() != "{\"type\":\"deploy\"}\n" {
 		t.Errorf("answered %q, said %q", got, out.String())
 	}
-	if got := ask(t, a, Query{Name: QueryStatus}); strings.Contains(got, `"deploy"`) {
+	if got := ask(t, a, query.Query{Name: query.Status}); strings.Contains(got, `"deploy"`) {
 		t.Errorf("status=%s", got)
 	}
 	if _, err := io.WriteString(parent, `{"type":"deploy","deploy":{"state":"waiting","version":"v2","at":"2026-12-23T00:00:00.5Z"}}`+"\n"); err != nil {
@@ -223,7 +224,7 @@ func TestAssistant_requestDeploy(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	var status struct{ Deploy handover.Status }
-	if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &status); err != nil {
+	if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Status})), &status); err != nil {
 		t.Fatal(err)
 	}
 	if d := status.Deploy; d.State != handover.Waiting || d.Version != "v2" || d.At.Nanosecond() != 0 {

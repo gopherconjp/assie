@@ -1,0 +1,28 @@
+name: tmp-generate-lock
+on:
+  push:
+    branches: [claude/amazing-bell-bvlnay]
+permissions: {}
+jobs:
+  generate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          rm .github/workflows/tmp-generate-lock.yml
+          go run github.com/github/gh-actions-lock/cmd/gh-actions-lock@v0.5.1 --no-interactive
+          go run github.com/github/gh-actions-lock/cmd/gh-actions-lock@v0.5.1 --verify --fail-on-warning
+          git diff --stat
+          echo "LOCK:$(base64 -w0 .github/workflows/actions.lock)"
+          echo "DIFF:$(git diff -- ':!.github/workflows/tmp-generate-lock.yml' | base64 -w0)"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

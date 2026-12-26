@@ -91,15 +91,7 @@ func typeName(e ast.Expr) string {
 
 func isTestFunc(fn *ast.FuncDecl) bool {
 	rest, ok := strings.CutPrefix(fn.Name.Name, "Test")
-	if !ok || startsLower(rest) || strings.HasPrefix(rest, "E2E") || fn.Recv != nil || len(fn.Type.Params.List) != 1 {
-		return false
-	}
-	star, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
-	if !ok {
-		return false
-	}
-	sel, ok := star.X.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "T"
+	return ok && !startsLower(rest) && !strings.HasPrefix(rest, "E2E") && fn.Recv == nil && syntax.TakesT(fn.Type)
 }
 
 func startsLower(s string) bool {

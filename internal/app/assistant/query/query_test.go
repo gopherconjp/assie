@@ -77,12 +77,13 @@ func TestSend(t *testing.T) {
 }
 
 func TestReadArgs(t *testing.T) {
-	want := CloseArgs{ItemID: 1, Reason: "送った"}
-	if got, err := ReadArgs[CloseArgs](Query{Name: Close, Args: json.RawMessage(`{"item_id":1,"reason":"送った"}`)}); err != nil || got != want {
-		t.Errorf("got=%+v err=%v", got, err)
-	}
-	if got, err := ReadArgs[CloseArgs](Query{Name: Close}); err != nil || got != (CloseArgs{}) {
-		t.Errorf("got=%+v err=%v", got, err)
+	for _, c := range []struct {
+		args json.RawMessage
+		want CloseArgs
+	}{{json.RawMessage(`{"item_id":1,"reason":"送った"}`), CloseArgs{ItemID: 1, Reason: "送った"}}, {nil, CloseArgs{}}} {
+		if got, err := ReadArgs[CloseArgs](Query{Name: Close, Args: c.args}); err != nil || got != c.want {
+			t.Errorf("%s: got=%+v want %+v err=%v", c.args, got, c.want, err)
+		}
 	}
 	for _, args := range []string{`{"item_id":1,"all":true}`, `{"item_id":"x"}`} {
 		if _, err := ReadArgs[CloseArgs](Query{Name: Close, Args: json.RawMessage(args)}); err == nil || !strings.HasPrefix(err.Error(), "close の引数を読めません: ") {

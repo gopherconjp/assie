@@ -1221,10 +1221,7 @@ func TestBot_events(t *testing.T) {
 	alice := &discordgo.User{ID: "alice", Username: "alice"}
 	msgs := []*discordgo.Message{
 		{ID: "2", ChannelID: "th", Author: alice, Content: "送信済み！"},
-		{
-			ID: "1", ChannelID: "th", Author: alice, Type: discordgo.MessageTypeThreadStarterMessage,
-			ReferencedMessage: &discordgo.Message{ID: "0", ChannelID: "general", Author: alice, Content: "招待状 PDF を送って欲しい"},
-		},
+		{ID: "1", ChannelID: "th", Author: alice, Type: discordgo.MessageTypeThreadStarterMessage, ReferencedMessage: &discordgo.Message{ID: "0", ChannelID: "general", Author: alice, Content: "招待状 PDF を送って欲しい"}},
 	}
 	var got []string
 	for _, ev := range b.events(msgs, &discordgo.Channel{ID: "th", Name: "visa関連", Type: discordgo.ChannelTypeGuildText}) {

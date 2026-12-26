@@ -80,86 +80,26 @@ func Test_ask(t *testing.T) {
 			args []string
 			want string
 		}{
-			{
-				[]string{"notes"},
-				`{"turn":"k1","name":"notes"}`,
-			},
-			{
-				[]string{"notes", "edit", "--version", "v", "--old", "- a", "--new", ""},
-				`{"turn":"k1","name":"edit-notes","version":"v","old":"- a"}`,
-			},
-			{
-				[]string{"notes", "edit", "--version", "v", "--old", "", "--new", "<b>"},
-				`{"turn":"k1","name":"edit-notes","version":"v","new":"<b>"}`,
-			},
-			{
-				[]string{"routines"},
-				`{"turn":"k1","name":"routines"}`,
-			},
-			{
-				[]string{"routines", "file"},
-				`{"turn":"k1","name":"routine-items"}`,
-			},
-			{
-				[]string{"routines", "add", "--version", "v", "--name", "朝", "--at", "09:00", "--days", "0,5", "--prompt", "- p\n- q"},
-				`{"turn":"k1","name":"add-routine","version":"v","routine":{"Name":"朝","Every":0,"AfterGap":0,"At":"09:00","Days":[0,5],"Prompt":"- p\n- q"}}`,
-			},
-			{
-				[]string{"routines", "change", "2", "--version", "v", "--current", "朝", "--every", "90m"},
-				`{"turn":"k1","name":"change-routine","version":"v","number":2,"current":"朝","routine":{"Name":"","Every":5400000000000,"AfterGap":0,"At":"","Days":null,"Prompt":""}}`,
-			},
-			{
-				[]string{"routines", "change", "2", "--version", "v", "--current", "朝", "--after-gap", "30m"},
-				`{"turn":"k1","name":"change-routine","version":"v","number":2,"current":"朝","routine":{"Name":"","Every":0,"AfterGap":1800000000000,"At":"","Days":null,"Prompt":""}}`,
-			},
-			{
-				[]string{"routines", "remove", "#3", "--version", "v", "--current", "朝"},
-				`{"turn":"k1","name":"remove-routine","version":"v","number":3,"current":"朝"}`,
-			},
-			{
-				[]string{"status"},
-				`{"turn":"k1","name":"status"}`,
-			},
-			{
-				[]string{"board"},
-				`{"turn":"k1","name":"board"}`,
-			},
-			{
-				[]string{"deploy"},
-				`{"turn":"k1","name":"deploy"}`,
-			},
-			{
-				[]string{"board", "resend", "3", "#1"},
-				`{"turn":"k1","name":"resend","item_ids":[3,1]}`,
-			},
-			{
-				[]string{"board", "resend", "--all"},
-				`{"turn":"k1","name":"resend","all":true}`,
-			},
-			{
-				[]string{"board", "close", "#2", "送った"},
-				`{"turn":"k1","name":"close","item_id":2,"reason":"送った"}`,
-			},
-			{
-				[]string{"ask", "list"},
-				`{"turn":"k1","name":"questions"}`,
-			},
-			{
-				[]string{"ask", "withdraw", "7", "8"},
-				`{"turn":"k1","name":"withdraw","question_ids":[7,8]}`,
-			},
-			{
-				[]string{"ask", "--recommend", "2", "--then", "直す", "--replace", "7,8", "どれ", "A=a=b", "B="},
-				`{"turn":"k1","name":"ask","text":"どれ","recommend":2,"then":"直す","question_ids":[7,8],"options":[{"label":"A","description":"a=b"},{"label":"B","description":""}]}`,
-			},
-			{
-				[]string{"ask", "--recommend", "1", "--", "list", "A=a", "B=b"},
-				`{"turn":"k1","name":"ask","text":"list","recommend":1,"options":[{"label":"A","description":"a"},{"label":"B","description":"b"}]}`,
-			},
-			{
-				[]string{"ask", "--", "withdraw", "1=a", "2=b"},
-				`{"turn":"k1","name":"ask","text":"withdraw","options":[{"label":"1","description":"a"},{"label":"2","description":"b"}]}`,
-			},
+			{[]string{"notes"}, `{"turn":"k1","name":"notes"}`},
+			{[]string{"notes", "edit", "--version", "v", "--old", "- a", "--new", ""}, `{"turn":"k1","name":"edit-notes","version":"v","old":"- a"}`},
+			{[]string{"notes", "edit", "--version", "v", "--old", "", "--new", "<b>"}, `{"turn":"k1","name":"edit-notes","version":"v","new":"<b>"}`},
+			{[]string{"routines"}, `{"turn":"k1","name":"routines"}`},
+			{[]string{"routines", "file"}, `{"turn":"k1","name":"routine-items"}`},
+			{[]string{"routines", "add", "--version", "v", "--name", "朝", "--at", "09:00", "--days", "0,5", "--prompt", "- p\n- q"}, `{"turn":"k1","name":"add-routine","version":"v","routine":{"Name":"朝","Every":0,"AfterGap":0,"At":"09:00","Days":[0,5],"Prompt":"- p\n- q"}}`},
+			{[]string{"routines", "change", "2", "--version", "v", "--current", "朝", "--every", "90m"}, `{"turn":"k1","name":"change-routine","version":"v","number":2,"current":"朝","routine":{"Name":"","Every":5400000000000,"AfterGap":0,"At":"","Days":null,"Prompt":""}}`},
+			{[]string{"routines", "change", "2", "--version", "v", "--current", "朝", "--after-gap", "30m"}, `{"turn":"k1","name":"change-routine","version":"v","number":2,"current":"朝","routine":{"Name":"","Every":0,"AfterGap":1800000000000,"At":"","Days":null,"Prompt":""}}`},
+			{[]string{"routines", "remove", "#3", "--version", "v", "--current", "朝"}, `{"turn":"k1","name":"remove-routine","version":"v","number":3,"current":"朝"}`},
+			{[]string{"status"}, `{"turn":"k1","name":"status"}`},
+			{[]string{"board"}, `{"turn":"k1","name":"board"}`},
+			{[]string{"deploy"}, `{"turn":"k1","name":"deploy"}`},
+			{[]string{"board", "resend", "3", "#1"}, `{"turn":"k1","name":"resend","item_ids":[3,1]}`},
+			{[]string{"board", "resend", "--all"}, `{"turn":"k1","name":"resend","all":true}`},
+			{[]string{"board", "close", "#2", "送った"}, `{"turn":"k1","name":"close","item_id":2,"reason":"送った"}`},
+			{[]string{"ask", "list"}, `{"turn":"k1","name":"questions"}`},
+			{[]string{"ask", "withdraw", "7", "8"}, `{"turn":"k1","name":"withdraw","question_ids":[7,8]}`},
+			{[]string{"ask", "--recommend", "2", "--then", "直す", "--replace", "7,8", "どれ", "A=a=b", "B="}, `{"turn":"k1","name":"ask","text":"どれ","recommend":2,"then":"直す","question_ids":[7,8],"options":[{"label":"A","description":"a=b"},{"label":"B","description":""}]}`},
+			{[]string{"ask", "--recommend", "1", "--", "list", "A=a", "B=b"}, `{"turn":"k1","name":"ask","text":"list","recommend":1,"options":[{"label":"A","description":"a"},{"label":"B","description":"b"}]}`},
+			{[]string{"ask", "--", "withdraw", "1=a", "2=b"}, `{"turn":"k1","name":"ask","text":"withdraw","options":[{"label":"1","description":"a"},{"label":"2","description":"b"}]}`},
 		} {
 			root := newRoot()
 			root.SetOut(io.Discard)

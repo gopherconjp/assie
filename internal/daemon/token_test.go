@@ -7,7 +7,7 @@ import (
 	"github.com/gopherconjp/assie/internal/config"
 )
 
-func TestServiceTokenIsNotLeftForChildProcesses(t *testing.T) {
+func Test_takeServiceToken(t *testing.T) {
 	t.Setenv(config.WatchClientIDEnv, "id")
 	t.Setenv(config.WatchClientSecretEnv, "secret")
 	token, err := takeServiceToken()

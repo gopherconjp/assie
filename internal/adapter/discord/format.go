@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/clip"
 )
@@ -143,23 +146,37 @@ func permissionMessage(req permission.Request) (*discordgo.MessageEmbed, []*disc
 	input := string(req.Input)
 	var pretty bytes.Buffer
 	if json.Indent(&pretty, req.Input, "", "  ") == nil {
-		input = pretty.String()
+		input = strings.TrimSpace(pretty.String())
 	}
-	escaped := strings.ReplaceAll(input, "```", "'''")
+	input = revealHidden(input)
+	escaped := strings.ReplaceAll(input, "```", `\u0060\u0060\u0060`)
 	shown := clip.Fit(escaped, maxPermissionInput)
 	embed := &discordgo.MessageEmbed{
-		Title:       clip.Fit("道具を使う許可: "+req.ToolName, 256),
+		Title:       clip.Fit("道具を使う許可: "+revealHidden(req.ToolName), 256),
 		Description: "```json\n" + shown + "\n```",
 		Color:       statusColor[store.StatusRunning],
 	}
 	if req.From != "" {
-		embed.Fields = []*discordgo.MessageEmbedField{{Name: "どの作業から", Value: clip.Fit(req.From, 1024)}}
+		embed.Fields = []*discordgo.MessageEmbedField{{Name: "どの作業から", Value: clip.Fit(revealHidden(req.From), 1024)}}
 	}
 	if shown != escaped {
 		embed.Description += "\n全文は添付の input.json"
 		return embed, []*discordgo.File{{Name: "input.json", ContentType: "application/json", Reader: strings.NewReader(input)}}
 	}
 	return embed, nil
+}
+
+func revealHidden(s string) string {
+	var b strings.Builder
+	for i := strings.IndexFunc(s, question.Hidden); i >= 0; i = strings.IndexFunc(s, question.Hidden) {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		b.WriteString(s[:i])
+		for _, unit := range utf16.AppendRune(nil, r) {
+			fmt.Fprintf(&b, `\u%04x`, unit)
+		}
+		s = s[i+size:]
+	}
+	return b.String() + s
 }
 
 func permissionComponents(key string) []discordgo.MessageComponent {

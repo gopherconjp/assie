@@ -218,7 +218,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 }
 
-func TestAssistant_toldNew(t *testing.T) {
+func TestAssistant_forgetLost(t *testing.T) {
 	t.Run("answer says once that the conversation is new", func(t *testing.T) {
 		a, st, chat, llm := working(t, func(*Assistant, *claude.Live) (string, error) {
 			return "", failure(claude.CauseConversation, false)

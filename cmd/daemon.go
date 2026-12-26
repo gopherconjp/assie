@@ -18,7 +18,7 @@ func daemonCommand() *cobra.Command {
 		Use:   "daemon [--config PATH] [--debug]",
 		Short: "常駐して Discord を見張る",
 		Long:  "設定ファイルと同じディレクトリの env から bot トークンを読む。仕事は子プロセスがし、deploy で入れ替えられる。version のほかのコマンドは、動いている daemon に尋ねる。",
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return app.Run(cmd.Context(), path, debug) },
 	}
 	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
@@ -33,7 +33,7 @@ func watchCommand() *cobra.Command {
 		Use:   "watch [--config PATH] [--debug]",
 		Short: "常駐プロセスを見張り、止まったら 1 回だけ再起動して DM で知らせる",
 		Long:  "daemon とは別に launchd で動かす。1 分ごとに尋ね、Mac が起きているのに 5 分続けて応答がなければ、launchd に登録し直す。watch.url があれば、様子を見る画面に状態を送る。\ndaemon をわざと止めるときは、先に watch を止める。",
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return app.Watch(cmd.Context(), path, debug) },
 	}
 	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
@@ -55,7 +55,7 @@ func versionCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "この実行ファイルの版を出す（常駐プロセスには尋ねない）",
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), assistant.Version())
 			return err
@@ -68,7 +68,7 @@ func workerCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   app.WorkerCommand + " --config PATH --state-dir PATH --self PATH [--check] [--debug]",
 		Short: "常駐の仕事をする子プロセス（daemon が起動する）",
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return app.RunWorker(cmd.Context(), opts) },
 	}
 	opts.Bind(cmd.Flags())

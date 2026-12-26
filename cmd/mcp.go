@@ -16,7 +16,7 @@ func permissionMCPCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   permission.MCPCommand + " --socket PATH --from TEXT",
 		Short: "道具の許可をオーナーに尋ねる MCP サーバー（daemon が起動した claude が使う）",
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket, from)
 		},
@@ -38,7 +38,7 @@ func turnMCPCommand(name, short string, serve func(context.Context, io.Reader, i
 	return &cobra.Command{
 		Use:   name,
 		Short: short,
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},

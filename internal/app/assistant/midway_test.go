@@ -359,7 +359,7 @@ func Test_exchange_end(t *testing.T) {
 	})
 }
 
-func Test_exchange_finished(t *testing.T) {
+func Test_exchange_onFinish(t *testing.T) {
 	a, _, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
 		if _, err := finish(l, "始めました。"); err != nil {
 			return "", err
@@ -380,7 +380,7 @@ func Test_exchange_finished(t *testing.T) {
 	}
 }
 
-func Test_exchange_taken(t *testing.T) {
+func Test_exchange_onTake(t *testing.T) {
 	a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 		say(t, a, dm("2", "渡った"), dm("3", "渡らない1"), dm("4", "渡らない2"))
 		l.OnTaken("2")

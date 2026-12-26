@@ -21,7 +21,7 @@ type ChatMock struct {
 	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
 	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
 	SendFunc            func(ctx context.Context, to Dest, replyTo string, text string) error
-	TypingFunc          func(ctx context.Context, to Dest) error
+	ShowTypingFunc      func(ctx context.Context, to Dest) error
 	UpdateItemFunc      func(ctx context.Context, it store.Item) error
 	UpdatePickerFunc    func(ctx context.Context, messageID string, p Picker) error
 	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
@@ -36,7 +36,7 @@ type ChatMock struct {
 	callsPostPlaceholder []ChatMockPostPlaceholderCall
 	callsPostQuestion    []ChatMockPostQuestionCall
 	callsSend            []ChatMockSendCall
-	callsTyping          []ChatMockTypingCall
+	callsShowTyping      []ChatMockShowTypingCall
 	callsUpdateItem      []ChatMockUpdateItemCall
 	callsUpdatePicker    []ChatMockUpdatePickerCall
 	callsUpdateQuestion  []ChatMockUpdateQuestionCall
@@ -282,27 +282,27 @@ func (mock *ChatMock) SendCalls() []ChatMockSendCall {
 	return calls
 }
 
-// ChatMockTypingCall is one call of Chat.Typing.
-type ChatMockTypingCall = struct {
+// ChatMockShowTypingCall is one call of Chat.ShowTyping.
+type ChatMockShowTypingCall = struct {
 	Ctx context.Context
 	To  Dest
 }
 
-func (mock *ChatMock) Typing(ctx context.Context, to Dest) error {
-	if mock.TypingFunc == nil {
-		panic("mimic: ChatMock.Typing called, but TypingFunc is nil")
+func (mock *ChatMock) ShowTyping(ctx context.Context, to Dest) error {
+	if mock.ShowTypingFunc == nil {
+		panic("mimic: ChatMock.ShowTyping called, but ShowTypingFunc is nil")
 	}
-	callInfo := ChatMockTypingCall{Ctx: ctx, To: to}
+	callInfo := ChatMockShowTypingCall{Ctx: ctx, To: to}
 	mock.mu.Lock()
-	mock.callsTyping = append(mock.callsTyping, callInfo)
+	mock.callsShowTyping = append(mock.callsShowTyping, callInfo)
 	mock.mu.Unlock()
-	return mock.TypingFunc(ctx, to)
+	return mock.ShowTypingFunc(ctx, to)
 }
 
-// TypingCalls returns the calls made to Typing so far.
-func (mock *ChatMock) TypingCalls() []ChatMockTypingCall {
+// ShowTypingCalls returns the calls made to ShowTyping so far.
+func (mock *ChatMock) ShowTypingCalls() []ChatMockShowTypingCall {
 	mock.mu.Lock()
-	calls := append([]ChatMockTypingCall(nil), mock.callsTyping...)
+	calls := append([]ChatMockShowTypingCall(nil), mock.callsShowTyping...)
 	mock.mu.Unlock()
 
 	return calls

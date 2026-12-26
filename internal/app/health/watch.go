@@ -145,11 +145,11 @@ func (w *Watcher) probe(ctx context.Context) bool {
 		}
 		return false
 	}
-	w.answered(h, now)
+	w.onAnswer(h, now)
 	return true
 }
 
-func (w *Watcher) answered(h *Health, now time.Time) {
+func (w *Watcher) onAnswer(h *Health, now time.Time) {
 	switch {
 	case w.saved.GaveUp:
 		w.tell("常駐プロセスが復旧しました。")

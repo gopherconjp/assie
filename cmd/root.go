@@ -28,7 +28,7 @@ func newRoot() *cobra.Command {
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				return unknownCommand(args)
+				return rejectUnknownCommand(args)
 			}
 			return nil
 		},
@@ -71,13 +71,13 @@ func addGroup(root *cobra.Command, id, title string, commands ...*cobra.Command)
 	root.AddCommand(commands...)
 }
 
-func noArgs(cmd *cobra.Command, args []string) error {
+func rejectArgs(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("余分な引数です: %q%s", args, hint(cmd))
 	}
 	return nil
 }
 
-func unknownCommand(args []string) error {
+func rejectUnknownCommand(args []string) error {
 	return fmt.Errorf("知らないコマンドです: %q（一覧: %s --help）", args[0], cliName)
 }

@@ -64,7 +64,7 @@ func outageNotice(since time.Time, err error) string {
 	return text
 }
 
-func (a *Assistant) outageFailed(ctx context.Context, cause error, reflector bool) {
+func (a *Assistant) recordOutage(ctx context.Context, cause error, reflector bool) {
 	now := a.now()
 	var o store.Outage
 	err := a.st.Update(func(s *store.State) bool {
@@ -104,7 +104,7 @@ func (a *Assistant) reflectorPasses(untilStop, ctx context.Context, try func() e
 	err := try()
 	if err != nil && untilStop.Err() == nil {
 		a.log.Error("reflector still down", "err", err)
-		a.outageFailed(ctx, err, true)
+		a.recordOutage(ctx, err, true)
 	}
 	return err == nil
 }
@@ -119,7 +119,7 @@ func (a *Assistant) outage() store.Outage {
 	return o
 }
 
-func (a *Assistant) outageOver(ctx context.Context) {
+func (a *Assistant) endOutage(ctx context.Context) {
 	now := a.now()
 	err := a.st.Update(func(s *store.State) bool {
 		switch {

@@ -137,7 +137,7 @@ func (b *Bot) Ack(ctx context.Context, to assistant.Dest, messageID string) erro
 	return b.s.MessageReactionAdd(channelID, messageID, "👀", discordgo.WithContext(ctx))
 }
 
-func (b *Bot) Typing(ctx context.Context, to assistant.Dest) error {
+func (b *Bot) ShowTyping(ctx context.Context, to assistant.Dest) error {
 	channelID, err := to.ChannelID(b.dm)
 	if err != nil {
 		return err

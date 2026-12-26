@@ -18,7 +18,7 @@ func helpCommand() *cobra.Command {
 				return err
 			}
 			if len(rest) > 0 {
-				return unknownCommand(rest)
+				return rejectUnknownCommand(rest)
 			}
 			return target.Help()
 		},

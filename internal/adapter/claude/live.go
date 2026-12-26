@@ -189,10 +189,10 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, 
 	cmd.Stdout = out
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, failure(err, stderr)
+		return nil, wrapFailure(err, stderr)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, failure(err, stderr)
+		return nil, wrapFailure(err, stderr)
 	}
 	go func() {
 		defer func() { _ = stdin.Close() }()
@@ -212,7 +212,7 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, 
 		return out.last, nil
 	}
 	if err != nil && ctx.Err() != nil {
-		return nil, failure(err, stderr)
+		return nil, wrapFailure(err, stderr)
 	}
-	return out.last, failure(err, stderr)
+	return out.last, wrapFailure(err, stderr)
 }

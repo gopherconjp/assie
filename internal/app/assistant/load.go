@@ -23,7 +23,7 @@ func (l *load) exit() {
 	l.change(func() { l.busy-- })
 }
 
-func (l *load) during(fn func()) {
+func (l *load) runWithin(fn func()) {
 	if l.enter() {
 		defer l.exit()
 		fn()

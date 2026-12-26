@@ -73,9 +73,9 @@ func (l *Link) WaitStart(ctx context.Context, version string) (bool, error) {
 	}
 }
 
-func (l *Link) Serving() error { return l.say(message{Type: saidServing}) }
+func (l *Link) ReportServing() error { return l.say(message{Type: saidServing}) }
 
-func (l *Link) Leaving() error { return l.say(message{Type: saidLeaving}) }
+func (l *Link) ReportLeaving() error { return l.say(message{Type: saidLeaving}) }
 
 func (l *Link) Fail(err error, stateUnreadable bool) error {
 	return l.say(message{Type: saidFailed, Error: err.Error(), StateUnreadable: stateUnreadable})

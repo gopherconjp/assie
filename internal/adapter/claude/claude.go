@@ -219,7 +219,7 @@ func commandIn(ctx context.Context, dir string, env, argv []string) (cmd *exec.C
 	return cmd, stderr
 }
 
-func failure(err error, stderr *bytes.Buffer) error {
+func wrapFailure(err error, stderr *bytes.Buffer) error {
 	if err == nil {
 		return nil
 	}
@@ -235,7 +235,7 @@ func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, a
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	err := cmd.Run()
-	return stdout.Bytes(), failure(err, stderr)
+	return stdout.Bytes(), wrapFailure(err, stderr)
 }
 
 const initializeRequest = `{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}` + "\n"

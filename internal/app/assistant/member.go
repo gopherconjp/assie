@@ -127,18 +127,18 @@ type requesterView struct {
 	ID   string `json:"id"`
 }
 
-func memberRequest(b *strings.Builder, msgs []Msg) {
+func writeMemberRequest(b *strings.Builder, msgs []Msg) {
 	last := msgs[len(msgs)-1]
 	who, from := "オーナーではない運営メンバー", "運営メンバー"
 	if last.Dest.guest {
 		who, from = "運営の一覧にない人", "依頼した人"
 	}
-	prompt.Section(b, "依頼した人（"+who+"）", prompt.WrapExternal(requesterView{Name: last.From, ID: last.Dest.member}))
-	repliedSection(b, "依頼した人が返信した先の発言", msgs...)
+	prompt.WriteSection(b, "依頼した人（"+who+"）", prompt.WrapExternal(requesterView{Name: last.From, ID: last.Dest.member}))
+	writeRepliedSection(b, "依頼した人が返信した先の発言", msgs...)
 	var requests []string
 	for _, m := range msgs {
 		if m.answered.Answered() {
-			prompt.Section(b, "前に尋ねた質問への答え（プログラムが書いた）", memberAnswered(m.answered))
+			prompt.WriteSection(b, "前に尋ねた質問への答え（プログラムが書いた）", memberAnswered(m.answered))
 		}
 		if text := m.request(); text != "" || !m.answered.Answered() {
 			requests = append(requests, text)
@@ -147,7 +147,7 @@ func memberRequest(b *strings.Builder, msgs []Msg) {
 	if len(requests) == 0 {
 		return
 	}
-	prompt.Section(b, from+"からの依頼（届いた順。まとめて1通で返す。JSON の配列）", prompt.ToJSON(requests))
+	prompt.WriteSection(b, from+"からの依頼（届いた順。まとめて1通で返す。JSON の配列）", prompt.ToJSON(requests))
 }
 
 func memberAnswered(q store.Question) string {

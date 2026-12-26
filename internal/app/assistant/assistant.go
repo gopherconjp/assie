@@ -33,7 +33,7 @@ type Chat interface {
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
 	Send(ctx context.Context, to Dest, replyTo, text string) error
 	Ack(ctx context.Context, to Dest, messageID string) error
-	Typing(ctx context.Context, to Dest) error
+	ShowTyping(ctx context.Context, to Dest) error
 	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 

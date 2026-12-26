@@ -15,6 +15,7 @@ call
 catch
 change
 check
+clear
 close
 collect
 connect
@@ -61,10 +62,12 @@ prune
 publish
 read
 receive
+record
 recover
 reflect
 refresh
 refuse
+reject
 release
 remove
 reply
@@ -84,6 +87,7 @@ set
 settle
 share
 show
+stand
 start
 stay
 stop
@@ -101,4 +105,5 @@ view
 wait
 watch
 work
+wrap
 write

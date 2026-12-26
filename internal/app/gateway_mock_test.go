@@ -29,9 +29,9 @@ type gatewayMock struct {
 	PostQuestionFunc       func(ctx context.Context, q store.Question) (string, error)
 	SendFunc               func(ctx context.Context, to assistant.Dest, replyTo string, text string) error
 	ServeFetchFunc         func(ctx context.Context, l *socket.Listener) error
-	StandbyFunc            func(ctx context.Context) error
+	ShowTypingFunc         func(ctx context.Context, to assistant.Dest) error
+	StandByFunc            func(ctx context.Context) error
 	StartFunc              func(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
-	TypingFunc             func(ctx context.Context, to assistant.Dest) error
 	UpdateItemFunc         func(ctx context.Context, it store.Item) error
 	UpdatePickerFunc       func(ctx context.Context, messageID string, p assistant.Picker) error
 	UpdateQuestionFunc     func(ctx context.Context, q store.Question) error
@@ -51,9 +51,9 @@ type gatewayMock struct {
 	callsPostQuestion       []gatewayMockPostQuestionCall
 	callsSend               []gatewayMockSendCall
 	callsServeFetch         []gatewayMockServeFetchCall
-	callsStandby            []gatewayMockStandbyCall
+	callsShowTyping         []gatewayMockShowTypingCall
+	callsStandBy            []gatewayMockStandByCall
 	callsStart              []gatewayMockStartCall
-	callsTyping             []gatewayMockTypingCall
 	callsUpdateItem         []gatewayMockUpdateItemCall
 	callsUpdatePicker       []gatewayMockUpdatePickerCall
 	callsUpdateQuestion     []gatewayMockUpdateQuestionCall
@@ -401,26 +401,52 @@ func (mock *gatewayMock) ServeFetchCalls() []gatewayMockServeFetchCall {
 	return calls
 }
 
-// gatewayMockStandbyCall is one call of gateway.Standby.
-type gatewayMockStandbyCall = struct {
+// gatewayMockShowTypingCall is one call of gateway.ShowTyping.
+type gatewayMockShowTypingCall = struct {
+	Ctx context.Context
+	To  assistant.Dest
+}
+
+func (mock *gatewayMock) ShowTyping(ctx context.Context, to assistant.Dest) error {
+	if mock.ShowTypingFunc == nil {
+		panic("mimic: gatewayMock.ShowTyping called, but ShowTypingFunc is nil")
+	}
+	callInfo := gatewayMockShowTypingCall{Ctx: ctx, To: to}
+	mock.mu.Lock()
+	mock.callsShowTyping = append(mock.callsShowTyping, callInfo)
+	mock.mu.Unlock()
+	return mock.ShowTypingFunc(ctx, to)
+}
+
+// ShowTypingCalls returns the calls made to ShowTyping so far.
+func (mock *gatewayMock) ShowTypingCalls() []gatewayMockShowTypingCall {
+	mock.mu.Lock()
+	calls := append([]gatewayMockShowTypingCall(nil), mock.callsShowTyping...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// gatewayMockStandByCall is one call of gateway.StandBy.
+type gatewayMockStandByCall = struct {
 	Ctx context.Context
 }
 
-func (mock *gatewayMock) Standby(ctx context.Context) error {
-	if mock.StandbyFunc == nil {
-		panic("mimic: gatewayMock.Standby called, but StandbyFunc is nil")
+func (mock *gatewayMock) StandBy(ctx context.Context) error {
+	if mock.StandByFunc == nil {
+		panic("mimic: gatewayMock.StandBy called, but StandByFunc is nil")
 	}
-	callInfo := gatewayMockStandbyCall{Ctx: ctx}
+	callInfo := gatewayMockStandByCall{Ctx: ctx}
 	mock.mu.Lock()
-	mock.callsStandby = append(mock.callsStandby, callInfo)
+	mock.callsStandBy = append(mock.callsStandBy, callInfo)
 	mock.mu.Unlock()
-	return mock.StandbyFunc(ctx)
+	return mock.StandByFunc(ctx)
 }
 
-// StandbyCalls returns the calls made to Standby so far.
-func (mock *gatewayMock) StandbyCalls() []gatewayMockStandbyCall {
+// StandByCalls returns the calls made to StandBy so far.
+func (mock *gatewayMock) StandByCalls() []gatewayMockStandByCall {
 	mock.mu.Lock()
-	calls := append([]gatewayMockStandbyCall(nil), mock.callsStandby...)
+	calls := append([]gatewayMockStandByCall(nil), mock.callsStandBy...)
 	mock.mu.Unlock()
 
 	return calls
@@ -448,32 +474,6 @@ func (mock *gatewayMock) Start(ctx context.Context, inbox discord.Inbox, owner d
 func (mock *gatewayMock) StartCalls() []gatewayMockStartCall {
 	mock.mu.Lock()
 	calls := append([]gatewayMockStartCall(nil), mock.callsStart...)
-	mock.mu.Unlock()
-
-	return calls
-}
-
-// gatewayMockTypingCall is one call of gateway.Typing.
-type gatewayMockTypingCall = struct {
-	Ctx context.Context
-	To  assistant.Dest
-}
-
-func (mock *gatewayMock) Typing(ctx context.Context, to assistant.Dest) error {
-	if mock.TypingFunc == nil {
-		panic("mimic: gatewayMock.Typing called, but TypingFunc is nil")
-	}
-	callInfo := gatewayMockTypingCall{Ctx: ctx, To: to}
-	mock.mu.Lock()
-	mock.callsTyping = append(mock.callsTyping, callInfo)
-	mock.mu.Unlock()
-	return mock.TypingFunc(ctx, to)
-}
-
-// TypingCalls returns the calls made to Typing so far.
-func (mock *gatewayMock) TypingCalls() []gatewayMockTypingCall {
-	mock.mu.Lock()
-	calls := append([]gatewayMockTypingCall(nil), mock.callsTyping...)
 	mock.mu.Unlock()
 
 	return calls

@@ -15,11 +15,11 @@ const (
 	settleAfter  = 5 * time.Minute
 )
 
-func (a *Assistant) FellBehind() {
+func (a *Assistant) MarkBehind() {
 	a.caughtUp.Store(false)
 }
 
-func (a *Assistant) CaughtUp() {
+func (a *Assistant) MarkCaughtUp() {
 	a.caughtUp.Store(true)
 }
 

@@ -48,7 +48,7 @@ func stages(t *testing.T, out prompt.ReaderOutput, reflectorErr func() error) *R
 	}}
 }
 
-func TestAssistant_outageFailed(t *testing.T) {
+func TestAssistant_recordOutage(t *testing.T) {
 	t.Run("long outage is noticed once and recovery once", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()

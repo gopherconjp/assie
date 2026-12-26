@@ -17,7 +17,7 @@ func queryCommand(name, query, short, long string) *cobra.Command {
 		Use:   name,
 		Short: short,
 		Long:  long,
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return ask(cmd, query, nil) },
 	}
 }

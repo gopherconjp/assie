@@ -105,9 +105,9 @@ func ServeText[Req any](ctx context.Context, l *Listener, answer func(context.Co
 	}, log)
 }
 
-type Refusal string
+type RefusalError string
 
-func (r Refusal) Error() string { return string(r) }
+func (r RefusalError) Error() string { return string(r) }
 
 func CallText[Req any](ctx context.Context, path string, req Req, w io.Writer) error {
 	res, err := Call[Req, textReply](ctx, path, req)
@@ -115,7 +115,7 @@ func CallText[Req any](ctx context.Context, path string, req Req, w io.Writer) e
 		return fmt.Errorf("常駐プロセスに頼めません: %w", err)
 	}
 	if res.Error != "" {
-		return Refusal(res.Error)
+		return RefusalError(res.Error)
 	}
 	_, err = fmt.Fprintln(w, res.Output)
 	return err

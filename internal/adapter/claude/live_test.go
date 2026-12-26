@@ -196,7 +196,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 				l.Push("7", "まだ渡っていない")
 				start := time.Now()
 				_, _, err := runLive(t, c.script, l)
-				if f, ok := errors.AsType[Failure](err); !ok || f.Cause != CauseConversation || f.Acted != c.acted {
+				if f, ok := errors.AsType[RunError](err); !ok || f.Cause != CauseConversation || f.Acted != c.acted {
 					t.Errorf("failure=%+v err=%v", f, err)
 				}
 				if !slices.Equal(*got, c.want) {

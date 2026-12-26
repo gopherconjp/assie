@@ -44,7 +44,7 @@ func (a *Assistant) dropIfBroken(where talk.Place, cause claude.Cause) (continue
 }
 
 func brokeBeforeActing(err error) bool {
-	f, _ := errors.AsType[claude.Failure](err)
+	f, _ := errors.AsType[claude.RunError](err)
 	return f.Cause == claude.CauseConversation && !f.Acted
 }
 

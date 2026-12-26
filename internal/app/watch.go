@@ -85,7 +85,7 @@ func runWatch(ctx context.Context, path string, debug bool) error {
 func askHealth(ctx context.Context, path string) (*health.Health, error) {
 	var out bytes.Buffer
 	err := query.Send(ctx, path, query.Query{Name: query.Health}, &out)
-	if _, refused := errors.AsType[socket.Refusal](err); refused {
+	if _, refused := errors.AsType[socket.RefusalError](err); refused {
 		return nil, nil
 	}
 	if err != nil {

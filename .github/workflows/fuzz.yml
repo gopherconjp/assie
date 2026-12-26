@@ -1,0 +1,33 @@
+name: fuzz
+
+on:
+  schedule:
+    - cron: "47 1 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.6.2
+        with:
+          version: 2026.12.15
+      - run: mise run fuzz
+      - if: ${{ !success() }}
+        run: |
+          mkdir -p bin/fuzz
+          git ls-files -o -- ':(glob)**/testdata/fuzz/**' | xargs -r cp --parents -t bin/fuzz
+      - if: ${{ !success() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fuzz-failures
+          path: bin/fuzz
+          if-no-files-found: ignore

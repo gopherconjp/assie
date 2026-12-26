@@ -45,6 +45,9 @@ linters:
       - path: _mock_test\.go$
         linters:
           - testpair
+      - path: _test\.go$
+        linters:
+          - funcname
 formatters:
   enable:
     - gofumpt

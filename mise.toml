@@ -102,7 +102,7 @@ jq -rn -f tools/mutation-comment.jq --arg root "$PWD" --arg blob "${MUTATION_BLO
 '''
 
 [tasks.e2e]
-description = "Run the permission prompt and a DM sent during the work against the real claude CLI (uses quota)"
+description = "Run the permission prompt, a DM sent during the work and the limits on members' requests against the real claude CLI (uses quota)"
 run = "ASSIE_E2E=1 go test ./internal/permission ./internal/agent -run E2E -count=1 -v"
 
 [tasks.eval]
@@ -110,11 +110,11 @@ description = "Run the reader and reflector on tools/eval/cases/*.yaml and judge
 run = "go run ./tools/eval"
 
 [tasks.generate]
-description = "Regenerate mocks"
+description = "Regenerate mocks with mimic"
 run = "go generate ./..."
 
 [tasks.lint]
-description = "Lint Go (with the nocomment, onetest and testpair plugins), check package dependencies and check for go fix modernizations"
+description = "Lint Go (with the plugins in tools/lint), check package dependencies and check for go fix modernizations"
 depends = ["lint:golangci", "lint:arch", "lint:fix"]
 
 [tasks."lint:golangci"]
@@ -128,7 +128,7 @@ run = "go-arch-lint check"
 run = "go fix -diff ./..."
 
 [tasks.lint-build]
-description = "Build golangci-lint with the nocomment, onetest and testpair plugins (tools/lint)"
+description = "Build golangci-lint with the plugins in tools/lint"
 sources = [".custom-gcl.yml", "tools/lint/**/*.go", "tools/lint/onetest/known.txt", "tools/lint/go.mod"]
 outputs = ["bin/golangci-lint-custom"]
 env = { CGO_ENABLED = "0" }

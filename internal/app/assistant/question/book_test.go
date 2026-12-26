@@ -96,7 +96,7 @@ func TestBook_Post(t *testing.T) {
 			t.Fatal(err)
 		}
 		second, _, err := f.Post(t.Context(), store.Question{Text: "後"}, nil, knowsNothing)
-		if err != nil || first == second || f.find(t, second).Text != "後" {
+		if err != nil || second != first+1 || f.find(t, second).Text != "後" {
 			t.Errorf("first=%d second=%d err=%v", first, second, err)
 		}
 	})

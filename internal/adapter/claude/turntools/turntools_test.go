@@ -3,11 +3,14 @@ package turntools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"strings"
 	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/pkg/mcp/mcptest"
@@ -31,6 +34,9 @@ func Test_serve(t *testing.T) {
 		t.Cleanup(ln.Close)
 		go func() {
 			_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q json.RawMessage) (string, error) {
+				if strings.Contains(string(q), `"message_id":"999"`) {
+					return "", errors.New("渡していない DM です")
+				}
 				got <- string(q)
 				return "ok", nil
 			}, slog.New(slog.DiscardHandler))
@@ -51,6 +57,19 @@ func Test_serve(t *testing.T) {
 		mcptest.Connect(t, c.serve).Call(t, c.name, c.arguments)
 		if q := <-got; q != c.want {
 			t.Errorf("got %s, want %s", q, c.want)
+		}
+	}
+	client := mcptest.Connect(t, ServeDM)
+	for _, c := range []struct{ arguments, want string }{
+		{`{"dm":"999","text":"a"}`, "渡していない DM です"},
+		{`{"dm":"102","text":"a","channel":"5"}`, "channel"},
+	} {
+		res, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "reply", Arguments: json.RawMessage(c.arguments)})
+		if err != nil {
+			t.Fatalf("%s: %v", c.arguments, err)
+		}
+		if text, ok := res.Content[0].(*sdk.TextContent); !ok || !res.IsError || !strings.Contains(text.Text, c.want) {
+			t.Errorf("%s: content=%+v isError=%v", c.arguments, res.Content[0], res.IsError)
 		}
 	}
 	t.Setenv("ASSIE_TURN", "")

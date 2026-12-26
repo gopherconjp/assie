@@ -79,6 +79,9 @@ func (b *Bot) settleRequest(m *discordgo.Message) error {
 	if err := b.ingestCtx.Err(); err != nil {
 		return fmt.Errorf("settle request: %w", err)
 	}
+	if b.unlisted {
+		return errors.New("settle request: the channels are not listed yet")
+	}
 	ch, err := b.channel(m.ChannelID)
 	if err != nil || !b.reads(m, ch) {
 		return err

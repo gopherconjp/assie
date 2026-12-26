@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,15 +33,17 @@ import (
 )
 
 func init() {
-	if err := flag.Set("pbt.seed", "1"); err != nil {
-		panic(err)
+	for name, value := range map[string]string{"pbt.seed": "1", "pbt.checks": "300"} {
+		if err := flag.Set(name, value); err != nil {
+			panic(err)
+		}
 	}
 }
 
 type fakeDiscord struct {
 	mu      sync.Mutex
 	replies map[string]string
-	core    []string
+	history map[string][]string
 	refused map[string]bool
 	garbled string
 	stalled map[string]chan struct{}
@@ -73,12 +77,8 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.calls = append(f.calls, c)
 	status := http.StatusOK
 	body, ok := f.replies[c.route]
-	if c.route == coreHistory && f.core != nil {
-		limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
-		if err != nil {
-			return nil, err
-		}
-		body, ok = messagesJSON(f.core[:min(limit, len(f.core))]...), true
+	if ids, kept := f.history[c.route]; kept {
+		body, ok = f.readHistory(c.route, ids, r.URL.Query()), true
 	}
 	switch {
 	case f.refused[c.route], f.garbled != "" && strings.Contains(c.body, f.garbled):
@@ -92,6 +92,31 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		body = `{"id":"sent"}`
 	}
 	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func (f *fakeDiscord) readHistory(route string, ids []string, query url.Values) string {
+	if before := query.Get("before"); before != "" {
+		ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return store.CompareMessageIDs(id, before) >= 0 })
+	}
+	if limit, err := strconv.Atoi(query.Get("limit")); err == nil {
+		ids = ids[:min(limit, len(ids))]
+	}
+	return messagesIn(strings.Split(route, "/")[2], ids...)
+}
+
+func (f *fakeDiscord) fail(route string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failed == nil {
+		f.failed = map[string]string{}
+	}
+	f.failed[route] = `{}`
+}
+
+func (f *fakeDiscord) repair() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.failed)
 }
 
 func (f *fakeDiscord) take() []apiCall {
@@ -201,10 +226,12 @@ func message(id, channelID, authorID string) *discordgo.Message {
 	return &discordgo.Message{ID: id, ChannelID: channelID, GuildID: "g", Content: "本文" + id, Author: &discordgo.User{ID: authorID, Username: authorID}}
 }
 
-func messagesJSON(ids ...string) string {
+func messagesJSON(ids ...string) string { return messagesIn("500", ids...) }
+
+func messagesIn(channelID string, ids ...string) string {
 	var out []string
 	for _, id := range ids {
-		out = append(out, fmt.Sprintf(`{"id":%q,"channel_id":"500","content":"x","author":{"id":"alice","username":"alice"}}`, id))
+		out = append(out, fmt.Sprintf(`{"id":%q,"channel_id":%q,"content":"x","author":{"id":"alice","username":"alice"}}`, id, channelID))
 	}
 	return "[" + strings.Join(out, ",") + "]"
 }
@@ -214,47 +241,140 @@ const (
 	coreHistory = "GET /channels/500/messages"
 )
 
-func (f *fakeDiscord) setCore(ids ...string) {
-	f.core = ids
-	f.replies["GET /channels/500"] = coreChannel
-	f.replies["GET /guilds/g/channels"] = fmt.Sprintf(`[{"id":"500","name":"core","last_message_id":%q}]`, ids[0])
+func (f *fakeDiscord) setHistory(channelID string, ids ...string) {
+	if f.history == nil {
+		f.history = map[string][]string{}
+	}
+	f.history[historyOf(channelID)] = ids
+	f.replies["GET /channels/"+channelID] = fmt.Sprintf(`{"id":%q,"name":"core"}`, channelID)
+	var channels []string
+	for _, route := range slices.Sorted(maps.Keys(f.history)) {
+		last := ""
+		if kept := f.history[route]; len(kept) > 0 {
+			last = kept[0]
+		}
+		channels = append(channels, fmt.Sprintf(`{"id":%q,"name":"core","last_message_id":%q}`, strings.Split(route, "/")[2], last))
+	}
+	f.replies["GET /guilds/g/channels"] = "[" + strings.Join(channels, ",") + "]"
 	f.replies["GET /guilds/g/threads/active"] = `{"threads":[]}`
 }
 
+func historyOf(channelID string) string { return "GET /channels/" + channelID + "/messages" }
+
 type gatewayLine struct {
-	b   *Bot
-	api *fakeDiscord
-	st  *store.Store
-	up  bool
+	t    *testing.T
+	b    *Bot
+	api  *fakeDiscord
+	st   *store.Store
+	held map[string]assistant.Msg
+	up   bool
 }
 
 func newGatewayLine(t *testing.T, cursor string) *gatewayLine {
 	t.Helper()
-	b, api, st := newBot(t)
-	b.openGate(t)
+	b, api, st, held := newRequestBot(t, cursor)
 	if err := b.inbox.SetCursor("500", cursor); err != nil {
 		t.Fatal(err)
 	}
-	api.setCore(cursor)
+	api.setHistory("600")
 	api.replies[dmHistory] = `[]`
-	return &gatewayLine{b: b, api: api, st: st}
+	b.openGate(t)
+	return &gatewayLine{t: t, b: b, api: api, st: st, held: held}
 }
 
-func (l *gatewayLine) post(id string) {
-	l.api.setCore(slices.Insert(l.api.core, 0, id)...)
+func (l *gatewayLine) deliver(m *discordgo.Message) {
+	l.api.setHistory(m.ChannelID, slices.Insert(l.api.history[historyOf(m.ChannelID)], 0, m.ID)...)
 	if l.up {
-		l.b.receive(&discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: message(id, "500", "alice")}})
+		l.b.receive(&discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: m}})
 	}
 }
-
-func (l *gatewayLine) disconnect() { l.up = false }
 
 func (l *gatewayLine) reconnect() {
 	l.up = true
 	l.b.receive(readyEvent())
 }
 
-func (l *gatewayLine) ingest() { l.b.ingestAll() }
+func (l *gatewayLine) restart() {
+	l.up = false
+	l.b = l.b.restarted(l.t, l.api)
+	l.b.openGate(l.t)
+}
+
+type reading int
+
+const (
+	mustRead reading = iota
+	mayRead
+	mustNotRead
+)
+
+type sentMessage struct {
+	id      string
+	running bool
+	want    reading
+}
+
+type sentMessages struct {
+	up   bool
+	list []sentMessage
+}
+
+func (s *sentMessages) post(id string) { s.list = append(s.list, sentMessage{id: id}) }
+
+func (s *sentMessages) ask(id string) {
+	if !s.up {
+		s.post(id)
+		return
+	}
+	s.list = append(s.list, sentMessage{id: id, running: true, want: mustNotRead})
+}
+
+func (s *sentMessages) running() []string {
+	var ids []string
+	for _, m := range s.list {
+		if m.running {
+			ids = append(ids, m.id)
+		}
+	}
+	return ids
+}
+
+func (s *sentMessages) finish(id string, answered bool) {
+	m := &s.list[slices.IndexFunc(s.list, func(m sentMessage) bool { return m.id == id })]
+	m.running = false
+	if !answered {
+		m.want = mayRead
+	}
+}
+
+func (s *sentMessages) restart() {
+	s.up = false
+	for i := range s.list {
+		s.list[i].running = false
+		if s.list[i].want == mustNotRead {
+			s.list[i].want = mayRead
+		}
+	}
+}
+
+func (s *sentMessages) compare(inbox []store.Event) error {
+	last, read := map[string]string{}, map[string]bool{}
+	for _, ev := range inbox {
+		if store.CompareMessageIDs(last[ev.ChannelID], ev.ID) >= 0 {
+			return fmt.Errorf("channel %s has %s after %s", ev.ChannelID, ev.ID, last[ev.ChannelID])
+		}
+		last[ev.ChannelID], read[ev.ID] = ev.ID, true
+	}
+	for _, m := range s.list {
+		if m.want == mustRead && !read[m.id] {
+			return fmt.Errorf("message %s was lost", m.id)
+		}
+		if m.want == mustNotRead && read[m.id] {
+			return fmt.Errorf("request %s was read as a notification", m.id)
+		}
+	}
+	return nil
+}
 
 func TestNew(t *testing.T) {
 	t.Parallel()
@@ -517,35 +637,53 @@ func TestBot_ingestLoop(t *testing.T) {
 
 	t.Run("any order of events keeps each message once", func(t *testing.T) {
 		t.Parallel()
-		const cursor = 97
+		const cursor = 997
 		pbt.Check(t, func(pt *pbt.T) {
-			var posted []string
+			var sent sentMessages
 			var line *gatewayLine
-			do := func(name string, run func(*gatewayLine)) pbt.Command {
-				return pbt.Command{Name: name, Run: func(pbt.Env) any { run(line); return nil }}
+			do := func(name string, run, next func(), args ...any) pbt.Command {
+				return pbt.Command{Name: name, Args: args, Run: func(pbt.Env) any { run(); return nil }, Next: func(pbt.Var) { next() }}
 			}
-			program := pbt.Commands(func() { posted = nil }, func() pbt.CommandGen {
-				id := strconv.Itoa(cursor + 1 + len(posted))
-				post := do("post", func(l *gatewayLine) { l.post(id) })
-				post.Args = []any{id}
-				post.Next = func(pbt.Var) { posted = append(posted, id) }
-				return pbt.Frequency(
-					pbt.W(3, pbt.Just(post)),
-					pbt.W(1, pbt.Just(do("disconnect", (*gatewayLine).disconnect))),
-					pbt.W(1, pbt.Just(do("reconnect", (*gatewayLine).reconnect))),
-					pbt.W(1, pbt.Just(do("ingest", (*gatewayLine).ingest))),
-				)
+			keep := func() {}
+			channels := pbt.SampledFrom([]string{"500", "600"})
+			calls := pbt.SampledFrom([]string{historyOf("500"), historyOf("600"), "GET /channels/500", "GET /channels/600", "GET /guilds/g/channels", "GET /guilds/g/threads/active"})
+			program := pbt.Commands(func() { sent = sentMessages{} }, func() pbt.CommandGen {
+				id := strconv.Itoa(cursor + 1 + len(sent.list))
+				commands := []pbt.Weighted[pbt.Command]{
+					pbt.W(4, pbt.Map(channels, func(ch string) pbt.Command {
+						return do("post", func() { line.deliver(message(id, ch, "alice")) }, func() { sent.post(id) }, ch, id)
+					})),
+					pbt.W(2, pbt.Map(channels, func(ch string) pbt.Command {
+						return do("ask", func() { line.deliver(calling(message(id, ch, "owner"))) }, func() { sent.ask(id) }, ch, id)
+					})),
+					pbt.W(1, pbt.Just(do("disconnect", func() { line.up = false }, func() { sent.up = false }))),
+					pbt.W(2, pbt.Just(do("reconnect", func() { line.reconnect() }, func() { sent.up = true }))),
+					pbt.W(1, pbt.Just(do("restart", func() { line.restart() }, func() { sent.restart() }))),
+					pbt.W(2, pbt.Just(do("ingest", func() { line.b.ingestAll() }, keep))),
+					pbt.W(1, pbt.Map(calls, func(route string) pbt.Command {
+						return do("break", func() { line.api.fail(route) }, keep, route)
+					})),
+					pbt.W(1, pbt.Just(do("repair", func() { line.api.repair() }, keep))),
+				}
+				if running := sent.running(); len(running) > 0 {
+					commands = append(commands, pbt.W(2, pbt.Custom("finish", func(t *pbt.T) pbt.Command {
+						id, answered := pbt.SampledFrom(running).Draw(t, ""), pbt.Bool().Draw(t, "")
+						return do("finish", func() { line.held[id].Done(answered) }, func() { sent.finish(id, answered) }, id, answered)
+					})))
+				}
+				return pbt.Frequency(commands...)
 			}, pbt.Length(0, 99)).Draw(pt, "program")
-			var got string
+			var inbox []store.Event
 			synctest.Test(t, func(t *testing.T) {
 				line = newGatewayLine(t, strconv.Itoa(cursor))
 				program.RunSequential(pt)
+				line.api.repair()
 				line.reconnect()
-				line.ingest()
-				got = eventIDs(inboxOf(line.st))
+				line.b.ingestAll()
+				inbox = inboxOf(line.st)
 			})
-			if want := strings.Join(posted, ","); got != want {
-				pt.Fatalf("after the last reconnect the inbox has %q, want %q", got, want)
+			if err := sent.compare(inbox); err != nil {
+				pt.Fatalf("after the last reconnect: %v, inbox %s", err, eventIDs(inbox))
 			}
 		})
 	})
@@ -707,6 +845,51 @@ func TestBot_backfill(t *testing.T) {
 		if skips := in.SetCursorCalls(); len(skips) != 0 {
 			t.Errorf("an unread channel must keep its cursor: %+v", skips)
 		}
+	})
+
+	t.Run("backfill tries again until everything is read", func(t *testing.T) {
+		t.Parallel()
+		for _, route := range []string{coreHistory, "GET /guilds/g/channels", "GET /guilds/g/threads/active"} {
+			t.Run(route, func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					b, api, st, _ := newRequestBot(t, "41", "40")
+					api.fail(route)
+					b.ingesting.Go(b.ingestLoop)
+					b.ingest <- missed{}
+					b.ingest <- arrived{message("41", "500", "alice")}
+					time.Sleep(2*catchUpEvery + time.Second)
+					if got := eventIDs(inboxOf(st)); got != "" || count(api, "GET /guilds/g/channels") != 3 {
+						t.Errorf("before the repair: inbox=%s", got)
+					}
+					api.repair()
+					time.Sleep(catchUpEvery)
+					if got := eventIDs(inboxOf(st)); got != "40,41" {
+						t.Errorf("after the repair: inbox=%s", got)
+					}
+					time.Sleep(10 * catchUpEvery)
+					if n := count(api, "GET /guilds/g/channels"); n != 1 {
+						t.Errorf("listed the channels %d times after the repair", n)
+					}
+					b.stopIngest()
+					b.ingesting.Wait()
+				})
+			})
+		}
+	})
+
+	t.Run("forbidden history does not hold new messages", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			b, api, st, _ := newRequestBot(t, "41", "40")
+			api.refused[coreHistory] = true
+			b.ingest <- missed{}
+			b.ingest <- arrived{message("41", "500", "alice")}
+			b.ingestAll()
+			if got := eventIDs(inboxOf(st)); got != "41" {
+				t.Errorf("inbox=%s", got)
+			}
+		})
 	})
 
 	t.Run("backfill failures keep cursors", func(t *testing.T) {

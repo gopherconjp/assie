@@ -81,6 +81,7 @@ rotate
 run
 save
 say
+schedule
 send
 serve
 set

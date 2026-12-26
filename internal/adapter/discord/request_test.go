@@ -30,7 +30,7 @@ func newRequestBot(t *testing.T, ids ...string) (*Bot, *fakeDiscord, *store.Stor
 	if err := b.inbox.SetCursor("500", "10"); err != nil {
 		t.Fatal(err)
 	}
-	api.setCore(ids...)
+	api.setHistory("500", ids...)
 	held := heldRequests{b.owner, map[string]assistant.Msg{}}
 	b.owner = held
 	return b, api, st, held.msgs

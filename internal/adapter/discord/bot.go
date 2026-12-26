@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -84,6 +85,10 @@ type Bot struct {
 	leave      context.CancelFunc
 	ingesting  sync.WaitGroup
 
+	unlisted bool
+	unread   map[string]bool
+	retry    *time.Timer
+
 	permissions *permissionAsker
 	presses     presses
 	asked       marks
@@ -109,7 +114,7 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 		cfg: cfg, s: s, open: s.Open, close: s.Close, log: log, permissions: newPermissionAsker(s, log),
 		ingest: make(chan intake, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
 		leaving: leaving, leave: leave,
-		ready: ready, sawReady: sawReady,
+		ready: ready, sawReady: sawReady, unread: map[string]bool{},
 	}
 	s.AddHandler(func(_ *discordgo.Session, e *discordgo.Event) { b.receive(e) })
 	return b, nil
@@ -272,17 +277,60 @@ func (b *Bot) onReady() {
 
 func (b *Bot) backfill() {
 	chans, names, err := b.watchedChannels()
+	b.unlisted = err != nil && !isRefused(err)
 	if err != nil {
 		b.log.Error("list channels", "err", err)
+		b.scheduleBackfill()
 		return
 	}
 	lastSeen := b.inbox.LastSeen()
+	clear(b.unread)
 	for _, ch := range chans {
-		if err := b.backfillChannel(ch, names[parentID(ch)], lastSeen); err != nil {
-			b.log.Debug("backfill", "channel", ch.Name, "err", err)
+		err := b.backfillChannel(ch, names[parentID(ch)], lastSeen)
+		if err == nil {
+			continue
+		}
+		b.log.Debug("backfill", "channel", ch.Name, "err", err)
+		if !isRefused(err) {
+			b.leaveUnread(ch.ID, lastSeen)
 		}
 	}
+	b.scheduleBackfill()
 	b.log.Info("backfill done", "channels", len(chans))
+}
+
+func isRefused(err error) bool {
+	rest, ok := errors.AsType[*discordgo.RESTError](err)
+	return ok && rest.Response != nil && (rest.Response.StatusCode == http.StatusForbidden || rest.Response.StatusCode == http.StatusNotFound)
+}
+
+func (b *Bot) leaveUnread(channelID, lastSeen string) {
+	b.unread[channelID] = true
+	if lastSeen == "" || b.inbox.Cursor(channelID) != "" {
+		return
+	}
+	if err := b.inbox.SetCursor(channelID, lastSeen); err != nil {
+		b.log.Error("save cursor", "err", err)
+	}
+}
+
+func (b *Bot) scheduleBackfill() {
+	if b.retry != nil {
+		b.retry.Stop()
+	}
+	if !b.unlisted && len(b.unread) == 0 {
+		return
+	}
+	ctx := b.ingestCtx
+	b.retry = time.AfterFunc(catchUpEvery, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		select {
+		case b.ingest <- missed{}:
+		case <-ctx.Done():
+		}
+	})
 }
 
 const backfillLimit = 100
@@ -344,6 +392,9 @@ func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error)
 		}
 	}
 	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID, discordgo.WithContext(b.ingestCtx))
+	if err != nil && !isRefused(err) {
+		return nil, nil, fmt.Errorf("guild %s threads: %w", b.cfg.GuildID, err)
+	}
 	if err != nil {
 		b.log.Warn("list active threads", "err", err)
 		return out, names, nil
@@ -552,8 +603,16 @@ func (b *Bot) events(msgs []*discordgo.Message, ch *discordgo.Channel) []store.E
 }
 
 func (b *Bot) enqueue(m *discordgo.Message) error {
+	if b.unlisted || b.unread[m.ChannelID] {
+		b.log.Debug("left a message for the next backfill", "message", m.ID)
+		return nil
+	}
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
+		if !isRefused(err) {
+			b.leaveUnread(m.ChannelID, b.inbox.LastSeen())
+			b.scheduleBackfill()
+		}
 		return err
 	}
 	if ev, ok := b.event(m, ch, b.parentName(ch)); ok {

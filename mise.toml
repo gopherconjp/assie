@@ -126,10 +126,16 @@ depends = ["lint:golangci", "lint:arch", "lint:graph", "lint:fix", "lint:actions
 depends = ["lint-build"]
 run = "bin/golangci-lint-custom run"
 
+[tasks.arch-build]
+description = "Build go-arch-lint once before lint:arch and lint:graph run it in parallel"
+run = "go tool -n -modfile=tools/go-arch-lint/go.mod go-arch-lint"
+
 [tasks."lint:arch"]
+depends = ["arch-build"]
 run = "go tool -modfile=tools/go-arch-lint/go.mod go-arch-lint check"
 
 [tasks."lint:graph"]
+depends = ["arch-build"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -146,14 +152,7 @@ run = "go fix -diff ./..."
 
 [tasks.vuln]
 description = "Check the release build (Go version in go.mod, darwin/arm64) for known vulnerabilities"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-GOTOOLCHAIN=go$(go mod edit -json | jq -r .Go)
-export GOTOOLCHAIN
-govulncheck=$(go tool -n govulncheck)
-GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 "$govulncheck" ./...
-'''
+run = 'GOTOOLCHAIN=go$(go mod edit -json | jq -r .Go) GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 "$(go tool -n govulncheck)" ./...'
 
 [tasks.lint-build]
 description = "Build golangci-lint with the plugins in tools/lint"

@@ -115,9 +115,13 @@ run = "go run ./tools/eval"
 description = "Regenerate mocks with mimic"
 run = "go generate ./..."
 
+[tasks.graph]
+description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg"
+run = "go-arch-lint graph --out docs/packages.svg"
+
 [tasks.lint]
-description = "Lint Go (with the plugins in tools/lint), check package dependencies and check for go fix modernizations"
-depends = ["lint:golangci", "lint:arch", "lint:fix"]
+description = "Lint Go (with the plugins in tools/lint), check package dependencies and their graph, and check for go fix modernizations"
+depends = ["lint:golangci", "lint:arch", "lint:graph", "lint:fix"]
 
 [tasks."lint:golangci"]
 depends = ["lint-build"]
@@ -125,6 +129,18 @@ run = "bin/golangci-lint-custom run"
 
 [tasks."lint:arch"]
 run = "go-arch-lint check"
+
+[tasks."lint:graph"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+want=$(go-arch-lint graph --d2 | sed '/^$/d' | sort)
+drawn=$({ grep -oE '[^(]+ -&gt; [^)]+' docs/packages.svg || true; } | sed 's/&gt;/>/' | sort)
+if ! diff <(echo "$drawn") <(echo "$want"); then
+  echo 'docs/packages.svg is out of date: run "mise run graph"' >&2
+  exit 1
+fi
+'''
 
 [tasks."lint:fix"]
 run = "go fix -diff ./..."

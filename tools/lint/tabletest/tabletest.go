@@ -22,7 +22,7 @@ func init() {
 
 var Analyzer = &analysis.Analyzer{
 	Name: "tabletest",
-	Doc:  "suggests a table for subtests that repeat the same steps and consecutive checks that differ only in inputs (docs/adr/20261226112914-suggest-table-tests.md)",
+	Doc:  "suggests a table for subtests that repeat the same steps and consecutive checks that differ only in inputs (docs/adr/20261226142138-table-tests-with-function-arguments.md)",
 	Run:  run,
 }
 
@@ -134,7 +134,7 @@ func fieldAssign(s ast.Stmt) (*ast.AssignStmt, bool) {
 }
 
 func repeatsCheck(fset *token.FileSet, prev, next ast.Stmt) bool {
-	return shape(prev) == shape(next) && input(fset, prev) != input(fset, next)
+	return shape(prev) == shape(next) && inputFuncs(prev) == inputFuncs(next) && input(fset, prev) != input(fset, next)
 }
 
 func input(fset *token.FileSet, s ast.Stmt) string {
@@ -225,7 +225,7 @@ func writeShape(b *strings.Builder, v reflect.Value) {
 			b.WriteString("call(")
 			writeNode(b, n.Fun)
 			for i, arg := range n.Args {
-				if hasFunc(arg) || i == 0 && takesType(n.Fun) {
+				if hasFunc(arg) && !isInputFunc(arg) || i == 0 && takesType(n.Fun) {
 					writeNode(b, arg)
 				}
 			}
@@ -290,6 +290,25 @@ func hasFunc(e ast.Expr) bool {
 		_, ok := n.(*ast.FuncLit)
 		return ok
 	})
+}
+
+func inputFuncs(s ast.Stmt) string {
+	var b strings.Builder
+	for n := range ast.Preorder(s) {
+		if call, ok := n.(*ast.CallExpr); ok {
+			for _, arg := range call.Args {
+				if isInputFunc(arg) {
+					writeNode(&b, arg)
+				}
+			}
+		}
+	}
+	return b.String()
+}
+
+func isInputFunc(e ast.Expr) bool {
+	fn, ok := e.(*ast.FuncLit)
+	return ok && !syntax.TakesT(fn.Type)
 }
 
 func isLiteral(e ast.Expr) bool {

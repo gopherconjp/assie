@@ -195,10 +195,14 @@ func TestWatcher_Run(t *testing.T) {
 		}
 	})
 
-	t.Run("sleep starts the count over", func(t *testing.T) {
-		t.Parallel()
-		d := &daemon{}
-		watching(t, d, func(string, func()) {
+	for _, c := range []struct {
+		name     string
+		daemon   *daemon
+		pass     func(t *testing.T, d *daemon)
+		restarts int
+	}{
+		{"sleep starts the count over", &daemon{}, func(t *testing.T, d *daemon) {
+			t.Helper()
 			d.down = true
 			for range 5 {
 				d.pass(4 * time.Minute)
@@ -209,32 +213,17 @@ func TestWatcher_Run(t *testing.T) {
 				t.Fatalf("restarted right after a sleep: %v", d.restarts)
 			}
 			d.pass(6 * time.Minute)
-		})
-		if len(d.restarts) != 1 {
-			t.Errorf("restarts=%v", d.restarts)
-		}
-	})
-
-	t.Run("nap longer than two intervals starts the count over", func(t *testing.T) {
-		t.Parallel()
-		d := &daemon{}
-		watching(t, d, func(string, func()) {
+		}, 1},
+		{"nap longer than two intervals starts the count over", &daemon{}, func(_ *testing.T, d *daemon) {
 			d.down = true
 			for range 5 {
 				d.pass(3 * time.Minute)
 				d.asleep = 90 * time.Second
 				d.pass(150 * time.Second)
 			}
-		})
-		if len(d.restarts) != 0 {
-			t.Errorf("restarts=%v", d.restarts)
-		}
-	})
-
-	t.Run("waits longer while swapping", func(t *testing.T) {
-		t.Parallel()
-		d := &daemon{swapping: true}
-		watching(t, d, func(string, func()) {
+		}, 0},
+		{"waits longer while swapping", &daemon{swapping: true}, func(t *testing.T, d *daemon) {
+			t.Helper()
 			d.pass(time.Minute)
 			d.down = true
 			d.pass(9 * time.Minute)
@@ -242,11 +231,20 @@ func TestWatcher_Run(t *testing.T) {
 				t.Fatalf("restarted in the middle of a deploy: %v", d.restarts)
 			}
 			d.pass(3 * time.Minute)
+		}, 1},
+		{"counts the silence whatever the probe takes", &daemon{revives: true, takes: 7 * time.Second}, func(_ *testing.T, d *daemon) {
+			d.down = true
+			d.pass(8 * time.Minute)
+		}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			watching(t, c.daemon, func(string, func()) { c.pass(t, c.daemon) })
+			if len(c.daemon.restarts) != c.restarts {
+				t.Errorf("restarts=%v, want %d", c.daemon.restarts, c.restarts)
+			}
 		})
-		if len(d.restarts) != 1 {
-			t.Errorf("a stuck deploy must not hide the stop: %v", d.restarts)
-		}
-	})
+	}
 
 	t.Run("ends when the daemon is replaced", func(t *testing.T) {
 		t.Parallel()
@@ -349,18 +347,6 @@ func TestWatcher_Run(t *testing.T) {
 		}
 		if len(r.Errors) != 2 || r.Errors[0].Kind != "reflect" || r.Errors[1].Kind != "send" {
 			t.Errorf("errors=%+v", r.Errors)
-		}
-	})
-
-	t.Run("counts the silence whatever the probe takes", func(t *testing.T) {
-		t.Parallel()
-		d := &daemon{revives: true, takes: 7 * time.Second}
-		watching(t, d, func(string, func()) {
-			d.down = true
-			d.pass(8 * time.Minute)
-		})
-		if len(d.restarts) != 1 {
-			t.Errorf("restarts=%v", d.restarts)
 		}
 	})
 

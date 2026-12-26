@@ -395,3 +395,54 @@ func TestDifferentTargets(t *testing.T) {
 		}
 	})
 }
+
+func TestFuncArguments(t *testing.T) {
+	t.Run("one step", func(t *testing.T) {
+		c := &counter{}
+		c.do(func(c *counter) { c.add(1) })
+		if c.n != 1 {
+			t.Error(c.n)
+		}
+	})
+	t.Run("more steps", func(t *testing.T) { // want `のサブテストと同じ手順`
+		c := &counter{}
+		c.do(func(c *counter) {
+			c.add(1)
+			c.add(2)
+		})
+		if c.n != 3 {
+			t.Error(c.n)
+		}
+	})
+	t.Run("named function", func(t *testing.T) { // want `のサブテストと同じ手順`
+		c := &counter{}
+		c.do(reset)
+		if c.n != 0 {
+			t.Error(c.n)
+		}
+	})
+	t.Run("one step in a bubble", func(t *testing.T) {
+		bubble(t, func(t *testing.T) {
+			c := &counter{}
+			c.add(1)
+			t.Log(c.n)
+		})
+	})
+	t.Run("another function in a bubble", func(t *testing.T) {
+		bubble(t, func(t *testing.T) {
+			t.Log(triple(1))
+		})
+	})
+	if got := apply(func() int { return 1 }); got != 1 { // want `^入力だけが違う確認が 2 個続く`
+		t.Error(got)
+	}
+	if got := apply(func() int { return 2 }); got != 2 {
+		t.Error(got)
+	}
+	if got := apply(func() int { return double(2) }); got != 4 {
+		t.Error(got)
+	}
+	if got := apply(one); got != 1 {
+		t.Error(got)
+	}
+}

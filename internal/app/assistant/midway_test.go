@@ -108,9 +108,13 @@ func TestAssistant_replyMidway(t *testing.T) {
 		}
 	})
 
-	t.Run("progress of background work is replaced after a reply", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+	for _, c := range []struct {
+		name string
+		work func(t *testing.T, a *Assistant, l *claude.Live) (string, error)
+		want []string
+	}{
+		{"progress of background work is replaced after a reply", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
 			say(t, a, dm("2", "進み具合は？"))
 			l.OnTaken("2")
 			mustReply(t, a, "2", "半分です。")
@@ -118,16 +122,9 @@ func TestAssistant_replyMidway(t *testing.T) {
 				return "", err
 			}
 			return finish(l, "終わりました。")
-		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 終わりました。"}) {
-			t.Errorf("replied=%q", got)
-		}
-	})
-
-	t.Run("partly sent reply is not repeated", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		}, []string{"2: 半分です。", "1: 終わりました。"}},
+		{"partly sent reply is not repeated", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
 			say(t, a, dm("2", "A"))
 			l.OnTaken("2")
 			chat := a.chat.(*ChatMock)
@@ -139,12 +136,56 @@ func TestAssistant_replyMidway(t *testing.T) {
 			chat.SendFunc = send
 			mustReply(t, a, "2", "長い返事")
 			return finish(l, "直しました。")
+		}, []string{"2: 長い返事", "1: 直しました。"}},
+		{"failed reply is reported to the work", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
+			say(t, a, dm("2", "A"), dm("3", "B"))
+			l.OnTaken("2")
+			l.OnTaken("3")
+			chat := a.chat.(*ChatMock)
+			send := chat.SendFunc
+			chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("discord is down") }
+			for _, id := range []string{"2", "3"} {
+				if err := reply(t, a, id, "はい。"); err == nil || !strings.Contains(err.Error(), "discord is down") {
+					t.Errorf("err=%v", err)
+				}
+			}
+			chat.SendFunc = send
+			mustReply(t, a, "2", "はい。")
+			return finish(l, "直しました。")
+		}, []string{"2: はい。", "3: はい。", "2: はい。", "1: 直しました。", "3: " + leftUnanswered}},
+		{"same reply is sent once", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
+			say(t, a, dm("2", "A"))
+			var wg sync.WaitGroup
+			for range 2 {
+				wg.Go(func() { mustReply(t, a, "2", "調べます。") })
+			}
+			wg.Go(func() { l.OnTaken("2") })
+			wg.Wait()
+			mustReply(t, a, "2", "15 時です。")
+			return finish(l, "直しました。")
+		}, []string{"2: 調べます。", "2: 15 時です。", "1: 直しました。"}},
+		{"rest of the next answer goes to its own DM", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
+			say(t, a, dm("2", "もう1つ"))
+			if _, err := finishWith(l, "直しました。", true); err != nil {
+				return "", err
+			}
+			l.OnTaken("2")
+			mustReply(t, a, "2", "はい。")
+			return finish(l, "済みました。")
+		}, []string{"1: 直しました。", "2: はい。", "2: 済みました。"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) { return c.work(t, a, l) })
+			converse(t, a, dm("1", "直して"))
+			if got := replied(chat); !slices.Equal(got, c.want) {
+				t.Errorf("replied=%q", got)
+			}
 		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got, []string{"2: 長い返事", "1: 直しました。"}) {
-			t.Errorf("replied=%q", got)
-		}
-	})
+	}
 
 	t.Run("reply goes only to DMs handed over", func(t *testing.T) {
 		t.Parallel()
@@ -183,89 +224,26 @@ func TestAssistant_replyMidway(t *testing.T) {
 			t.Errorf("replied=%q", got)
 		}
 	})
-
-	t.Run("failed reply is reported to the work", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			say(t, a, dm("2", "A"), dm("3", "B"))
-			l.OnTaken("2")
-			l.OnTaken("3")
-			chat := a.chat.(*ChatMock)
-			send := chat.SendFunc
-			chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("discord is down") }
-			for _, id := range []string{"2", "3"} {
-				if err := reply(t, a, id, "はい。"); err == nil || !strings.Contains(err.Error(), "discord is down") {
-					t.Errorf("err=%v", err)
-				}
-			}
-			chat.SendFunc = send
-			mustReply(t, a, "2", "はい。")
-			return finish(l, "直しました。")
-		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got[2:], []string{"2: はい。", "1: 直しました。", "3: " + leftUnanswered}) {
-			t.Errorf("replied=%q", got)
-		}
-	})
-
-	t.Run("same reply is sent once", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			say(t, a, dm("2", "A"))
-			var wg sync.WaitGroup
-			for range 2 {
-				wg.Go(func() { mustReply(t, a, "2", "調べます。") })
-			}
-			wg.Go(func() { l.OnTaken("2") })
-			wg.Wait()
-			mustReply(t, a, "2", "15 時です。")
-			return finish(l, "直しました。")
-		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got, []string{"2: 調べます。", "2: 15 時です。", "1: 直しました。"}) {
-			t.Errorf("replied=%q", got)
-		}
-	})
-
-	t.Run("rest of the next answer goes to its own DM", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			say(t, a, dm("2", "もう1つ"))
-			if _, err := finishWith(l, "直しました。", true); err != nil {
-				return "", err
-			}
-			l.OnTaken("2")
-			mustReply(t, a, "2", "はい。")
-			return finish(l, "済みました。")
-		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: はい。", "2: 済みました。"}) {
-			t.Errorf("replied=%q", got)
-		}
-	})
 }
 
 func Test_exchange_end(t *testing.T) {
 	t.Parallel()
-	t.Run("DMs left unanswered are told", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+	for _, c := range []struct {
+		name string
+		work func(t *testing.T, a *Assistant, l *claude.Live) (string, error)
+		want []string
+	}{
+		{"DMs left unanswered are told", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
 			say(t, a, dm("2", "A"), dm("3", "B"), dm("4", "C"))
 			l.OnTaken("2")
 			l.OnTaken("3")
 			l.OnTaken("4")
 			mustReply(t, a, "3", "B の答え")
 			return finish(l, "直しました。")
-		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got, []string{"3: B の答え", "1: 直しました。", "2: " + leftUnanswered, "4: " + leftUnanswered}) {
-			t.Errorf("replied=%q", got)
-		}
-	})
-
-	t.Run("reply during background work is not told as unanswered", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		}, []string{"3: B の答え", "1: 直しました。", "2: " + leftUnanswered, "4: " + leftUnanswered}},
+		{"reply during background work is not told as unanswered", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
 			say(t, a, dm("2", "進み具合は？"))
 			l.OnTaken("2")
 			if _, err := finish(l, "始めました。"); err != nil {
@@ -273,16 +251,9 @@ func Test_exchange_end(t *testing.T) {
 			}
 			mustReply(t, a, "2", "半分です。")
 			return "始めました。", nil
-		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 始めました。"}) {
-			t.Errorf("replied=%q", got)
-		}
-	})
-
-	t.Run("DM answered in the next round is not told", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		}, []string{"2: 半分です。", "1: 始めました。"}},
+		{"DM answered in the next round is not told", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
 			say(t, a, dm("2", "A"), dm("3", "間際"))
 			l.OnTaken("2")
 			if _, err := finishWith(l, "直しました。", true); err != nil {
@@ -292,12 +263,24 @@ func Test_exchange_end(t *testing.T) {
 			mustReply(t, a, "3", "B の答え")
 			mustReply(t, a, "2", "A の答え")
 			return finish(l, "A の答え")
+		}, []string{"1: 直しました。", "3: B の答え", "2: A の答え"}},
+		{"empty end is reported after a reply", func(t *testing.T, a *Assistant, l *claude.Live) (string, error) {
+			t.Helper()
+			say(t, a, dm("2", "進み具合は？"))
+			l.OnTaken("2")
+			mustReply(t, a, "2", "半分です。")
+			return finish(l, "")
+		}, []string{"2: 半分です。", "1: （返事が空でした）"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) { return c.work(t, a, l) })
+			converse(t, a, dm("1", "直して"))
+			if got := replied(chat); !slices.Equal(got, c.want) {
+				t.Errorf("replied=%q", got)
+			}
 		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "3: B の答え", "2: A の答え"}) {
-			t.Errorf("replied=%q", got)
-		}
-	})
+	}
 
 	t.Run("DM at the very end gets its own answer", func(t *testing.T) {
 		t.Parallel()
@@ -327,20 +310,6 @@ func Test_exchange_end(t *testing.T) {
 			if n := len(llm.RunCalls()); n != 1 {
 				t.Errorf("runs=%d", n)
 			}
-		}
-	})
-
-	t.Run("empty end is reported after a reply", func(t *testing.T) {
-		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			say(t, a, dm("2", "進み具合は？"))
-			l.OnTaken("2")
-			mustReply(t, a, "2", "半分です。")
-			return finish(l, "")
-		})
-		converse(t, a, dm("1", "直して"))
-		if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: （返事が空でした）"}) {
-			t.Errorf("replied=%q", got)
 		}
 	})
 

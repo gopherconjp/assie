@@ -9,6 +9,9 @@ go = "1.27.5"
 [env]
 GOLANGCI_LINT_CACHE = "{{config_root}}/bin/golangci-lint-cache"
 
+[task_config]
+includes = [".github/tasks.toml"]
+
 [tasks.build]
 description = "Build the assie binary"
 run = "go build -o bin/assie ."
@@ -145,17 +148,6 @@ fi
 
 [tasks."lint:fix"]
 run = "go fix -diff ./..."
-
-[tasks."lint:actions"]
-run = "gh-actions-lock --verify-local"
-
-[tasks.actions-lock]
-description = "Lock the actions used in .github/workflows to commits in actions.lock (needs a GitHub login with gh)"
-run = "gh-actions-lock"
-
-[tasks."actions-lock:verify"]
-description = "Check actions.lock against the workflows and the action repositories on GitHub (needs a GitHub login with gh)"
-run = "gh-actions-lock --verify"
 
 [tasks.vuln]
 description = "Check the release build (Go version in go.mod, darwin/arm64) for known vulnerabilities"

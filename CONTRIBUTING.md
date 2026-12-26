@@ -14,7 +14,7 @@ GitHub Actions で使う action は、`uses:` に版のタグを書き、コミ�
 
 ## コマンド
 
-`mise tasks` で一覧と説明を見られる。説明は `mise.toml` の `description` に書く。
+`mise tasks` で一覧と説明を見られる。GitHub Actions に関するタスクは `.github/tasks.toml`、ほかは `mise.toml` に置き、説明は `description` に書く。
 
 ## リリース
 

@@ -1,0 +1,10 @@
+["lint:actions"]
+run = "gh-actions-lock --verify-local"
+
+[actions-lock]
+description = "Lock the actions used in .github/workflows to commits in actions.lock (needs a GitHub login with gh)"
+run = "gh-actions-lock"
+
+["actions-lock:verify"]
+description = "Check actions.lock against the workflows and the action repositories on GitHub (needs a GitHub login with gh)"
+run = "gh-actions-lock --verify"

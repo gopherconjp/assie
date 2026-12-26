@@ -77,7 +77,7 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	s.SyncEvents = true
 	b := &Bot{
 		cfg: cfg, s: s, conn: newConnection(s, log), log: log, permissions: newPermissionAsker(s, log),
-		ingest: newIngestion(), backlog: backlog{unread: map[string]bool{}},
+		ingest: newIngestion(),
 	}
 	s.AddHandler(func(_ *discordgo.Session, e *discordgo.Event) { b.receive(e) })
 	return b, nil
@@ -171,19 +171,16 @@ func (b *Bot) onReady() {
 
 func (b *Bot) backfill() {
 	again := b.backlog.isBehind()
-	if b.backlog.from == "" {
-		b.backlog.from = b.windowStart()
-	}
+	b.backlog.startFrom(b.windowStart())
 	chans, names, err := b.watchedChannels()
-	b.backlog.unlisted = err != nil && !isRefused(err)
+	b.backlog.startOver(err != nil && !isRefused(err))
 	if err != nil {
 		b.log.Error("list channels", "err", err)
 	}
 	lastSeen := b.inbox.LastSeen()
 	if again {
-		lastSeen = cmp.Or(lastSeen, b.backlog.from)
+		lastSeen = b.backlog.since(lastSeen)
 	}
-	clear(b.backlog.unread)
 	for _, ch := range chans {
 		err := b.backfillChannel(ch, names[parentID(ch)], lastSeen)
 		if err == nil {
@@ -222,8 +219,8 @@ func isRefused(err error) bool {
 }
 
 func (b *Bot) leaveUnread(channelID, lastSeen string) {
-	b.backlog.unread[channelID] = true
-	from := cmp.Or(lastSeen, b.backlog.from)
+	b.backlog.markUnread(channelID)
+	from := b.backlog.since(lastSeen)
 	if from == "" || b.inbox.Cursor(channelID) != "" {
 		return
 	}
@@ -233,10 +230,7 @@ func (b *Bot) leaveUnread(channelID, lastSeen string) {
 }
 
 func (b *Bot) scheduleBackfill() {
-	b.ingest.stopRetry()
-	if b.backlog.isBehind() {
-		b.ingest.scheduleRetry()
-	}
+	b.ingest.scheduleRetry(b.backlog.isBehind())
 }
 
 const backfillLimit = 100

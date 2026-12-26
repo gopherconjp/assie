@@ -1,12 +1,32 @@
 package discord
 
-import "github.com/bwmarrin/discordgo"
+import (
+	"cmp"
+
+	"github.com/bwmarrin/discordgo"
+)
 
 type backlog struct {
 	unlisted bool
 	unread   map[string]bool
 	waiting  []*discordgo.Message
 	from     string
+}
+
+func (l *backlog) startFrom(messageID string) { l.from = cmp.Or(l.from, messageID) }
+
+func (l *backlog) since(lastSeen string) string { return cmp.Or(lastSeen, l.from) }
+
+func (l *backlog) startOver(unlisted bool) {
+	l.unlisted = unlisted
+	clear(l.unread)
+}
+
+func (l *backlog) markUnread(channelID string) {
+	if l.unread == nil {
+		l.unread = map[string]bool{}
+	}
+	l.unread[channelID] = true
 }
 
 func (l *backlog) isBehind() bool { return l.unlisted || len(l.unread) > 0 }

@@ -63,13 +63,13 @@ func (g *ingestion) finish() {
 	g.stop()
 }
 
-func (g *ingestion) stopRetry() {
+func (g *ingestion) scheduleRetry(behind bool) {
 	if g.retry != nil {
 		g.retry.Stop()
 	}
-}
-
-func (g *ingestion) scheduleRetry() {
+	if !behind {
+		return
+	}
 	ctx := g.ctx
 	g.retry = time.AfterFunc(catchUpEvery, func() {
 		if ctx.Err() != nil {

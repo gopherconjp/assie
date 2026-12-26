@@ -633,7 +633,7 @@ func TestBot_ingestLoop(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b, _, _, held := newRequestBot(t, "41")
 			b.ask(t, "41")
-			b.backlog.unread["600"] = true
+			b.backlog.markUnread("600")
 			b.ingest.queue <- missed{again: true}
 			held["41"].Done(true)
 			b.ingest.leave()

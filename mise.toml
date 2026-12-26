@@ -116,7 +116,7 @@ run = "go generate ./..."
 
 [tasks.graph]
 description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg"
-run = "go tool -modfile=tools/go-arch-lint/go.mod go-arch-lint graph --out docs/packages.svg"
+run = "go tool -modfile=tools/dev/go.mod go-arch-lint graph --out docs/packages.svg"
 
 [tasks.lint]
 description = "Lint Go (with the plugins in tools/lint), check package dependencies and their graph, check for go fix modernizations, and check that actions.lock covers the workflows"
@@ -128,18 +128,18 @@ run = "bin/golangci-lint-custom run"
 
 [tasks.arch-build]
 description = "Build go-arch-lint once before lint:arch and lint:graph run it in parallel"
-run = "go tool -n -modfile=tools/go-arch-lint/go.mod go-arch-lint"
+run = "go tool -n -modfile=tools/dev/go.mod go-arch-lint"
 
 [tasks."lint:arch"]
 depends = ["arch-build"]
-run = "go tool -modfile=tools/go-arch-lint/go.mod go-arch-lint check"
+run = "go tool -modfile=tools/dev/go.mod go-arch-lint check"
 
 [tasks."lint:graph"]
 depends = ["arch-build"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-want=$(go tool -modfile=tools/go-arch-lint/go.mod go-arch-lint graph --d2 | sed '/^$/d' | sort)
+want=$(go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2 | sed '/^$/d' | sort)
 drawn=$({ grep -oE '[^"]*\([^"]+ -&gt; [^")]+' docs/packages.svg || true; } | sed -E 's/(.*)\((.*)-&gt; /\1\2-> \1/' | sort)
 if ! diff <(echo "$drawn") <(echo "$want"); then
   echo 'docs/packages.svg is out of date: run "mise run graph"' >&2
@@ -156,10 +156,10 @@ run = 'GOTOOLCHAIN=go$(go mod edit -json | jq -r .Go) GOOS=darwin GOARCH=arm64 C
 
 [tasks.lint-build]
 description = "Build golangci-lint with the plugins in tools/lint"
-sources = [".custom-gcl.yml", "tools/golangci-lint/go.*", "tools/lint/**/*"]
+sources = [".custom-gcl.yml", "tools/dev/go.*", "tools/lint/**/*"]
 outputs = ["bin/golangci-lint-custom"]
 env = { CGO_ENABLED = "0" }
-run = ["go tool -modfile=tools/golangci-lint/go.mod golangci-lint custom", "bin/golangci-lint-custom cache clean"]
+run = ["go tool -modfile=tools/dev/go.mod golangci-lint custom", "bin/golangci-lint-custom cache clean"]
 
 [tasks.fmt]
 description = "Format Go and apply go fix"

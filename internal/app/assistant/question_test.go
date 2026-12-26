@@ -552,21 +552,17 @@ func TestAssistant_recoverAnswers(t *testing.T) {
 		if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "question", 0); err != nil {
 			t.Fatal(err)
 		}
-		b, _ := restart(t, a, chat)
-		for len(b.jobs) > 0 {
-			<-b.jobs
-		}
-		c := New(a.cfg, b.st, llm, chat, "/bin/assie", b.log)
 		stopped, stop := context.WithCancel(t.Context())
 		stop()
-		if err := c.Recover(stopped); err != nil {
+		b := New(a.cfg, st, llm, chat, "/bin/assie", a.log)
+		if err := b.Recover(stopped); err != nil {
 			t.Fatal(err)
 		}
-		if n := len(c.jobs); n != 0 {
+		if n := len(b.jobs); n != 0 {
 			t.Errorf("queued %d jobs after the stop", n)
 		}
-		d, _ := restart(t, a, chat)
-		runJobs(d)
+		c, _ := restart(t, a, chat)
+		runJobs(c)
 		if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], `"answer": "v0.2.2"`) {
 			t.Errorf("prompts=%q", got)
 		}

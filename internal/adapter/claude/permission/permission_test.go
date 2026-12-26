@@ -1,7 +1,6 @@
 package permission
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
+	"github.com/gopherconjp/assie/internal/pkg/mcp/mcptest"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
@@ -73,32 +75,17 @@ func (f askFunc) AskPermission(ctx context.Context, req Request) (Decision, erro
 	return f(ctx, req)
 }
 
-func serve(t *testing.T, socket string, in ...string) []string {
+func connect(t *testing.T, socket string) *mcptest.Client {
 	t.Helper()
-	var out bytes.Buffer
-	if err := ServeMCP(t.Context(), strings.NewReader(strings.Join(in, "\n")), &out, socket, "DM の会話"); err != nil {
-		t.Fatal(err)
-	}
-	return strings.Split(strings.TrimSpace(out.String()), "\n")
+	return mcptest.Connect(t, func(ctx context.Context, in io.Reader, out io.Writer) error {
+		return ServeMCP(ctx, in, out, socket, "DM の会話")
+	})
 }
 
-func answerText(t *testing.T, line string) string {
-	t.Helper()
-	var call struct {
-		Result struct {
-			Content []struct{ Type, Text string } `json:"content"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(line), &call); err != nil || len(call.Result.Content) != 1 || call.Result.Content[0].Type != "text" {
-		t.Fatalf("call: %q %v", line, err)
-	}
-	return call.Result.Content[0].Text
-}
-
-func answer(t *testing.T, line string) response {
+func answer(t *testing.T, socket, arguments string) response {
 	t.Helper()
 	var res response
-	if err := json.Unmarshal([]byte(answerText(t, line)), &res); err != nil {
+	if err := json.Unmarshal([]byte(connect(t, socket).Call(t, ToolName, arguments)), &res); err != nil {
 		t.Fatal(err)
 	}
 	return res
@@ -109,20 +96,8 @@ func TestServeMCP(t *testing.T) {
 	t.Run("asks the owner", func(t *testing.T) {
 		t.Parallel()
 		asker := &fakeAsker{d: Decision{Message: "だめ"}}
-		path := listen(t, asker)
-		lines := serve(t, path,
-			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
-			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-			`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"rm -rf x"}}}}`,
-		)
-		if len(lines) != 3 {
-			t.Fatalf("want 3 responses (no reply to notifications): %q", lines)
-		}
-		if !strings.Contains(lines[0], `"protocolVersion":"2025-06-18"`) || !strings.Contains(lines[1], `"approve"`) {
-			t.Errorf("init/list: %q", lines[:2])
-		}
-		if got := answerText(t, lines[2]); got != `{"behavior":"deny","message":"だめ"}` {
+		got := connect(t, listen(t, asker)).Call(t, ToolName, `{"tool_name":"Bash","input":{"command":"rm -rf x"}}`)
+		if got != `{"behavior":"deny","message":"だめ"}` {
 			t.Errorf("text=%s", got)
 		}
 		if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].From != "DM の会話" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
@@ -130,60 +105,57 @@ func TestServeMCP(t *testing.T) {
 		}
 	})
 
-	t.Run("protocol", func(t *testing.T) {
+	t.Run("tool schema matches request", func(t *testing.T) {
 		t.Parallel()
-		got := serve(t, "", "broken",
-			`{"jsonrpc":"2.0","id":1,"method":"ping"}`,
-			`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`,
-		)
-		want := []string{`{"jsonrpc":"2.0","id":1,"result":{}}`, `{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"method not found: resources/list"}}`}
-		if strings.Join(got, "\n") != strings.Join(want, "\n") {
-			t.Errorf("got %q", got)
+		tools := connect(t, "").Tools(t)
+		if len(tools) != 1 || "mcp__"+ServerName+"__"+tools[0].Name != PromptTool {
+			t.Fatalf("tools=%+v", tools)
+		}
+		if want := `{"properties":{"input":{"type":"object"},"tool_name":{"type":"string"}},"required":["tool_name","input"],"type":"object"}`; tools[0].InputSchema != want {
+			t.Errorf("schema=%s", tools[0].InputSchema)
 		}
 	})
 
-	t.Run("tool schema matches request", func(t *testing.T) {
+	t.Run("stops asking when the call is canceled", func(t *testing.T) {
 		t.Parallel()
-		var list struct {
-			Result struct {
-				Tools []struct {
-					Name        string `json:"name"`
-					InputSchema struct {
-						Type       string                       `json:"type"`
-						Properties map[string]map[string]string `json:"properties"`
-						Required   []string                     `json:"required"`
-					} `json:"inputSchema"`
-				} `json:"tools"`
-			} `json:"result"`
+		asked, ended := make(chan struct{}), make(chan struct{})
+		client := connect(t, listen(t, askFunc(func(ctx context.Context, _ Request) (Decision, error) {
+			close(asked)
+			<-ctx.Done()
+			close(ended)
+			return Decision{}, ctx.Err()
+		})))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() {
+			<-asked
+			cancel()
+		}()
+		if _, err := client.CallTool(ctx, &sdk.CallToolParams{Name: ToolName, Arguments: json.RawMessage(`{"tool_name":"Bash","input":{}}`)}); err == nil {
+			t.Error("the canceled call was answered")
 		}
-		if err := json.Unmarshal([]byte(serve(t, "", `{"id":1,"method":"tools/list"}`)[0]), &list); err != nil || len(list.Result.Tools) != 1 {
-			t.Fatalf("%+v %v", list, err)
-		}
-		tool := list.Result.Tools[0]
-		s := tool.InputSchema
-		if "mcp__"+ServerName+"__"+tool.Name != PromptTool || s.Type != "object" || strings.Join(s.Required, ",") != "tool_name,input" {
-			t.Errorf("tool=%+v", tool)
-		}
-		if s.Properties["tool_name"]["type"] != "string" || s.Properties["input"]["type"] != "object" {
-			t.Errorf("properties=%v", s.Properties)
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			t.Error("the question outlived the call")
 		}
 	})
 
 	t.Run("call denies when owner cannot be asked", func(t *testing.T) {
 		t.Parallel()
-		call := `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{}}}}`
-		down := answer(t, serve(t, filepath.Join(t.TempDir(), "none"), call)[0])
+		const bash = `{"tool_name":"Bash","input":{}}`
+		down := answer(t, filepath.Join(t.TempDir(), "none"), bash)
 		if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
 			t.Errorf("socket down: %+v", down)
 		}
-		unreadable := answer(t, serve(t, "", `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":[]}}`)[0])
+		unreadable := answer(t, "", `[]`)
 		if unreadable.Behavior != "deny" || !strings.Contains(unreadable.Message, "読めませんでした") {
 			t.Errorf("bad params: %+v", unreadable)
 		}
 		socket := listen(t, askFunc(func(context.Context, Request) (Decision, error) {
 			return Decision{Allow: true}, errors.New("discord is down")
 		}))
-		failed := answer(t, serve(t, socket, call)[0])
+		failed := answer(t, socket, bash)
 		if failed.Behavior != "deny" || failed.Message != "確認できませんでした: discord is down" {
 			t.Errorf("asker failed: %+v", failed)
 		}

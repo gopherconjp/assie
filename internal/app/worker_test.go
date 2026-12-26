@@ -4,7 +4,6 @@ package app
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -26,6 +25,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/health"
 	"github.com/gopherconjp/assie/internal/app/store"
+	"github.com/gopherconjp/assie/internal/pkg/mcp/mcptest"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
@@ -443,10 +443,11 @@ func Test_serve(t *testing.T) {
 		if err := discord.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {
 			t.Errorf("fetch while stopping: %v", err)
 		}
-		var out bytes.Buffer
-		in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"true"}}}}`)
-		if err := permission.ServeMCP(t.Context(), in, &out, paths.PermissionSocket(), "DM の会話"); err != nil || !strings.Contains(out.String(), `\"behavior\":\"allow\"`) {
-			t.Errorf("permission while stopping: %s err=%v", out.String(), err)
+		client := mcptest.Connect(t, func(ctx context.Context, in io.Reader, out io.Writer) error {
+			return permission.ServeMCP(ctx, in, out, paths.PermissionSocket(), "DM の会話")
+		})
+		if got := client.Call(t, permission.ToolName, `{"tool_name":"Bash","input":{"command":"true"}}`); !strings.Contains(got, `"behavior":"allow"`) {
+			t.Errorf("permission while stopping: %s", got)
 		}
 		select {
 		case err := <-w.done:

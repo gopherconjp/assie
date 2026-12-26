@@ -1,30 +1,26 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
+	"io"
 	"strings"
 	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/gopherconjp/assie/internal/pkg/mcp/mcptest"
 )
 
 func TestServe(t *testing.T) {
 	t.Parallel()
-	echo := Tool{Name: "echo", InputSchema: Object(map[string]any{}), Call: func(_ context.Context, arguments json.RawMessage) (string, error) { return string(arguments), nil }}
-	fail := Tool{Name: "fail", InputSchema: Object(map[string]any{}), Call: func(context.Context, json.RawMessage) (string, error) { return "", errors.New("だめ") }}
-	in := strings.Join([]string{`{"id":1,"method":"tools/call","params":{"name":"echo","arguments":{"a":1}}}`, `{"id":2,"method":"tools/call","params":{"name":"fail"}}`, `{"id":3,"method":"tools/call","params":{"name":"other"}}`, `{"id":4,"method":"tools/call","params":[]}`}, "\n")
-	var out bytes.Buffer
-	if err := Serve(t.Context(), strings.NewReader(in), &out, "s", echo, fail); err != nil {
-		t.Fatal(err)
+	server := func() *sdk.Server { return sdk.NewServer(&sdk.Implementation{Name: "s", Version: "1"}, nil) }
+	client := mcptest.Connect(t, func(ctx context.Context, in io.Reader, out io.Writer) error {
+		return Serve(ctx, in, out, server())
+	})
+	if got := client.InitializeResult().ServerInfo.Name; got != "s" {
+		t.Errorf("server=%q", got)
 	}
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("lines=%q", lines)
-	}
-	for i, want := range []string{`{\"a\":1}`, "だめ", "知らない道具", "読めませんでした"} {
-		if !strings.Contains(lines[i], want) || strings.Contains(lines[i], `"isError":true`) != (i > 0) {
-			t.Errorf("%d: %s", i, lines[i])
-		}
+	if err := Serve(t.Context(), strings.NewReader("broken\n"), io.Discard, server()); err == nil {
+		t.Error("broken input was accepted")
 	}
 }

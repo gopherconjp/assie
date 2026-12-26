@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
@@ -86,17 +88,19 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 }
 
 func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from string) error {
-	return mcp.Serve(ctx, in, out, ServerName, mcp.Tool{
+	server := sdk.NewServer(&sdk.Implementation{Name: ServerName, Version: "1"}, nil)
+	server.AddTool(&sdk.Tool{
 		Name:        ToolName,
 		Description: "道具を使う許可をオーナーに尋ねる",
-		InputSchema: mcp.Object(map[string]any{
-			"tool_name": map[string]any{"type": "string"},
-			"input":     map[string]any{"type": "object"},
-		}, "tool_name", "input"),
-		Call: func(ctx context.Context, arguments json.RawMessage) (string, error) {
-			return askOwner(ctx, path, from, arguments)
-		},
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name","input"]}`),
+	}, func(ctx context.Context, call *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		text, err := askOwner(ctx, path, from, call.Params.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil
 	})
+	return mcp.Serve(ctx, in, out, server)
 }
 
 func askOwner(ctx context.Context, path, from string, arguments json.RawMessage) (string, error) {

@@ -166,3 +166,9 @@ func TestAgentSystem(t *testing.T) {
 func event(id, content string) store.Event {
 	return store.Event{ID: id, ChannelID: "c1", ChannelName: "core", AuthorName: "alice", Content: content, Link: "https://discord.com/channels/g/c1/" + id}
 }
+
+func TestFormatEvents(t *testing.T) {
+	if got := FormatEvents([]store.Event{{ID: "1", Asked: true}}); !strings.Contains(got, `"asked_bot": true`) {
+		t.Errorf("events=%s", got)
+	}
+}

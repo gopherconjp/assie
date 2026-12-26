@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestMessengerSendsToTheOwnersDMWithoutTheGateway(t *testing.T) {
+func TestMessenger_Send(t *testing.T) {
 	m, err := NewMessenger("owner", "token")
 	if err != nil {
 		t.Fatal(err)

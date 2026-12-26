@@ -460,13 +460,6 @@ github.com/gopherconjp/assie/internal/discordbot/request_test.go TestSlowReadSti
 github.com/gopherconjp/assie/internal/discordbot/request_test.go TestUnansweredRequestIsReadAsANotification
 github.com/gopherconjp/assie/internal/discordbot/request_test.go TestUnreadMessagesAreNotSkippedWhenTheyCannotBeRead
 github.com/gopherconjp/assie/internal/discordbot/role_test.go TestGuestIsAnsweredForTheBotsRoleButNotASharedOne
-github.com/gopherconjp/assie/internal/permission/permission_test.go TestAllowKeepsInput
-github.com/gopherconjp/assie/internal/permission/permission_test.go TestCallDeniesWhenOwnerCannotBeAsked
-github.com/gopherconjp/assie/internal/permission/permission_test.go TestDenyAlwaysHasReason
-github.com/gopherconjp/assie/internal/permission/permission_test.go TestQuestionEndsWhenCallerLeaves
-github.com/gopherconjp/assie/internal/permission/permission_test.go TestServeMCPAsksOwner
-github.com/gopherconjp/assie/internal/permission/permission_test.go TestServeMCPProtocol
-github.com/gopherconjp/assie/internal/permission/permission_test.go TestToolSchemaMatchesRequest
 github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestAgentSystemMentionsCLIOnlyWhenKnown
 github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestAskedMessagesAreMarkedForTheReaders
 github.com/gopherconjp/assie/internal/prompt/prompt_test.go TestExecutePromptShowsWhatWasApproved

@@ -12,10 +12,6 @@ Go のコードを変えた PR には、mutation testing の結果がコメン�
 
 `mise tasks` で一覧と説明を見られる。説明は `mise.toml` の `description` に書く。
 
-## 様子を見る画面
-
-様子を見る画面は [assie-dashboard](https://github.com/rin2yh/assie-dashboard) にある。見張りが送る状態の見本は `internal/watch/testdata/report.json` で、`assie-dashboard` の `test/report.json` と同じ中身にする。形を変えるときは両方を直す。
-
 ## リリース
 
 main にマージすると、tagpr が次のバージョンのリリース PR を作るか更新する。リリース PR をマージするとタグが付き、同じ workflow で GoReleaser が darwin・arm64 のバイナリを Release に載せる（[ADR 20261222233703](docs/adr/20261222233703-release-with-tagpr-goreleaser.md)）。

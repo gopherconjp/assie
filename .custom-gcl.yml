@@ -15,5 +15,8 @@ plugins:
     import: github.com/gopherconjp/assie/tools/lint/onetest
     path: ./tools/lint
   - module: github.com/gopherconjp/assie/tools/lint
+    import: github.com/gopherconjp/assie/tools/lint/tabletest
+    path: ./tools/lint
+  - module: github.com/gopherconjp/assie/tools/lint
     import: github.com/gopherconjp/assie/tools/lint/testpair
     path: ./tools/lint

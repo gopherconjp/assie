@@ -175,10 +175,12 @@ func TestFormatEvents(t *testing.T) {
 }
 
 func TestNumbers(t *testing.T) {
-	if got := Numbers([]int{1, 20}); got != "#1、#20" {
-		t.Errorf("got=%q", got)
-	}
-	if got := Numbers(nil); got != "" {
-		t.Errorf("got=%q", got)
+	for _, c := range []struct {
+		ids  []int
+		want string
+	}{{[]int{1, 20}, "#1、#20"}, {nil, ""}} {
+		if got := Numbers(c.ids); got != c.want {
+			t.Errorf("Numbers(%v)=%q want %q", c.ids, got, c.want)
+		}
 	}
 }

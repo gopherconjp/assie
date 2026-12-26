@@ -95,11 +95,10 @@ func TestState_AddItem(t *testing.T) {
 	if added.ID != 2 || added.Status != StatusOpen || !added.CreatedAt.Equal(now) || !added.UpdatedAt.Equal(now) {
 		t.Errorf("added=%+v", added)
 	}
-	if got := st.Item(2); got != added {
-		t.Errorf("Item must point into the state: %+v", got)
-	}
-	if got := st.Item(3); got != nil {
-		t.Errorf("unknown id: %+v", got)
+	for id, want := range map[int]*Item{2: added, 3: nil} {
+		if got := st.Item(id); got != want {
+			t.Errorf("Item(%d)=%p want the pointer into the state %p", id, got, want)
+		}
 	}
 }
 

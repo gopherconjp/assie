@@ -18,11 +18,10 @@ func TestLockUntilExit(t *testing.T) {
 		if err := LockUntilExit(dir, DaemonLock); !errors.Is(err, ErrLocked) {
 			t.Errorf("second lock: %v", err)
 		}
-		if err := LockUntilExit(filepath.Join(t.TempDir(), "other"), DaemonLock); err != nil {
-			t.Errorf("another state dir: %v", err)
-		}
-		if err := LockUntilExit(dir, SupervisorLock); err != nil {
-			t.Errorf("another lock: %v", err)
+		for _, c := range []struct{ name, dir, lock string }{{"another state dir", filepath.Join(t.TempDir(), "other"), DaemonLock}, {"another lock", dir, SupervisorLock}} {
+			if err := LockUntilExit(c.dir, c.lock); err != nil {
+				t.Errorf("%s: %v", c.name, err)
+			}
 		}
 	})
 

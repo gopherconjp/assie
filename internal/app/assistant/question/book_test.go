@@ -160,11 +160,13 @@ func TestBook_Withdraw(t *testing.T) {
 
 func TestBook_Waiting(t *testing.T) {
 	f := newBook(t, store.Question{ID: 1, MessageID: "m"}, store.Question{ID: 2}, store.Question{ID: 3, MessageID: "m", Expired: true}, store.Question{ID: 4, MessageID: "m", ChannelID: "c9"})
-	if got := ids(f.Waiting(talk.OwnerDM)); !slices.Equal(got, []int{1}) {
-		t.Errorf("owner=%v", got)
-	}
-	if got := ids(f.Waiting(talk.Channel("c9"))); !slices.Equal(got, []int{4}) {
-		t.Errorf("channel=%v", got)
+	for _, c := range []struct {
+		place talk.Place
+		want  []int
+	}{{talk.OwnerDM, []int{1}}, {talk.Channel("c9"), []int{4}}} {
+		if got := ids(f.Waiting(c.place)); !slices.Equal(got, c.want) {
+			t.Errorf("%+v: %v want %v", c.place, got, c.want)
+		}
 	}
 	f.now = f.now.Add(expireAfter)
 	if got := f.Waiting(talk.OwnerDM); len(got) != 0 {

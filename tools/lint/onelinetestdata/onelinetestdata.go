@@ -42,14 +42,14 @@ func run(pass *analysis.Pass) (any, error) {
 						row = ref.X
 					}
 					if isSplit(pass, row.Pos(), row.End()) && !needsLines(pass, row) {
-						pass.Reportf(e.Pos(), "表の 1 件は 1 行で書く")
+						pass.Reportf(e.Pos(), "table の 1 要素は 1 行で書く")
 						reported[row] = true
 					}
 				}
 				return true
 			}
 			if isSplit(pass, lit.Lbrace, lit.Rbrace) && !needsLines(pass, lit) {
-				pass.Reportf(lit.Pos(), "テストデータは全体を 1 行で書く")
+				pass.Reportf(lit.Pos(), "テストデータは composite literal 全体を 1 行で書く")
 				return false
 			}
 			return true

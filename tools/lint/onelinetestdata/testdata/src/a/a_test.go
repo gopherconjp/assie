@@ -5,10 +5,10 @@ func one() int { return 1 }
 func tables() {
 	cases := []spec{
 		{name: "a", tags: []string{"x"}},
-		{ // want `^表の 1 件は 1 行で書く`
+		{ // want `^table の 1 要素は 1 行で書く`
 			name: "b",
 		},
-		{name: "c", tags: []string{ // want `^表の 1 件は 1 行で書く`
+		{name: "c", tags: []string{ // want `^table の 1 要素は 1 行で書く`
 			"x",
 		}},
 		{name: "func", run: func() int {
@@ -21,7 +21,7 @@ string`},
 	}
 	var pointers = []*spec{
 		{name: "a"},
-		&spec{ // want `^表の 1 件は 1 行で書く`
+		&spec{ // want `^table の 1 要素は 1 行で書く`
 			name: "b",
 		},
 	}
@@ -29,14 +29,14 @@ string`},
 	}
 	for range map[string]spec{
 		"a": {name: "a"},
-		"b": { // want `^表の 1 件は 1 行で書く`
+		"b": { // want `^table の 1 要素は 1 行で書く`
 			name: "b",
 		},
 	} {
 	}
 	for range []string{
 		"a",
-		"b" + // want `^表の 1 件は 1 行で書く`
+		"b" + // want `^table の 1 要素は 1 行で書く`
 			"c",
 	} {
 	}
@@ -50,16 +50,16 @@ string`},
 }
 
 func data() []any {
-	want := []spec{ // want `^テストデータは全体を 1 行で書く`
+	want := []spec{ // want `^テストデータは composite literal 全体を 1 行で書く`
 		{name: "a"},
 	}
-	named := specs{ // want `^テストデータは全体を 1 行で書く`
+	named := specs{ // want `^テストデータは composite literal 全体を 1 行で書く`
 		{name: "a"},
 	}
-	byName := map[string]int{ // want `^テストデータは全体を 1 行で書く`
+	byName := map[string]int{ // want `^テストデータは composite literal 全体を 1 行で書く`
 		"a": 1,
 	}
-	tree := &spec{ // want `^テストデータは全体を 1 行で書く`
+	tree := &spec{ // want `^テストデータは composite literal 全体を 1 行で書く`
 		name: "a",
 		next: &spec{
 			name: "b",

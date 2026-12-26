@@ -12,6 +12,7 @@ linters:
     - funcname
     - gocheckcompilerdirectives
     - gocritic
+    - gosec
     - makezero
     - misspell
     - nilerr
@@ -52,6 +53,12 @@ linters:
       ignore-types:
         - ^reflect\.Kind$
         - ^github\.com/bwmarrin/discordgo\.InteractionType$
+    gosec:
+      excludes:
+        - G204
+        - G304
+        - G702
+        - G703
     govet:
       enable-all: true
       disable:
@@ -72,6 +79,7 @@ linters:
         linters:
           - forcetypeassert
           - funcname
+          - gosec
 formatters:
   enable:
     - gofumpt

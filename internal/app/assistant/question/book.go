@@ -50,6 +50,9 @@ func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsD
 		if asked || gone != "" {
 			return false
 		}
+		for slices.ContainsFunc(s.Questions, func(p store.Question) bool { return p.ID == q.ID }) {
+			q.ID++
+		}
 		s.Questions = append(s.Questions, q)
 		return true
 	}); err != nil {

@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
@@ -86,30 +88,30 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 }
 
 func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from string) error {
-	return mcp.Serve(ctx, in, out, ServerName, mcp.Tool{
-		Name:        ToolName,
-		Description: "道具を使う許可をオーナーに尋ねる",
-		InputSchema: mcp.Object(map[string]any{
-			"tool_name": map[string]any{"type": "string"},
-			"input":     map[string]any{"type": "object"},
-		}, "tool_name", "input"),
-		Call: func(ctx context.Context, arguments json.RawMessage) (string, error) {
-			return askOwner(ctx, path, from, arguments)
-		},
-	})
+	return mcp.Serve(ctx, in, out, newServer(path, from))
 }
 
-func askOwner(ctx context.Context, path, from string, arguments json.RawMessage) (string, error) {
-	res := response{Behavior: "deny", Message: "権限の確認を読めませんでした"}
-	var req Request
-	if err := json.Unmarshal(arguments, &req); err == nil {
+func newServer(path, from string) *sdk.Server {
+	server := sdk.NewServer(&sdk.Implementation{Name: ServerName, Version: "1"}, nil)
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        ToolName,
+		Description: "道具を使う許可をオーナーに尋ねる",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name","input"]}`),
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, req Request) (*sdk.CallToolResult, any, error) {
 		req.From = from
-		if r, err := socket.Call[Request, response](ctx, path, req); err != nil {
-			res.Message = "オーナーに確認できませんでした: " + err.Error()
-		} else {
-			res = r
+		text, err := json.Marshal(askOwner(ctx, path, req))
+		if err != nil {
+			return nil, nil, fmt.Errorf("encode the decision: %w", err)
 		}
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(text)}}}, nil, nil
+	})
+	return server
+}
+
+func askOwner(ctx context.Context, path string, req Request) response {
+	res, err := socket.Call[Request, response](ctx, path, req)
+	if err != nil {
+		return response{Behavior: "deny", Message: "オーナーに確認できませんでした: " + err.Error()}
 	}
-	text, err := json.Marshal(res)
-	return string(text), err
+	return res
 }

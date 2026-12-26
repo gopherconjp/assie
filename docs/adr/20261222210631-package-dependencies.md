@@ -23,10 +23,12 @@
   - `prompt` → clip・store（発言と項目を、モデルに渡す文に直す）
   - `turntools` → assistant（MCP サーバーと道具の名前）・config・discord・mcp・query・socket（テストで常駐プロセスの代わりに受ける）・store（道具が `discord.Fetch` を使う。`discord` は assistant に依存するので、assistant に置くと循環する）
   - `discord` → assistant・clip・config・permission・prompt・query（どの作業からの呼び出しかを伝える環境変数の名前）・question（質問を出す場所を決める）・socket・store・talk、外部は discordgo だけ
-  - `handover`・`health`・`store`・`talk` と、`internal/pkg` の `clip`・`mcp`・`schedule`・`socket` → 内部のパッケージに依存しない
+  - `handover`・`health`・`store`・`talk` と、`internal/pkg` の `clip`・`mcp`・`mcptest`・`schedule`・`socket` → 内部のパッケージに依存しない
   - `tools/lint` の `main` → `tools/lint` のリンター、外部は golangci-lint だけ（[20261226051211](20261226051211-golangci-lint-main.md)）
   - `tools/lint` のリンター → `tools/lint` のリンターの中だけ（共通処理を使う）、外部は go/analysis と golangci-lint の plugin-module-register だけ
   - `tools/eval` → assistant・claude・config・prompt・store・talk（評価する対象）、外部は yaml.v3 だけ
+  - `permission` と `turntools` のテスト → `mcptest`（MCP サーバーにクライアントとしてつなぐ）
+  - 公式の MCP Go SDK を使えるのは、`permission`・`turntools`・`mcp`・`mcptest` だけ（[20261226134615](20261226134615-official-mcp-sdk.md)）
 - パッケージの置き場所は、役割で分ける（[20261226110700](20261226110700-group-internal-by-role.md)）。
 - Discord（discordgo）を知るのは discord だけ。assistant は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Serve` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。

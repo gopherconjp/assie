@@ -26,8 +26,7 @@
   - `handover`・`health`・`store`・`talk` と、`internal/pkg` の `clip`・`mcp`・`schedule`・`socket` → 内部のパッケージに依存しない
   - `tools/lint` → `tools/lint` の中だけ（リンターどうしで共通処理を使う）、外部は go/analysis と golangci-lint の plugin-module-register だけ
   - `tools/eval` → assistant・claude・config・prompt・store・talk（評価する対象）、外部は yaml.v3 だけ
-  - `cmd`・`app`・`permission`・`turntools`・`mcp` のテスト → `mcptest`（MCP サーバーにクライアントとしてつなぐ）
-  - 公式の MCP Go SDK を使えるのは、`permission`・`turntools`・`mcp`・`mcptest` だけ（[20261226134615](20261226134615-official-mcp-sdk.md)）
+  - 公式の MCP Go SDK を使えるのは、`permission`・`turntools`・`mcp` だけ（[20261226134615](20261226134615-official-mcp-sdk.md)）
 - パッケージの置き場所は、役割で分ける（[20261226110700](20261226110700-group-internal-by-role.md)）。
 - Discord（discordgo）を知るのは discord だけ。assistant は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Serve` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。

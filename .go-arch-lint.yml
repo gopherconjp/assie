@@ -26,8 +26,7 @@ components:
   adapter.claude.turntools: { in: internal/adapter/claude/turntools }
   adapter.discord: { in: internal/adapter/discord }
   pkg.clip: { in: internal/pkg/clip }
-  pkg.mcp.mcp: { in: internal/pkg/mcp }
-  pkg.mcp.mcptest: { in: internal/pkg/mcp/mcptest }
+  pkg.mcp: { in: internal/pkg/mcp }
   pkg.schedule: { in: internal/pkg/schedule }
   pkg.socket: { in: internal/pkg/socket }
 vendors:
@@ -43,12 +42,12 @@ deps:
   main:
     mayDependOn: [cmd]
   cmd:
-    mayDependOn: [adapter.claude.permission, adapter.claude.turntools, adapter.discord, app.app, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp.mcptest, pkg.socket]
+    mayDependOn: [adapter.claude.permission, adapter.claude.turntools, adapter.discord, app.app, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.socket]
     canUse: [cobra]
   app.app:
-    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.discord, app.assistant.assistant, app.assistant.query, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.mcp.mcptest, pkg.socket]
+    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.discord, app.assistant.assistant, app.assistant.query, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.socket]
   app.assistant.assistant:
-    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.query, app.assistant.question, app.assistant.sharedfile, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.clip, pkg.mcp.mcp, pkg.schedule, pkg.socket]
+    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.query, app.assistant.question, app.assistant.sharedfile, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.clip, pkg.mcp, pkg.schedule, pkg.socket]
   app.assistant.query:
     mayDependOn: [app.config, app.store, pkg.socket]
   app.assistant.question:
@@ -61,20 +60,17 @@ deps:
   adapter.claude.claude:
     mayDependOn: [pkg.clip]
   adapter.claude.permission:
-    mayDependOn: [pkg.mcp.mcp, pkg.mcp.mcptest, pkg.socket]
+    mayDependOn: [pkg.mcp, pkg.socket]
     canUse: [mcp-sdk]
   adapter.claude.prompt:
     mayDependOn: [app.store, pkg.clip]
   adapter.claude.turntools:
-    mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp.mcp, pkg.mcp.mcptest, pkg.socket]
+    mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp, pkg.socket]
     canUse: [mcp-sdk]
   adapter.discord:
     mayDependOn: [adapter.claude.permission, adapter.claude.prompt, app.assistant.assistant, app.assistant.query, app.assistant.question, app.assistant.talk, app.config, app.store, pkg.clip, pkg.socket]
     canUse: [discordgo]
-  pkg.mcp.mcp:
-    mayDependOn: [pkg.mcp.mcptest]
-    canUse: [mcp-sdk]
-  pkg.mcp.mcptest:
+  pkg.mcp:
     canUse: [mcp-sdk]
   tools.eval:
     mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.assistant, app.assistant.talk, app.config, app.store]

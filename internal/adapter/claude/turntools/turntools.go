@@ -27,13 +27,21 @@ func ServeDM(ctx context.Context, in io.Reader, out io.Writer) error {
 }
 
 func serve(ctx context.Context, in io.Reader, out io.Writer, name string, addTools func(s *sdk.Server, turn string, paths config.Paths)) error {
+	server, err := newServer(name, addTools)
+	if err != nil {
+		return err
+	}
+	return mcp.Serve(ctx, in, out, server)
+}
+
+func newServer(name string, addTools func(s *sdk.Server, turn string, paths config.Paths)) (*sdk.Server, error) {
 	turn := os.Getenv(query.TurnEnv)
 	if turn == "" {
-		return errors.New(query.TurnEnv + " がないので、どの依頼からか分かりません")
+		return nil, errors.New(query.TurnEnv + " がないので、どの依頼からか分かりません")
 	}
 	server := sdk.NewServer(&sdk.Implementation{Name: name, Version: "1"}, nil)
 	addTools(server, turn, config.ForClient())
-	return mcp.Serve(ctx, in, out, server)
+	return server, nil
 }
 
 type replyInput struct {

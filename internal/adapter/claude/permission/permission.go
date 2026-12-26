@@ -88,6 +88,10 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 }
 
 func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from string) error {
+	return mcp.Serve(ctx, in, out, newServer(path, from))
+}
+
+func newServer(path, from string) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: ServerName, Version: "1"}, nil)
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        ToolName,
@@ -101,7 +105,7 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from strin
 		}
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(text)}}}, nil, nil
 	})
-	return mcp.Serve(ctx, in, out, server)
+	return server
 }
 
 func askOwner(ctx context.Context, path string, req Request) response {

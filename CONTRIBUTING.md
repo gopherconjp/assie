@@ -29,7 +29,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 - `internal/adapter`: 外の相手（Claude・Discord）とのつなぎ
 - `internal/pkg`: assie のことも外の相手も知らない共通の部品
 
-依存の向きは `.go-arch-lint.yml` で固定している（[ADR 20261222210631](docs/adr/20261222210631-package-dependencies.md)）。変えたら `mise run graph` で図を描き直す（[ADR 20261226114235](docs/adr/20261226114235-package-graph.md)）。
+依存の向きは `.go-arch-lint.yml` で固定している（[ADR 20261222210631](docs/adr/20261222210631-package-dependencies.md)）。部品の名前は `internal/` を除いたパスを `.` で区切って書き、中に別の部品があれば自分の名前を重ねる（`app.assistant.assistant`）。変えたら `mise run graph` で図を描き直す（[ADR 20261226114235](docs/adr/20261226114235-package-graph.md)）。
 
 ![パッケージの依存の向き](docs/packages.svg)
 

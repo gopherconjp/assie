@@ -8,7 +8,7 @@
 
 ## 判断
 
-- 送り先は `agent.Dest` で表す。DM は `OwnerDM`、チャンネルは `ChannelDest(id)` で作る。空の ID からはゼロ値ができ、ゼロ値はどこにも送れない。
+- 送り先は `assistant.Dest` で表す。DM は `OwnerDM`、チャンネルは `ChannelDest(id)` で作る。空の ID からはゼロ値ができ、ゼロ値はどこにも送れない。
 - ゼロ値の依頼は `Converse` の入り口で誤りにする。DM と同じ会話のキーになるので、進めると DM の会話を続けたり消したりする。`Send`・`Ack`・`ShowTyping` もゼロ値を誤りとして返す。
 - `state.json` の `sessions`・`handoffs` のキーは変えない。DM の会話は今までどおり空文字をキーにして持つ。
 - `Chat` に DM 宛てのメソッドを足す案は採らない。`Send`・`Ack`・`ShowTyping` のそれぞれに要り、依頼と会話の場所にも DM かどうかの印が別に要る。

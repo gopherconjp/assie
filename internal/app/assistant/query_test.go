@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -86,10 +88,8 @@ func TestAssistant_routineList(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{{"name": "mail", "every": "4h0m0s", "last": "2026-12-23T05:00:00+09:00", "source": "config.yaml"}, {"name": "朝の確認", "at": "09:00", "days": []any{1.0, 5.0}, "source": "routines.yaml"}, {"name": "復帰", "after_gap": "30m0s", "source": "routines.yaml"}}
-	g, _ := json.Marshal(got.Routines)
-	w, _ := json.Marshal(want)
-	if !bytes.Equal(g, w) {
-		t.Errorf("got %s\nwant %s", g, w)
+	if diff := cmp.Diff(want, got.Routines); diff != "" {
+		t.Errorf("(-want +got):\n%s", diff)
 	}
 	if len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0], "duplicate") {
 		t.Errorf("skipped=%q", got.Skipped)

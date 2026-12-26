@@ -89,26 +89,22 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 
 func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from string) error {
 	server := sdk.NewServer(&sdk.Implementation{Name: ServerName, Version: "1"}, nil)
-	server.AddTool(&sdk.Tool{
+	sdk.AddTool(server, &sdk.Tool{
 		Name:        ToolName,
 		Description: "道具を使う許可をオーナーに尋ねる",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name","input"]}`),
-	}, func(ctx context.Context, call *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		text, err := json.Marshal(askOwner(ctx, path, from, call.Params.Arguments))
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, req Request) (*sdk.CallToolResult, any, error) {
+		req.From = from
+		text, err := json.Marshal(askOwner(ctx, path, req))
 		if err != nil {
-			return nil, fmt.Errorf("encode the decision: %w", err)
+			return nil, nil, fmt.Errorf("encode the decision: %w", err)
 		}
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(text)}}}, nil
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(text)}}}, nil, nil
 	})
 	return mcp.Serve(ctx, in, out, server)
 }
 
-func askOwner(ctx context.Context, path, from string, arguments json.RawMessage) response {
-	var req Request
-	if err := json.Unmarshal(arguments, &req); err != nil {
-		return response{Behavior: "deny", Message: "権限の確認を読めませんでした"}
-	}
-	req.From = from
+func askOwner(ctx context.Context, path string, req Request) response {
 	res, err := socket.Call[Request, response](ctx, path, req)
 	if err != nil {
 		return response{Behavior: "deny", Message: "オーナーに確認できませんでした: " + err.Error()}

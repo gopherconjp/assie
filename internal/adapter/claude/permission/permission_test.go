@@ -117,6 +117,14 @@ func TestServeMCP(t *testing.T) {
 		}
 	})
 
+	t.Run("allows with the same input", func(t *testing.T) {
+		t.Parallel()
+		got := connect(t, listen(t, &fakeAsker{d: Decision{Allow: true}})).Call(t, ToolName, `{"tool_name":"x","input":{"n":12345678901234567890},"tool_use_id":"t"}`)
+		if want := `{"behavior":"allow","updatedInput":{"n":12345678901234567890}}`; got != want {
+			t.Errorf("got %s", got)
+		}
+	})
+
 	t.Run("stops asking when the call is canceled", func(t *testing.T) {
 		t.Parallel()
 		asked, ended := make(chan struct{}), make(chan struct{})
@@ -149,9 +157,9 @@ func TestServeMCP(t *testing.T) {
 		if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
 			t.Errorf("socket down: %+v", down)
 		}
-		unreadable := answer(t, "", `[]`)
-		if unreadable.Behavior != "deny" || !strings.Contains(unreadable.Message, "読めませんでした") {
-			t.Errorf("bad params: %+v", unreadable)
+		unreadable, err := connect(t, "").CallTool(t.Context(), &sdk.CallToolParams{Name: ToolName, Arguments: json.RawMessage(`{"tool_name":"Bash","input":"ls"}`)})
+		if err != nil || !unreadable.IsError {
+			t.Errorf("bad params: %+v err=%v", unreadable, err)
 		}
 		socket := listen(t, askFunc(func(context.Context, Request) (Decision, error) {
 			return Decision{Allow: true}, errors.New("discord is down")

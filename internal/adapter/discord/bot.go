@@ -63,7 +63,7 @@ func (missed) markIntake()   {}
 func (arrived) markIntake()  {}
 func (finished) markIntake() {}
 
-type Bot struct {
+type Bot struct { //nolint:structsize // 役割ごとに分ける予定
 	cfg   config.Discord
 	s     *discordgo.Session
 	open  func() error

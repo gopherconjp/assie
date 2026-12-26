@@ -25,7 +25,7 @@ const (
 
 var replyTool = mcp.ToolName(DMMCPServer, ToolReply)
 
-type exchange struct {
+type exchange struct { //nolint:structsize // 役割ごとに分ける予定
 	where        talk.Place
 	log          *slog.Logger
 	send         func(replyTo, text string) error

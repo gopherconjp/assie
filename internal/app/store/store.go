@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-type Event struct {
+type Event struct { //nolint:structsize // 保存する JSON の形と揃えている
 	ID           string    `json:"id"`
 	ChannelID    string    `json:"channel_id"`
 	ChannelName  string    `json:"channel_name"`
@@ -81,7 +81,7 @@ type Option struct {
 	Description string `json:"description"`
 }
 
-type Question struct {
+type Question struct { //nolint:structsize // 保存する JSON の形と揃えている
 	ID          int       `json:"id"`
 	MessageID   string    `json:"message_id,omitempty"`
 	Text        string    `json:"text"`
@@ -150,7 +150,7 @@ type Gap struct {
 	Until time.Time `json:"until"`
 }
 
-type State struct {
+type State struct { //nolint:structsize // 保存する JSON の形と揃えている
 	Inbox       []Event              `json:"inbox"`
 	Skipped     []string             `json:"skipped,omitempty"`
 	Outage      *Outage              `json:"outage,omitempty"`

@@ -40,7 +40,7 @@ type Chat interface {
 	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 
-type Assistant struct {
+type Assistant struct { //nolint:structsize // 役割ごとに分ける予定
 	cfg  *config.Config
 	st   *store.Store
 	llm  claude.Runner

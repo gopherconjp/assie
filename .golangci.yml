@@ -30,6 +30,7 @@ linters:
     - recvcheck
     - revive
     - sloglint
+    - structsize
     - tabletest
     - testpair
     - thelper
@@ -54,6 +55,9 @@ linters:
       onetest:
         type: module
         description: "requires one test function per function or method, named after it (docs/adr/20261225234500-one-test-per-function.md)"
+      structsize:
+        type: module
+        description: "limits the number of fields in a struct (docs/adr/20261226221700-limit-struct-fields.md)"
       tabletest:
         type: module
         description: "suggests a table for subtests that repeat the same steps and consecutive checks that differ only in inputs (docs/adr/20261226112914-suggest-table-tests.md)"

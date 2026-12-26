@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -25,7 +26,7 @@ func failsWhileResuming(err error) *RunnerMock {
 }
 
 func everyPlace() map[string]Msg {
-	return map[string]Msg{"": dm("m", "調べて"), "c9": {Dest: ChannelDest("c9"), ID: "m", Text: "調べて"}, "c9/21": fromMember("m", "調べて"), "c9/guest/99": fromGuest("m", "調べて")}
+	return map[string]Msg{"": dm("m", "調べて"), "c9": {Dest: dest.Channel("c9"), ID: "m", Text: "調べて"}, "c9/21": fromMember("m", "調べて"), "c9/guest/99": fromGuest("m", "調べて")}
 }
 
 func resumed(llm *RunnerMock) []string {
@@ -161,7 +162,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	t.Run("failed answer is not handed off", func(t *testing.T) {
 		llm := replies(claude.Result{SessionID: "new", ContextUsed: 1}, failure(claude.CauseElsewhere, false))
 		a, _, chat := newAgent(t, llm)
-		chat.AckFunc = func(context.Context, Dest, string) error { return errors.New("no permission") }
+		chat.AckFunc = func(context.Context, dest.Dest, string) error { return errors.New("no permission") }
 		talk(t, a, dm("m", "調べて"))
 		if got := sent(chat); len(got) != 1 || !strings.HasSuffix(got[0], ": 秘密のパス") || len(llm.RunCalls()) != 1 {
 			t.Errorf("sent=%q runs=%d", got, len(llm.RunCalls()))
@@ -271,9 +272,9 @@ func TestAssistant_forgetLost(t *testing.T) {
 	t.Run("unsent notice is said with the next answer", func(t *testing.T) {
 		a, st, chat := newAgent(t, replies(claude.Result{Text: "答え", SessionID: "s"}, nil))
 		update(t, st, func(s *store.State) { s.Lost[""] = true })
-		chat.SendFunc = func(context.Context, Dest, string, string) error { return errors.New("refused") }
+		chat.SendFunc = func(context.Context, dest.Dest, string, string) error { return errors.New("refused") }
 		talk(t, a, dm("1", "調べて"))
-		chat.SendFunc = func(context.Context, Dest, string, string) error { return nil }
+		chat.SendFunc = func(context.Context, dest.Dest, string, string) error { return nil }
 		talk(t, a, dm("2", "調べて"))
 		talk(t, a, dm("3", "調べて"))
 		if got := sent(chat); got[1] != "答え\n\n"+startedOver || got[2] != "答え" {

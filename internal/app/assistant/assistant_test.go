@@ -20,6 +20,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -46,15 +47,15 @@ func newChat() *ChatMock {
 		PostItemFunc:        func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
 		UpdateItemFunc:      func(context.Context, store.Item) error { return nil },
 		PostPlaceholderFunc: func(_ context.Context, it store.Item) (string, error) { return "msg-" + it.Title, nil },
-		DeleteMessageFunc:   func(context.Context, Dest, string) error { return nil },
+		DeleteMessageFunc:   func(context.Context, dest.Dest, string) error { return nil },
 		PostQuestionFunc:    func(context.Context, store.Question) (string, error) { return "question", nil },
 		UpdateQuestionFunc:  func(context.Context, store.Question) error { return nil },
 		PostMenuFunc:        func(context.Context, string) error { return nil },
 		PostPickerFunc:      func(context.Context, Picker) error { return nil },
 		UpdatePickerFunc:    func(context.Context, string, Picker) error { return nil },
-		SendFunc:            func(context.Context, Dest, string, string) error { return nil },
-		AckFunc:             func(context.Context, Dest, string) error { return nil },
-		ShowTypingFunc:      func(context.Context, Dest) error { return nil },
+		SendFunc:            func(context.Context, dest.Dest, string, string) error { return nil },
+		AckFunc:             func(context.Context, dest.Dest, string) error { return nil },
+		ShowTypingFunc:      func(context.Context, dest.Dest) error { return nil },
 		BeforeFunc:          func(context.Context, string, string, int) ([]store.Event, error) { return nil, nil },
 	}
 }
@@ -148,7 +149,7 @@ func stoppedByPosts(t *testing.T, llm claude.Runner) (context.Context, *Assistan
 	chat.PostItemFunc = func(ctx context.Context, it store.Item) (string, error) { return "msg-" + it.Title, post(ctx) }
 	chat.UpdateItemFunc = func(ctx context.Context, _ store.Item) error { return post(ctx) }
 	chat.PostQuestionFunc = func(ctx context.Context, _ store.Question) (string, error) { return "question", post(ctx) }
-	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error { return post(ctx) }
+	chat.SendFunc = func(ctx context.Context, _ dest.Dest, _, _ string) error { return post(ctx) }
 	return ctx, a, st, chat
 }
 

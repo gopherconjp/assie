@@ -10,12 +10,13 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 )
 
 func Test_msgQueue_take(t *testing.T) {
 	t.Run("DM left by the work comes before later ones", func(t *testing.T) {
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			say(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "チャンネルの依頼"}, dm("3", "渡った"))
+			say(t, a, Msg{Dest: dest.Channel("c9"), ID: "2", Text: "チャンネルの依頼"}, dm("3", "渡った"))
 			l.OnTaken("3")
 			say(t, a, dm("4", "渡らない"))
 			return "", errors.New("crashed")

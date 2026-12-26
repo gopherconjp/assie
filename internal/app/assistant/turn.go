@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -17,6 +18,16 @@ const (
 	inDM
 	inChannel
 )
+
+func placeOf(where dest.Dest) place {
+	switch where {
+	case dest.OwnerDM:
+		return inDM
+	case dest.Dest{}:
+		return notTalking
+	}
+	return inChannel
+}
 
 type turn struct {
 	key     string
@@ -37,7 +48,7 @@ func (t *turn) now() (place, string) {
 }
 
 func (t *turn) member() string {
-	return t.request.Dest.member
+	return t.request.Dest.Member()
 }
 
 func (t *turn) name() string {
@@ -46,7 +57,7 @@ func (t *turn) name() string {
 	case routine != "":
 		return "ルーティン「" + routine + "」"
 	case t.member() != "":
-		return t.request.Dest.who() + " がチャンネルで頼んだ作業（オーナーの依頼ではない）"
+		return t.request.Dest.Who() + " がチャンネルで頼んだ作業（オーナーの依頼ではない）"
 	case place == inDM:
 		return "DM の会話"
 	case place == inChannel:
@@ -60,15 +71,15 @@ func (t *turn) withOwner() (routine string, ok bool) {
 	return routine, place == inDM || routine != ""
 }
 
-func (t *turn) asksIn() (where Dest, routine string, ok bool) {
+func (t *turn) asksIn() (where dest.Dest, routine string, ok bool) {
 	place, routine := t.now()
 	switch {
 	case place == inDM || routine != "":
-		return OwnerDM, routine, true
+		return dest.OwnerDM, routine, true
 	case place == inChannel && t.request.ID != "":
 		return t.request.Dest, "", true
 	}
-	return Dest{}, "", false
+	return dest.Dest{}, "", false
 }
 
 func (t *turn) readByOthers() bool {
@@ -80,7 +91,7 @@ func (t *turn) mayAsk() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.asks++
-	return !t.request.Dest.guest || t.asks <= maxGuestQuestions
+	return !t.request.Dest.Guest() || t.asks <= maxGuestQuestions
 }
 
 func (t *turn) learnDone(questions []int) {
@@ -125,12 +136,12 @@ func (ts *turns) begin(p place, routine string) *turn {
 	return ts.start(&turn{place: p, routine: routine})
 }
 
-func (ts *turns) talk(where Dest) *turn {
+func (ts *turns) talk(where dest.Dest) *turn {
 	return ts.hear(Msg{Dest: where})
 }
 
 func (ts *turns) hear(m Msg) *turn {
-	return ts.start(&turn{place: m.Dest.place, request: m})
+	return ts.start(&turn{place: placeOf(m.Dest), request: m})
 }
 
 func (ts *turns) start(t *turn) *turn {
@@ -158,7 +169,7 @@ func (ts *turns) of(key string) *turn {
 		return t
 	}
 	for _, t := range ts.running {
-		if t.readByOthers() && !t.request.Dest.guest {
+		if t.readByOthers() && !t.request.Dest.Guest() {
 			return &turn{place: inChannel, request: Msg{Dest: t.request.Dest}}
 		}
 	}

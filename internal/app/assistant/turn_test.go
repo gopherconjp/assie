@@ -9,6 +9,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -79,8 +80,8 @@ func Test_turn_readByOthers(t *testing.T) {
 			}
 			return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 		}
-		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "1", Text: "状況は"})
-		talk(t, a, Msg{Dest: OwnerDM, ID: "2", Text: "状況は"})
+		talk(t, a, Msg{Dest: dest.Channel("c9"), ID: "1", Text: "状況は"})
+		talk(t, a, Msg{Dest: dest.OwnerDM, ID: "2", Text: "状況は"})
 		if len(errs) != 2 || errs[0] == nil || errs[1] != nil {
 			t.Errorf("errs=%v", errs)
 		}
@@ -152,8 +153,8 @@ func Test_turn_knowsDone(t *testing.T) {
 func Test_turn_name(t *testing.T) {
 	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil))
 	llm := a.llm.(*RunnerMock)
-	talk(t, a, Msg{Dest: OwnerDM, ID: "1", Text: "x"})
-	talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "x"})
+	talk(t, a, Msg{Dest: dest.OwnerDM, ID: "1", Text: "x"})
+	talk(t, a, Msg{Dest: dest.Channel("c9"), ID: "2", Text: "x"})
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
 	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
 		t.Fatal(err)

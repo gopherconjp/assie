@@ -12,6 +12,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 )
 
@@ -24,7 +25,7 @@ const (
 var replyTool = mcp.ToolName(DMMCPServer, ToolReply)
 
 type exchange struct {
-	where        Dest
+	where        dest.Dest
 	log          *slog.Logger
 	send         func(replyTo, text string) error
 	save         func(session string)
@@ -51,7 +52,7 @@ type outcome struct {
 	err  error
 }
 
-func (a *Assistant) newExchange(ctx context.Context, where Dest, msgs []Msg, isNew bool) *exchange {
+func (a *Assistant) newExchange(ctx context.Context, where dest.Dest, msgs []Msg, isNew bool) *exchange {
 	last := msgs[len(msgs)-1].ID
 	return &exchange{
 		where: where,
@@ -181,7 +182,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 	case err != nil:
 		x.log.Error("converse", "err", err)
 		detail := ": " + err.Error()
-		if x.where != OwnerDM {
+		if x.where != dest.OwnerDM {
 			detail = "。詳しくは Bot のログにあります。"
 		}
 		next := nextIsNew
@@ -213,7 +214,7 @@ func (x *exchange) sendHeld() (sent bool) {
 		x.isNew = false
 		x.onTell()
 	}
-	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
+	if failed := errors.Join(o.err, err); failed != nil && x.where.Member() != "" {
 		x.onUnanswered(o.to, failed)
 	}
 	return err == nil

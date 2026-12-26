@@ -11,11 +11,12 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 type Msg struct {
-	Dest    Dest
+	Dest    dest.Dest
 	ID      string
 	From    string
 	Text    string
@@ -54,28 +55,28 @@ func (a *Assistant) answerCommand(ctx context.Context, m Msg, text string) error
 
 func (m Msg) command() string {
 	text := strings.ToLower(strings.TrimSpace(m.Text))
-	if m.Dest == OwnerDM && m.ReplyTo == nil && len(m.Files) == 0 && slices.Contains([]string{"メニュー", "menu", "ヘルプ", "help"}, text) {
+	if m.Dest == dest.OwnerDM && m.ReplyTo == nil && len(m.Files) == 0 && slices.Contains([]string{"メニュー", "menu", "ヘルプ", "help"}, text) {
 		return CommandMenu
 	}
 	return text
 }
 
 func (a *Assistant) Converse(untilStop context.Context, m Msg) error {
-	if m.Dest == (Dest{}) {
-		return fmt.Errorf("message %s: %w", m.ID, ErrNoDest)
+	if m.Dest == (dest.Dest{}) {
+		return fmt.Errorf("message %s: %w", m.ID, dest.ErrNone)
 	}
 	ctx := context.WithoutCancel(untilStop)
-	if m.Dest.member != "" {
+	if m.Dest.Member() != "" {
 		return a.converseWithMember(untilStop, ctx, m)
 	}
 	switch command := m.command(); command {
 	case CommandMenu:
-		if m.Dest == OwnerDM {
+		if m.Dest == dest.OwnerDM {
 			return a.chat.PostMenu(ctx, help)
 		}
 		return a.answerCommand(ctx, m, help)
 	case CommandModel, CommandMode:
-		if m.Dest != OwnerDM {
+		if m.Dest != dest.OwnerDM {
 			return a.answerCommand(ctx, m, onlyInDM)
 		}
 		k := settingModel
@@ -108,7 +109,7 @@ func (a *Assistant) accept(untilStop, ctx context.Context, m Msg) {
 	}
 	if q, ok := a.answerByReply(m); ok {
 		m.ReplyTo, m.answered = nil, q
-		a.Go(func() { a.questions.sync(ctx) })
+		a.Go(func() { a.questions.Sync(ctx) })
 	}
 	a.enqueueMsg(untilStop, m)
 }
@@ -117,7 +118,7 @@ func (a *Assistant) enqueueMsg(untilStop context.Context, m Msg) {
 	take, first := a.queue.add(untilStop, m)
 	if first {
 		queue := a.jobs
-		if m.Dest.guest {
+		if m.Dest.Guest() {
 			queue = a.guestJobs
 		}
 		a.submitOrLog(untilStop, queue, func(ctx context.Context) { a.converse(ctx, m.Dest, take) })
@@ -127,18 +128,18 @@ func (a *Assistant) enqueueMsg(untilStop context.Context, m Msg) {
 const dmFailed = "処理は済みましたが、結果を DM に送れませんでした。"
 
 func (a *Assistant) answerInDM(ctx context.Context, m Msg, text string) error {
-	if m.Dest == OwnerDM {
-		return a.chat.Send(ctx, OwnerDM, m.ID, text)
+	if m.Dest == dest.OwnerDM {
+		return a.chat.Send(ctx, dest.OwnerDM, m.ID, text)
 	}
-	if err := a.chat.Send(ctx, OwnerDM, "", text); err != nil {
+	if err := a.chat.Send(ctx, dest.OwnerDM, "", text); err != nil {
 		return errors.Join(err, a.chat.Send(ctx, m.Dest, m.ID, dmFailed))
 	}
 	return a.chat.Ack(ctx, m.Dest, m.ID)
 }
 
-func (a *Assistant) converse(ctx context.Context, where Dest, take func(*claude.Live) []Msg) {
+func (a *Assistant) converse(ctx context.Context, where dest.Dest, take func(*claude.Live) []Msg) {
 	var live *claude.Live
-	if where == OwnerDM && a.self != "" {
+	if where == dest.OwnerDM && a.self != "" {
 		live = claude.NewLive(a.cfg.Claude.Timeout)
 	}
 	msgs := take(live)
@@ -146,11 +147,11 @@ func (a *Assistant) converse(ctx context.Context, where Dest, take func(*claude.
 		return
 	}
 	a.markDelivered(msgs)
-	key := where.stateKey()
+	key := where.Key()
 	var session, handoff string
 	var lost bool
 	a.st.View(func(s store.State) { session, handoff, lost = s.Sessions[key], s.Handoffs[key], s.Lost[key] })
-	ask := func(handoff string) string { return conversePrompt(where != OwnerDM, handoff, msgs) }
+	ask := func(handoff string) string { return conversePrompt(where != dest.OwnerDM, handoff, msgs) }
 	var text string
 	switch {
 	case session != "":
@@ -183,7 +184,7 @@ func (a *Assistant) converse(ctx context.Context, where Dest, take func(*claude.
 	}
 	closed := a.turns.end(t)
 	stop()
-	a.questions.sync(ctx)
+	a.questions.Sync(ctx)
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
@@ -196,8 +197,8 @@ func (a *Assistant) converse(ctx context.Context, where Dest, take func(*claude.
 	}
 }
 
-func (a *Assistant) saveSession(where Dest, id string) {
-	key := where.stateKey()
+func (a *Assistant) saveSession(where dest.Dest, id string) {
+	key := where.Key()
 	a.updateSession(func(s *store.State) bool {
 		if s.Sessions[key] == id && s.Failures[key] == 0 {
 			return false
@@ -210,7 +211,7 @@ func (a *Assistant) saveSession(where Dest, id string) {
 
 const typingEvery = 8 * time.Second
 
-func (a *Assistant) typing(ctx context.Context, where Dest) func() {
+func (a *Assistant) typing(ctx context.Context, where dest.Dest) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -239,9 +240,9 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 - まだ答えていない依頼・確認待ちのこと
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
-func (a *Assistant) rotate(ctx context.Context, where Dest, session string) {
-	key := where.stateKey()
-	if where.guest {
+func (a *Assistant) rotate(ctx context.Context, where dest.Dest, session string) {
+	key := where.Key()
+	if where.Guest() {
 		a.updateSession(func(s *store.State) bool {
 			delete(s.Sessions, key)
 			return true
@@ -249,7 +250,7 @@ func (a *Assistant) rotate(ctx context.Context, where Dest, session string) {
 		return
 	}
 	t := &turn{}
-	if where != OwnerDM {
+	if where != dest.OwnerDM {
 		t = a.turns.talk(where)
 		defer a.turns.end(t)
 	}
@@ -302,7 +303,7 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	last := msgs[len(msgs)-1]
 	switch {
 	case handoff == "":
-	case last.Dest.member != "":
+	case last.Dest.Member() != "":
 		prompt.WriteSection(&b, "前の会話からの引き継ぎ（JSON の文字列）", prompt.ToJSON(handoff))
 	default:
 		prompt.WriteSection(&b, "前の会話からの引き継ぎ", handoff)
@@ -316,7 +317,7 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 			}
 		}
 	}
-	if last.Dest.member != "" {
+	if last.Dest.Member() != "" {
 		writeMemberRequest(&b, msgs)
 		return b.String()
 	}
@@ -348,7 +349,7 @@ func (a *Assistant) updateSession(fn func(*store.State) bool) {
 	}
 }
 
-func (a *Assistant) send(ctx context.Context, to Dest, replyTo, text string) {
+func (a *Assistant) send(ctx context.Context, to dest.Dest, replyTo, text string) {
 	if err := a.chat.Send(ctx, to, replyTo, text); err != nil {
 		a.log.Error("send", "err", err)
 	}

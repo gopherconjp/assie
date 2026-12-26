@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
 func dm(id, text string) Msg {
-	return Msg{Dest: OwnerDM, ID: id, Text: text}
+	return Msg{Dest: dest.OwnerDM, ID: id, Text: text}
 }
 
 func say(t *testing.T, a *Assistant, msgs ...Msg) {
@@ -126,7 +127,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			l.OnTaken("2")
 			chat := a.chat.(*ChatMock)
 			send := chat.SendFunc
-			chat.SendFunc = func(context.Context, Dest, string, string) error { return ErrPartlySent }
+			chat.SendFunc = func(context.Context, dest.Dest, string, string) error { return ErrPartlySent }
 			if err := reply(t, a, "2", "長い返事"); !errors.Is(err, ErrPartlySent) {
 				t.Errorf("err=%v", err)
 			}
@@ -155,9 +156,9 @@ func TestAssistant_replyMidway(t *testing.T) {
 			q := query(QueryReply, ReplyArgs{MessageID: "2", Text: "ほかの作業から"})
 			for name, other := range map[string]*turn{
 				"no key":  {},
-				"channel": a.turns.talk(ChannelDest("c9")),
-				"member":  a.turns.talk(MemberDest("c9", "21")),
-				"guest":   a.turns.talk(GuestDest("c9", "99")),
+				"channel": a.turns.talk(dest.Channel("c9")),
+				"member":  a.turns.talk(dest.Member("c9", "21")),
+				"guest":   a.turns.talk(dest.Guest("c9", "99")),
 				"routine": a.turns.begin(notTalking, "朝"),
 			} {
 				if _, err := a.answer(t.Context(), in(other, q)); err == nil {
@@ -184,7 +185,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			l.OnTaken("3")
 			chat := a.chat.(*ChatMock)
 			send := chat.SendFunc
-			chat.SendFunc = func(context.Context, Dest, string, string) error { return errors.New("discord is down") }
+			chat.SendFunc = func(context.Context, dest.Dest, string, string) error { return errors.New("discord is down") }
 			for _, id := range []string{"2", "3"} {
 				if err := reply(t, a, id, "はい。"); err == nil || !strings.Contains(err.Error(), "discord is down") {
 					t.Errorf("err=%v", err)
@@ -437,8 +438,8 @@ func TestAssistant_newExchange(t *testing.T) {
 		var pushed string
 		before := event("9", "返信先の発言")
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			say(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "チャンネルの依頼"},
-				Msg{Dest: OwnerDM, ID: "3", Text: "DM の続き", Files: []string{"a.png"}, ReplyTo: &before})
+			say(t, a, Msg{Dest: dest.Channel("c9"), ID: "2", Text: "チャンネルの依頼"},
+				Msg{Dest: dest.OwnerDM, ID: "3", Text: "DM の続き", Files: []string{"a.png"}, ReplyTo: &before})
 			if err := a.Enqueue(event("4", "ほかの人の発言")); err != nil {
 				t.Error(err)
 			}
@@ -489,7 +490,7 @@ func TestAssistant_newExchange(t *testing.T) {
 	t.Run("reply is allowed only where DMs join", func(t *testing.T) {
 		a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"))
 		talk(t, a, dm("1", "直して"))
-		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "直して"})
+		talk(t, a, Msg{Dest: dest.Channel("c9"), ID: "2", Text: "直して"})
 		a.self = ""
 		talk(t, a, dm("3", "直して"))
 		got := pluck(reqs(llm), func(r claude.Request) []bool {

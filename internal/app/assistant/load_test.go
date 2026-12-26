@@ -9,6 +9,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -42,7 +43,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 		if left() || !a.Accept() {
 			t.Fatal("a queued request must keep the agent, and requests must still be accepted")
 		}
-		say(t, a, Msg{Dest: ChannelDest("c"), ID: "2", Text: "b"})
+		say(t, a, Msg{Dest: dest.Channel("c"), ID: "2", Text: "b"})
 		a.Release()
 		runJobs(a)
 		if !left() || len(sent(chat)) != 2 {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/clip"
 )
@@ -169,7 +170,7 @@ func (a *Assistant) syncItem(ctx context.Context, it store.Item) (store.Item, er
 	if err != nil || it.OldMessageID == "" {
 		return it, err
 	}
-	if err := a.chat.DeleteMessage(ctx, OwnerDM, it.OldMessageID); err != nil {
+	if err := a.chat.DeleteMessage(ctx, dest.OwnerDM, it.OldMessageID); err != nil {
 		a.log.Error("delete old item message", "id", it.ID, "err", err)
 		return it, nil
 	}
@@ -296,7 +297,7 @@ func (a *Assistant) execute(ctx context.Context, it store.Item) {
 	if status == store.StatusFailed {
 		prefix = ""
 	}
-	if err := a.chat.Send(ctx, OwnerDM, it.MessageID, prefix+text); err != nil {
+	if err := a.chat.Send(ctx, dest.OwnerDM, it.MessageID, prefix+text); err != nil {
 		a.log.Error("send result", "id", it.ID, "err", err)
 	}
 }

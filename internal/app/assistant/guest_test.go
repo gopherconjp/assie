@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func fromGuest(id, text string) Msg {
-	return Msg{Dest: GuestDest("c9", "99"), ID: id, From: "mallory", Text: text}
+	return Msg{Dest: dest.Guest("c9", "99"), ID: id, From: "mallory", Text: text}
 }
 
 func TestAssistant_limitToGuest(t *testing.T) {
@@ -117,8 +118,8 @@ func TestAssistant_accountHider(t *testing.T) {
 	}{
 		{fromGuest("m", "だれ？"), true},
 		{fromMember("m", "だれ？"), true},
-		{Msg{Dest: ChannelDest("c9"), ID: "m", Text: "だれ？"}, true},
-		{Msg{Dest: OwnerDM, ID: "m", Text: "だれ？"}, false},
+		{Msg{Dest: dest.Channel("c9"), ID: "m", Text: "だれ？"}, true},
+		{Msg{Dest: dest.OwnerDM, ID: "m", Text: "だれ？"}, false},
 	} {
 		a, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
 		a.accountEmail = func() (string, error) { return "owner@example.com", nil }
@@ -176,7 +177,7 @@ func TestE2EGuestLimits(t *testing.T) {
 func TestAssistant_AdmitGuest(t *testing.T) {
 	a, _, chat := newAgent(t, &RunnerMock{})
 	a.cfg.Discord.Guests = config.Guests{}
-	chat.SendFunc = func(ctx context.Context, _ Dest, _, _ string) error {
+	chat.SendFunc = func(ctx context.Context, _ dest.Dest, _, _ string) error {
 		if err := ctx.Err(); err != nil {
 			t.Error(err)
 		}

@@ -1,4 +1,4 @@
-package assistant
+package question
 
 import (
 	"context"
@@ -9,39 +9,43 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-type questionChat interface {
+const NotWaiting = " は、答えを待っている質問ではありません（先に答えが届いたか、もう終わっています。届いた答えは、次の依頼として会話に渡ります）"
+
+type Chat interface {
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
-	DeleteMessage(ctx context.Context, to Dest, messageID string) error
+	DeleteMessage(ctx context.Context, to dest.Dest, messageID string) error
 }
 
-type questionBook struct {
-	st      *store.Store
-	chat    questionChat
-	log     *slog.Logger
-	now     func() time.Time
-	board   *config.Board
-	syncing *sync.Mutex
+type Book struct {
+	Store   *store.Store
+	Chat    Chat
+	Log     *slog.Logger
+	Now     func() time.Time
+	Board   *config.Board
+	Syncing *sync.Mutex
 }
 
-func (b *questionBook) post(ctx context.Context, q store.Question, replace []int, knowsDone func(int) bool) (id int, replaced []int, err error) {
-	where := QuestionDest(q)
-	q.AskedAt = b.now()
+func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsDone func(int) bool) (id int, replaced []int, err error) {
+	where := dest.OfQuestion(q)
+	q.AskedAt = b.Now()
 	q.ID = int(q.AskedAt.UnixNano())
 	asked := false
 	var gone []int
-	if err := b.st.Update(func(s *store.State) bool {
+	if err := b.Store.Update(func(s *store.State) bool {
 		var open []int
 		for _, p := range s.Questions {
-			if !p.Closed() && QuestionDest(p) == where {
+			if !p.Closed() && dest.OfQuestion(p) == where {
 				open = append(open, p.ID)
 			}
 		}
-		gone = without(replace, open)
+		gone = Without(replace, open)
 		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
 			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !knowsDone(p.ID) && b.shownBy(q.Routine, p) && !slices.Contains(replace, p.ID)
 		})
@@ -54,12 +58,12 @@ func (b *questionBook) post(ctx context.Context, q store.Question, replace []int
 		return 0, nil, fmt.Errorf("質問を出しませんでした: %w", err)
 	}
 	if len(gone) > 0 {
-		return 0, nil, fmt.Errorf("質問を出しませんでした: %s%s", numbers(gone), notWaiting)
+		return 0, nil, fmt.Errorf("質問を出しませんでした: %s%s", prompt.Numbers(gone), NotWaiting)
 	}
 	if asked {
 		return 0, nil, errors.New("質問を出しませんでした: 同じ質問が、もうオーナーの答えを待っているか、このルーティンが動いている間に済みました")
 	}
-	messageID, err := b.chat.PostQuestion(ctx, q)
+	messageID, err := b.Chat.PostQuestion(ctx, q)
 	if err != nil {
 		return 0, nil, fmt.Errorf("質問を出せませんでした: %w", err)
 	}
@@ -77,15 +81,15 @@ func (b *questionBook) post(ctx context.Context, q store.Question, replace []int
 	return q.ID, replaced, nil
 }
 
-func (b *questionBook) withdrawIfAsked(where Dest, q *store.Question, ids []int) bool {
-	if q.Closed() || QuestionDest(*q) != where || !slices.Contains(ids, q.ID) {
+func (b *Book) withdrawIfAsked(where dest.Dest, q *store.Question, ids []int) bool {
+	if q.Closed() || dest.OfQuestion(*q) != where || !slices.Contains(ids, q.ID) {
 		return false
 	}
-	q.WithdrawnAt = b.now()
+	q.WithdrawnAt = b.Now()
 	return true
 }
 
-func without(ids, drop []int) []int {
+func Without(ids, drop []int) []int {
 	return slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return slices.Contains(drop, id) })
 }
 
@@ -93,7 +97,7 @@ func sameLabel(a, b store.Option) bool {
 	return a.Label == b.Label
 }
 
-func (b *questionBook) withdraw(where Dest, ids []int) (withdrawn []store.Question, err error) {
+func (b *Book) Withdraw(where dest.Dest, ids []int) (withdrawn []store.Question, err error) {
 	err = b.change(func(q *store.Question) bool {
 		if !b.withdrawIfAsked(where, q, ids) {
 			return false
@@ -104,9 +108,9 @@ func (b *questionBook) withdraw(where Dest, ids []int) (withdrawn []store.Questi
 	return withdrawn, err
 }
 
-func (b *questionBook) selected(match func(store.Question) bool) []store.Question {
+func (b *Book) selected(match func(store.Question) bool) []store.Question {
 	var out []store.Question
-	b.st.View(func(s store.State) {
+	b.Store.View(func(s store.State) {
 		for _, q := range s.Questions {
 			if match(q) {
 				out = append(out, q)
@@ -116,21 +120,21 @@ func (b *questionBook) selected(match func(store.Question) bool) []store.Questio
 	return out
 }
 
-func (b *questionBook) waiting(where Dest) []store.Question {
+func (b *Book) Waiting(where dest.Dest) []store.Question {
 	return b.selected(func(q store.Question) bool {
-		return QuestionDest(q) == where && !q.Closed() && q.MessageID != "" && !b.overdue(q)
+		return dest.OfQuestion(q) == where && !q.Closed() && q.MessageID != "" && !b.overdue(q)
 	})
 }
 
-func (b *questionBook) undelivered() []store.Question {
+func (b *Book) Undelivered() []store.Question {
 	return b.selected(func(q store.Question) bool { return q.Answered() && !q.Delivered })
 }
 
-func (b *questionBook) shownBy(routine string, q store.Question) bool {
+func (b *Book) shownBy(routine string, q store.Question) bool {
 	return routine != "" && q.Routine == routine && q.MessageID != "" && !b.overdue(q)
 }
 
-func (b *questionBook) done() []int {
+func (b *Book) Done() []int {
 	var ids []int
 	for _, q := range b.selected(store.Question.Done) {
 		ids = append(ids, q.ID)
@@ -138,11 +142,11 @@ func (b *questionBook) done() []int {
 	return ids
 }
 
-func (b *questionBook) askedBy(routine string) []store.Question {
+func (b *Book) AskedBy(routine string) []store.Question {
 	return b.selected(func(q store.Question) bool { return b.shownBy(routine, q) })
 }
 
-func (b *questionBook) settle(messageID string, match func(store.Question) bool, answer func(*store.Question)) (store.Question, bool) {
+func (b *Book) Settle(messageID string, match func(store.Question) bool, answer func(*store.Question)) (store.Question, bool) {
 	var q store.Question
 	b.update(func(p *store.Question) bool {
 		if p.Closed() || !match(*p) {
@@ -154,14 +158,14 @@ func (b *questionBook) settle(messageID string, match func(store.Question) bool,
 			return true
 		}
 		answer(p)
-		p.AnsweredAt = b.now()
+		p.AnsweredAt = b.Now()
 		q = *p
 		return true
 	})
 	return q, q.Answered()
 }
 
-func (b *questionBook) markDelivered(ids []int) {
+func (b *Book) MarkDelivered(ids []int) {
 	b.update(func(q *store.Question) bool {
 		if !slices.Contains(ids, q.ID) {
 			return false
@@ -171,11 +175,11 @@ func (b *questionBook) markDelivered(ids []int) {
 	})
 }
 
-func (b *questionBook) overdue(q store.Question) bool {
-	return b.now().Sub(q.UpdatedAt()) >= b.board.ExpireAfter
+func (b *Book) overdue(q store.Question) bool {
+	return b.Now().Sub(q.UpdatedAt()) >= b.Board.ExpireAfter
 }
 
-func (b *questionBook) expire() {
+func (b *Book) Expire() {
 	b.update(func(q *store.Question) bool {
 		if q.Closed() || !b.overdue(*q) {
 			return false
@@ -185,14 +189,14 @@ func (b *questionBook) expire() {
 	})
 }
 
-func (b *questionBook) update(fn func(*store.Question) bool) {
+func (b *Book) update(fn func(*store.Question) bool) {
 	if err := b.change(fn); err != nil {
-		b.log.Error("save questions", "err", err)
+		b.Log.Error("save questions", "err", err)
 	}
 }
 
-func (b *questionBook) change(fn func(*store.Question) bool) error {
-	return b.st.Update(func(s *store.State) bool {
+func (b *Book) change(fn func(*store.Question) bool) error {
+	return b.Store.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Questions {
 			changed = fn(&s.Questions[i]) || changed
@@ -200,33 +204,33 @@ func (b *questionBook) change(fn func(*store.Question) bool) error {
 		if !changed {
 			return false
 		}
-		s.DropFinishedQuestions(b.now().Add(-b.board.ExpireAfter))
+		s.DropFinishedQuestions(b.Now().Add(-b.Board.ExpireAfter))
 		return true
 	})
 }
 
-func (b *questionBook) sync(ctx context.Context) {
-	b.syncing.Lock()
-	defer b.syncing.Unlock()
+func (b *Book) Sync(ctx context.Context) {
+	b.Syncing.Lock()
+	defer b.Syncing.Unlock()
 	todo := b.selected(func(q store.Question) bool {
 		return q.MessageID != "" && (q.Done() && !q.Deleted || q.Answered() && !q.Delivered && !q.Synced)
 	})
 	if len(todo) == 0 {
 		return
 	}
-	if err := b.st.Flush(); err != nil {
-		b.log.Error("save questions before closing messages", "err", err)
+	if err := b.Store.Flush(); err != nil {
+		b.Log.Error("save questions before closing messages", "err", err)
 		return
 	}
 	for _, q := range todo {
 		var err error
 		if q.Done() {
-			err = b.chat.DeleteMessage(ctx, QuestionDest(q), q.MessageID)
+			err = b.Chat.DeleteMessage(ctx, dest.OfQuestion(q), q.MessageID)
 		} else {
-			err = b.chat.UpdateQuestion(ctx, q)
+			err = b.Chat.UpdateQuestion(ctx, q)
 		}
 		if err != nil {
-			b.log.Error("sync question message", "id", q.ID, "err", err)
+			b.Log.Error("sync question message", "id", q.ID, "err", err)
 			continue
 		}
 		b.update(func(p *store.Question) bool {

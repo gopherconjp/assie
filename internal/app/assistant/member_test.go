@@ -13,11 +13,12 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func fromMember(id, text string) Msg {
-	return Msg{Dest: MemberDest("c9", "21"), ID: id, From: "alice", Text: text}
+	return Msg{Dest: dest.Member("c9", "21"), ID: id, From: "alice", Text: text}
 }
 
 func splitRequests(t *testing.T, p string) (program string, requests []string) {
@@ -97,7 +98,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.permissions.allowed, a.permissions.mode = []string{"Read", "Bash(gh *)"}, "acceptEdits"
-		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "調べて"})
+		talk(t, a, Msg{Dest: dest.Channel("c9"), ID: "m", Text: "調べて"})
 		req := reqs(llm)[0]
 		if !slices.Contains(req.AllowedTools, "Bash(gh *)") || req.PermissionMode != "acceptEdits" || req.NoSettings || len(req.Tools) != 0 || strings.Contains(req.AppendSystem, "オーナーではない") {
 			t.Errorf("req=%+v", req)
@@ -209,8 +210,8 @@ func TestAssistant_tellOwnerUnanswered(t *testing.T) {
 		if got := sentTo(chat); !slices.Equal(got, []string{"c9/1"}) {
 			t.Errorf("an answer belongs only to the channel: %q", got)
 		}
-		chat.SendFunc = func(_ context.Context, to Dest, _, _ string) error {
-			if to == OwnerDM {
+		chat.SendFunc = func(_ context.Context, to dest.Dest, _, _ string) error {
+			if to == dest.OwnerDM {
 				return nil
 			}
 			return errors.New("Missing Access")
@@ -252,7 +253,7 @@ func TestAssistant_Requester(t *testing.T) {
 	t.Run("running turn", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		routine := a.turns.begin(notTalking, "monitor")
-		member := a.turns.talk(MemberDest("c9", "21"))
+		member := a.turns.talk(dest.Member("c9", "21"))
 		check := func(key, who string, running bool) {
 			t.Helper()
 			if got, ok := a.Requester(key); got != who || ok != running {
@@ -273,14 +274,14 @@ func TestAssistant_Requester(t *testing.T) {
 			}
 		}
 		a.turns.end(member)
-		owner := a.turns.talk(ChannelDest("c9"))
+		owner := a.turns.talk(dest.Channel("c9"))
 		check(member.key, "", false)
 		check(owner.key, "", true)
 	})
 
 	t.Run("guest turn without a key is not found by others", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
-		guest := a.turns.talk(GuestDest("c9", "99"))
+		guest := a.turns.talk(dest.Guest("c9", "99"))
 		if who, running := a.Requester(guest.key); who != "99" || !running {
 			t.Errorf("who=%q running=%v", who, running)
 		}

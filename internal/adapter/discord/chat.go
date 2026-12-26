@@ -9,16 +9,17 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 var noMentions = &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
 
 func (b *Bot) postCard(ctx context.Context, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
-	return b.replyCard(ctx, assistant.OwnerDM, "", embed, comps)
+	return b.replyCard(ctx, dest.OwnerDM, "", embed, comps)
 }
 
-func (b *Bot) replyCard(ctx context.Context, to assistant.Dest, replyTo string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
+func (b *Bot) replyCard(ctx context.Context, to dest.Dest, replyTo string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
 	channelID, err := to.ChannelID(b.dm)
 	if err != nil {
 		return "", err
@@ -42,7 +43,7 @@ func reference(channelID, messageID string) *discordgo.MessageReference {
 	return &discordgo.MessageReference{MessageID: messageID, ChannelID: channelID, FailIfNotExists: new(false)}
 }
 
-func (b *Bot) editCard(ctx context.Context, to assistant.Dest, messageID string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) error {
+func (b *Bot) editCard(ctx context.Context, to dest.Dest, messageID string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) error {
 	channelID, err := to.ChannelID(b.dm)
 	if err != nil {
 		return err
@@ -61,7 +62,7 @@ func (b *Bot) PostItem(ctx context.Context, it store.Item) (string, error) {
 }
 
 func (b *Bot) UpdateItem(ctx context.Context, it store.Item) error {
-	if err := b.editCard(ctx, assistant.OwnerDM, it.MessageID, itemEmbed(it), itemComponents(it)); err != nil {
+	if err := b.editCard(ctx, dest.OwnerDM, it.MessageID, itemEmbed(it), itemComponents(it)); err != nil {
 		return fmt.Errorf("edit item: %w", err)
 	}
 	return nil
@@ -77,7 +78,7 @@ func (b *Bot) PostPlaceholder(ctx context.Context, it store.Item) (string, error
 
 var outOfReach = []int{discordgo.ErrCodeUnknownMessage, discordgo.ErrCodeUnknownChannel, discordgo.ErrCodeMissingAccess, discordgo.ErrCodePerformedOperationOnArchivedThread}
 
-func (b *Bot) DeleteMessage(ctx context.Context, to assistant.Dest, messageID string) error {
+func (b *Bot) DeleteMessage(ctx context.Context, to dest.Dest, messageID string) error {
 	channelID, err := to.ChannelID(b.dm)
 	if err != nil {
 		return err
@@ -93,7 +94,7 @@ func (b *Bot) DeleteMessage(ctx context.Context, to assistant.Dest, messageID st
 }
 
 func (b *Bot) PostQuestion(ctx context.Context, q store.Question) (string, error) {
-	id, err := b.replyCard(ctx, assistant.QuestionDest(q), q.RequestID, questionEmbed(q), questionComponents(q))
+	id, err := b.replyCard(ctx, dest.OfQuestion(q), q.RequestID, questionEmbed(q), questionComponents(q))
 	if err != nil {
 		return "", fmt.Errorf("post question: %w", err)
 	}
@@ -101,13 +102,13 @@ func (b *Bot) PostQuestion(ctx context.Context, q store.Question) (string, error
 }
 
 func (b *Bot) UpdateQuestion(ctx context.Context, q store.Question) error {
-	if err := b.editCard(ctx, assistant.QuestionDest(q), q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
+	if err := b.editCard(ctx, dest.OfQuestion(q), q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
 		return fmt.Errorf("edit question: %w", err)
 	}
 	return nil
 }
 
-func (b *Bot) Send(ctx context.Context, to assistant.Dest, replyTo, text string) error {
+func (b *Bot) Send(ctx context.Context, to dest.Dest, replyTo, text string) error {
 	channelID, err := to.ChannelID(b.dm)
 	if err != nil {
 		return err
@@ -129,7 +130,7 @@ func (b *Bot) Send(ctx context.Context, to assistant.Dest, replyTo, text string)
 	return errors.Join(errs...)
 }
 
-func (b *Bot) Ack(ctx context.Context, to assistant.Dest, messageID string) error {
+func (b *Bot) Ack(ctx context.Context, to dest.Dest, messageID string) error {
 	channelID, err := to.ChannelID(b.dm)
 	if err != nil {
 		return err
@@ -137,7 +138,7 @@ func (b *Bot) Ack(ctx context.Context, to assistant.Dest, messageID string) erro
 	return b.s.MessageReactionAdd(channelID, messageID, "👀", discordgo.WithContext(ctx))
 }
 
-func (b *Bot) ShowTyping(ctx context.Context, to assistant.Dest) error {
+func (b *Bot) ShowTyping(ctx context.Context, to dest.Dest) error {
 	channelID, err := to.ChannelID(b.dm)
 	if err != nil {
 		return err

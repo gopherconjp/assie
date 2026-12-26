@@ -10,26 +10,27 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/dest"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
 // gatewayMock is a mock of app.gateway.
 type gatewayMock struct {
-	AckFunc                func(ctx context.Context, to assistant.Dest, messageID string) error
+	AckFunc                func(ctx context.Context, to dest.Dest, messageID string) error
 	AskPermissionFunc      func(ctx context.Context, req permission.Request) (permission.Decision, error)
 	BeforeFunc             func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
 	CatchUpFunc            func(ctx context.Context)
 	CloseFunc              func() error
-	DeleteMessageFunc      func(ctx context.Context, to assistant.Dest, messageID string) error
+	DeleteMessageFunc      func(ctx context.Context, to dest.Dest, messageID string) error
 	PostItemFunc           func(ctx context.Context, it store.Item) (string, error)
 	PostMenuFunc           func(ctx context.Context, text string) error
 	PostPickerFunc         func(ctx context.Context, p assistant.Picker) error
 	PostPlaceholderFunc    func(ctx context.Context, it store.Item) (string, error)
 	PostQuestionFunc       func(ctx context.Context, q store.Question) (string, error)
-	SendFunc               func(ctx context.Context, to assistant.Dest, replyTo string, text string) error
+	SendFunc               func(ctx context.Context, to dest.Dest, replyTo string, text string) error
 	ServeFetchFunc         func(ctx context.Context, l *socket.Listener) error
-	ShowTypingFunc         func(ctx context.Context, to assistant.Dest) error
+	ShowTypingFunc         func(ctx context.Context, to dest.Dest) error
 	StandByFunc            func(ctx context.Context) error
 	StartFunc              func(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
 	UpdateItemFunc         func(ctx context.Context, it store.Item) error
@@ -63,11 +64,11 @@ type gatewayMock struct {
 // gatewayMockAckCall is one call of gateway.Ack.
 type gatewayMockAckCall = struct {
 	Ctx       context.Context
-	To        assistant.Dest
+	To        dest.Dest
 	MessageID string
 }
 
-func (mock *gatewayMock) Ack(ctx context.Context, to assistant.Dest, messageID string) error {
+func (mock *gatewayMock) Ack(ctx context.Context, to dest.Dest, messageID string) error {
 	if mock.AckFunc == nil {
 		panic("mimic: gatewayMock.Ack called, but AckFunc is nil")
 	}
@@ -193,11 +194,11 @@ func (mock *gatewayMock) CloseCalls() []gatewayMockCloseCall {
 // gatewayMockDeleteMessageCall is one call of gateway.DeleteMessage.
 type gatewayMockDeleteMessageCall = struct {
 	Ctx       context.Context
-	To        assistant.Dest
+	To        dest.Dest
 	MessageID string
 }
 
-func (mock *gatewayMock) DeleteMessage(ctx context.Context, to assistant.Dest, messageID string) error {
+func (mock *gatewayMock) DeleteMessage(ctx context.Context, to dest.Dest, messageID string) error {
 	if mock.DeleteMessageFunc == nil {
 		panic("mimic: gatewayMock.DeleteMessage called, but DeleteMessageFunc is nil")
 	}
@@ -350,12 +351,12 @@ func (mock *gatewayMock) PostQuestionCalls() []gatewayMockPostQuestionCall {
 // gatewayMockSendCall is one call of gateway.Send.
 type gatewayMockSendCall = struct {
 	Ctx     context.Context
-	To      assistant.Dest
+	To      dest.Dest
 	ReplyTo string
 	Text    string
 }
 
-func (mock *gatewayMock) Send(ctx context.Context, to assistant.Dest, replyTo string, text string) error {
+func (mock *gatewayMock) Send(ctx context.Context, to dest.Dest, replyTo string, text string) error {
 	if mock.SendFunc == nil {
 		panic("mimic: gatewayMock.Send called, but SendFunc is nil")
 	}
@@ -404,10 +405,10 @@ func (mock *gatewayMock) ServeFetchCalls() []gatewayMockServeFetchCall {
 // gatewayMockShowTypingCall is one call of gateway.ShowTyping.
 type gatewayMockShowTypingCall = struct {
 	Ctx context.Context
-	To  assistant.Dest
+	To  dest.Dest
 }
 
-func (mock *gatewayMock) ShowTyping(ctx context.Context, to assistant.Dest) error {
+func (mock *gatewayMock) ShowTyping(ctx context.Context, to dest.Dest) error {
 	if mock.ShowTypingFunc == nil {
 		panic("mimic: gatewayMock.ShowTyping called, but ShowTypingFunc is nil")
 	}

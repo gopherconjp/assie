@@ -603,6 +603,39 @@ func TestBot_ingestLoop(t *testing.T) {
 		})
 	})
 
+	t.Run("trying again while disconnected does not catch up", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			b, api, in := newInboxBot(t, "10", nil)
+			api.fail("GET /guilds/g/channels")
+			b.ingesting.Go(b.ingestLoop)
+			b.ingest <- missed{}
+			time.Sleep(2*catchUpEvery + time.Second)
+			if n := len(in.MarkCaughtUpCalls()); n != 1 {
+				t.Errorf("caught up %d times", n)
+			}
+			b.stopIngest()
+			b.ingesting.Wait()
+		})
+	})
+
+	t.Run("trying again does not cut the queue when leaving", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			b, _, _, held := newRequestBot(t, "41")
+			b.ask(t, "41")
+			b.unread["600"] = true
+			b.ingest <- missed{again: true}
+			held["41"].Done(true)
+			b.leave()
+			b.ingesting.Go(b.ingestLoop)
+			b.ingesting.Wait()
+			if got := b.inbox.Cursor("500"); got != "41" {
+				t.Errorf("cursor=%s", got)
+			}
+		})
+	})
+
 	t.Run("leaving waits for the backfill", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -890,6 +923,72 @@ func TestBot_backfill(t *testing.T) {
 				t.Errorf("inbox=%s", got)
 			}
 		})
+	})
+
+	t.Run("messages outside the backfill survive the wait", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			b, api, st, _ := newRequestBot(t, "10")
+			api.replies["GET /channels/700"] = `{"id":"700","name":"voice","type":2}`
+			api.fail("GET /guilds/g/channels")
+			b.ingest <- missed{}
+			b.ingest <- arrived{message("41", "700", "alice")}
+			b.ingestAll()
+			api.repair()
+			b.ingest <- missed{again: true}
+			b.ingestAll()
+			if got := eventIDs(inboxOf(st)); got != "41" {
+				t.Errorf("inbox=%s", got)
+			}
+		})
+	})
+
+	t.Run("refused channel list ends the wait", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			b, api, st, _ := newRequestBot(t, "41")
+			api.fail(coreHistory)
+			b.ingest <- missed{}
+			b.ingest <- arrived{message("41", "500", "alice")}
+			b.ingestAll()
+			api.refused["GET /guilds/g/channels"] = true
+			b.ingest <- missed{again: true}
+			b.ingestAll()
+			if got := eventIDs(inboxOf(st)); got != "41" || len(b.unread) != 0 {
+				t.Errorf("inbox=%s unread=%v", got, b.unread)
+			}
+		})
+	})
+
+	t.Run("first run keeps its start through a failure", func(t *testing.T) {
+		t.Parallel()
+		at := func(d time.Duration) string { return snowflakeAt(time.Now().Add(d)) }
+		for _, c := range []struct {
+			name, route string
+			hours       int
+			core, other string
+		}{
+			{"history", coreHistory, 24, at(-2 * time.Hour), at(-time.Hour)},
+			{"list", "GET /guilds/g/channels", 0, at(time.Minute), at(2 * time.Minute)},
+		} {
+			b, api, st := newBot(t)
+			b.cfg.BackfillHours = c.hours
+			api.setHistory("500", c.core)
+			api.setHistory("600", c.other)
+			api.fail(c.route)
+			b.backfill()
+			api.repair()
+			b.backfill()
+			b.retry.Stop()
+			var got []string
+			for _, ev := range inboxOf(st) {
+				got = append(got, ev.ID)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, []string{c.core, c.other}) {
+				t.Errorf("%s: inbox=%q", c.name, got)
+			}
+		}
 	})
 
 	t.Run("backfill failures keep cursors", func(t *testing.T) {

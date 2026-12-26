@@ -8,7 +8,6 @@ import (
 	"github.com/gopherconjp/assie/tools/lint/funcname"
 )
 
-func TestNewAnalyzer(t *testing.T) {
-	a := funcname.NewAnalyzer(funcname.Settings{Verbs: []string{"close", "hang", "run", "send"}})
-	analysistest.Run(t, analysistest.TestData(), a, "a")
+func Test_run(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), funcname.Analyzer, "a")
 }

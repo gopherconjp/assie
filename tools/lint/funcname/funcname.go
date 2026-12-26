@@ -1,6 +1,7 @@
 package funcname
 
 import (
+	_ "embed"
 	"go/ast"
 	"slices"
 	"strings"
@@ -14,22 +15,18 @@ func init() {
 	register.Plugin("funcname", New)
 }
 
-type Settings struct {
-	Verbs []string `json:"verbs"`
+//go:embed verbs.txt
+var verbList string
+
+var verbs = strings.Fields(verbList)
+
+var Analyzer = &analysis.Analyzer{
+	Name: "funcname",
+	Doc:  "requires functions that do something to start with a verb and functions that return a value not to start with Get (docs/adr/20261226104701-function-names.md)",
+	Run:  run,
 }
 
-func NewAnalyzer(s Settings) *analysis.Analyzer {
-	return &analysis.Analyzer{
-		Name: "funcname",
-		Doc:  "requires functions that do something to start with a verb and functions that return a value not to start with Get (docs/adr/20261226104701-function-names.md)",
-		Run: func(pass *analysis.Pass) (any, error) {
-			check(pass, s.Verbs)
-			return nil, nil
-		},
-	}
-}
-
-func check(pass *analysis.Pass, verbs []string) {
+func run(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)
@@ -44,10 +41,11 @@ func check(pass *analysis.Pass, verbs []string) {
 					pass.Reportf(fn.Name.Pos(), "%s は値を返すので、Get を外して返すものの名前にする", name)
 				}
 			case word != "on" && !slices.Contains(verbs, word):
-				pass.Reportf(fn.Name.Pos(), "%s は処理をする関数なので、動詞から始める。%q が動詞なら .golangci.yml の funcname の verbs に足す", name, word)
+				pass.Reportf(fn.Name.Pos(), "%s は処理をする関数なので、動詞から始める。%q が動詞なら tools/lint/funcname/verbs.txt に足す", name, word)
 			}
 		}
 	}
+	return nil, nil
 }
 
 func isEntryPoint(fn *ast.FuncDecl) bool {
@@ -81,20 +79,14 @@ func isWordRune(rs []rune, i int) bool {
 	return unicode.IsUpper(rs[i-1]) && (i+1 == len(rs) || !unicode.IsLower(rs[i+1]))
 }
 
-type plugin struct {
-	settings Settings
+type plugin struct{}
+
+func New(any) (register.LinterPlugin, error) {
+	return plugin{}, nil
 }
 
-func New(raw any) (register.LinterPlugin, error) {
-	s, err := register.DecodeSettings[Settings](raw)
-	if err != nil {
-		return nil, err
-	}
-	return plugin{settings: s}, nil
-}
-
-func (p plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{NewAnalyzer(p.settings)}, nil
+func (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
+	return []*analysis.Analyzer{Analyzer}, nil
 }
 
 func (plugin) GetLoadMode() string {

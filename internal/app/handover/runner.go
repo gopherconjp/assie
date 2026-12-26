@@ -369,8 +369,8 @@ func (r *run) onExit(w *worker, err error) (ended bool, _ error) {
 		r.Log.Error("worker exited", "version", w.version, "err", err)
 	}
 	if r.next != nil && w.serving {
-		if err = r.keepState(); err != nil {
-			r.abandonNext(err)
+		if keepErr := r.keepState(); keepErr != nil {
+			r.abandonNext(keepErr)
 		}
 	}
 	switch {

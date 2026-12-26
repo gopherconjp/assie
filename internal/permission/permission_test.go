@@ -133,10 +133,7 @@ func TestServeMCP(t *testing.T) {
 			`{"jsonrpc":"2.0","id":1,"method":"ping"}`,
 			`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`,
 		)
-		want := []string{
-			`{"jsonrpc":"2.0","id":1,"result":{}}`,
-			`{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"method not found: resources/list"}}`,
-		}
+		want := []string{`{"jsonrpc":"2.0","id":1,"result":{}}`, `{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"method not found: resources/list"}}`}
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("got %q", got)
 		}
@@ -217,9 +214,7 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		ServerName: map[string]any{"command": bin, "args": []string{}, "env": map[string]string{"PERMISSION_TEST_MCP_SOCKET": path}},
-	}})
+	cfg, err := json.Marshal(map[string]any{"mcpServers": map[string]any{ServerName: map[string]any{"command": bin, "args": []string{}, "env": map[string]string{"PERMISSION_TEST_MCP_SOCKET": path}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

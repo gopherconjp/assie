@@ -6,6 +6,7 @@ linters:
     - gocritic
     - misspell
     - nocomment
+    - onelinetestdata
     - onetest
     - revive
     - testpair
@@ -18,6 +19,9 @@ linters:
       nocomment:
         type: module
         description: "forbids comments except //go: directives and //nolint (docs/adr/20261222210619-no-code-comments.md)"
+      onelinetestdata:
+        type: module
+        description: "requires test data to be on one line, and each row of a table to be on one line (docs/adr/20261226013000-one-line-test-data.md)"
       onetest:
         type: module
         description: "requires one test function per function or method, named after it (docs/adr/20261225234500-one-test-per-function.md)"

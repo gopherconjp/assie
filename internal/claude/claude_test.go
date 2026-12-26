@@ -81,17 +81,8 @@ func TestArgs(t *testing.T) {
 		if got, want := Args(Request{Persist: true}), []string{"-p", "--output-format", "json"}; !slices.Equal(got, want) {
 			t.Errorf("empty request: %q", got)
 		}
-		got := Args(Request{
-			Model: "m", System: "sys", AppendSystem: "app", Schema: []byte("{}"), NoTools: true,
-			AllowedTools: []string{"A", "B"}, DisallowedTools: []string{"C", "D"}, PermissionMode: "plan",
-			Resume: "r", MCPConfig: "mcp", PermissionTool: "tool",
-		})
-		want := []string{
-			"-p", "--output-format", "json", "--model", "m", "--system-prompt", "sys", "--append-system-prompt", "app",
-			"--json-schema", "{}", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-			"--allowed-tools", "A,B", "--disallowed-tools", "C,D", "--permission-mode", "plan", "--resume", "r",
-			"--no-session-persistence", "--mcp-config", "mcp", "--permission-prompt-tool", "tool",
-		}
+		got := Args(Request{Model: "m", System: "sys", AppendSystem: "app", Schema: []byte("{}"), NoTools: true, AllowedTools: []string{"A", "B"}, DisallowedTools: []string{"C", "D"}, PermissionMode: "plan", Resume: "r", MCPConfig: "mcp", PermissionTool: "tool"})
+		want := []string{"-p", "--output-format", "json", "--model", "m", "--system-prompt", "sys", "--append-system-prompt", "app", "--json-schema", "{}", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--allowed-tools", "A,B", "--disallowed-tools", "C,D", "--permission-mode", "plan", "--resume", "r", "--no-session-persistence", "--mcp-config", "mcp", "--permission-prompt-tool", "tool"}
 		if !slices.Equal(got, want) {
 			t.Errorf("got  %q\nwant %q", got, want)
 		}

@@ -18,11 +18,7 @@ import (
 )
 
 func releaseArgs() AskArgs {
-	return AskArgs{Text: " 次のリリースは\nどのバージョンにしますか ", Recommend: 2, Options: []store.Option{
-		{Label: "v0.3.0", Description: "機能を足す"},
-		{Label: " v0.2.2 ", Description: "修正\nだけ"},
-		{Label: "まだ出さない", Description: "次の週に決める"},
-	}}
+	return AskArgs{Text: " 次のリリースは\nどのバージョンにしますか ", Recommend: 2, Options: []store.Option{{Label: "v0.3.0", Description: "機能を足す"}, {Label: " v0.2.2 ", Description: "修正\nだけ"}, {Label: "まだ出さない", Description: "次の週に決める"}}}
 }
 
 func releaseQuery() Query {
@@ -689,10 +685,7 @@ func TestAgent_SyncQuestions(t *testing.T) {
 }
 
 func mergeArgs(then string) AskArgs {
-	return AskArgs{Text: "#12 をマージしてよいですか", Then: then, Options: []store.Option{
-		{Label: "はい", Description: "マージする"},
-		{Label: "いいえ", Description: "そのままにする"},
-	}}
+	return AskArgs{Text: "#12 をマージしてよいですか", Then: then, Options: []store.Option{{Label: "はい", Description: "マージする"}, {Label: "いいえ", Description: "そのままにする"}}}
 }
 
 func mergeQuery(then string) Query {
@@ -1046,14 +1039,7 @@ func TestAgent_waitingQuestions(t *testing.T) {
 	}
 	now := time.Now()
 	update(t, st, func(s *store.State) {
-		s.Questions = []store.Question{
-			{ID: 1, MessageID: "m", Text: "一", AskedAt: now, Options: mergeArgs("").Options},
-			{ID: 2, MessageID: "m", Text: "二", AskedAt: now, Routine: "monitor"},
-			{ID: 3, MessageID: "m", AskedAt: now, AnsweredAt: now},
-			{ID: 4, MessageID: "m", AskedAt: now, WithdrawnAt: now},
-			{ID: 5, MessageID: "m", AskedAt: now.Add(-a.cfg.Board.ExpireAfter)},
-			{ID: 6, AskedAt: now},
-		}
+		s.Questions = []store.Question{{ID: 1, MessageID: "m", Text: "一", AskedAt: now, Options: mergeArgs("").Options}, {ID: 2, MessageID: "m", Text: "二", AskedAt: now, Routine: "monitor"}, {ID: 3, MessageID: "m", AskedAt: now, AnsweredAt: now}, {ID: 4, MessageID: "m", AskedAt: now, WithdrawnAt: now}, {ID: 5, MessageID: "m", AskedAt: now.Add(-a.cfg.Board.ExpireAfter)}, {ID: 6, AskedAt: now}}
 	})
 	want := prompt.WrapExternal([]waitingView{{ID: 1, Question: "一", Options: []string{"はい", "いいえ"}, AskedAt: prompt.LocalTime(now)}, {ID: 2, Question: "二", AskedAt: prompt.LocalTime(now), Routine: "monitor"}})
 	if got := ask(t, a, list); got != want {

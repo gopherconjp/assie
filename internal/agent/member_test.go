@@ -39,11 +39,7 @@ func TestAgent_limitToMember(t *testing.T) {
 		}}
 		a, st, _ := newAgent(t, llm)
 		a.permissions.mode = "bypassPermissions"
-		a.permissions.allowed = []string{
-			"Read", "Grep", "Edit(//w/**)", "Agent", "WebSearch", "WebFetch", "mcp__mail__search",
-			"Bash(gh issue view *)", "Bash(gh pr list:*)", "Bash(gh issue create *)", "Bash(gh issue viewer *)", "Bash(gh *)",
-			"Bash(gh issue view *),Bash(rm *)", "Bash(/bin/assie notes *)",
-		}
+		a.permissions.allowed = []string{"Read", "Grep", "Edit(//w/**)", "Agent", "WebSearch", "WebFetch", "mcp__mail__search", "Bash(gh issue view *)", "Bash(gh pr list:*)", "Bash(gh issue create *)", "Bash(gh issue viewer *)", "Bash(gh *)", "Bash(gh issue view *),Bash(rm *)", "Bash(/bin/assie notes *)"}
 		writeFile(t, a.principlesPath, "オーナーの好み")
 		update(t, st, func(s *store.State) { s.PermissionMode = "auto" })
 		talk(t, a, fromMember("m", "調べて"))

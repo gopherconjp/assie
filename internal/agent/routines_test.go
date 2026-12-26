@@ -177,11 +177,7 @@ func TestAgent_runRoutines(t *testing.T) {
 	t.Run("broken routine in config does not stop the others", func(t *testing.T) {
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, chat := newAgent(t, llm)
-		a.cfg.Routines = []config.Routine{
-			{Name: "too often", Every: time.Minute, Prompt: "p1"},
-			{Name: "Sunday as 7", At: "09:00", Days: []int{7}, Prompt: "p2"},
-			{Name: "mail", Every: time.Hour, Prompt: "p3"},
-		}
+		a.cfg.Routines = []config.Routine{{Name: "too often", Every: time.Minute, Prompt: "p1"}, {Name: "Sunday as 7", At: "09:00", Days: []int{7}, Prompt: "p2"}, {Name: "mail", Every: time.Hour, Prompt: "p3"}}
 		a.runRoutines(t.Context(), t.Context())
 		if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "p3") {
 			t.Errorf("ran %q", got)
@@ -487,11 +483,7 @@ func TestAgent_routines(t *testing.T) {
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, st, _ := newAgent(t, llm)
 		a.now = func() time.Time { return time.Date(2026, 12, 23, 21, 30, 0, 0, time.Local) }
-		a.cfg.Routines = []config.Routine{
-			{Name: "確認", At: "12:30", Prompt: "昼"},
-			{Name: "確認", At: "21:00", Prompt: "夜"},
-			{Name: "確認", At: "21:00", Prompt: "夜の重なり"},
-		}
+		a.cfg.Routines = []config.Routine{{Name: "確認", At: "12:30", Prompt: "昼"}, {Name: "確認", At: "21:00", Prompt: "夜"}, {Name: "確認", At: "21:00", Prompt: "夜の重なり"}}
 		writeFile(t, a.cfg.RoutinesPath(), "- {name: 確認, at: \"21:00\", days: [6, 5, 4, 3, 2, 1, 0], prompt: ファイルの重なり}\n- {name: 確認, every: 1h, prompt: 毎時}\n")
 		rs, skipped := a.routines()
 		if len(rs) != 3 || len(skipped) != 2 || !strings.Contains(skipped[0].Error(), "config.yaml") || !strings.Contains(skipped[1].Error(), "routines.yaml") {

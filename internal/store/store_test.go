@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestState_Prune(t *testing.T) {
@@ -49,10 +51,7 @@ func TestState_Prune(t *testing.T) {
 
 	t.Run("keeps until period passes", func(t *testing.T) {
 		now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
-		st := State{Items: []Item{
-			{ID: 1, Status: StatusDone, UpdatedAt: now.Add(-time.Hour)},
-			{ID: 2, Status: StatusRejected, UpdatedAt: now.Add(-time.Hour - 1)},
-		}}
+		st := State{Items: []Item{{ID: 1, Status: StatusDone, UpdatedAt: now.Add(-time.Hour)}, {ID: 2, Status: StatusRejected, UpdatedAt: now.Add(-time.Hour - 1)}}}
 		st.Prune(now, time.Hour)
 		if len(st.Items) != 1 || st.Items[0].ID != 1 {
 			t.Errorf("items=%+v", st.Items)
@@ -206,26 +205,10 @@ func TestStore_View(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.st = State{
-			Inbox:       []Event{{ID: "1"}},
-			Skipped:     []string{"1"},
-			Taken:       []string{"1"},
-			Outage:      &Outage{Failures: 1},
-			Items:       []Item{{ID: 1, Links: []string{"l"}}},
-			Questions:   []Question{{ID: 1, Options: []Option{{Label: "o"}}, Chosen: new(0)}},
-			Cursors:     map[string]string{"c": "1"},
-			Sessions:    map[string]string{"c": "s"},
-			Handoffs:    map[string]string{"c": "h"},
-			Failures:    map[string]int{"c": 1},
-			Lost:        map[string]bool{"c": true},
-			RoutineLast: map[string]time.Time{"r": time.Now()},
-			RoutineSkip: []string{"r"},
-			Gaps:        []Gap{{From: time.Now(), Until: time.Now()}},
-			OwedGaps:    map[string][]Gap{"r": {{From: time.Now(), Until: time.Now()}}},
-		}
+		s.st = State{Inbox: []Event{{ID: "1"}}, Skipped: []string{"1"}, Taken: []string{"1"}, Outage: &Outage{Failures: 1}, Items: []Item{{ID: 1, Links: []string{"l"}}}, Questions: []Question{{ID: 1, Options: []Option{{Label: "o"}}, Chosen: new(0)}}, Cursors: map[string]string{"c": "1"}, Sessions: map[string]string{"c": "s"}, Handoffs: map[string]string{"c": "h"}, Failures: map[string]int{"c": 1}, Lost: map[string]bool{"c": true}, RoutineLast: map[string]time.Time{"r": time.Now()}, RoutineSkip: []string{"r"}, Gaps: []Gap{{From: time.Now(), Until: time.Now()}}, OwedGaps: map[string][]Gap{"r": {{From: time.Now(), Until: time.Now()}}}}
 		s.View(func(st State) {
-			if !reflect.DeepEqual(st, s.st) {
-				t.Errorf("state=%+v", st)
+			if diff := cmp.Diff(s.st, st); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
 			}
 			checkNotShared(t, "State", reflect.ValueOf(s.st), reflect.ValueOf(st))
 		})

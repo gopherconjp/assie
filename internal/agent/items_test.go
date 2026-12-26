@@ -470,11 +470,7 @@ func TestAgent_recoverRunning(t *testing.T) {
 
 func Test_boardFor(t *testing.T) {
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
-	s := store.State{Items: []store.Item{
-		{ID: 1, Status: store.StatusOpen},
-		{ID: 2, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed)},
-		{ID: 3, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed - 1)},
-	}}
+	s := store.State{Items: []store.Item{{ID: 1, Status: store.StatusOpen}, {ID: 2, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed)}, {ID: 3, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed - 1)}}}
 	id := func(it store.Item) int { return it.ID }
 	if got := pluck(boardFor(s, now, false), id); !slices.Equal(got, []int{1}) {
 		t.Errorf("open=%v", got)

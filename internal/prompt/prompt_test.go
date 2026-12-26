@@ -3,12 +3,13 @@ package prompt
 import (
 	"encoding/json"
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/store"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestReader(t *testing.T) {
@@ -97,8 +98,8 @@ func TestExecute(t *testing.T) {
 		if err := errors.Join(json.Unmarshal([]byte(action), &got.Action), json.Unmarshal([]byte(about), &got)); err != nil {
 			t.Fatalf("%v: %s", err, p)
 		}
-		if !reflect.DeepEqual(got, it) {
-			t.Errorf("got %+v, want %+v", got, it)
+		if diff := cmp.Diff(it, got); diff != "" {
+			t.Errorf("(-want +got):\n%s", diff)
 		}
 	}
 }

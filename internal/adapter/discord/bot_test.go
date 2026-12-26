@@ -1,6 +1,6 @@
 package discord
 
-//go:generate mimic gen -o inbox_mock_test.go -pkg discord -skip-ensure . Inbox
+//go:generate go tool mimic gen -o inbox_mock_test.go -pkg discord -skip-ensure . Inbox
 
 import (
 	"bytes"

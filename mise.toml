@@ -1,10 +1,5 @@
 [tools]
 go = "1.27.5"
-"go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = { version = "2.16.0", install_env = { CGO_ENABLED = "0" } }
-"go:github.com/fe3dback/go-arch-lint" = "1.19.3"
-"go:github.com/sivchari/mimic/cmd/mimic" = "0.1.1"
-"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
-"go:github.com/github/gh-actions-lock/cmd/gh-actions-lock" = "0.5.1"
 
 [env]
 GOLANGCI_LINT_CACHE = "{{config_root}}/bin/golangci-lint-cache"
@@ -121,7 +116,7 @@ run = "go generate ./..."
 
 [tasks.graph]
 description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg"
-run = "go-arch-lint graph --out docs/packages.svg"
+run = "go tool -modfile=tools/go-arch-lint/go.mod go-arch-lint graph --out docs/packages.svg"
 
 [tasks.lint]
 description = "Lint Go (with the plugins in tools/lint), check package dependencies and their graph, check for go fix modernizations, and check that actions.lock covers the workflows"
@@ -132,13 +127,13 @@ depends = ["lint-build"]
 run = "bin/golangci-lint-custom run"
 
 [tasks."lint:arch"]
-run = "go-arch-lint check"
+run = "go tool -modfile=tools/go-arch-lint/go.mod go-arch-lint check"
 
 [tasks."lint:graph"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-want=$(go-arch-lint graph --d2 | sed '/^$/d' | sort)
+want=$(go tool -modfile=tools/go-arch-lint/go.mod go-arch-lint graph --d2 | sed '/^$/d' | sort)
 drawn=$({ grep -oE '[^"]*\([^"]+ -&gt; [^")]+' docs/packages.svg || true; } | sed -E 's/(.*)\((.*)-&gt; /\1\2-> \1/' | sort)
 if ! diff <(echo "$drawn") <(echo "$want"); then
   echo 'docs/packages.svg is out of date: run "mise run graph"' >&2
@@ -151,15 +146,21 @@ run = "go fix -diff ./..."
 
 [tasks.vuln]
 description = "Check the release build (Go version in go.mod, darwin/arm64) for known vulnerabilities"
-env = { GOOS = "darwin", GOARCH = "arm64", CGO_ENABLED = "0" }
-run = "GOTOOLCHAIN=go$(go mod edit -json | jq -r .Go) govulncheck ./..."
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+GOTOOLCHAIN=go$(go mod edit -json | jq -r .Go)
+export GOTOOLCHAIN
+govulncheck=$(go tool -n govulncheck)
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 "$govulncheck" ./...
+'''
 
 [tasks.lint-build]
 description = "Build golangci-lint with the plugins in tools/lint"
-sources = [".custom-gcl.yml", "tools/lint/**/*"]
+sources = [".custom-gcl.yml", "tools/golangci-lint/go.*", "tools/lint/**/*"]
 outputs = ["bin/golangci-lint-custom"]
 env = { CGO_ENABLED = "0" }
-run = ["golangci-lint custom", "bin/golangci-lint-custom cache clean"]
+run = ["go tool -modfile=tools/golangci-lint/go.mod golangci-lint custom", "bin/golangci-lint-custom cache clean"]
 
 [tasks.fmt]
 description = "Format Go and apply go fix"

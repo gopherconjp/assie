@@ -8,6 +8,8 @@
 
 Go のコードを変えた PR には、mutation testing の結果がコメントで付く。変わった行のうちテストが見逃した書き換えが「直すところ」に並ぶので、必要なものにテストを足す。スコアが低くてもマージは止めない（[ADR 20261223094500](docs/adr/20261223094500-mutation-testing-comment.md)）。
 
+依存ライブラリと Go 本体の既知の脆弱性は、CI が `mise run vuln`（govulncheck）で調べる。見つかったら、直った版に上げる（[ADR 20261226113724](docs/adr/20261226113724-govulncheck.md)）。
+
 ## コマンド
 
 `mise tasks` で一覧と説明を見られる。説明は `mise.toml` の `description` に書く。

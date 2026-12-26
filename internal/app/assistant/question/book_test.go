@@ -98,9 +98,9 @@ func TestBook_Post(t *testing.T) {
 		q := store.Question{ID: 1, MessageID: "m", Text: "q", Then: "t", Routine: "朝", Options: []store.Option{{Label: "a", Description: "前"}}}
 		same := store.Question{Text: "q", Then: "t", Routine: "朝", Options: []store.Option{{Label: "a", Description: "今"}}}
 		change := func(fn func(*store.Question)) store.Question {
-			q := same
-			fn(&q)
-			return q
+			changed := same
+			fn(&changed)
+			return changed
 		}
 		for _, c := range []struct {
 			name    string

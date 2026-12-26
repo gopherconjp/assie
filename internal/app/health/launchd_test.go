@@ -113,7 +113,7 @@ func Test_runCommand(t *testing.T) {
 	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 5 || !strings.Contains(err.Error(), "Bootstrap failed: 5") {
 		t.Errorf("err=%v", err)
 	}
-	if err := runCommand(t.Context(), "/bin/sh", "-c", "true"); err != nil {
+	if err = runCommand(t.Context(), "/bin/sh", "-c", "true"); err != nil {
 		t.Errorf("err=%v", err)
 	}
 	err = runCommand(t.Context(), filepath.Join(t.TempDir(), "none"), "print")

@@ -62,8 +62,8 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 		return nil, fmt.Errorf("メンバーの依頼の一時ディレクトリを作れません: %w", err)
 	}
 	cleanUp = func() {
-		if err := os.RemoveAll(tmp); err != nil {
-			a.log.Warn("remove the temporary directory of a member's request", "err", err)
+		if removeErr := os.RemoveAll(tmp); removeErr != nil {
+			a.log.Warn("remove the temporary directory of a member's request", "err", removeErr)
 		}
 	}
 	if req.PluginDir, err = claude.WriteHideAccount(tmp); err != nil {

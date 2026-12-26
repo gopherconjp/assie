@@ -20,7 +20,7 @@ func TestState_Prune(t *testing.T) {
 			t.Fatal(err)
 		}
 		now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
-		if err := s.Update(func(st *State) bool {
+		if err = s.Update(func(st *State) bool {
 			st.AddItem(Item{Title: "open"}, now.Add(-30*24*time.Hour))
 			old := st.AddItem(Item{Title: "old"}, now.Add(-30*24*time.Hour))
 			old.Status = StatusDone
@@ -133,14 +133,14 @@ func TestStore_Update(t *testing.T) {
 		}
 		path := filepath.Join(dir, "state.json")
 		blocker := path + ".tmp"
-		if err := os.Mkdir(blocker, 0o700); err != nil {
+		if err = os.Mkdir(blocker, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		unchanged := func(*State) bool { return false }
-		if err := s.Update(func(st *State) bool { st.Cursors["c"] = "1"; return true }); err == nil {
+		if err = s.Update(func(st *State) bool { st.Cursors["c"] = "1"; return true }); err == nil {
 			t.Error("want the save error")
 		}
-		if err := s.Update(unchanged); err == nil {
+		if err = s.Update(unchanged); err == nil {
 			t.Error("the change is still not saved")
 		}
 		check := func(s *Store) {
@@ -152,10 +152,10 @@ func TestStore_Update(t *testing.T) {
 			})
 		}
 		check(s)
-		if err := os.Remove(blocker); err != nil {
+		if err = os.Remove(blocker); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Update(unchanged); err != nil {
+		if err = s.Update(unchanged); err != nil {
 			t.Fatal(err)
 		}
 		saved, err := Open(dir)
@@ -264,7 +264,7 @@ func TestOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 		now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
-		if err := s.Update(func(st *State) bool {
+		if err = s.Update(func(st *State) bool {
 			st.Sessions["c"], st.Handoffs["c"], st.RoutineLast["r"] = "s", "h", now
 			return true
 		}); err != nil {

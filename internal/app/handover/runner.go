@@ -153,7 +153,7 @@ func copyInto(dir, source string) (bin string, err error) {
 		return "", err
 	}
 	defer func() { _ = src.Close() }()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err = os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	sub, err := os.MkdirTemp(dir, "")
@@ -171,7 +171,7 @@ func copyInto(dir, source string) (bin string, err error) {
 		return "", err
 	}
 	_, err = io.Copy(dst, src)
-	if err := errors.Join(err, dst.Close()); err != nil {
+	if err = errors.Join(err, dst.Close()); err != nil {
 		return "", err
 	}
 	return bin, nil
@@ -369,7 +369,7 @@ func (r *run) onExit(w *worker, err error) (ended bool, _ error) {
 		r.Log.Error("worker exited", "version", w.version, "err", err)
 	}
 	if r.next != nil && w.serving {
-		if err := r.keepState(); err != nil {
+		if err = r.keepState(); err != nil {
 			r.abandonNext(err)
 		}
 	}

@@ -35,7 +35,7 @@ func (a *Assistant) postQuestion(ctx context.Context, t *turn, args query.AskArg
 	}
 	q.Routine, q.Then = routine, strings.TrimSpace(args.Then)
 	if routine != "" || q.Then != "" {
-		if err := question.CheckThen(q.Then); err != nil {
+		if err = question.CheckThen(q.Then); err != nil {
 			return "", err
 		}
 	}

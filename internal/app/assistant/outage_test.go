@@ -82,8 +82,8 @@ func TestAssistant_recordOutage(t *testing.T) {
 			}
 			time.Sleep(2 * time.Hour)
 			synctest.Wait()
-			if got := sent(chat); len(got) != 1 {
-				t.Fatalf("noticed again: %q", got[1:])
+			if again := sent(chat); len(again) != 1 {
+				t.Fatalf("noticed again: %q", again[1:])
 			}
 			if got := inbox(st); len(got) != 1 || got[0].Attempts != 0 {
 				t.Errorf("inbox=%+v", got)

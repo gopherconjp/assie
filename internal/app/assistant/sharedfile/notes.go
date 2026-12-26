@@ -38,7 +38,7 @@ func (n *Notes) Append(line string, now time.Time) error {
 		return fmt.Errorf("stat notes: %w", err)
 	}
 	if info.Size() == 0 {
-		if _, err := f.WriteString("# 知見\n\n# 判定の記録\n\n"); err != nil {
+		if _, err = f.WriteString("# 知見\n\n# 判定の記録\n\n"); err != nil {
 			return fmt.Errorf("write notes: %w", err)
 		}
 	}

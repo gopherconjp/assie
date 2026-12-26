@@ -50,39 +50,39 @@ func (t *turn) member() string {
 }
 
 func (t *turn) name() string {
-	kind, routine := t.now()
+	talking, routine := t.now()
 	switch {
 	case routine != "":
 		return "ルーティン「" + routine + "」"
 	case t.member() != "":
 		return t.request.Place.Who() + " がチャンネルで頼んだ作業（オーナーの依頼ではない）"
-	case kind == inDM:
+	case talking == inDM:
 		return "DM の会話"
-	case kind == inChannel:
+	case talking == inChannel:
 		return "チャンネルの会話"
 	}
 	return "承認した項目の実行か、会話の引き継ぎ"
 }
 
 func (t *turn) withOwner() (routine string, ok bool) {
-	kind, routine := t.now()
-	return routine, kind == inDM || routine != ""
+	talking, routine := t.now()
+	return routine, talking == inDM || routine != ""
 }
 
 func (t *turn) asksIn() (where talk.Place, routine string, ok bool) {
-	kind, routine := t.now()
+	talking, routine := t.now()
 	switch {
-	case kind == inDM || routine != "":
+	case talking == inDM || routine != "":
 		return talk.OwnerDM, routine, true
-	case kind == inChannel && t.request.ID != "":
+	case talking == inChannel && t.request.ID != "":
 		return t.request.Place, "", true
 	}
 	return talk.Place{}, "", false
 }
 
 func (t *turn) readByOthers() bool {
-	kind, _ := t.now()
-	return kind == inChannel
+	talking, _ := t.now()
+	return talking == inChannel
 }
 
 func (t *turn) mayAsk() bool {

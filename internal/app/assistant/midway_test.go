@@ -567,12 +567,12 @@ func answerDuringRealWork(t *testing.T, model string) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	self := filepath.Join(dir, "assie")
-	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", self, "../../..").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	if out, buildErr := exec.CommandContext(t.Context(), "go", "build", "-o", self, "../../..").CombinedOutput(); buildErr != nil {
+		t.Fatalf("%v: %s", buildErr, out)
 	}
 	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\nexec claude \"$@\" --setting-sources '' --strict-mcp-config --tools Bash\n"
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+	if err = os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	a, _, chat := newAgent(t, claude.CLI{Bin: bin})

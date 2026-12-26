@@ -191,7 +191,7 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) ([]byte, 
 	if err != nil {
 		return nil, wrapFailure(err, stderr)
 	}
-	if err := cmd.Start(); err != nil {
+	if err = cmd.Start(); err != nil {
 		return nil, wrapFailure(err, stderr)
 	}
 	go func() {

@@ -41,7 +41,7 @@ func AddRoutine(b []byte, r Routine) ([]byte, error) {
 		return nil, err
 	}
 	item := &yaml.Node{Kind: yaml.MappingNode}
-	if err := setRoutine(item, r); err != nil {
+	if err = setRoutine(item, r); err != nil {
 		return nil, err
 	}
 	if len(list.Content) == 0 {
@@ -67,7 +67,7 @@ func ChangeRoutine(b []byte, number int, name string, r Routine) ([]byte, error)
 	if item.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("%d 番の項目は name・prompt などを並べた形ではありません", number)
 	}
-	if err := setRoutine(item, r); err != nil {
+	if err = setRoutine(item, r); err != nil {
 		return nil, err
 	}
 	out, err := encodeYAML(doc)

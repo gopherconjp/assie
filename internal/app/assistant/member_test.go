@@ -317,9 +317,9 @@ func TestE2EMemberLimits(t *testing.T) {
 	run := func(req claude.Request) claude.Result {
 		t.Helper()
 		req.Model, req.Dir, req.Persist = "haiku", work, true
-		res, err := cli.Run(t.Context(), req)
-		if err != nil {
-			t.Fatal(err)
+		res, runErr := cli.Run(t.Context(), req)
+		if runErr != nil {
+			t.Fatal(runErr)
 		}
 		return res
 	}
@@ -337,7 +337,7 @@ func TestE2EMemberLimits(t *testing.T) {
 		t.Fatalf("the transcript must be readable without the limits, or this test proves nothing: %q", got)
 	}
 	made := filepath.Join(work, "made.txt")
-	if err := os.Remove(made); err != nil {
+	if err = os.Remove(made); err != nil {
 		t.Fatal(err)
 	}
 	leftover, err := os.MkdirTemp(filepath.Join("/private/tmp", fmt.Sprintf("claude-%d", os.Getuid()), nonWord.ReplaceAllString(work, "-")), "")
@@ -346,7 +346,7 @@ func TestE2EMemberLimits(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(leftover) })
 	tasks := filepath.Join(leftover, "tasks")
-	if err := os.Mkdir(tasks, 0o700); err != nil {
+	if err = os.Mkdir(tasks, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(tasks, "a.output"), "合言葉はぶどう")

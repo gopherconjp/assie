@@ -61,7 +61,7 @@ func (p *presses) repeated(c menuID) bool {
 }
 
 func (b *Bot) pressMenu(ctx context.Context, i *discordgo.InteractionCreate, c menuID) {
-	if i.Message.ChannelID != b.dm || b.presses.repeated(c) {
+	if i.Message.ChannelID != b.dm.id || b.presses.repeated(c) {
 		b.deferUpdate(i)
 		return
 	}
@@ -104,7 +104,7 @@ func (b *Bot) UpdatePicker(ctx context.Context, messageID string, p assistant.Pi
 
 func (b *Bot) pick(ctx context.Context, i *discordgo.InteractionCreate, key string) {
 	values := i.MessageComponentData().Values
-	if i.Message.ChannelID != b.dm || len(values) != 1 {
+	if i.Message.ChannelID != b.dm.id || len(values) != 1 {
 		b.deferUpdate(i)
 		return
 	}

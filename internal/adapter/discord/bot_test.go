@@ -173,7 +173,7 @@ func newBareBot(t *testing.T) (*Bot, *fakeDiscord) {
 	api := &fakeDiscord{replies: map[string]string{}, refused: map[string]bool{}}
 	b.s.Client = &http.Client{Transport: api}
 	b.s.State.User = &discordgo.User{ID: "bot"}
-	b.dm = "dm"
+	b.dm.id = "dm"
 	return b, api
 }
 
@@ -400,7 +400,7 @@ func TestBot_Start(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)
 		in, owner := b.inbox, b.owner
-		b.dm, b.inbox, b.owner = "", nil, nil
+		b.dm.id, b.inbox, b.owner = "", nil, nil
 		api.refused["POST /users/@me/channels"] = true
 		if err := b.Start(t.Context(), in, owner); err == nil || !strings.Contains(err.Error(), "open DM with owner") {
 			t.Errorf("err=%v", err)
@@ -411,8 +411,8 @@ func TestBot_Start(t *testing.T) {
 		if err := b.Start(t.Context(), in, owner); err == nil || !strings.Contains(err.Error(), "discord open") {
 			t.Errorf("err=%v", err)
 		}
-		if b.dm != "dm1" || b.inbox != in || b.owner != owner {
-			t.Errorf("dm=%q inbox=%v owner=%v", b.dm, b.inbox, b.owner)
+		if b.dm.id != "dm1" || b.inbox != in || b.owner != owner {
+			t.Errorf("dm=%q inbox=%v owner=%v", b.dm.id, b.inbox, b.owner)
 		}
 	})
 
@@ -436,7 +436,7 @@ func TestBot_Start(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
-			b.open = func() error { return nil }
+			b.conn.open = func() error { return nil }
 			api.replies["POST /users/@me/channels"] = `{"id":"dm","last_message_id":"20"}`
 			api.replies[dmHistory] = `[{"id":"30","content":"a","author":{"id":"owner"}}]`
 			started := make(chan error, 1)
@@ -454,8 +454,8 @@ func TestBot_Start(t *testing.T) {
 			if n := count(api, ackNew); n != 1 || cursorOf(st) != "30" {
 				t.Errorf("taken %d times, cursor=%s", n, cursorOf(st))
 			}
-			b.stopIngest()
-			b.ingesting.Wait()
+			b.ingest.stop()
+			b.ingest.running.Wait()
 		})
 	})
 
@@ -463,7 +463,7 @@ func TestBot_Start(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
-			b.open = func() error { return nil }
+			b.conn.open = func() error { return nil }
 			api.replies["POST /users/@me/channels"] = `{"id":"dm","last_message_id":null}`
 			api.replies[dmHistory] = `[{"id":"30","content":"old","author":{"id":"owner"}}]`
 			b.receive(readyEvent())
@@ -474,8 +474,8 @@ func TestBot_Start(t *testing.T) {
 			if got := routes(api.take()); !slices.Contains(got, dmHistory) || slices.Contains(got, ackNew) || cursorOf(st) != snowflakeAt(time.Now()) {
 				t.Errorf("calls=%q cursor=%s", got, cursorOf(st))
 			}
-			b.stopIngest()
-			b.ingesting.Wait()
+			b.ingest.stop()
+			b.ingest.running.Wait()
 		})
 	})
 }
@@ -493,8 +493,8 @@ func TestBot_Close(t *testing.T) {
 				saved++
 				return nil
 			}
-			b.ingesting.Go(b.ingestLoop)
-			b.ingest <- arrived{message("1", "500", "alice")}
+			b.ingest.running.Go(b.ingestLoop)
+			b.ingest.queue <- arrived{message("1", "500", "alice")}
 			synctest.Wait()
 			if err := b.Close(); err != nil {
 				t.Error(err)
@@ -512,9 +512,9 @@ func TestBot_Close(t *testing.T) {
 				b, api, in := newInboxBot(t, "", nil)
 				api.stalled = map[string]chan struct{}{"GET /guilds/g/channels": make(chan struct{})}
 				api.replies["GET /channels/500"] = coreChannel
-				b.ingesting.Go(b.ingestLoop)
-				b.ingest <- missed{}
-				b.ingest <- arrived{message("201", "500", "alice")}
+				b.ingest.running.Go(b.ingestLoop)
+				b.ingest.queue <- missed{}
+				b.ingest.queue <- arrived{message("201", "500", "alice")}
 				synctest.Wait()
 				if err := b.Close(); err != nil {
 					t.Error(err)
@@ -532,7 +532,7 @@ func TestBot_Close(t *testing.T) {
 			b, _, _ := newBot(t)
 			stuck := make(chan error)
 			defer close(stuck)
-			b.close = func() error { return <-stuck }
+			b.conn.close = func() error { return <-stuck }
 			start := time.Now()
 			if err := b.Close(); err == nil {
 				t.Error("the stuck connection must be reported")
@@ -560,7 +560,7 @@ func TestBot_learnRoles(t *testing.T) {
 	]`
 	b.learnRoles(ready)
 	b.onReady()
-	if !slices.Equal(b.roles, []string{"own"}) || len(b.ingest) != 1 || <-b.ingest != (missed{}) {
+	if !slices.Equal(b.roles, []string{"own"}) || len(b.ingest.queue) != 1 || <-b.ingest.queue != (missed{}) {
 		t.Errorf("roles=%v", b.roles)
 	}
 	m := with(message("1", "500", "owner"), "<@&own> <@&staff> に連絡して")
@@ -572,7 +572,7 @@ func TestBot_learnRoles(t *testing.T) {
 		api.refused = map[string]bool{route: true}
 		b.learnRoles(ready)
 		b.onReady()
-		if len(b.roles) != 0 || len(b.ingest) != 1 || <-b.ingest != (missed{}) {
+		if len(b.roles) != 0 || len(b.ingest.queue) != 1 || <-b.ingest.queue != (missed{}) {
 			t.Errorf("%s: a failure must leave only the bot itself and still backfill: %v", route, b.roles)
 		}
 	}
@@ -590,13 +590,13 @@ func TestBot_ingestLoop(t *testing.T) {
 			api.replies["GET /channels/500"] = coreChannel
 			done := make(chan struct{})
 			go func() { b.ingestLoop(); close(done) }()
-			b.ingest <- arrived{message("900", "unknown", "alice")}
-			b.ingest <- arrived{message("901", "500", "alice")}
+			b.ingest.queue <- arrived{message("900", "unknown", "alice")}
+			b.ingest.queue <- arrived{message("901", "500", "alice")}
 			synctest.Wait()
 			if got := in.MarkCaughtUpCalls(); len(got) != 0 {
 				t.Errorf("caught up %d times before the backfill", len(got))
 			}
-			b.ingest <- missed{}
+			b.ingest.queue <- missed{}
 			synctest.Wait()
 			if got := in.MarkCaughtUpCalls(); len(got) != 1 {
 				t.Errorf("caught up %d times", len(got))
@@ -607,7 +607,7 @@ func TestBot_ingestLoop(t *testing.T) {
 			if got := routes(api.take()); !slices.Equal(got, []string{"GET /channels/unknown", "GET /channels/500", "GET /guilds/g/channels"}) {
 				t.Errorf("calls=%q", got)
 			}
-			b.stopIngest()
+			b.ingest.stop()
 			<-done
 		})
 	})
@@ -617,14 +617,14 @@ func TestBot_ingestLoop(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b, api, in := newInboxBot(t, "10", nil)
 			api.fail("GET /guilds/g/channels")
-			b.ingesting.Go(b.ingestLoop)
-			b.ingest <- missed{}
+			b.ingest.running.Go(b.ingestLoop)
+			b.ingest.queue <- missed{}
 			time.Sleep(2*catchUpEvery + time.Second)
 			if n := len(in.MarkCaughtUpCalls()); n != 1 {
 				t.Errorf("caught up %d times", n)
 			}
-			b.stopIngest()
-			b.ingesting.Wait()
+			b.ingest.stop()
+			b.ingest.running.Wait()
 		})
 	})
 
@@ -633,12 +633,12 @@ func TestBot_ingestLoop(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b, _, _, held := newRequestBot(t, "41")
 			b.ask(t, "41")
-			b.unread["600"] = true
-			b.ingest <- missed{again: true}
+			b.backlog.markUnread("600")
+			b.ingest.queue <- missed{again: true}
 			held["41"].Done(true)
-			b.leave()
-			b.ingesting.Go(b.ingestLoop)
-			b.ingesting.Wait()
+			b.ingest.leave()
+			b.ingest.running.Go(b.ingestLoop)
+			b.ingest.running.Wait()
 			if got := b.inbox.Cursor("500"); got != "41" {
 				t.Errorf("cursor=%s", got)
 			}
@@ -660,20 +660,20 @@ func TestBot_ingestLoop(t *testing.T) {
 				}
 				return ""
 			}
-			b.ingesting.Go(b.ingestLoop)
-			b.ingest <- missed{}
+			b.ingest.running.Go(b.ingestLoop)
+			b.ingest.queue <- missed{}
 			synctest.Wait()
 			if !left {
 				t.Error("did not leave after the backfill")
 			}
-			b.ingest <- missed{}
-			b.ingest <- arrived{message("40", "500", "alice")}
+			b.ingest.queue <- missed{}
+			b.ingest.queue <- arrived{message("40", "500", "alice")}
 			synctest.Wait()
 			if n := len(in.LastSeenCalls()); n != 1 || len(in.EnqueueCalls()) != 0 {
 				t.Errorf("after leaving: %d backfills, enqueued %v", n, enqueued(in))
 			}
-			b.stopIngest()
-			b.ingesting.Wait()
+			b.ingest.stop()
+			b.ingest.running.Wait()
 		})
 	})
 
@@ -900,9 +900,9 @@ func TestBot_backfill(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					b, api, st, _ := newRequestBot(t, "41", "40")
 					api.fail(route)
-					b.ingesting.Go(b.ingestLoop)
-					b.ingest <- missed{}
-					b.ingest <- arrived{message("41", "500", "alice")}
+					b.ingest.running.Go(b.ingestLoop)
+					b.ingest.queue <- missed{}
+					b.ingest.queue <- arrived{message("41", "500", "alice")}
 					time.Sleep(2*catchUpEvery + time.Second)
 					if got := eventIDs(inboxOf(st)); got != "" || count(api, "GET /guilds/g/channels") != 3 {
 						t.Errorf("before the repair: inbox=%s", got)
@@ -916,8 +916,8 @@ func TestBot_backfill(t *testing.T) {
 					if n := count(api, "GET /guilds/g/channels"); n != 1 {
 						t.Errorf("listed the channels %d times after the repair", n)
 					}
-					b.stopIngest()
-					b.ingesting.Wait()
+					b.ingest.stop()
+					b.ingest.running.Wait()
 				})
 			})
 		}
@@ -928,8 +928,8 @@ func TestBot_backfill(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st, _ := newRequestBot(t, "41", "40")
 			api.refused[coreHistory] = true
-			b.ingest <- missed{}
-			b.ingest <- arrived{message("41", "500", "alice")}
+			b.ingest.queue <- missed{}
+			b.ingest.queue <- arrived{message("41", "500", "alice")}
 			b.ingestAll()
 			if got := eventIDs(inboxOf(st)); got != "41" {
 				t.Errorf("inbox=%s", got)
@@ -943,11 +943,11 @@ func TestBot_backfill(t *testing.T) {
 			b, api, st, _ := newRequestBot(t, "10")
 			api.replies["GET /channels/700"] = `{"id":"700","name":"voice","type":2}`
 			api.fail("GET /guilds/g/channels")
-			b.ingest <- missed{}
-			b.ingest <- arrived{message("41", "700", "alice")}
+			b.ingest.queue <- missed{}
+			b.ingest.queue <- arrived{message("41", "700", "alice")}
 			b.ingestAll()
 			api.repair()
-			b.ingest <- missed{again: true}
+			b.ingest.queue <- missed{again: true}
 			b.ingestAll()
 			if got := eventIDs(inboxOf(st)); got != "41" {
 				t.Errorf("inbox=%s", got)
@@ -960,14 +960,14 @@ func TestBot_backfill(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st, _ := newRequestBot(t, "41")
 			api.fail(coreHistory)
-			b.ingest <- missed{}
-			b.ingest <- arrived{message("41", "500", "alice")}
+			b.ingest.queue <- missed{}
+			b.ingest.queue <- arrived{message("41", "500", "alice")}
 			b.ingestAll()
 			api.refused["GET /guilds/g/channels"] = true
-			b.ingest <- missed{again: true}
+			b.ingest.queue <- missed{again: true}
 			b.ingestAll()
-			if got := eventIDs(inboxOf(st)); got != "41" || len(b.unread) != 0 {
-				t.Errorf("inbox=%s unread=%v", got, b.unread)
+			if got := eventIDs(inboxOf(st)); got != "41" || len(b.backlog.unread) != 0 {
+				t.Errorf("inbox=%s unread=%v", got, b.backlog.unread)
 			}
 		})
 	})
@@ -991,7 +991,7 @@ func TestBot_backfill(t *testing.T) {
 			b.backfill()
 			api.repair()
 			b.backfill()
-			b.retry.Stop()
+			b.ingest.retry.Stop()
 			got := strings.Split(eventIDs(inboxOf(st)), ",")
 			slices.Sort(got)
 			if !slices.Equal(got, []string{c.core, c.other}) {
@@ -1155,7 +1155,7 @@ func TestBot_onMessage(t *testing.T) {
 			if got := slices.Contains(routes(api.take()), ack); got != c.talks {
 				t.Errorf("%s: talks=%v", c.name, got)
 			}
-			if got := len(b.ingest) == 1; got != c.ingested || (got && <-b.ingest != arrived{c.m}) {
+			if got := len(b.ingest.queue) == 1; got != c.ingested || (got && <-b.ingest.queue != arrived{c.m}) {
 				t.Errorf("%s: ingested=%v", c.name, got)
 			}
 		}
@@ -1616,17 +1616,6 @@ func TestBot_catchUpDMs(t *testing.T) {
 			}
 		})
 	})
-}
-
-func TestBot_quiet(t *testing.T) {
-	t.Parallel()
-	b, _, _ := newBot(t)
-	for ago, want := range map[time.Duration]bool{0: false, quietFor - time.Second: false, quietFor + time.Second: true} {
-		b.s.LastHeartbeatAck = time.Now().Add(-ago)
-		if got := b.quiet(); got != want {
-			t.Errorf("%s: %v", ago, got)
-		}
-	}
 }
 
 func TestBot_watched(t *testing.T) {

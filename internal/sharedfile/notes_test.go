@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestAppendNotes(t *testing.T) {
+func TestNotes_Append(t *testing.T) {
 	n := Notes{File{Path: filepath.Join(t.TempDir(), "notes.md")}}
 	now := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	if got := n.Read(); got != "" {
@@ -31,7 +31,7 @@ func TestAppendNotes(t *testing.T) {
 	}
 }
 
-func TestLongNotesKeepHeadAndTail(t *testing.T) {
+func TestNotes_Read(t *testing.T) {
 	n := Notes{File{Path: filepath.Join(t.TempDir(), "notes.md")}}
 	whole := strings.Repeat("頭", 4000) + strings.Repeat("尾", 8000)
 	write := func(s string) {

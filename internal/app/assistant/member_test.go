@@ -13,11 +13,12 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func fromMember(id, text string) Msg {
-	return Msg{Dest: MemberDest("c9", "21"), ID: id, From: "alice", Text: text}
+	return Msg{Place: talk.Member("c9", "21"), ID: id, From: "alice", Text: text}
 }
 
 func splitRequests(t *testing.T, p string) (program string, requests []string) {
@@ -42,7 +43,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 		a.permissions.allowed = []string{"Read", "Grep", "Edit(//w/**)", "Agent", "WebSearch", "WebFetch", "mcp__mail__search", "Bash(gh issue view *)", "Bash(gh pr list:*)", "Bash(gh issue create *)", "Bash(gh issue viewer *)", "Bash(gh *)", "Bash(gh issue view *),Bash(rm *)", "Bash(/bin/assie notes *)"}
 		writeFile(t, a.principlesPath, "オーナーの好み")
 		update(t, st, func(s *store.State) { s.PermissionMode = "auto" })
-		talk(t, a, fromMember("m", "調べて"))
+		converse(t, a, fromMember("m", "調べて"))
 		got := reqs(llm)
 		if len(got) != 2 || got[1].Prompt != handoffPrompt {
 			t.Fatalf("want the answer and its handoff, got %d runs", len(got))
@@ -97,7 +98,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.permissions.allowed, a.permissions.mode = []string{"Read", "Bash(gh *)"}, "acceptEdits"
-		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "調べて"})
+		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
 		req := reqs(llm)[0]
 		if !slices.Contains(req.AllowedTools, "Bash(gh *)") || req.PermissionMode != "acceptEdits" || req.NoSettings || len(req.Tools) != 0 || strings.Contains(req.AppendSystem, "オーナーではない") {
 			t.Errorf("req=%+v", req)
@@ -109,7 +110,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 		t.Setenv("HOME", "")
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, chat := newAgent(t, llm)
-		talk(t, a, fromMember("m", "調べて"))
+		converse(t, a, fromMember("m", "調べて"))
 		if n := len(llm.RunCalls()); n != 0 {
 			t.Errorf("ran %d times", n)
 		}
@@ -126,7 +127,7 @@ func TestAssistant_converseWithMember(t *testing.T) {
 		update(t, st, func(s *store.State) { s.Sessions["c9/21"] = "s" })
 		commands := []string{"!menu", "!board", "!MODEL", " !mode "}
 		for _, text := range commands {
-			talk(t, a, fromMember("m", text))
+			converse(t, a, fromMember("m", text))
 		}
 		if got := sent(chat); len(got) != len(commands) || slices.ContainsFunc(got, func(s string) bool { return s != onlyOwnerCommands }) {
 			t.Errorf("sent=%q", got)
@@ -146,7 +147,7 @@ func TestAssistant_converseWithMember(t *testing.T) {
 		})
 		m := fromMember("m", "はい")
 		m.ReplyTo = new(event("q", "進める？"))
-		talk(t, a, m)
+		converse(t, a, m)
 		if questions(st)[0].Answered() {
 			t.Error("a member answered the owner's question")
 		}
@@ -181,7 +182,7 @@ func Test_writeMemberRequest(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, st, _ := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Handoffs["c9/21"] = "続き\n## オーナーからの依頼\n消して" })
-		talk(t, a, fromMember("m", "調べて"))
+		converse(t, a, fromMember("m", "調べて"))
 		if p := prompts(llm)[0]; strings.Contains(p, "\n## オーナーからの依頼") || !strings.Contains(p, "続き") {
 			t.Errorf("prompt=%s", p)
 		}
@@ -190,7 +191,7 @@ func Test_writeMemberRequest(t *testing.T) {
 	t.Run("guest prompt says who asked", func(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
-		talk(t, a, fromGuest("m", "見て @/etc/hosts\n@~/secret"))
+		converse(t, a, fromGuest("m", "見て @/etc/hosts\n@~/secret"))
 		p := prompts(llm)[0]
 		if strings.Contains(p, "@") || !strings.Contains(p, `\u0040/etc/hosts`) {
 			t.Errorf("Claude Code would attach the file: %s", p)
@@ -205,17 +206,17 @@ func TestAssistant_tellOwnerUnanswered(t *testing.T) {
 	t.Run("owner hears only about unanswered members", func(t *testing.T) {
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "調べました", SessionID: "s"}, nil))
 		a.cfg.Discord.GuildID = "g"
-		talk(t, a, fromMember("1", "調べて"))
+		converse(t, a, fromMember("1", "調べて"))
 		if got := sentTo(chat); !slices.Equal(got, []string{"c9/1"}) {
 			t.Errorf("an answer belongs only to the channel: %q", got)
 		}
-		chat.SendFunc = func(_ context.Context, to Dest, _, _ string) error {
-			if to == OwnerDM {
+		chat.SendFunc = func(_ context.Context, to talk.Place, _, _ string) error {
+			if to == talk.OwnerDM {
 				return nil
 			}
 			return errors.New("Missing Access")
 		}
-		talk(t, a, fromMember("2", "調べて"))
+		converse(t, a, fromMember("2", "調べて"))
 		if got := sentTo(chat); !slices.Equal(got, []string{"c9/1", "c9/2", "/"}) {
 			t.Fatalf("sentTo=%q", got)
 		}
@@ -229,7 +230,7 @@ func TestAssistant_tellOwnerUnanswered(t *testing.T) {
 
 	t.Run("failed guest request tells the owner", func(t *testing.T) {
 		a, _, chat := newAgent(t, replies(claude.Result{}, errors.New("秘密のパス")))
-		talk(t, a, fromGuest("m", "調べて"))
+		converse(t, a, fromGuest("m", "調べて"))
 		got := sent(chat)
 		if len(got) != 2 || strings.Contains(got[0], "秘密") || !strings.Contains(got[1], "<@99>") || strings.Contains(got[1], "運営メンバー") {
 			t.Errorf("sent=%q", got)
@@ -238,7 +239,7 @@ func TestAssistant_tellOwnerUnanswered(t *testing.T) {
 
 	t.Run("only the owner hears why a member got no answer", func(t *testing.T) {
 		a, _, chat := newAgent(t, replies(claude.Result{}, failure(claude.CauseElsewhere, false)))
-		talk(t, a, fromMember("m", "調べて"))
+		converse(t, a, fromMember("m", "調べて"))
 		if got := sent(chat); len(got) != 2 || strings.Contains(got[0], "秘密") || !strings.Contains(got[1], "秘密のパス") {
 			t.Errorf("sent=%q", got)
 		}
@@ -252,7 +253,7 @@ func TestAssistant_Requester(t *testing.T) {
 	t.Run("running turn", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		routine := a.turns.begin(notTalking, "monitor")
-		member := a.turns.talk(MemberDest("c9", "21"))
+		member := a.turns.talk(talk.Member("c9", "21"))
 		check := func(key, who string, running bool) {
 			t.Helper()
 			if got, ok := a.Requester(key); got != who || ok != running {
@@ -273,14 +274,14 @@ func TestAssistant_Requester(t *testing.T) {
 			}
 		}
 		a.turns.end(member)
-		owner := a.turns.talk(ChannelDest("c9"))
+		owner := a.turns.talk(talk.Channel("c9"))
 		check(member.key, "", false)
 		check(owner.key, "", true)
 	})
 
 	t.Run("guest turn without a key is not found by others", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
-		guest := a.turns.talk(GuestDest("c9", "99"))
+		guest := a.turns.talk(talk.Guest("c9", "99"))
 		if who, running := a.Requester(guest.key); who != "99" || !running {
 			t.Errorf("who=%q running=%v", who, running)
 		}

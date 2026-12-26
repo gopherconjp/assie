@@ -5,82 +5,93 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 const TurnEnv = "ASSIE_TURN"
 
-type place int
+type kind int
 
 const (
-	notTalking place = iota
+	notTalking kind = iota
 	inDM
 	inChannel
 )
+
+func kindOf(where talk.Place) kind {
+	switch where {
+	case talk.OwnerDM:
+		return inDM
+	case talk.Place{}:
+		return notTalking
+	}
+	return inChannel
+}
 
 type turn struct {
 	key     string
 	request Msg
 	midway  *exchange
 	mu      sync.Mutex
-	place   place
+	kind    kind
 	routine string
 	done    []int
 	asks    int
 	closed  []store.Item
 }
 
-func (t *turn) now() (place, string) {
+func (t *turn) now() (kind, string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.place, t.routine
+	return t.kind, t.routine
 }
 
 func (t *turn) member() string {
-	return t.request.Dest.member
+	return t.request.Place.Member()
 }
 
 func (t *turn) name() string {
-	place, routine := t.now()
+	kind, routine := t.now()
 	switch {
 	case routine != "":
 		return "ルーティン「" + routine + "」"
 	case t.member() != "":
-		return t.request.Dest.who() + " がチャンネルで頼んだ作業（オーナーの依頼ではない）"
-	case place == inDM:
+		return t.request.Place.Who() + " がチャンネルで頼んだ作業（オーナーの依頼ではない）"
+	case kind == inDM:
 		return "DM の会話"
-	case place == inChannel:
+	case kind == inChannel:
 		return "チャンネルの会話"
 	}
 	return "承認した項目の実行か、会話の引き継ぎ"
 }
 
 func (t *turn) withOwner() (routine string, ok bool) {
-	place, routine := t.now()
-	return routine, place == inDM || routine != ""
+	kind, routine := t.now()
+	return routine, kind == inDM || routine != ""
 }
 
-func (t *turn) asksIn() (where Dest, routine string, ok bool) {
-	place, routine := t.now()
+func (t *turn) asksIn() (where talk.Place, routine string, ok bool) {
+	kind, routine := t.now()
 	switch {
-	case place == inDM || routine != "":
-		return OwnerDM, routine, true
-	case place == inChannel && t.request.ID != "":
-		return t.request.Dest, "", true
+	case kind == inDM || routine != "":
+		return talk.OwnerDM, routine, true
+	case kind == inChannel && t.request.ID != "":
+		return t.request.Place, "", true
 	}
-	return Dest{}, "", false
+	return talk.Place{}, "", false
 }
 
 func (t *turn) readByOthers() bool {
-	place, _ := t.now()
-	return place == inChannel
+	kind, _ := t.now()
+	return kind == inChannel
 }
 
 func (t *turn) mayAsk() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.asks++
-	return !t.request.Dest.guest || t.asks <= maxGuestQuestions
+	return !t.request.Place.Guest() || t.asks <= maxGuestQuestions
 }
 
 func (t *turn) learnDone(questions []int) {
@@ -99,14 +110,14 @@ func (t *turn) end() []store.Item {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	closed := t.closed
-	t.place, t.routine, t.closed = notTalking, "", nil
+	t.kind, t.routine, t.closed = notTalking, "", nil
 	return closed
 }
 
 func (t *turn) closeInDM(closeItem func() (store.Item, bool, error)) (isDM, closed bool, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.place != inDM {
+	if t.kind != inDM {
 		return false, false, nil
 	}
 	it, closed, err := closeItem()
@@ -121,16 +132,16 @@ type turns struct {
 	running map[string]*turn
 }
 
-func (ts *turns) begin(p place, routine string) *turn {
-	return ts.start(&turn{place: p, routine: routine})
+func (ts *turns) begin(p kind, routine string) *turn {
+	return ts.start(&turn{kind: p, routine: routine})
 }
 
-func (ts *turns) talk(where Dest) *turn {
-	return ts.hear(Msg{Dest: where})
+func (ts *turns) talk(where talk.Place) *turn {
+	return ts.hear(Msg{Place: where})
 }
 
 func (ts *turns) hear(m Msg) *turn {
-	return ts.start(&turn{place: m.Dest.place, request: m})
+	return ts.start(&turn{kind: kindOf(m.Place), request: m})
 }
 
 func (ts *turns) start(t *turn) *turn {
@@ -158,8 +169,8 @@ func (ts *turns) of(key string) *turn {
 		return t
 	}
 	for _, t := range ts.running {
-		if t.readByOthers() && !t.request.Dest.guest {
-			return &turn{place: inChannel, request: Msg{Dest: t.request.Dest}}
+		if t.readByOthers() && !t.request.Place.Guest() {
+			return &turn{kind: inChannel, request: Msg{Place: t.request.Place}}
 		}
 	}
 	return &turn{}

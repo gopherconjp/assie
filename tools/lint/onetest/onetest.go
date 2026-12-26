@@ -12,10 +12,13 @@ import (
 
 	"github.com/golangci/plugin-module-register/register"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/gopherconjp/assie/tools/lint/plugin"
+	"github.com/gopherconjp/assie/tools/lint/syntax"
 )
 
 func init() {
-	register.Plugin("onetest", New)
+	plugin.Register(Analyzer, register.LoadModeSyntax)
 }
 
 var Analyzer = &analysis.Analyzer{
@@ -26,19 +29,16 @@ var Analyzer = &analysis.Analyzer{
 
 func run(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
-		path := pass.Fset.File(f.Package).Name()
-		base, isTest := strings.CutSuffix(path, "_test.go")
+		source, isTest := syntax.SourceOfTest(pass.Fset, f)
 		if !isTest {
 			continue
 		}
-		source := base + ".go"
 		want, err := testNames(source)
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range f.Decls {
-			fn, ok := d.(*ast.FuncDecl)
-			if !ok || !isTestFunc(fn) || want[fn.Name.Name] {
+		for fn := range syntax.Funcs(f) {
+			if !isTestFunc(fn) || want[fn.Name.Name] {
 				continue
 			}
 			pass.Reportf(fn.Name.Pos(), "%s に対応する関数・メソッドが %s にありません。テスト関数は対象ごとに 1 つ（TestFunc・Test_func・TestType_Method）にまとめ、場合分けはサブテストかテーブル駆動で書く", fn.Name.Name, filepath.Base(source))
@@ -56,10 +56,8 @@ func testNames(source string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, d := range f.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok {
-			names[testName(fn)] = true
-		}
+	for fn := range syntax.Funcs(f) {
+		names[testName(fn)] = true
 	}
 	return names, nil
 }
@@ -107,18 +105,4 @@ func isTestFunc(fn *ast.FuncDecl) bool {
 func startsLower(s string) bool {
 	r, _ := utf8.DecodeRuneInString(s)
 	return unicode.IsLower(r)
-}
-
-type plugin struct{}
-
-func New(any) (register.LinterPlugin, error) {
-	return plugin{}, nil
-}
-
-func (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{Analyzer}, nil
-}
-
-func (plugin) GetLoadMode() string {
-	return register.LoadModeTypesInfo
 }

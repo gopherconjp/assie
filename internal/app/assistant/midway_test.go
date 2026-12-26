@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
 func dm(id, text string) Msg {
-	return Msg{Dest: OwnerDM, ID: id, Text: text}
+	return Msg{Place: talk.OwnerDM, ID: id, Text: text}
 }
 
 func say(t *testing.T, a *Assistant, msgs ...Msg) {
@@ -95,7 +96,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			}
 			return finish(l, "直しました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"3: 会議です。", "2: 半分です。", "1: 直しました。"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -114,7 +115,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			}
 			return finish(l, "終わりました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 終わりました。"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -126,7 +127,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			l.OnTaken("2")
 			chat := a.chat.(*ChatMock)
 			send := chat.SendFunc
-			chat.SendFunc = func(context.Context, Dest, string, string) error { return ErrPartlySent }
+			chat.SendFunc = func(context.Context, talk.Place, string, string) error { return ErrPartlySent }
 			if err := reply(t, a, "2", "長い返事"); !errors.Is(err, ErrPartlySent) {
 				t.Errorf("err=%v", err)
 			}
@@ -134,7 +135,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			mustReply(t, a, "2", "長い返事")
 			return finish(l, "直しました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"2: 長い返事", "1: 直しました。"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -155,9 +156,9 @@ func TestAssistant_replyMidway(t *testing.T) {
 			q := query(QueryReply, ReplyArgs{MessageID: "2", Text: "ほかの作業から"})
 			for name, other := range map[string]*turn{
 				"no key":  {},
-				"channel": a.turns.talk(ChannelDest("c9")),
-				"member":  a.turns.talk(MemberDest("c9", "21")),
-				"guest":   a.turns.talk(GuestDest("c9", "99")),
+				"channel": a.turns.talk(talk.Channel("c9")),
+				"member":  a.turns.talk(talk.Member("c9", "21")),
+				"guest":   a.turns.talk(talk.Guest("c9", "99")),
 				"routine": a.turns.begin(notTalking, "朝"),
 			} {
 				if _, err := a.answer(t.Context(), in(other, q)); err == nil {
@@ -168,7 +169,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			mustReply(t, a, "2", "半分です。")
 			return finish(l, "直しました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if _, err := a.answer(t.Context(), from(lastReq(llm), query(QueryReply, ReplyArgs{MessageID: "2", Text: "終わったあと"}))); err == nil {
 			t.Error("replied after the work")
 		}
@@ -184,7 +185,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			l.OnTaken("3")
 			chat := a.chat.(*ChatMock)
 			send := chat.SendFunc
-			chat.SendFunc = func(context.Context, Dest, string, string) error { return errors.New("discord is down") }
+			chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("discord is down") }
 			for _, id := range []string{"2", "3"} {
 				if err := reply(t, a, id, "はい。"); err == nil || !strings.Contains(err.Error(), "discord is down") {
 					t.Errorf("err=%v", err)
@@ -194,7 +195,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			mustReply(t, a, "2", "はい。")
 			return finish(l, "直しました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got[2:], []string{"2: はい。", "1: 直しました。", "3: " + leftUnanswered}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -212,7 +213,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			mustReply(t, a, "2", "15 時です。")
 			return finish(l, "直しました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"2: 調べます。", "2: 15 時です。", "1: 直しました。"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -228,7 +229,7 @@ func TestAssistant_replyMidway(t *testing.T) {
 			mustReply(t, a, "2", "はい。")
 			return finish(l, "済みました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: はい。", "2: 済みました。"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -245,7 +246,7 @@ func Test_exchange_end(t *testing.T) {
 			mustReply(t, a, "3", "B の答え")
 			return finish(l, "直しました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"3: B の答え", "1: 直しました。", "2: " + leftUnanswered, "4: " + leftUnanswered}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -261,7 +262,7 @@ func Test_exchange_end(t *testing.T) {
 			mustReply(t, a, "2", "半分です。")
 			return "始めました。", nil
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: 始めました。"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -279,7 +280,7 @@ func Test_exchange_end(t *testing.T) {
 			mustReply(t, a, "2", "A の答え")
 			return finish(l, "A の答え")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "3: B の答え", "2: A の答え"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -305,7 +306,7 @@ func Test_exchange_end(t *testing.T) {
 				}
 				return finish(l, c.last)
 			})
-			talk(t, a, dm("1", "直して"))
+			converse(t, a, dm("1", "直して"))
 			if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: 済みました。"}) {
 				t.Errorf("replied=%q", got)
 			}
@@ -322,7 +323,7 @@ func Test_exchange_end(t *testing.T) {
 			mustReply(t, a, "2", "半分です。")
 			return finish(l, "")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"2: 半分です。", "1: （返事が空でした）"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -335,7 +336,7 @@ func Test_exchange_end(t *testing.T) {
 			}
 			return "", errors.New("killed")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); len(got) != 2 || got[0] != "1: 始めました。" || !strings.HasPrefix(got[1], "1: うまく動きませんでした") {
 			t.Errorf("replied=%q", got)
 		}
@@ -351,7 +352,7 @@ func Test_exchange_end(t *testing.T) {
 				text, _ := finishWith(l, "直しました。", true)
 				return text, crash
 			}, answers("次の答え"))
-			talk(t, a, dm("1", "直して"))
+			converse(t, a, dm("1", "直して"))
 			if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: 次の答え"}) {
 				t.Errorf("replied=%q", got)
 			}
@@ -373,8 +374,8 @@ func Test_exchange_onFinish(t *testing.T) {
 		}
 		return finish(l, "終わりました。")
 	})
-	talk(t, a, dm("1", "直して"))
-	talk(t, a, dm("2", "直して"))
+	converse(t, a, dm("1", "直して"))
+	converse(t, a, dm("2", "直して"))
 	if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "2: 答えです。", "2: 終わりました。", "3: " + leftUnanswered}) {
 		t.Errorf("replied=%q", got)
 	}
@@ -386,7 +387,7 @@ func Test_exchange_onTake(t *testing.T) {
 		l.OnTaken("2")
 		return "", errors.New("crashed")
 	}, answers("答え"))
-	talk(t, a, dm("1", "直して"))
+	converse(t, a, dm("1", "直して"))
 	runJobs(a)
 	if got := replied(chat); len(got) != 3 || !strings.HasPrefix(got[0], "1: うまく動きませんでした") || got[1] != "2: "+leftUnanswered || got[2] != "4: 答え" {
 		t.Errorf("replied=%q", got)
@@ -403,7 +404,7 @@ func TestAssistant_newExchange(t *testing.T) {
 			say(t, a, dm("2", "次"))
 			return finish(l, "直しました。")
 		}, answers("次の答え"))
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。", "2: 次の答え"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -424,7 +425,7 @@ func TestAssistant_newExchange(t *testing.T) {
 			}
 			return finish(l, "直しました。")
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !slices.Equal(got, []string{"1: 直しました。"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -437,8 +438,8 @@ func TestAssistant_newExchange(t *testing.T) {
 		var pushed string
 		before := event("9", "返信先の発言")
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			say(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "チャンネルの依頼"},
-				Msg{Dest: OwnerDM, ID: "3", Text: "DM の続き", Files: []string{"a.png"}, ReplyTo: &before})
+			say(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "チャンネルの依頼"},
+				Msg{Place: talk.OwnerDM, ID: "3", Text: "DM の続き", Files: []string{"a.png"}, ReplyTo: &before})
 			if err := a.Enqueue(event("4", "ほかの人の発言")); err != nil {
 				t.Error(err)
 			}
@@ -449,7 +450,7 @@ func TestAssistant_newExchange(t *testing.T) {
 			say(t, a, dm("5", "チャンネルの作業中の DM"))
 			return "チャンネルの答え", nil
 		}, answers("DM の答え"))
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		for _, want := range []string{"DM の続き", "a.png", "返信先の発言", "external_event", "mcp__assie-dm__reply", "dm は 3"} {
 			if !strings.Contains(strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(pushed), want) {
 				t.Errorf("missing %q in %s", want, pushed)
@@ -477,7 +478,7 @@ func TestAssistant_newExchange(t *testing.T) {
 			return finish(l, "直しました。")
 		}, answers("進めました。"))
 		askInDM(t, a)
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := sent(chat); !slices.Equal(got, []string{"直しました。", "進めました。"}) {
 			t.Errorf("sent=%q", got)
 		}
@@ -488,10 +489,10 @@ func TestAssistant_newExchange(t *testing.T) {
 
 	t.Run("reply is allowed only where DMs join", func(t *testing.T) {
 		a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"))
-		talk(t, a, dm("1", "直して"))
-		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "直して"})
+		converse(t, a, dm("1", "直して"))
+		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "直して"})
 		a.self = ""
-		talk(t, a, dm("3", "直して"))
+		converse(t, a, dm("3", "直して"))
 		got := pluck(reqs(llm), func(r claude.Request) []bool {
 			return []bool{r.Live != nil, slices.Contains(r.AllowedTools, "mcp__assie-dm__reply"), strings.Contains(r.MCPConfig, `"dm-mcp"`)}
 		})
@@ -507,7 +508,7 @@ func TestAssistant_newExchange(t *testing.T) {
 			return finish(l, "直しました。")
 		}, answers("やめました。"))
 		askInDM(t, a)
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if p := prompts(llm); len(p) != 2 || !strings.Contains(p[1], "どのバージョンにしますか") || !strings.Contains(p[1], "(2) やっぱりいいえで") {
 			t.Errorf("prompts=%q", p)
 		}
@@ -524,7 +525,7 @@ func TestAssistant_newExchange(t *testing.T) {
 			}
 			return finish(l, "直しました。")
 		}, answers("次の答え"))
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := reqs(llm); len(got) != 2 || got[1].Prompt != "次" || got[1].PermissionMode != "default" {
 			t.Errorf("reqs=%+v", got)
 		}

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 const handWritten = `# 手で書いた説明
@@ -171,4 +173,102 @@ func TestRoutineItems(t *testing.T) {
 	if items, err := RoutineItems(nil); err != nil || len(items) != 0 {
 		t.Errorf("items=%q err=%v", items, err)
 	}
+}
+
+var fuzzFiles = []string{"", "[]\n", "# 説明だけ", "- null\n", "- 文字\n", "- &a {name: a, every: 1h, prompt: p}\n- *a\n", "- {name: a, every: 1h, prompt: p}\n- name: b\n  every: 2h\n  prompt: >\n    fold\n    ed\n\n      more\n    back\n", handWritten}
+
+func fuzzedRoutine(name, at string, every, afterGap int64, day uint8, prompt string) Routine {
+	r := Routine{Name: name, At: at, Every: time.Duration(every), AfterGap: time.Duration(afterGap), Prompt: prompt}
+	if day > 0 {
+		r.Days = []int{int(day)}
+	}
+	return r
+}
+
+func checkRoutines(t *testing.T, file []byte, want []Routine) {
+	t.Helper()
+	got, err := ParseRoutines(file)
+	if err != nil {
+		t.Fatalf("%v: %q", err, file)
+	}
+	for _, rs := range [][]Routine{want, got} {
+		for i := range rs {
+			rs[i].broken = ""
+		}
+	}
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(Routine{}), cmp.Comparer(slices.Equal[[]int])); diff != "" {
+		t.Errorf("(-want +got):\n%s", diff)
+	}
+}
+
+func FuzzAddRoutine(f *testing.F) {
+	for _, file := range fuzzFiles {
+		f.Add([]byte(file), "yes", "21:00", int64(0), int64(0), uint8(6), "一行目\n二行目: x")
+	}
+	f.Fuzz(func(t *testing.T, file []byte, name, at string, every, afterGap int64, day uint8, prompt string) {
+		added := fuzzedRoutine(name, at, every, afterGap, day, prompt)
+		out, err := AddRoutine(file, added)
+		if err != nil {
+			return
+		}
+		before, err := ParseRoutines(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkRoutines(t, out, append(before, added))
+	})
+}
+
+func FuzzChangeRoutine(f *testing.F) {
+	for _, file := range fuzzFiles {
+		f.Add([]byte(file), uint8(0), "", "", int64(0), int64(0), uint8(0), "済み: 4")
+		f.Add([]byte(file), uint8(1), "見張り", "", int64(time.Hour), int64(0), uint8(0), "")
+	}
+	f.Fuzz(func(t *testing.T, file []byte, index uint8, name, at string, every, afterGap int64, day uint8, prompt string) {
+		want, err := ParseRoutines(file)
+		if err != nil || len(want) == 0 {
+			return
+		}
+		i := int(index) % len(want)
+		r, given := &want[i], fuzzedRoutine(name, at, every, afterGap, day, prompt)
+		out, err := ChangeRoutine(file, i+1, r.Name, given)
+		if err != nil {
+			return
+		}
+		if name != "" {
+			r.Name = name
+		}
+		if prompt != "" {
+			r.Prompt = prompt
+		}
+		switch {
+		case at != "":
+			r.At, r.Every, r.AfterGap = at, given.Every, given.AfterGap
+		case every != 0 || afterGap != 0:
+			r.At, r.Every, r.AfterGap, r.Days = "", given.Every, given.AfterGap, nil
+		}
+		if day > 0 {
+			r.Days = given.Days
+		}
+		checkRoutines(t, out, want)
+	})
+}
+
+func FuzzRemoveRoutine(f *testing.F) {
+	for _, file := range fuzzFiles {
+		f.Add([]byte(file), uint8(0))
+		f.Add([]byte(file), uint8(1))
+	}
+	f.Fuzz(func(t *testing.T, file []byte, index uint8) {
+		before, err := ParseRoutines(file)
+		if err != nil || len(before) == 0 {
+			return
+		}
+		i := int(index) % len(before)
+		out, err := RemoveRoutine(file, i+1, before[i].Name)
+		if err != nil {
+			return
+		}
+		checkRoutines(t, out, slices.Delete(before, i, i+1))
+	})
 }

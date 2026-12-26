@@ -23,6 +23,20 @@ run = "go test -race ./..."
 dir = "tools/lint"
 run = "go test ./..."
 
+[tasks.fuzz]
+description = "Fuzz every Fuzz function one by one for FUZZ_TIME each (default 2m, keep above 1m) and keep failing inputs in testdata/fuzz"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+targets=$(go test -list '^Fuzz' ./... | awk '/^Fuzz/ { names[n++] = $1 } /^ok/ { for (i = 0; i < n; i++) print $2, names[i]; n = 0 }')
+failed=0
+while read -r package name; do
+  echo "== $package $name"
+  go test "$package" -run '^$' -fuzz "^$name\$" -fuzztime "${FUZZ_TIME:-2m}" -fuzzminimizetime 1s < /dev/null || failed=1
+done <<< "$targets"
+exit "$failed"
+'''
+
 [tasks.mutation]
 description = "Run mutation testing on the packages changed since MUTATION_BASE (default origin/main) one by one and write the PR comment to bin/mutation/comment.md"
 run = '''

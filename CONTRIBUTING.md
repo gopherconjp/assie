@@ -10,6 +10,8 @@ Go のコードを変えた PR には、mutation testing の結果がコメン�
 
 依存ライブラリと Go 本体の既知の脆弱性は、CI が `mise run vuln`（govulncheck）で調べる。見つかったら、直った版に上げる（[ADR 20261226113724](docs/adr/20261226113724-govulncheck.md)）。
 
+ファズテストは、普段のテストではシードと `testdata/fuzz` の入力だけを確かめる。新しい入力は CI が毎日 `mise run fuzz` で探し、失敗した入力を artifact の `fuzz-failures` に残す。リポジトリの同じ場所に置いて、修正と一緒にコミットする（[ADR 20261226133326](docs/adr/20261226133326-fuzz-daily.md)）。
+
 ## コマンド
 
 `mise tasks` で一覧と説明を見られる。説明は `mise.toml` の `description` に書く。

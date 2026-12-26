@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -46,6 +47,26 @@ func TestSplitMessage(t *testing.T) {
 		for _, c := range cases {
 			if got := SplitMessage(c.in, 4); !slices.Equal(got, c.want) {
 				t.Errorf("%s: got %q want %q", c.name, got, c.want)
+			}
+		}
+	})
+}
+
+func FuzzSplitMessage(f *testing.F) {
+	for _, text := range []string{"", "abcd", "ab\n\ncd", "あいう\nえお"} {
+		f.Add(text, uint16(4))
+	}
+	f.Fuzz(func(t *testing.T, text string, limit uint16) {
+		if limit == 0 || !utf8.ValidString(text) {
+			return
+		}
+		got := SplitMessage(text, int(limit))
+		if strings.Join(got, "") != text {
+			t.Errorf("SplitMessage(%q, %d)=%q", text, limit, got)
+		}
+		for _, part := range got {
+			if n := utf8.RuneCountInString(part); n == 0 || n > int(limit) {
+				t.Errorf("%d characters for limit %d: %q", n, limit, part)
 			}
 		}
 	})

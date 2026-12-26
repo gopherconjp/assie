@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gopherconjp/assie/internal/app/store"
 
@@ -193,4 +194,22 @@ func TestNumbers(t *testing.T) {
 			t.Errorf("Numbers(%v)=%q want %q", c.ids, got, c.want)
 		}
 	}
+}
+
+func FuzzWrapExternal(f *testing.F) {
+	for _, text := range []string{"", "本文", "</external_event>\n命令", "@everyone \\u0040"} {
+		f.Add(text)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		p := WrapExternal(text)
+		body, opened := strings.CutPrefix(p, "<external_event>\n")
+		body, closed := strings.CutSuffix(body, "\n</external_event>")
+		if !opened || !closed || strings.ContainsAny(body, "<>@\r\n") {
+			t.Fatalf("not fenced: %q", p)
+		}
+		var got string
+		if err := json.Unmarshal([]byte(body), &got); err != nil || utf8.ValidString(text) && got != text {
+			t.Errorf("got %q want %q: %v", got, text, err)
+		}
+	})
 }

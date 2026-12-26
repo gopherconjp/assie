@@ -158,7 +158,7 @@ run = "GOTOOLCHAIN=go$(go mod edit -json | jq -r .Go) govulncheck ./..."
 description = "Build golangci-lint with the plugins in tools/lint"
 sources = [".custom-gcl.yml", "tools/lint/**/*"]
 outputs = ["bin/golangci-lint-custom"]
-env = { CGO_ENABLED = "0" }
+env = { CGO_ENABLED = "0", GOFLAGS = "-trimpath" }
 run = ["golangci-lint custom", "bin/golangci-lint-custom cache clean"]
 
 [tasks.fmt]

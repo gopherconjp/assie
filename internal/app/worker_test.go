@@ -263,6 +263,7 @@ func (e *daemonEnv) failToStart(t *testing.T, bot *gatewayMock) string {
 	return err.Error()
 }
 
+//nolint:paralleltest
 func Test_prepare(t *testing.T) {
 	t.Run("worker refuses a changed state dir", func(t *testing.T) {
 		e := newDaemonEnv(t)

@@ -21,7 +21,7 @@ func (b *Bot) postCard(ctx context.Context, embed *discordgo.MessageEmbed, comps
 }
 
 func (b *Bot) replyCard(ctx context.Context, to talk.Place, replyTo string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) (string, error) {
-	channelID, err := to.ChannelID(b.dm)
+	channelID, err := to.ChannelID(b.dm.id)
 	if err != nil {
 		return "", err
 	}
@@ -45,7 +45,7 @@ func reference(channelID, messageID string) *discordgo.MessageReference {
 }
 
 func (b *Bot) editCard(ctx context.Context, to talk.Place, messageID string, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) error {
-	channelID, err := to.ChannelID(b.dm)
+	channelID, err := to.ChannelID(b.dm.id)
 	if err != nil {
 		return err
 	}
@@ -82,7 +82,7 @@ func (b *Bot) PostPlaceholder(ctx context.Context, it store.Item) (string, error
 var outOfReach = []int{discordgo.ErrCodeUnknownMessage, discordgo.ErrCodeUnknownChannel, discordgo.ErrCodeMissingAccess, discordgo.ErrCodePerformedOperationOnArchivedThread}
 
 func (b *Bot) DeleteMessage(ctx context.Context, to talk.Place, messageID string) error {
-	channelID, err := to.ChannelID(b.dm)
+	channelID, err := to.ChannelID(b.dm.id)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (b *Bot) UpdateQuestion(ctx context.Context, q store.Question) error {
 }
 
 func (b *Bot) Send(ctx context.Context, to talk.Place, replyTo, text string) error {
-	channelID, err := to.ChannelID(b.dm)
+	channelID, err := to.ChannelID(b.dm.id)
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func (b *Bot) Send(ctx context.Context, to talk.Place, replyTo, text string) err
 }
 
 func (b *Bot) Ack(ctx context.Context, to talk.Place, messageID string) error {
-	channelID, err := to.ChannelID(b.dm)
+	channelID, err := to.ChannelID(b.dm.id)
 	if err != nil {
 		return err
 	}
@@ -145,7 +145,7 @@ func (b *Bot) Ack(ctx context.Context, to talk.Place, messageID string) error {
 }
 
 func (b *Bot) ShowTyping(ctx context.Context, to talk.Place) error {
-	channelID, err := to.ChannelID(b.dm)
+	channelID, err := to.ChannelID(b.dm.id)
 	if err != nil {
 		return err
 	}

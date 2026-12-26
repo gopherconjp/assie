@@ -129,7 +129,7 @@ func TestBot_settleRequests(t *testing.T) {
 			b.ask(t, "41")
 			api.refused[coreHistory] = true
 			held["41"].Done(true)
-			b.ingesting.Go(b.ingestLoop)
+			b.ingest.running.Go(b.ingestLoop)
 			synctest.Wait()
 			if got := b.inbox.Cursor("500"); got != "10" {
 				t.Errorf("cursor=%s", got)
@@ -137,8 +137,8 @@ func TestBot_settleRequests(t *testing.T) {
 			api.refused[coreHistory] = false
 			b.onReady()
 			synctest.Wait()
-			b.stopIngest()
-			b.ingesting.Wait()
+			b.ingest.stop()
+			b.ingest.running.Wait()
 			if got := eventIDs(inboxOf(st)); got != "40" || b.inbox.Cursor("500") != "41" {
 				t.Errorf("inbox=%s cursor=%s", got, b.inbox.Cursor("500"))
 			}
@@ -162,11 +162,11 @@ func TestBot_settleRequests(t *testing.T) {
 					api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
 					b.ask(t, "41")
 					for _, in := range c.before {
-						b.ingest <- in
+						b.ingest.queue <- in
 					}
 					held["41"].Done(true)
-					b.leave()
-					b.ingesting.Go(b.ingestLoop)
+					b.ingest.leave()
+					b.ingest.running.Go(b.ingestLoop)
 					if err := b.Close(); err != nil {
 						t.Error(err)
 					}
@@ -185,7 +185,7 @@ func TestBot_settleRequests(t *testing.T) {
 			b.ask(t, "41")
 			api.stalled = map[string]chan struct{}{coreHistory: make(chan struct{})}
 			held["41"].Done(true)
-			b.ingesting.Go(b.ingestLoop)
+			b.ingest.running.Go(b.ingestLoop)
 			start := time.Now()
 			if err := b.Close(); err != nil {
 				t.Error(err)
@@ -204,15 +204,15 @@ func TestBot_settleRequests(t *testing.T) {
 			wait := make(chan struct{})
 			api.stalled = map[string]chan struct{}{coreHistory: wait}
 			held["41"].Done(true)
-			b.ingesting.Go(b.ingestLoop)
+			b.ingest.running.Go(b.ingestLoop)
 			time.Sleep(2 * closeWithin)
 			close(wait)
 			synctest.Wait()
 			if got := b.inbox.Cursor("500"); got != "41" {
 				t.Errorf("cursor=%s", got)
 			}
-			b.stopIngest()
-			b.ingesting.Wait()
+			b.ingest.stop()
+			b.ingest.running.Wait()
 		})
 	})
 
@@ -265,7 +265,7 @@ func TestBot_settleRequest(t *testing.T) {
 	b, _, _ := newBot(t)
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
-	b.ingestCtx = stopped
+	b.ingest.ctx = stopped
 	if err := b.settleRequest(message("41", "500", "99")); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "settle request: ") {
 		t.Errorf("err=%v", err)
 	}

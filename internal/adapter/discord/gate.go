@@ -103,7 +103,7 @@ func (b *Bot) receive(e *discordgo.Event) {
 		b.learnRoles(ev)
 		b.gate.turn.Unlock()
 		b.gate.arrive(arrival{event: e, at: time.Now()})
-		b.sawReady()
+		b.conn.sawReady()
 	case *discordgo.MessageCreate, *discordgo.InteractionCreate:
 		b.gate.arrive(arrival{event: e, at: time.Now()})
 	}

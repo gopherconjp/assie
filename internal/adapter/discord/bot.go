@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -48,57 +47,24 @@ type OwnerActions interface {
 	Pick(ctx context.Context, messageID, key string, n int) error
 }
 
-type intake interface{ markIntake() }
-
-type (
-	missed   struct{ again bool }
-	arrived  struct{ message *discordgo.Message }
-	finished struct {
-		message  *discordgo.Message
-		answered bool
-	}
-)
-
-func (missed) markIntake()   {}
-func (arrived) markIntake()  {}
-func (finished) markIntake() {}
-
-type Bot struct { //nolint:structsize // 役割ごとに分ける予定
+type Bot struct {
 	cfg   config.Discord
 	s     *discordgo.Session
-	open  func() error
-	close func() error
+	conn  *connection
 	inbox Inbox
 	owner OwnerActions
 	log   *slog.Logger
 
-	dm     string
-	opened *discordgo.Channel
-	taking sync.Mutex
-	behind bool
-	ingest chan intake
-	roles  []string
+	gate     gate
+	dm       ownerDM
+	ingest   *ingestion
+	backlog  backlog
+	requests requests
 
-	ingestCtx  context.Context
-	stopIngest context.CancelFunc
-	leaving    context.Context
-	leave      context.CancelFunc
-	ingesting  sync.WaitGroup
-
-	unlisted bool
-	unread   map[string]bool
-	waiting  []*discordgo.Message
-	from     string
-	retry    *time.Timer
-
+	roles       []string
 	permissions *permissionAsker
 	presses     presses
 	asked       marks
-
-	gate     gate
-	ready    context.Context
-	sawReady context.CancelFunc
-	requests requests
 }
 
 func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
@@ -109,122 +75,57 @@ func New(cfg config.Discord, token string, log *slog.Logger) (*Bot, error) {
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages |
 		discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
 	s.SyncEvents = true
-	ingestCtx, stopIngest := context.WithCancel(context.Background())
-	leaving, leave := context.WithCancel(context.Background())
-	ready, sawReady := context.WithCancel(context.Background())
 	b := &Bot{
-		cfg: cfg, s: s, open: s.Open, close: s.Close, log: log, permissions: newPermissionAsker(s, log),
-		ingest: make(chan intake, 1000), ingestCtx: ingestCtx, stopIngest: stopIngest,
-		leaving: leaving, leave: leave,
-		ready: ready, sawReady: sawReady, unread: map[string]bool{},
+		cfg: cfg, s: s, conn: newConnection(s, log), log: log, permissions: newPermissionAsker(s, log),
+		ingest: newIngestion(), backlog: backlog{unread: map[string]bool{}},
 	}
 	s.AddHandler(func(_ *discordgo.Session, e *discordgo.Event) { b.receive(e) })
 	return b, nil
 }
 
-const (
-	quietFor    = 90 * time.Second
-	closeWithin = 3 * time.Second
-)
-
-func (b *Bot) quiet() bool {
-	b.s.RLock()
-	defer b.s.RUnlock()
-	return time.Now().Round(0).Sub(b.s.LastHeartbeatAck.Round(0)) > quietFor
-}
-
-func (b *Bot) refresh() {
-	if b.ready.Err() == nil || !b.quiet() {
-		return
-	}
-	b.log.Warn("discord has been quiet, connecting again")
-	if err := b.s.CloseWithCode(resumableClose); err != nil {
-		b.log.Warn("discord close", "err", err)
-	}
-}
-
-func (b *Bot) connect(ctx context.Context) error {
-	if err := b.open(); err != nil && !errors.Is(err, discordgo.ErrWSAlreadyOpen) {
-		return fmt.Errorf("discord open: %w", err)
-	}
-	select {
-	case <-b.ready.Done():
-	case <-ctx.Done():
-	}
-	return nil
-}
-
-func (b *Bot) openDM() (*discordgo.Channel, error) {
-	if b.opened != nil {
-		return b.opened, nil
-	}
-	dm, err := b.s.UserChannelCreate(b.cfg.OwnerID)
-	if err != nil {
-		return nil, fmt.Errorf("open DM with owner: %w", err)
-	}
-	b.opened = dm
-	return dm, nil
-}
-
 func (b *Bot) StandBy(ctx context.Context) error {
-	if _, err := b.openDM(); err != nil {
+	if _, err := b.dm.open(b.s, b.cfg.OwnerID); err != nil {
 		return err
 	}
-	return b.connect(ctx)
+	return b.conn.connect(ctx)
 }
 
 func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error {
 	b.inbox = inbox
 	b.owner = owner
-	dm, err := b.openDM()
+	dm, err := b.dm.open(b.s, b.cfg.OwnerID)
 	if err != nil {
 		return err
 	}
-	b.dm = dm.ID
+	b.dm.id = dm.ID
 	if err := b.owner.StartDMs(dm.ID, cmp.Or(dm.LastMessageID, snowflakeAt(time.Now()))); err != nil {
 		return fmt.Errorf("save dm cursor: %w", err)
 	}
 	b.s.AddHandler(func(*discordgo.Session, *discordgo.Disconnect) { b.inbox.MarkBehind() })
-	b.refresh()
-	if err := b.connect(ctx); err != nil || ctx.Err() != nil {
+	b.conn.refresh()
+	if err := b.conn.connect(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
 	b.s.AddHandler(func(*discordgo.Session, *discordgo.Resumed) { b.inbox.MarkCaughtUp() })
 	b.gate.open(func(a arrival) { b.handle(ctx, a) })
 	b.catchUpDMs(ctx)
-	b.ingesting.Go(b.ingestLoop)
+	b.ingest.running.Go(b.ingestLoop)
 	return nil
 }
 
-func (b *Bot) nextIntake() (in intake, ok bool) {
-	select {
-	case in = <-b.ingest:
-		return in, true
-	default:
-	}
-	select {
-	case <-b.leaving.Done():
-		return nil, false
-	case <-b.ingestCtx.Done():
-		return nil, false
-	case in = <-b.ingest:
-		return in, true
-	}
-}
-
 func (b *Bot) ingestLoop() {
-	for b.ingestCtx.Err() == nil {
-		in, ok := b.nextIntake()
+	for b.ingest.ctx.Err() == nil {
+		in, ok := b.ingest.next()
 		if !ok {
 			return
 		}
 		var err error
 		switch in := in.(type) {
 		case missed:
-			if b.leaving.Err() != nil && in.again {
+			if b.ingest.leaving.Err() != nil && in.again {
 				continue
 			}
-			if b.leaving.Err() != nil || !b.owner.Accept() {
+			if b.ingest.leaving.Err() != nil || !b.owner.Accept() {
 				return
 			}
 			b.backfill()
@@ -250,20 +151,8 @@ func (b *Bot) ingestLoop() {
 }
 
 func (b *Bot) Close() error {
-	b.leave()
-	giveUp := time.AfterFunc(closeWithin, b.stopIngest)
-	b.ingesting.Wait()
-	giveUp.Stop()
-	b.stopIngest()
-
-	closed := make(chan error, 1)
-	go func() { closed <- b.close() }()
-	select {
-	case err := <-closed:
-		return err
-	case <-time.After(closeWithin):
-		return errors.New("the connection did not close in time")
-	}
+	b.ingest.finish()
+	return b.conn.closeInTime()
 }
 
 func (b *Bot) learnRoles(r *discordgo.Ready) {
@@ -276,27 +165,25 @@ func (b *Bot) learnRoles(r *discordgo.Ready) {
 }
 
 func (b *Bot) onReady() {
-	b.taking.Lock()
-	b.behind = true
-	b.taking.Unlock()
-	b.ingest <- missed{}
+	b.dm.markBehind()
+	b.ingest.queue <- missed{}
 }
 
 func (b *Bot) backfill() {
-	again := b.isBehind()
-	if b.from == "" {
-		b.from = b.windowStart()
+	again := b.backlog.isBehind()
+	if b.backlog.from == "" {
+		b.backlog.from = b.windowStart()
 	}
 	chans, names, err := b.watchedChannels()
-	b.unlisted = err != nil && !isRefused(err)
+	b.backlog.unlisted = err != nil && !isRefused(err)
 	if err != nil {
 		b.log.Error("list channels", "err", err)
 	}
 	lastSeen := b.inbox.LastSeen()
 	if again {
-		lastSeen = cmp.Or(lastSeen, b.from)
+		lastSeen = cmp.Or(lastSeen, b.backlog.from)
 	}
-	clear(b.unread)
+	clear(b.backlog.unread)
 	for _, ch := range chans {
 		err := b.backfillChannel(ch, names[parentID(ch)], lastSeen)
 		if err == nil {
@@ -307,24 +194,20 @@ func (b *Bot) backfill() {
 			b.leaveUnread(ch.ID, lastSeen)
 		}
 	}
-	if !b.unlisted {
+	if !b.backlog.unlisted {
 		b.enqueueWaiting()
 	}
 	b.scheduleBackfill()
-	b.log.Info("backfill done", "channels", len(chans), "behind", b.isBehind())
+	b.log.Info("backfill done", "channels", len(chans), "behind", b.backlog.isBehind())
 }
-
-func (b *Bot) isBehind() bool { return b.unlisted || len(b.unread) > 0 }
 
 func (b *Bot) windowStart() string {
 	return snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
 }
 
 func (b *Bot) enqueueWaiting() {
-	waiting := b.waiting
-	b.waiting = nil
-	for _, m := range waiting {
-		if b.ingestCtx.Err() != nil {
+	for _, m := range b.backlog.takeWaiting() {
+		if b.ingest.ctx.Err() != nil {
 			return
 		}
 		if err := b.enqueue(m); err != nil {
@@ -333,19 +216,14 @@ func (b *Bot) enqueueWaiting() {
 	}
 }
 
-func (b *Bot) keepWaiting(m *discordgo.Message) {
-	b.waiting = append(b.waiting, m)
-	b.waiting = b.waiting[max(0, len(b.waiting)-maxHeld):]
-}
-
 func isRefused(err error) bool {
 	rest, ok := errors.AsType[*discordgo.RESTError](err)
 	return ok && rest.Response != nil && (rest.Response.StatusCode == http.StatusForbidden || rest.Response.StatusCode == http.StatusNotFound)
 }
 
 func (b *Bot) leaveUnread(channelID, lastSeen string) {
-	b.unread[channelID] = true
-	from := cmp.Or(lastSeen, b.from)
+	b.backlog.unread[channelID] = true
+	from := cmp.Or(lastSeen, b.backlog.from)
 	if from == "" || b.inbox.Cursor(channelID) != "" {
 		return
 	}
@@ -355,28 +233,16 @@ func (b *Bot) leaveUnread(channelID, lastSeen string) {
 }
 
 func (b *Bot) scheduleBackfill() {
-	if b.retry != nil {
-		b.retry.Stop()
+	b.ingest.stopRetry()
+	if b.backlog.isBehind() {
+		b.ingest.scheduleRetry()
 	}
-	if !b.isBehind() {
-		return
-	}
-	ctx := b.ingestCtx
-	b.retry = time.AfterFunc(catchUpEvery, func() {
-		if ctx.Err() != nil {
-			return
-		}
-		select {
-		case b.ingest <- missed{again: true}:
-		case <-ctx.Done():
-		}
-	})
 }
 
 const backfillLimit = 100
 
 func (b *Bot) newest(channelID, before string) ([]*discordgo.Message, error) {
-	msgs, err := b.s.ChannelMessages(channelID, backfillLimit, before, "", "", discordgo.WithContext(b.ingestCtx))
+	msgs, err := b.s.ChannelMessages(channelID, backfillLimit, before, "", "", discordgo.WithContext(b.ingest.ctx))
 	if err != nil {
 		return nil, fmt.Errorf("get messages: %w", err)
 	}
@@ -419,7 +285,7 @@ func (b *Bot) readUnread(ch *discordgo.Channel, parent, lastSeen, before string)
 }
 
 func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error) {
-	chans, err := b.s.GuildChannels(b.cfg.GuildID, discordgo.WithContext(b.ingestCtx))
+	chans, err := b.s.GuildChannels(b.cfg.GuildID, discordgo.WithContext(b.ingest.ctx))
 	if err != nil {
 		return nil, nil, fmt.Errorf("guild %s channels: %w", b.cfg.GuildID, err)
 	}
@@ -431,7 +297,7 @@ func (b *Bot) watchedChannels() ([]*discordgo.Channel, map[string]string, error)
 			out = append(out, ch)
 		}
 	}
-	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID, discordgo.WithContext(b.ingestCtx))
+	threads, err := b.s.GuildThreadsActive(b.cfg.GuildID, discordgo.WithContext(b.ingest.ctx))
 	if err != nil && !isRefused(err) {
 		return nil, nil, fmt.Errorf("guild %s threads: %w", b.cfg.GuildID, err)
 	}
@@ -485,21 +351,21 @@ func (b *Bot) onMessage(ctx context.Context, s *discordgo.Session, m *discordgo.
 		}
 		b.requests.add(m.Message)
 		msg := b.channelMsg(ctx, m.Message)
-		msg.Done = func(answered bool) { b.ingest <- finished{m.Message, answered} }
+		msg.Done = func(answered bool) { b.ingest.queue <- finished{m.Message, answered} }
 		b.converse(ctx, msg)
 		return
 	}
 	b.answerMember(ctx, m.Message)
-	b.ingest <- arrived{m.Message}
+	b.ingest.queue <- arrived{m.Message}
 }
 
 func (b *Bot) onDM(ctx context.Context, m *discordgo.Message) {
-	b.taking.Lock()
-	defer b.taking.Unlock()
-	if b.behind {
+	b.dm.taking.Lock()
+	defer b.dm.taking.Unlock()
+	if b.dm.behind {
 		b.readDMs(ctx)
 	}
-	if !b.behind {
+	if !b.dm.behind {
 		b.takeDM(ctx, m)
 	}
 }
@@ -507,11 +373,11 @@ func (b *Bot) onDM(ctx context.Context, m *discordgo.Message) {
 const catchUpEvery = 30 * time.Second
 
 func (b *Bot) catchUpDMs(ctx context.Context) {
-	b.taking.Lock()
-	defer b.taking.Unlock()
-	if b.readDMs(ctx); b.behind {
+	b.dm.taking.Lock()
+	defer b.dm.taking.Unlock()
+	if b.readDMs(ctx); b.dm.behind {
 		time.AfterFunc(catchUpEvery, func() {
-			if b.ingestCtx.Err() == nil {
+			if b.ingest.ctx.Err() == nil {
 				b.catchUpDMs(ctx)
 			}
 		})
@@ -519,11 +385,11 @@ func (b *Bot) catchUpDMs(ctx context.Context) {
 }
 
 func (b *Bot) readDMs(ctx context.Context) {
-	b.behind = true
+	b.dm.behind = true
 	if ctx.Err() != nil {
 		return
 	}
-	msgs, err := b.newest(b.dm, "")
+	msgs, err := b.newest(b.dm.id, "")
 	if err != nil {
 		b.log.Error("catch up on DMs", "err", err)
 		return
@@ -536,7 +402,7 @@ func (b *Bot) readDMs(ctx context.Context) {
 			b.takeDM(ctx, m)
 		}
 	}
-	b.behind = false
+	b.dm.behind = false
 }
 
 func (b *Bot) takeDM(ctx context.Context, m *discordgo.Message) {
@@ -610,7 +476,7 @@ func (b *Bot) replied(m *discordgo.Message) *store.Event {
 		return nil
 	}
 	ch := &discordgo.Channel{ID: ref.ChannelID, Name: "DM"}
-	if ref.ChannelID != b.dm {
+	if ref.ChannelID != b.dm.id {
 		if c, err := b.channel(ref.ChannelID); err == nil {
 			ch = c
 		}
@@ -643,16 +509,16 @@ func (b *Bot) events(msgs []*discordgo.Message, ch *discordgo.Channel) []store.E
 }
 
 func (b *Bot) enqueue(m *discordgo.Message) error {
-	if b.unlisted || b.unread[m.ChannelID] {
+	if b.backlog.covers(m.ChannelID) {
 		b.log.Debug("left a message for the next backfill", "message", m.ID)
-		b.keepWaiting(m)
+		b.backlog.keep(m)
 		return nil
 	}
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
 		if !isRefused(err) {
 			b.leaveUnread(m.ChannelID, b.inbox.LastSeen())
-			b.keepWaiting(m)
+			b.backlog.keep(m)
 			b.scheduleBackfill()
 		}
 		return err
@@ -701,7 +567,7 @@ func (b *Bot) toEvent(m *discordgo.Message, ch *discordgo.Channel, parent string
 
 func (b *Bot) link(m *discordgo.Message) string {
 	guild := b.cfg.GuildID
-	if m.ChannelID == b.dm {
+	if m.ChannelID == b.dm.id {
 		guild = "@me"
 	}
 	return fmt.Sprintf("https://discord.com/channels/%s/%s/%s", guild, m.ChannelID, m.ID)

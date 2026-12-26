@@ -101,10 +101,10 @@ func TestBot_receive(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("calls=%q\nwant  %q", got, want)
 			}
-			if len(b.ingest) != 2 || <-b.ingest != (missed{}) {
+			if len(b.ingest.queue) != 2 || <-b.ingest.queue != (missed{}) {
 				t.Error("a held READY must backfill once")
 			}
-			if in, ok := (<-b.ingest).(finished); !ok || in.message.ID != "41" {
+			if in, ok := (<-b.ingest.queue).(finished); !ok || in.message.ID != "41" {
 				t.Errorf("the answered request must be finished after the backfill: %+v", in)
 			}
 			b.receive(pressed(t, "i4", "item:1:reject"))
@@ -185,8 +185,8 @@ func TestBot_receive(t *testing.T) {
 			both(&discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: message("41", "500", "alice")}})
 			both(pressed(t, "i2", "item:1:reject"))
 			synctest.Wait()
-			if calls := oldAPI.take(); len(calls) != 0 || len(old.ingest) != 0 || cursorOf(oldState) != "" {
-				t.Errorf("calls=%q ingest=%d cursor=%s", calls, len(old.ingest), cursorOf(oldState))
+			if calls := oldAPI.take(); len(calls) != 0 || len(old.ingest.queue) != 0 || cursorOf(oldState) != "" {
+				t.Errorf("calls=%q ingest=%d cursor=%s", calls, len(old.ingest.queue), cursorOf(oldState))
 			}
 			if taken := takenBy(oldState); !slices.Equal(taken, []string{"i1"}) {
 				t.Errorf("taken=%q", taken)
@@ -286,11 +286,11 @@ func newMemberBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 }
 
 func (b *Bot) ingestAll() {
-	b.ingesting.Go(b.ingestLoop)
+	b.ingest.running.Go(b.ingestLoop)
 	synctest.Wait()
-	b.stopIngest()
-	b.ingesting.Wait()
-	b.ingestCtx, b.stopIngest = context.WithCancel(context.Background())
+	b.ingest.stop()
+	b.ingest.running.Wait()
+	b.ingest.ctx, b.ingest.stop = context.WithCancel(context.Background())
 }
 
 const ackMember = "PUT /channels/500/messages/41/reactions/👀/@me"

@@ -399,6 +399,17 @@ func Test_exchange_onFinish(t *testing.T) {
 	}
 }
 
+func Test_arrivals_add(t *testing.T) {
+	t.Parallel()
+	var r arrivals
+	r.answer("1", "先に答えた")
+	r.add("1")
+	r.add("2")
+	if !slices.Equal(r.waiting, []string{"2"}) {
+		t.Errorf("waiting=%q", r.waiting)
+	}
+}
+
 func Test_exchange_onTake(t *testing.T) {
 	t.Parallel()
 	a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {

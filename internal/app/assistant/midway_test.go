@@ -69,7 +69,7 @@ func finishWith(l *claude.Live, text string, more bool) (string, error) {
 
 func reply(t *testing.T, a *Assistant, id, text string) error {
 	t.Helper()
-	_, err := a.answer(t.Context(), from(lastReq(a.llm.Runner.(*RunnerMock)), queryOf(query.Reply, query.ReplyArgs{MessageID: id, Text: text})))
+	_, err := a.answer(t.Context(), from(lastReq(a.llm.(*RunnerMock)), queryOf(query.Reply, query.ReplyArgs{MessageID: id, Text: text})))
 	return err
 }
 

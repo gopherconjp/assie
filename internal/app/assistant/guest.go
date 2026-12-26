@@ -136,7 +136,7 @@ func (a *Assistant) accountHider(where talk.Place) func(string) string {
 	if where == talk.OwnerDM {
 		return func(text string) string { return text }
 	}
-	email, err := a.llm.accountEmail()
+	email, err := a.process.accountEmail()
 	if err != nil {
 		a.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
 	}

@@ -41,7 +41,7 @@ type Chat interface {
 type Assistant struct {
 	cfg  *config.Config
 	st   *store.Store
-	llm  host
+	llm  claude.Runner
 	chat Chat
 	log  *slog.Logger
 	now  func() time.Time
@@ -55,12 +55,6 @@ type Assistant struct {
 	settings settings
 	posts    posts
 	caughtUp atomic.Bool
-}
-
-type host struct {
-	claude.Runner
-	accountEmail  func() (string, error)
-	keepCheckouts func(ctx context.Context, dir string) ([]string, error)
 }
 
 type talks struct {
@@ -82,7 +76,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 	a := &Assistant{
 		cfg:  cfg,
 		st:   st,
-		llm:  host{Runner: llm, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
+		llm:  llm,
 		chat: chat,
 		log:  log,
 		now:  func() time.Time { return time.Now().Round(0) },
@@ -95,7 +89,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			jobs:      make(chan func(context.Context), 100),
 			guestJobs: make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
 		},
-		process:  process{self: self},
+		process:  process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 		digest:   digest{limit: maxBatch, materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir}},
 		settings: settings{permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode}},
 	}
@@ -275,7 +269,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		req.MCPConfig = mcp.Config(servers)
 	}
 	if _, routine := t.now(); routine != "" {
-		wrap, err := a.llm.keepCheckouts(ctx, req.Dir)
+		wrap, err := a.process.keepCheckouts(ctx, req.Dir)
 		if err != nil {
 			a.log.Warn("shared checkouts are not protected from routine", "name", routine, "err", err)
 		}

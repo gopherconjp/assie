@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -15,6 +16,9 @@ type process struct {
 	link      *handover.Link
 	startedAt time.Time
 	sources   HealthSources
+
+	accountEmail  func() (string, error)
+	keepCheckouts func(ctx context.Context, dir string) ([]string, error)
 }
 
 func (p *process) binary() string { return cmp.Or(p.copied, p.self) }

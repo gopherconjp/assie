@@ -341,7 +341,7 @@ func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, st, a.llm.Runner, chat, "/bin/assie", slog.New(slog.DiscardHandler))
+	b := New(a.cfg, st, a.llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
 	if err := b.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}

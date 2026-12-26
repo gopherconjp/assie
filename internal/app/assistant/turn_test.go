@@ -162,7 +162,7 @@ func Test_turn_knowsDone(t *testing.T) {
 func Test_turn_name(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil))
-	llm := a.llm.Runner.(*RunnerMock)
+	llm := a.llm.(*RunnerMock)
 	converse(t, a, Msg{Place: talk.OwnerDM, ID: "1", Text: "x"})
 	converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "x"})
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})

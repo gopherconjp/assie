@@ -99,8 +99,8 @@ func newAgent(t *testing.T, llm claude.Runner) (*Assistant, *store.Store, *ChatM
 	}
 	chat := newChat()
 	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
-	a.llm.accountEmail = func() (string, error) { return "", nil }
-	a.llm.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
+	a.process.accountEmail = func() (string, error) { return "", nil }
+	a.process.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 	return a, st, chat
 }
 
@@ -284,7 +284,7 @@ func TestNew(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, st, a.llm.Runner, chat, "/bin/assie", a.log)
+	b := New(a.cfg, st, a.llm, chat, "/bin/assie", a.log)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("state.json was written: %v", err)
 	}
@@ -535,7 +535,7 @@ func TestAssistant_runTurn(t *testing.T) {
 	a, _, _ := newAgent(t, llm)
 	var dirs []string
 	var failure error
-	a.llm.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
+	a.process.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
 		dirs = append(dirs, dir)
 		if failure != nil {
 			return nil, failure

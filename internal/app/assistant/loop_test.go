@@ -893,7 +893,7 @@ func TestAssistant_Reflect(t *testing.T) {
 			t.Fatalf("inbox=%+v", got)
 		}
 		chat := newChat()
-		a = New(a.cfg, reopened, a.llm.Runner, chat, "/bin/assie", a.log)
+		a = New(a.cfg, reopened, a.llm, chat, "/bin/assie", a.log)
 		a.makeAllDue()
 		fail()
 		if len(inbox(reopened)) != 0 || len(sent(chat)) != 1 {

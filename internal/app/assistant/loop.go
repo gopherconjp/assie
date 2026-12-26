@@ -110,7 +110,7 @@ func (a *Assistant) reflectIfDue(untilStop context.Context) {
 	}
 	if err := a.Reflect(untilStop); err != nil {
 		a.log.Error("reflect", "err", err)
-		if !errors.Is(err, errEvents) || a.digest.freshFails >= maxFreshFails {
+		if !errors.Is(err, errEvents) || a.digest.keepsFailing() {
 			a.digest.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
 		}
 	}
@@ -293,12 +293,12 @@ func (a *Assistant) handleFailure(untilStop, ctx context.Context, err error, bat
 	}
 	err = errors.Join(errEvents, err)
 	if len(batch) > 1 {
-		a.digest.limit = len(batch) / 2
+		a.digest.onBatchFail(len(batch))
 		return err
 	}
 	ev := batch[0]
 	if ev.Attempts == 0 {
-		a.digest.freshFails++
+		a.digest.onFreshFail()
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)

@@ -229,14 +229,14 @@ func TestAssistant_recordOutage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b := New(a.cfg, reopened, a.llm.Runner, chat, "/bin/assie", a.log)
+		b := New(a.cfg, reopened, a.llm, chat, "/bin/assie", a.log)
 		if err := b.Reflect(t.Context()); err == nil {
 			t.Fatal("reflect passed")
 		}
 		if got := sent(chat); len(got) != 1 {
 			t.Errorf("noticed again after restart: %q", got[1:])
 		}
-		b.llm.Runner = replies(structured(t, prompt.ReaderOutput{}), nil)
+		b.llm = replies(structured(t, prompt.ReaderOutput{}), nil)
 		if err := b.Reflect(t.Context()); err != nil {
 			t.Fatal(err)
 		}

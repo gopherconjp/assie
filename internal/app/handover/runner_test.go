@@ -2,6 +2,7 @@ package handover
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -278,10 +279,11 @@ func TestRunner_Run(t *testing.T) {
 
 	t.Run("limits do not outlive their step", func(t *testing.T) {
 		t.Parallel()
-		first := script{start: asksDeploy.start, leave: "sleep 0.7; exit 0"}
-		f := supervise(t, Limits{Prepare: 500 * time.Millisecond, Start: 500 * time.Millisecond, Settle: 100 * time.Millisecond}, first, script{})
+		const limit, longer = 500 * time.Millisecond, 700 * time.Millisecond
+		first := script{start: asksDeploy.start, leave: fmt.Sprintf("sleep %.1f; exit 0", longer.Seconds())}
+		f := supervise(t, Limits{Prepare: limit, Start: limit, Settle: 100 * time.Millisecond}, first, script{})
 		f.wait("log", "v2 start")
-		time.Sleep(700 * time.Millisecond)
+		time.Sleep(longer)
 		if n := f.copies(); n != 1 {
 			t.Errorf("%d copies are left after the swap settled", n)
 		}

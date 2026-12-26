@@ -535,7 +535,6 @@ github.com/gopherconjp/assie/internal/supervisor/supervisor_test.go TestStopRepo
 github.com/gopherconjp/assie/internal/supervisor/supervisor_test.go TestStopsTheWorker
 github.com/gopherconjp/assie/internal/supervisor/supervisor_test.go TestSwapsAfterTheOldWorkerLeaves
 github.com/gopherconjp/assie/internal/supervisor/supervisor_test.go TestSwapsEvenIfTheOldWorkerHangsWhileLeaving
-github.com/gopherconjp/assie/internal/turnmcp/turnmcp_test.go TestMCPToolsReachTheDaemonWithTheirTurn
 github.com/gopherconjp/assie/internal/watch/health_test.go TestFailureLogKeepsOnlyTimeAndKind
 github.com/gopherconjp/assie/internal/watch/launchd_test.go TestCommandFailureKeepsTheExitAndTheOutput
 github.com/gopherconjp/assie/internal/watch/launchd_test.go TestRestartLeavesTheJobAloneWithoutItsPlist

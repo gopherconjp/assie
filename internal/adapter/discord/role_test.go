@@ -2,6 +2,7 @@ package discord
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
@@ -23,6 +24,12 @@ func TestBot_ownRoles(t *testing.T) {
 		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
 		if got := slices.Contains(routes(api.take()), "PUT /channels/500/messages/"+id+"/reactions/👀/@me"); got != c.answered {
 			t.Errorf("%s: answered=%v", c.role, got)
+		}
+	}
+	for route, want := range map[string]string{"GET /guilds/g/members/bot": "get own member: ", "GET /guilds/g/roles": "get guild roles: "} {
+		api.refused = map[string]bool{route: true}
+		if _, err := b.ownRoles("bot"); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%s: err=%v", route, err)
 		}
 	}
 }

@@ -2,11 +2,10 @@ package discord
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"sync"
-	"time"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -30,7 +29,7 @@ func (b *Bot) AskPermission(ctx context.Context, req permission.Request) (permis
 }
 
 func (p *permissionAsker) ask(ctx context.Context, dm string, req permission.Request) (permission.Decision, error) {
-	key := strconv.FormatInt(time.Now().UnixNano(), 36)
+	key := rand.Text()
 	answer := make(chan permission.Decision, 1)
 	p.mu.Lock()
 	p.waiting[key] = answer

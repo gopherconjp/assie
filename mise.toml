@@ -172,7 +172,7 @@ run = 'GOTOOLCHAIN=go$(go mod edit -json | jq -r .Go) GOOS=darwin GOARCH=arm64 C
 description = "Build golangci-lint with the plugins in tools/lint"
 sources = [".custom-gcl.yml", "tools/dev/go.*", "tools/lint/**/*"]
 outputs = ["bin/golangci-lint-custom"]
-env = { CGO_ENABLED = "0" }
+env = { CGO_ENABLED = "0", GOFLAGS = "-trimpath" }
 run = ["go tool -modfile=tools/dev/go.mod golangci-lint custom", "bin/golangci-lint-custom cache clean"]
 
 [tasks.fmt]

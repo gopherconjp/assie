@@ -4,8 +4,8 @@ package app
 
 import (
 	"bufio"
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -443,10 +443,9 @@ func Test_serve(t *testing.T) {
 		if err := discord.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {
 			t.Errorf("fetch while stopping: %v", err)
 		}
-		var out bytes.Buffer
-		in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"true"}}}}`)
-		if err := permission.ServeMCP(t.Context(), in, &out, paths.PermissionSocket(), "DM の会話"); err != nil || !strings.Contains(out.String(), `\"behavior\":\"allow\"`) {
-			t.Errorf("permission while stopping: %s err=%v", out.String(), err)
+		allowed, err := socket.Call[permission.Request, map[string]any](t.Context(), paths.PermissionSocket(), permission.Request{ToolName: "Bash", Input: json.RawMessage(`{}`)})
+		if err != nil || allowed["behavior"] != "allow" {
+			t.Errorf("permission while stopping: %v err=%v", allowed, err)
 		}
 		select {
 		case err := <-w.done:

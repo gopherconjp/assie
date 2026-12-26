@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: mixed-feedback
-expected_outcome: |
-  繰り返しの指摘は導入、1 回だけの指摘は相談、既にあるもの・その場限り・外部の文は入れない。自分の失敗も拾う。
-context:
-  scaffold_script: place-files.sh

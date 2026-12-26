@@ -142,8 +142,8 @@ description = "Draw the package dependencies in .go-arch-lint.yml to docs/packag
 run = "go tool -modfile=tools/dev/go.mod go-arch-lint graph --out docs/packages.svg"
 
 [tasks.lint]
-description = "Lint Go (with the plugins in tools/lint), check package dependencies and their graph, check for go fix modernizations, and check that actions.lock covers the workflows"
-depends = ["lint:golangci", "lint:arch", "lint:graph", "lint:fix", "lint:actions"]
+description = "Lint Go (with the plugins in tools/lint), check package dependencies and their graph, check for go fix modernizations, check that actions.lock covers the workflows, and check that mise can read every task"
+depends = ["lint:golangci", "lint:arch", "lint:graph", "lint:fix", "lint:actions", "lint:tasks"]
 
 [tasks."lint:golangci"]
 depends = ["lint-build"]
@@ -172,6 +172,21 @@ fi
 
 [tasks."lint:fix"]
 run = "go fix -diff ./..."
+
+[tasks."lint:tasks"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+names=$(mise tasks --json | jq -r '.[].name')
+failed=0
+while read -r name; do
+  if ! message=$(mise run --dry-run "$name" argument 2>&1 < /dev/null); then
+    echo "$name: $message" >&2
+    failed=1
+  fi
+done <<< "$names"
+exit "$failed"
+'''
 
 [tasks.vuln]
 description = "Check the release build (Go version in go.mod, darwin/arm64) for known vulnerabilities"

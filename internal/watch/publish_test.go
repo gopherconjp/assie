@@ -33,16 +33,7 @@ func TestPage_Publish(t *testing.T) {
 	t.Run("report is what the dashboard reads", func(t *testing.T) {
 		jst := time.FixedZone("JST", 9*60*60)
 		at := func(hour, minute, second int) time.Time { return time.Date(2026, 12, 24, hour, minute, second, 0, jst) }
-		got, err := json.MarshalIndent(Report{
-			State:     Up,
-			LastAlive: at(21, 0, 0),
-			Health: &Health{
-				Version: "v0.8.0", SupervisorVersion: "v0.7.4", StartedAt: at(19, 12, 7),
-				Deploy:  &Deploy{State: "waiting", Version: "v0.9.0", At: at(20, 0, 0)},
-				Running: 1, Waiting: 2, Unanswered: 3,
-			},
-			Errors: []Failure{{At: at(18, 30, 0), Kind: "reflect"}},
-		}, "", "  ")
+		got, err := json.MarshalIndent(Report{State: Up, LastAlive: at(21, 0, 0), Health: &Health{Version: "v0.8.0", SupervisorVersion: "v0.7.4", StartedAt: at(19, 12, 7), Deploy: &Deploy{State: "waiting", Version: "v0.9.0", At: at(20, 0, 0)}, Running: 1, Waiting: 2, Unanswered: 3}, Errors: []Failure{{At: at(18, 30, 0), Kind: "reflect"}}}, "", "  ")
 		if err != nil {
 			t.Fatal(err)
 		}

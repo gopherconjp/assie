@@ -626,14 +626,8 @@ func TestBot_backfill(t *testing.T) {
 	t.Run("backfill shows same place as gateway", func(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Second)
 		msgID := snowflakeAt(now)
-		channels := []*discordgo.Channel{
-			{ID: "10", Name: "category", Type: discordgo.ChannelTypeGuildCategory},
-			{ID: "11", Name: "general", Type: discordgo.ChannelTypeGuildText, ParentID: "10"},
-			{ID: "12", Name: "lobby", Type: discordgo.ChannelTypeGuildText},
-		}
-		threads := []*discordgo.Channel{
-			{ID: "13", Name: "topic", Type: discordgo.ChannelTypeGuildPublicThread, ParentID: "11"},
-		}
+		channels := []*discordgo.Channel{{ID: "10", Name: "category", Type: discordgo.ChannelTypeGuildCategory}, {ID: "11", Name: "general", Type: discordgo.ChannelTypeGuildText, ParentID: "10"}, {ID: "12", Name: "lobby", Type: discordgo.ChannelTypeGuildText}}
+		threads := []*discordgo.Channel{{ID: "13", Name: "topic", Type: discordgo.ChannelTypeGuildPublicThread, ParentID: "11"}}
 		replies := map[string]string{}
 		reply := func(path string, v any) {
 			body, err := json.Marshal(v)
@@ -1009,10 +1003,7 @@ func TestBot_enqueue(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("enqueued=%+v", got)
 	}
-	want := store.Event{
-		ID: "900", ChannelID: "600", ChannelName: "相談", ParentName: "core", AuthorID: "alice", AuthorName: "alice",
-		Content: "本文900\n[スレッド: 900 続き]", Link: "https://discord.com/channels/g/600/900", Timestamp: at,
-	}
+	want := store.Event{ID: "900", ChannelID: "600", ChannelName: "相談", ParentName: "core", AuthorID: "alice", AuthorName: "alice", Content: "本文900\n[スレッド: 900 続き]", Link: "https://discord.com/channels/g/600/900", Timestamp: at}
 	if got[0] != want {
 		t.Errorf("got  %+v\nwant %+v", got[0], want)
 	}
@@ -1035,11 +1026,7 @@ func TestBot_channel(t *testing.T) {
 }
 
 func press(user, customID string) *discordgo.InteractionCreate {
-	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
-		ID: "i", Token: "t", Type: discordgo.InteractionMessageComponent, User: &discordgo.User{ID: user},
-		Data:    discordgo.MessageComponentInteractionData{CustomID: customID},
-		Message: &discordgo.Message{ID: "board", ChannelID: "dm"},
-	}}
+	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "i", Token: "t", Type: discordgo.InteractionMessageComponent, User: &discordgo.User{ID: user}, Data: discordgo.MessageComponentInteractionData{CustomID: customID}, Message: &discordgo.Message{ID: "board", ChannelID: "dm"}}}
 }
 
 func interact(b *Bot, i *discordgo.InteractionCreate) {
@@ -1219,13 +1206,7 @@ func TestBot_events(t *testing.T) {
 	st.User = &discordgo.User{ID: "bot"}
 	b := &Bot{s: &discordgo.Session{State: st}}
 	alice := &discordgo.User{ID: "alice", Username: "alice"}
-	msgs := []*discordgo.Message{
-		{ID: "2", ChannelID: "th", Author: alice, Content: "送信済み！"},
-		{
-			ID: "1", ChannelID: "th", Author: alice, Type: discordgo.MessageTypeThreadStarterMessage,
-			ReferencedMessage: &discordgo.Message{ID: "0", ChannelID: "general", Author: alice, Content: "招待状 PDF を送って欲しい"},
-		},
-	}
+	msgs := []*discordgo.Message{{ID: "2", ChannelID: "th", Author: alice, Content: "送信済み！"}, {ID: "1", ChannelID: "th", Author: alice, Type: discordgo.MessageTypeThreadStarterMessage, ReferencedMessage: &discordgo.Message{ID: "0", ChannelID: "general", Author: alice, Content: "招待状 PDF を送って欲しい"}}}
 	var got []string
 	for _, ev := range b.events(msgs, &discordgo.Channel{ID: "th", Name: "visa関連", Type: discordgo.ChannelTypeGuildText}) {
 		got = append(got, ev.Content)

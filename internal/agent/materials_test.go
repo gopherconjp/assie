@@ -11,12 +11,7 @@ import (
 
 func Test_materialCommands_run(t *testing.T) {
 	t.Run("outputs", func(t *testing.T) {
-		m := materialCommands{dir: t.TempDir(), commands: []config.ContextCommand{
-			{Name: "ok", Run: []string{"cat", "f"}},
-			{Name: "long", Run: []string{"cat", "long"}},
-			{Name: "full", Run: []string{"cat", "full"}},
-			{Name: "ng", Run: []string{"false"}},
-		}}
+		m := materialCommands{dir: t.TempDir(), commands: []config.ContextCommand{{Name: "ok", Run: []string{"cat", "f"}}, {Name: "long", Run: []string{"cat", "long"}}, {Name: "full", Run: []string{"cat", "full"}}, {Name: "ng", Run: []string{"false"}}}}
 		writeFile(t, filepath.Join(m.dir, "f"), "中身")
 		writeFile(t, filepath.Join(m.dir, "long"), strings.Repeat("あ", maxMaterial+1))
 		writeFile(t, filepath.Join(m.dir, "full"), strings.Repeat("あ", maxMaterial))

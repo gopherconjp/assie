@@ -537,10 +537,7 @@ func TestAgent_Reflect(t *testing.T) {
 				if !strings.Contains(req.Prompt, "<external_event>") {
 					return claude.Result{}, errors.New("bodies must be wrapped")
 				}
-				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{
-					{ID: "1", Relevant: true, Summary: "旅費の申請フォームを共有する", Suggestion: "Issue にする"},
-					{ID: "2", Relevant: false},
-				}}), nil
+				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "旅費の申請フォームを共有する", Suggestion: "Issue にする"}, {ID: "2", Relevant: false}}}), nil
 			case "sonnet":
 				if strings.Contains(req.Prompt, "おはよう") {
 					return claude.Result{}, errors.New("reflector must not see bodies")
@@ -987,10 +984,7 @@ func TestAgent_Reflect(t *testing.T) {
 			if req.Model != "sonnet" {
 				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}), nil
 			}
-			return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{
-				{Op: prompt.OpUpdate, ItemID: 1, Detail: "続き"},
-				{Op: prompt.OpAdd, Kind: store.KindInfo, Title: "b"},
-			}}), nil
+			return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{{Op: prompt.OpUpdate, ItemID: 1, Detail: "続き"}, {Op: prompt.OpAdd, Kind: store.KindInfo, Title: "b"}}}), nil
 		}}
 		ctx, a, st, _ := stoppedByPosts(t, llm)
 		update(t, st, func(s *store.State) {

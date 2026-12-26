@@ -111,11 +111,11 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 
 func (a *Assistant) RunUnder(link *handover.Link, copied string) { a.link, a.copied = link, copied }
 
-func (a *Assistant) Recover() error {
+func (a *Assistant) Recover(untilStop context.Context) error {
 	if err := a.recoverRunning(); err != nil {
 		return err
 	}
-	a.recoverAnswers()
+	a.recoverAnswers(untilStop)
 	return nil
 }
 

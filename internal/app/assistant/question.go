@@ -181,9 +181,9 @@ func ownerAnswered(q store.Question) string {
 	return said + question.Describe(q)
 }
 
-func (a *Assistant) recoverAnswers() {
+func (a *Assistant) recoverAnswers(untilStop context.Context) {
 	for _, q := range a.questions.Undelivered() {
-		a.enqueueMsg(context.Background(), answerMsg(q))
+		a.enqueueMsg(untilStop, answerMsg(q))
 	}
 }
 

@@ -3,6 +3,7 @@ linters:
   enable:
     - bidichk
     - bodyclose
+    - contextcheck
     - durationcheck
     - errchkjson
     - errname
@@ -25,6 +26,7 @@ linters:
     - onetest
     - perfsprint
     - predeclared
+    - recvcheck
     - revive
     - sloglint
     - tabletest
@@ -82,6 +84,7 @@ linters:
           - testpair
       - path: _test\.go$
         linters:
+          - contextcheck
           - forcetypeassert
           - funcname
           - gosec

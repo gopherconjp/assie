@@ -215,38 +215,39 @@ const FileName = "state.json"
 
 var ErrUnreadable = errors.New("parse state")
 
-func (s State) clone() State {
-	s.Inbox = slices.Clone(s.Inbox)
-	s.Skipped = slices.Clone(s.Skipped)
-	if s.Outage != nil {
-		s.Outage = new(*s.Outage)
+func (s *State) clone() State {
+	c := *s
+	c.Inbox = slices.Clone(c.Inbox)
+	c.Skipped = slices.Clone(c.Skipped)
+	if c.Outage != nil {
+		c.Outage = new(*c.Outage)
 	}
-	s.Items = slices.Clone(s.Items)
-	for i := range s.Items {
-		s.Items[i].Links = slices.Clone(s.Items[i].Links)
+	c.Items = slices.Clone(c.Items)
+	for i := range c.Items {
+		c.Items[i].Links = slices.Clone(c.Items[i].Links)
 	}
-	s.Questions = slices.Clone(s.Questions)
-	for i := range s.Questions {
-		q := &s.Questions[i]
+	c.Questions = slices.Clone(c.Questions)
+	for i := range c.Questions {
+		q := &c.Questions[i]
 		q.Options = slices.Clone(q.Options)
 		if q.Chosen != nil {
 			q.Chosen = new(*q.Chosen)
 		}
 	}
-	s.Cursors = maps.Clone(s.Cursors)
-	s.Taken = slices.Clone(s.Taken)
-	s.Sessions = maps.Clone(s.Sessions)
-	s.Handoffs = maps.Clone(s.Handoffs)
-	s.Failures = maps.Clone(s.Failures)
-	s.Lost = maps.Clone(s.Lost)
-	s.RoutineLast = maps.Clone(s.RoutineLast)
-	s.RoutineSkip = slices.Clone(s.RoutineSkip)
-	s.Gaps = slices.Clone(s.Gaps)
-	s.OwedGaps = maps.Clone(s.OwedGaps)
-	for key, gaps := range s.OwedGaps {
-		s.OwedGaps[key] = slices.Clone(gaps)
+	c.Cursors = maps.Clone(c.Cursors)
+	c.Taken = slices.Clone(c.Taken)
+	c.Sessions = maps.Clone(c.Sessions)
+	c.Handoffs = maps.Clone(c.Handoffs)
+	c.Failures = maps.Clone(c.Failures)
+	c.Lost = maps.Clone(c.Lost)
+	c.RoutineLast = maps.Clone(c.RoutineLast)
+	c.RoutineSkip = slices.Clone(c.RoutineSkip)
+	c.Gaps = slices.Clone(c.Gaps)
+	c.OwedGaps = maps.Clone(c.OwedGaps)
+	for key, gaps := range c.OwedGaps {
+		c.OwedGaps[key] = slices.Clone(gaps)
 	}
-	return s
+	return c
 }
 
 type Store struct {

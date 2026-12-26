@@ -246,7 +246,7 @@ func TestAssistant_Recover(t *testing.T) {
 		a, st, _ := newAgent(t, &RunnerMock{})
 		stopMidway(t, st)
 		blockSaves(t, a)
-		if err := a.Recover(); err == nil {
+		if err := a.Recover(t.Context()); err == nil {
 			t.Error("want the save error")
 		}
 		if len(a.jobs) != 0 {

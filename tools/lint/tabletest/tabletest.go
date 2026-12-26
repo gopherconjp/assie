@@ -3,8 +3,10 @@ package tabletest
 import (
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/token"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/golangci/plugin-module-register/register"
@@ -14,15 +16,13 @@ import (
 	"github.com/gopherconjp/assie/tools/lint/syntax"
 )
 
-const minChecks = 3
-
 func init() {
 	plugin.Register(Analyzer, register.LoadModeSyntax)
 }
 
 var Analyzer = &analysis.Analyzer{
 	Name: "tabletest",
-	Doc:  "suggests a table for subtests or consecutive checks that differ only in values (docs/adr/20261226112914-suggest-table-tests.md)",
+	Doc:  "suggests a table for subtests that repeat the same steps and consecutive checks that differ only in inputs (docs/adr/20261226112914-suggest-table-tests.md)",
 	Run:  run,
 }
 
@@ -49,19 +49,19 @@ func run(pass *analysis.Pass) (any, error) {
 }
 
 func reportSubtests(pass *analysis.Pass, stmts []ast.Stmt) {
-	first := map[string]token.Pos{}
+	var seen []subtest
 	for _, s := range stmts {
 		body := subtestBody(s)
 		if body == nil {
-			clear(first)
+			seen = nil
 			continue
 		}
-		key := shape(body)
-		if pos, ok := first[key]; ok {
-			pass.Reportf(s.Pos(), "%d 行目のサブテストと値だけが違うので、テーブル駆動テストにまとめる", pass.Fset.Position(pos).Line)
+		sub := newSubtest(s.Pos(), body)
+		if i := slices.IndexFunc(seen, sub.repeats); i >= 0 {
+			pass.Reportf(s.Pos(), "%d 行目のサブテストと同じ手順なので、テーブル駆動テストにまとめる", pass.Fset.Position(seen[i].pos).Line)
 			continue
 		}
-		first[key] = s.Pos()
+		seen = append(seen, sub)
 	}
 }
 
@@ -69,16 +69,100 @@ func reportChecks(pass *analysis.Pass, stmts []ast.Stmt) {
 	for len(stmts) > 0 {
 		n := 1
 		if isCheck(stmts[0]) {
-			key := shape(stmts[0])
-			for n < len(stmts) && shape(stmts[n]) == key {
+			for n < len(stmts) && repeatsCheck(pass.Fset, stmts[n-1], stmts[n]) {
 				n++
 			}
-			if n >= minChecks {
-				pass.Reportf(stmts[0].Pos(), "値だけが違う確認が %d 個続くので、テーブル駆動テストにまとめる", n)
+			if n > 1 {
+				pass.Reportf(stmts[0].Pos(), "入力だけが違う確認が %d 個続くので、テーブル駆動テストにまとめる", n)
 			}
 		}
 		stmts = stmts[n:]
 	}
+}
+
+type subtest struct {
+	pos    token.Pos
+	steps  string
+	fields map[string]string
+	checks []string
+}
+
+func newSubtest(pos token.Pos, body *ast.BlockStmt) subtest {
+	sub := subtest{pos: pos, fields: map[string]string{}}
+	var steps strings.Builder
+	afterCheck := false
+	for _, s := range body.List {
+		if isCheck(s) {
+			sub.checks = append(sub.checks, shape(s))
+			afterCheck = true
+			continue
+		}
+		if field, ok := fieldAssign(s); ok && len(sub.checks) == 0 {
+			sub.fields[shape(field.Lhs[0])] = shape(field.Rhs[0])
+			continue
+		}
+		if afterCheck {
+			steps.WriteString("check ")
+			afterCheck = false
+		}
+		writeNode(&steps, s)
+	}
+	sub.steps = steps.String()
+	return sub
+}
+
+func (s subtest) repeats(other subtest) bool {
+	if s.steps != other.steps || (len(s.checks) == 0) != (len(other.checks) == 0) {
+		return false
+	}
+	for field, value := range s.fields {
+		if v, ok := other.fields[field]; ok && v != value {
+			return false
+		}
+	}
+	return includes(s.checks, other.checks) || includes(other.checks, s.checks)
+}
+
+func includes(all, part []string) bool {
+	return !slices.ContainsFunc(part, func(check string) bool { return !slices.Contains(all, check) })
+}
+
+func fieldAssign(s ast.Stmt) (*ast.AssignStmt, bool) {
+	assign, ok := s.(*ast.AssignStmt)
+	if !ok || assign.Tok != token.ASSIGN || len(assign.Lhs) != 1 || hasFunc(assign.Rhs[0]) {
+		return nil, false
+	}
+	_, ok = assign.Lhs[0].(*ast.SelectorExpr)
+	return assign, ok
+}
+
+func repeatsCheck(fset *token.FileSet, prev, next ast.Stmt) bool {
+	return shape(prev) == shape(next) && input(fset, prev) != input(fset, next)
+}
+
+func input(fset *token.FileSet, s ast.Stmt) string {
+	check := s.(*ast.IfStmt)
+	var from ast.Node = check.Cond
+	if check.Init != nil {
+		from = check.Init
+	}
+	var b strings.Builder
+	var visit func(ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BinaryExpr:
+			if isComparison(n.Op) {
+				ast.Inspect(n.X, visit)
+				return false
+			}
+		case *ast.CallExpr:
+			_ = format.Node(&b, fset, n)
+			return false
+		}
+		return true
+	}
+	ast.Inspect(from, visit)
+	return b.String()
 }
 
 func subtestBody(s ast.Stmt) *ast.BlockStmt {
@@ -112,7 +196,7 @@ func isCheck(s ast.Stmt) bool {
 			return false
 		}
 		switch sel.Sel.Name {
-		case "Error", "Errorf", "Fail", "FailNow", "Fatal", "Fatalf":
+		case "Error", "Errorf", "Fail":
 			id, ok := sel.X.(*ast.Ident)
 			return ok && id.Name == "t"
 		}
@@ -143,13 +227,12 @@ func writeShape(b *strings.Builder, v reflect.Value) {
 		case *ast.CallExpr:
 			b.WriteString("call(")
 			writeNode(b, n.Fun)
-			for i, arg := range n.Args {
-				if i == 0 && takesType(n.Fun) {
-					writeNode(b, arg)
-				} else {
-					writeValue(b, arg)
-				}
+			args := n.Args
+			if len(args) > 0 && takesType(n.Fun) {
+				writeNode(b, args[0])
+				args = args[1:]
 			}
+			writeArgs(b, args)
 			fmt.Fprint(b, n.Ellipsis.IsValid(), ")")
 			return
 		case *ast.BinaryExpr:
@@ -196,6 +279,14 @@ func writeShape(b *strings.Builder, v reflect.Value) {
 func takesType(fun ast.Expr) bool {
 	id, ok := fun.(*ast.Ident)
 	return ok && (id.Name == "new" || id.Name == "make")
+}
+
+func writeArgs(b *strings.Builder, args []ast.Expr) {
+	for _, arg := range args {
+		if hasFunc(arg) {
+			writeNode(b, arg)
+		}
+	}
 }
 
 func writeValue(b *strings.Builder, e ast.Expr) {

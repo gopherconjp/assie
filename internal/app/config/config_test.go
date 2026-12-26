@@ -178,11 +178,10 @@ state_dir: state
 	})
 
 	t.Run("reports unreadable file", func(t *testing.T) {
-		if _, err := Load(filepath.Join(t.TempDir(), "none")); err == nil || !strings.Contains(err.Error(), "read config") {
-			t.Errorf("missing file: %v", err)
-		}
-		if _, err := Load(write(t, "discord: [broken")); err == nil || !strings.Contains(err.Error(), "parse config") {
-			t.Errorf("broken file: %v", err)
+		for _, c := range []struct{ name, path, want string }{{"missing file", filepath.Join(t.TempDir(), "none"), "read config"}, {"broken file", write(t, "discord: [broken"), "parse config"}} {
+			if _, err := Load(c.path); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s: %v", c.name, err)
+			}
 		}
 	})
 }
@@ -361,11 +360,10 @@ func TestLoadRoutines(t *testing.T) {
 	if rs, err := LoadRoutines(filepath.Join(t.TempDir(), "none")); rs != nil || err != nil {
 		t.Errorf("missing file: %v %v", rs, err)
 	}
-	if _, err := LoadRoutines(t.TempDir()); err == nil || !strings.Contains(err.Error(), "read routines") {
-		t.Errorf("directory: %v", err)
-	}
-	if _, err := LoadRoutines(write(t, "[broken")); err == nil || !strings.Contains(err.Error(), "parse") {
-		t.Errorf("broken file: %v", err)
+	for _, c := range []struct{ name, path, want string }{{"directory", t.TempDir(), "read routines"}, {"broken file", write(t, "[broken"), "parse"}} {
+		if _, err := LoadRoutines(c.path); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.name, err)
+		}
 	}
 	rs, err := LoadRoutines(write(t, "- {name: a, at: \"09:00\", days: [1], prompt: p}\n"))
 	if err != nil {

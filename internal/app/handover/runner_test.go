@@ -156,11 +156,24 @@ var asksDeploy = script{start: serving + "\n" + deploy}
 const failedStatus = `"state":"failed"`
 
 func TestRunner_Run(t *testing.T) {
-	t.Run("stops the worker", func(t *testing.T) {
-		f := supervise(t, Limits{}, script{})
-		f.wait("log", "v1 start")
-		f.finish("v1 begin", "v1 start", "v1 stop")
-	})
+	for _, c := range []struct {
+		name    string
+		limits  Limits
+		scripts []script
+		wait    string
+		want    []string
+	}{
+		{"stops the worker", Limits{}, []script{{}}, "v1 start", []string{"v1 begin", "v1 start", "v1 stop"}},
+		{"old worker stays when the waiting one dies", Limits{}, []script{{start: asksDeploy.start, leave: "if [ -e left ]; then exit 0; fi; : > left", stay: `mv later source; echo '{"type":"deploy"}'`}, {begin: ready + "; exit 1"}, {}}, "v3 start", []string{"v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v3 begin", "v1 leave", "v3 start", "v3 stop"}},
+		{"crash after staying restarts the old worker", Limits{}, []script{{start: deployOnce, leave: "true", stay: "exit 1"}, {begin: ready + "; exit 1"}}, "v1 stay\nv1 begin\nv1 start", []string{"v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v1 begin", "v1 start", "v1 stop"}},
+		{"swaps even if the old worker hangs while leaving", Limits{Leave: 100 * time.Millisecond}, []script{{start: asksDeploy.start, leave: `echo '{"type":"leaving"}'; ` + hang}, {}}, "v2 start", []string{"v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := supervise(t, c.limits, c.scripts...)
+			f.wait("log", c.wait)
+			f.finish(c.want...)
+		})
+	}
 
 	t.Run("swaps after the old worker leaves", func(t *testing.T) {
 		const tells = `echo "$name $line" >> status` + "\n"
@@ -351,26 +364,6 @@ func TestRunner_Run(t *testing.T) {
 				f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 begin", "v1 start", "v1 stop")
 			})
 		}
-	})
-
-	t.Run("old worker stays when the waiting one dies", func(t *testing.T) {
-		first := script{start: asksDeploy.start, leave: "if [ -e left ]; then exit 0; fi; : > left", stay: `mv later source; echo '{"type":"deploy"}'`}
-		f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"}, script{})
-		f.wait("log", "v3 start")
-		f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v3 begin", "v1 leave", "v3 start", "v3 stop")
-	})
-
-	t.Run("crash after staying restarts the old worker", func(t *testing.T) {
-		first := script{start: deployOnce, leave: "true", stay: "exit 1"}
-		f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"})
-		f.wait("log", "v1 stay\nv1 begin\nv1 start")
-		f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v1 begin", "v1 start", "v1 stop")
-	})
-
-	t.Run("swaps even if the old worker hangs while leaving", func(t *testing.T) {
-		f := supervise(t, Limits{Leave: 100 * time.Millisecond}, script{start: asksDeploy.start, leave: `echo '{"type":"leaving"}'; ` + hang}, script{})
-		f.wait("log", "v2 start")
-		f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v2 start", "v2 stop")
 	})
 
 	t.Run("stop reports the worker failure", func(t *testing.T) {

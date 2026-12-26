@@ -100,17 +100,20 @@ func TestKeepCheckouts(t *testing.T) {
 		} {
 			t.Run(name, func(t *testing.T) {
 				wrap := keep(t, c.workdir)
-				head, status := git(t, c.checkout, "rev-parse", "HEAD"), git(t, c.checkout, "status", "--porcelain", "--branch")
+				kept := [][]string{{"rev-parse", "HEAD"}, {"status", "--porcelain", "--branch"}}
+				var before []string
+				for _, args := range kept {
+					before = append(before, git(t, c.checkout, args...))
+				}
 				for _, args := range [][]string{{"add", "."}, {"commit", "-qam", "x"}, {"stash"}, {"checkout", "-q", "-b", "other"}, {"symbolic-ref", "HEAD", "refs/heads/other"}} {
 					if out, err := tryGit(t, wrap, c.checkout, args...); err == nil || !strings.Contains(out, "Operation not permitted") {
 						t.Errorf("git %q: err=%v out=%s", args, err, out)
 					}
 				}
-				if got := git(t, c.checkout, "rev-parse", "HEAD"); got != head {
-					t.Errorf("HEAD moved: %s", got)
-				}
-				if got := git(t, c.checkout, "status", "--porcelain", "--branch"); got != status {
-					t.Errorf("status=%q want %q", got, status)
+				for i, args := range kept {
+					if got := git(t, c.checkout, args...); got != before[i] {
+						t.Errorf("git %q=%q want %q", args, got, before[i])
+					}
 				}
 			})
 		}

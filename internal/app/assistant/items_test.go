@@ -471,11 +471,13 @@ func Test_boardFor(t *testing.T) {
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 	s := store.State{Items: []store.Item{{ID: 1, Status: store.StatusOpen}, {ID: 2, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed)}, {ID: 3, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed - 1)}}}
 	id := func(it store.Item) int { return it.ID }
-	if got := pluck(boardFor(s, now, false), id); !slices.Equal(got, []int{1}) {
-		t.Errorf("open=%v", got)
-	}
-	if got := pluck(boardFor(s, now, true), id); !slices.Equal(got, []int{1, 2}) {
-		t.Errorf("recent=%v", got)
+	for _, c := range []struct {
+		recent bool
+		want   []int
+	}{{false, []int{1}}, {true, []int{1, 2}}} {
+		if got := pluck(boardFor(s, now, c.recent), id); !slices.Equal(got, c.want) {
+			t.Errorf("recent=%v: %v want %v", c.recent, got, c.want)
+		}
 	}
 }
 

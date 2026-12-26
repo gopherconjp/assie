@@ -107,12 +107,13 @@ func TestServeMCP(t *testing.T) {
 
 	t.Run("tool schema matches request", func(t *testing.T) {
 		t.Parallel()
-		tools := connect(t, "").Tools(t)
-		if len(tools) != 1 || "mcp__"+ServerName+"__"+tools[0].Name != PromptTool {
-			t.Fatalf("tools=%+v", tools)
+		list, err := connect(t, "").ListTools(t.Context(), nil)
+		if err != nil || len(list.Tools) != 1 || mcp.ToolName(ServerName, list.Tools[0].Name) != PromptTool {
+			t.Fatalf("list=%+v err=%v", list, err)
 		}
-		if want := `{"properties":{"input":{"type":"object"},"tool_name":{"type":"string"}},"required":["tool_name","input"],"type":"object"}`; tools[0].InputSchema != want {
-			t.Errorf("schema=%s", tools[0].InputSchema)
+		schema, err := json.Marshal(list.Tools[0].InputSchema)
+		if want := `{"properties":{"input":{"type":"object"},"tool_name":{"type":"string"}},"required":["tool_name","input"],"type":"object"}`; err != nil || string(schema) != want {
+			t.Errorf("schema=%s err=%v", schema, err)
 		}
 	})
 

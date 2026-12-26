@@ -13,11 +13,6 @@ type Client struct {
 	*sdk.ClientSession
 }
 
-type Tool struct {
-	Name        string
-	InputSchema string
-}
-
 func Connect(t *testing.T, serve func(ctx context.Context, in io.Reader, out io.Writer) error) *Client {
 	t.Helper()
 	fromClient, toServer := io.Pipe()
@@ -56,21 +51,4 @@ func (c *Client) Call(t *testing.T, name, arguments string) string {
 		t.Fatalf("%s: content=%+v isError=%v", name, res.Content[0], res.IsError)
 	}
 	return text.Text
-}
-
-func (c *Client) Tools(t *testing.T) []Tool {
-	t.Helper()
-	list, err := c.ListTools(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tools := make([]Tool, len(list.Tools))
-	for i, tool := range list.Tools {
-		schema, err := json.Marshal(tool.InputSchema)
-		if err != nil {
-			t.Fatal(err)
-		}
-		tools[i] = Tool{Name: tool.Name, InputSchema: string(schema)}
-	}
-	return tools
 }

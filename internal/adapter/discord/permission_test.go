@@ -76,6 +76,23 @@ func TestBot_AskPermission(t *testing.T) {
 		}
 	})
 
+	t.Run("tells apart questions asked at the same time", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			b, _, _ := newBot(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			for range 2 {
+				go func() { _, _ = b.AskPermission(ctx, permission.Request{ToolName: "Bash"}) }()
+			}
+			synctest.Wait()
+			if n := b.WaitingPermissions(); n != 2 {
+				t.Errorf("waiting=%d", n)
+			}
+			cancel()
+			synctest.Wait()
+		})
+	})
+
 	t.Run("reports post failure", func(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)

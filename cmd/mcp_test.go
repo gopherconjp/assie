@@ -58,7 +58,10 @@ func Test_turnMCPCommand(t *testing.T) {
 		{assistant.DMMCPCommand, []string{assistant.ToolReply}},
 	} {
 		var got []string
-		for _, tool := range mcptest.Connect(t, runCommand(c.command)).Tools(t) {
+		for tool, err := range mcptest.Connect(t, runCommand(c.command)).Tools(t.Context(), nil) {
+			if err != nil {
+				t.Fatalf("%s: %v", c.command, err)
+			}
 			got = append(got, tool.Name)
 		}
 		if !slices.Equal(got, c.want) {

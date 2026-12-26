@@ -94,26 +94,24 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from strin
 		Description: "道具を使う許可をオーナーに尋ねる",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name","input"]}`),
 	}, func(ctx context.Context, call *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		text, err := askOwner(ctx, path, from, call.Params.Arguments)
+		text, err := json.Marshal(askOwner(ctx, path, from, call.Params.Arguments))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode the decision: %w", err)
 		}
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(text)}}}, nil
 	})
 	return mcp.Serve(ctx, in, out, server)
 }
 
-func askOwner(ctx context.Context, path, from string, arguments json.RawMessage) (string, error) {
-	res := response{Behavior: "deny", Message: "権限の確認を読めませんでした"}
+func askOwner(ctx context.Context, path, from string, arguments json.RawMessage) response {
 	var req Request
-	if err := json.Unmarshal(arguments, &req); err == nil {
-		req.From = from
-		if r, err := socket.Call[Request, response](ctx, path, req); err != nil {
-			res.Message = "オーナーに確認できませんでした: " + err.Error()
-		} else {
-			res = r
-		}
+	if err := json.Unmarshal(arguments, &req); err != nil {
+		return response{Behavior: "deny", Message: "権限の確認を読めませんでした"}
 	}
-	text, err := json.Marshal(res)
-	return string(text), err
+	req.From = from
+	res, err := socket.Call[Request, response](ctx, path, req)
+	if err != nil {
+		return response{Behavior: "deny", Message: "オーナーに確認できませんでした: " + err.Error()}
+	}
+	return res
 }

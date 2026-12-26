@@ -88,6 +88,19 @@ func TestBook_Post(t *testing.T) {
 		}
 	})
 
+	t.Run("numbers questions asked at the same time differently", func(t *testing.T) {
+		t.Parallel()
+		f := newBook(t)
+		first, _, err := f.Post(t.Context(), store.Question{Text: "先"}, nil, knowsNothing)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, _, err := f.Post(t.Context(), store.Question{Text: "後"}, nil, knowsNothing)
+		if err != nil || first == second || f.find(t, second).Text != "後" {
+			t.Errorf("first=%d second=%d err=%v", first, second, err)
+		}
+	})
+
 	t.Run("refuses to replace a question that does not wait here", func(t *testing.T) {
 		t.Parallel()
 		f := newBook(t, store.Question{ID: 1, MessageID: "m", ChannelID: "c9"}, store.Question{ID: 2, MessageID: "m", Expired: true})

@@ -221,7 +221,7 @@ func (b *Bot) ingestLoop() {
 		var err error
 		switch in := in.(type) {
 		case missed:
-			if in.again && b.leaving.Err() != nil {
+			if b.leaving.Err() != nil && in.again {
 				continue
 			}
 			if b.leaving.Err() != nil || !b.owner.Accept() {
@@ -283,7 +283,7 @@ func (b *Bot) onReady() {
 }
 
 func (b *Bot) backfill() {
-	again := b.unlisted || len(b.unread) > 0
+	again := b.isBehind()
 	if b.from == "" {
 		b.from = b.windowStart()
 	}
@@ -291,12 +291,6 @@ func (b *Bot) backfill() {
 	b.unlisted = err != nil && !isRefused(err)
 	if err != nil {
 		b.log.Error("list channels", "err", err)
-		if !b.unlisted {
-			clear(b.unread)
-			b.enqueueWaiting()
-		}
-		b.scheduleBackfill()
-		return
 	}
 	lastSeen := b.inbox.LastSeen()
 	if again {
@@ -310,13 +304,17 @@ func (b *Bot) backfill() {
 		}
 		b.log.Debug("backfill", "channel", ch.Name, "err", err)
 		if !isRefused(err) {
-			b.leaveUnread(ch.ID, cmp.Or(lastSeen, b.from))
+			b.leaveUnread(ch.ID, lastSeen)
 		}
 	}
-	b.enqueueWaiting()
+	if !b.unlisted {
+		b.enqueueWaiting()
+	}
 	b.scheduleBackfill()
-	b.log.Info("backfill done", "channels", len(chans))
+	b.log.Info("backfill done", "channels", len(chans), "behind", b.isBehind())
 }
+
+func (b *Bot) isBehind() bool { return b.unlisted || len(b.unread) > 0 }
 
 func (b *Bot) windowStart() string {
 	return snowflakeAt(time.Now().Add(-time.Duration(b.cfg.BackfillHours) * time.Hour))
@@ -347,10 +345,11 @@ func isRefused(err error) bool {
 
 func (b *Bot) leaveUnread(channelID, lastSeen string) {
 	b.unread[channelID] = true
-	if lastSeen == "" || b.inbox.Cursor(channelID) != "" {
+	from := cmp.Or(lastSeen, b.from)
+	if from == "" || b.inbox.Cursor(channelID) != "" {
 		return
 	}
-	if err := b.inbox.SetCursor(channelID, lastSeen); err != nil {
+	if err := b.inbox.SetCursor(channelID, from); err != nil {
 		b.log.Error("save cursor", "err", err)
 	}
 }
@@ -359,7 +358,7 @@ func (b *Bot) scheduleBackfill() {
 	if b.retry != nil {
 		b.retry.Stop()
 	}
-	if !b.unlisted && len(b.unread) == 0 {
+	if !b.isBehind() {
 		return
 	}
 	ctx := b.ingestCtx
@@ -652,7 +651,7 @@ func (b *Bot) enqueue(m *discordgo.Message) error {
 	ch, err := b.channel(m.ChannelID)
 	if err != nil {
 		if !isRefused(err) {
-			b.leaveUnread(m.ChannelID, cmp.Or(b.inbox.LastSeen(), b.from))
+			b.leaveUnread(m.ChannelID, b.inbox.LastSeen())
 			b.keepWaiting(m)
 			b.scheduleBackfill()
 		}

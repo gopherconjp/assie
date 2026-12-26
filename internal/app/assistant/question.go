@@ -39,8 +39,8 @@ func (a *Assistant) postQuestion(ctx context.Context, t *turn, args AskArgs) (st
 		}
 	}
 	if where != talk.OwnerDM {
-		q.ChannelID, q.RequestID, q.Member, q.MemberName = where.Channel(), t.request.ID, where.Member(), t.request.From
-		q.Guest = where.Guest()
+		question.SetPlace(&q, where)
+		q.RequestID, q.MemberName = t.request.ID, t.request.From
 		hide := a.accountHider(where)
 		q.Text, q.Then = hide(q.Text), hide(q.Then)
 		for i, o := range q.Options {
@@ -55,8 +55,8 @@ func (a *Assistant) postQuestion(ctx context.Context, t *turn, args AskArgs) (st
 	posted := fmt.Sprintf("質問を出しました（番号 %d）。", id)
 	if len(args.Replace) > 0 {
 		a.questions.Sync(ctx)
-		if left := question.Without(args.Replace, replaced); len(left) > 0 {
-			posted += prompt.Numbers(left) + question.NotWaiting + "。新しい質問が要らなくなったら、取り下げてください。"
+		if left := question.NotWaiting(args.Replace, replaced); left != "" {
+			posted += left + "。新しい質問が要らなくなったら、取り下げてください。"
 		}
 	}
 	if routine != "" {
@@ -76,7 +76,7 @@ func (a *Assistant) withdraw(ctx context.Context, t *turn, args WithdrawArgs) (s
 	for _, q := range withdrawn {
 		done = append(done, q.ID)
 		if q.Then != "" {
-			fmt.Fprintf(&next, "\n#%d の%s: %s", q.ID, question.ThenLabel, prompt.ToJSON(q.Then))
+			fmt.Fprintf(&next, "\n#%d の%s", q.ID, question.ShowThen(q))
 		}
 	}
 	t.learnDone(done)
@@ -88,8 +88,8 @@ func (a *Assistant) withdraw(ctx context.Context, t *turn, args WithdrawArgs) (s
 	if len(done) > 0 {
 		out = prompt.Numbers(done) + " を取り下げました。メッセージは消します。" + next.String() + "\n"
 	}
-	if left := question.Without(args.QuestionIDs, done); len(left) > 0 {
-		return "", errors.New(out + prompt.Numbers(left) + question.NotWaiting)
+	if left := question.NotWaiting(args.QuestionIDs, done); left != "" {
+		return "", errors.New(out + left)
 	}
 	return strings.TrimSpace(out), nil
 }
@@ -165,11 +165,11 @@ func (a *Assistant) answerByReply(m Msg) (store.Question, bool) {
 	if m.ReplyTo == nil || text == "" {
 		return store.Question{}, false
 	}
-	return a.questions.Settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && talk.OfQuestion(q) == m.Place }, func(q *store.Question) { q.Reply = text })
+	return a.questions.Settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && question.PlaceOf(q) == m.Place }, func(q *store.Question) { q.Reply = text })
 }
 
 func answerMsg(q store.Question) Msg {
-	return Msg{Place: talk.OfQuestion(q), ID: q.RequestID, From: q.MemberName, Text: q.Reply, answered: q}
+	return Msg{Place: question.PlaceOf(q), ID: q.RequestID, From: q.MemberName, Text: q.Reply, answered: q}
 }
 
 func ownerAnswered(q store.Question) string {

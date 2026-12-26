@@ -12,6 +12,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -207,7 +208,7 @@ func TestBot_DeleteMessage(t *testing.T) {
 
 	t.Run("without its channel", func(t *testing.T) {
 		missingDest(t, func(b *Bot) error {
-			return b.DeleteMessage(t.Context(), talk.OfQuestion(lostQuestion), "m")
+			return b.DeleteMessage(t.Context(), question.PlaceOf(lostQuestion), "m")
 		})
 	})
 

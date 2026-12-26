@@ -2,8 +2,6 @@ package talk
 
 import (
 	"errors"
-
-	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 var ErrNoPlace = errors.New("送り先のチャンネル ID がありません")
@@ -32,18 +30,6 @@ func Guest(channelID, userID string) Place {
 	p := Member(channelID, userID)
 	p.guest = p.member != ""
 	return p
-}
-
-func OfQuestion(q store.Question) Place {
-	switch {
-	case q.Guest:
-		return Guest(q.ChannelID, q.Member)
-	case q.Member != "":
-		return Member(q.ChannelID, q.Member)
-	case q.ChannelID != "":
-		return Channel(q.ChannelID)
-	}
-	return OwnerDM
 }
 
 func (p Place) Channel() string {

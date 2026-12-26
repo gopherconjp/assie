@@ -3,8 +3,6 @@ package talk
 import (
 	"errors"
 	"testing"
-
-	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func TestChannel(t *testing.T) {
@@ -35,22 +33,6 @@ func TestGuest(t *testing.T) {
 	}
 	if d := Guest("c9", "99"); d.Channel() != "c9" || d.Member() != "99" || !d.Guest() {
 		t.Errorf("place=%+v", d)
-	}
-}
-
-func TestOfQuestion(t *testing.T) {
-	for _, c := range []struct {
-		q    store.Question
-		want Place
-	}{
-		{store.Question{}, OwnerDM},
-		{store.Question{ChannelID: "c9"}, Channel("c9")},
-		{store.Question{ChannelID: "c9", Member: "21"}, Member("c9", "21")},
-		{store.Question{ChannelID: "c9", Member: "99", Guest: true}, Guest("c9", "99")},
-	} {
-		if got := OfQuestion(c.q); got != c.want {
-			t.Errorf("%+v: place=%+v", c.q, got)
-		}
 	}
 }
 

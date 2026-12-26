@@ -42,8 +42,6 @@ deps:
     mayDependOn: [assistant, claude, config, discord, handover, health, permission, socket, store, talk]
   assistant:
     mayDependOn: [claude, clip, config, handover, health, mcp, permission, prompt, question, schedule, sharedfile, socket, store, talk]
-  talk:
-    mayDependOn: [store]
   question:
     mayDependOn: [config, prompt, store, talk]
   sharedfile:
@@ -60,5 +58,5 @@ deps:
   turntools:
     mayDependOn: [assistant, config, discord, mcp, socket, store]
   discord:
-    mayDependOn: [assistant, clip, config, permission, prompt, socket, store, talk]
+    mayDependOn: [assistant, clip, config, permission, prompt, question, socket, store, talk]
     canUse: [discordgo]

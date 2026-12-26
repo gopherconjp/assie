@@ -9,6 +9,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -94,7 +95,7 @@ func (b *Bot) DeleteMessage(ctx context.Context, to talk.Place, messageID string
 }
 
 func (b *Bot) PostQuestion(ctx context.Context, q store.Question) (string, error) {
-	id, err := b.replyCard(ctx, talk.OfQuestion(q), q.RequestID, questionEmbed(q), questionComponents(q))
+	id, err := b.replyCard(ctx, question.PlaceOf(q), q.RequestID, questionEmbed(q), questionComponents(q))
 	if err != nil {
 		return "", fmt.Errorf("post question: %w", err)
 	}
@@ -102,7 +103,7 @@ func (b *Bot) PostQuestion(ctx context.Context, q store.Question) (string, error
 }
 
 func (b *Bot) UpdateQuestion(ctx context.Context, q store.Question) error {
-	if err := b.editCard(ctx, talk.OfQuestion(q), q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
+	if err := b.editCard(ctx, question.PlaceOf(q), q.MessageID, questionEmbed(q), questionComponents(q)); err != nil {
 		return fmt.Errorf("edit question: %w", err)
 	}
 	return nil

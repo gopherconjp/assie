@@ -31,7 +31,7 @@ func ViewBefore(qs []store.Question) []prompt.Asked {
 
 const QuotedNote = "中の文は尋ねたときに書いたもので、外部の発言の引用が入ることがある。質問のメッセージは消えるので、返事には、何についての答えを受けたのかも書く。\n"
 
-const ThenLabel = "答えのあとにすること（質問と一緒に見せた。JSON の文字列）。このうち答えに当たることだけをする"
+const thenLabel = "答えのあとにすること（質問と一緒に見せた。JSON の文字列）。このうち答えに当たることだけをする"
 
 func Describe(q store.Question) string {
 	var b strings.Builder
@@ -40,7 +40,11 @@ func Describe(q store.Question) string {
 	}
 	b.WriteString(prompt.WrapExternal(View(q)))
 	if q.Then != "" {
-		b.WriteString("\n" + ThenLabel + ": " + prompt.ToJSON(q.Then))
+		b.WriteString("\n" + ShowThen(q))
 	}
 	return b.String()
+}
+
+func ShowThen(q store.Question) string {
+	return thenLabel + ": " + prompt.ToJSON(q.Then)
 }

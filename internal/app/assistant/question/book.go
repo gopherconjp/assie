@@ -15,8 +15,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-const NotWaiting = " は、答えを待っている質問ではありません（先に答えが届いたか、もう終わっています。届いた答えは、次の依頼として会話に渡ります）"
-
 type Chat interface {
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
@@ -33,23 +31,23 @@ type Book struct {
 }
 
 func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsDone func(int) bool) (id int, replaced []int, err error) {
-	where := talk.OfQuestion(q)
+	where := PlaceOf(q)
 	q.AskedAt = b.Now()
 	q.ID = int(q.AskedAt.UnixNano())
 	asked := false
-	var gone []int
+	gone := ""
 	if err := b.Store.Update(func(s *store.State) bool {
 		var open []int
 		for _, p := range s.Questions {
-			if !p.Closed() && talk.OfQuestion(p) == where {
+			if !p.Closed() && PlaceOf(p) == where {
 				open = append(open, p.ID)
 			}
 		}
-		gone = Without(replace, open)
+		gone = NotWaiting(replace, open)
 		asked = slices.ContainsFunc(s.Questions, func(p store.Question) bool {
 			return p.Text == q.Text && p.Then == q.Then && slices.EqualFunc(p.Options, q.Options, sameLabel) && !knowsDone(p.ID) && b.shownBy(q.Routine, p) && !slices.Contains(replace, p.ID)
 		})
-		if asked || len(gone) > 0 {
+		if asked || gone != "" {
 			return false
 		}
 		s.Questions = append(s.Questions, q)
@@ -57,8 +55,8 @@ func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsD
 	}); err != nil {
 		return 0, nil, fmt.Errorf("質問を出しませんでした: %w", err)
 	}
-	if len(gone) > 0 {
-		return 0, nil, fmt.Errorf("質問を出しませんでした: %s%s", prompt.Numbers(gone), NotWaiting)
+	if gone != "" {
+		return 0, nil, errors.New("質問を出しませんでした: " + gone)
 	}
 	if asked {
 		return 0, nil, errors.New("質問を出しませんでした: 同じ質問が、もうオーナーの答えを待っているか、このルーティンが動いている間に済みました")
@@ -82,15 +80,19 @@ func (b *Book) Post(ctx context.Context, q store.Question, replace []int, knowsD
 }
 
 func (b *Book) withdrawIfAsked(where talk.Place, q *store.Question, ids []int) bool {
-	if q.Closed() || talk.OfQuestion(*q) != where || !slices.Contains(ids, q.ID) {
+	if q.Closed() || PlaceOf(*q) != where || !slices.Contains(ids, q.ID) {
 		return false
 	}
 	q.WithdrawnAt = b.Now()
 	return true
 }
 
-func Without(ids, drop []int) []int {
-	return slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return slices.Contains(drop, id) })
+func NotWaiting(asked, settled []int) string {
+	left := slices.DeleteFunc(slices.Clone(asked), func(id int) bool { return slices.Contains(settled, id) })
+	if len(left) == 0 {
+		return ""
+	}
+	return prompt.Numbers(left) + " は、答えを待っている質問ではありません（先に答えが届いたか、もう終わっています。届いた答えは、次の依頼として会話に渡ります）"
 }
 
 func sameLabel(a, b store.Option) bool {
@@ -122,7 +124,7 @@ func (b *Book) selected(match func(store.Question) bool) []store.Question {
 
 func (b *Book) Waiting(where talk.Place) []store.Question {
 	return b.selected(func(q store.Question) bool {
-		return talk.OfQuestion(q) == where && !q.Closed() && q.MessageID != "" && !b.overdue(q)
+		return PlaceOf(q) == where && !q.Closed() && q.MessageID != "" && !b.overdue(q)
 	})
 }
 
@@ -225,7 +227,7 @@ func (b *Book) Sync(ctx context.Context) {
 	for _, q := range todo {
 		var err error
 		if q.Done() {
-			err = b.Chat.DeleteMessage(ctx, talk.OfQuestion(q), q.MessageID)
+			err = b.Chat.DeleteMessage(ctx, PlaceOf(q), q.MessageID)
 		} else {
 			err = b.Chat.UpdateQuestion(ctx, q)
 		}

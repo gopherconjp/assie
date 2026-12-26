@@ -46,7 +46,13 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("got=%q", got)
 	}
 	q.Routine, q.Then = "朝", "マージ"
-	if got := Describe(q); !strings.HasPrefix(got, "尋ねたのはルーティン") || !strings.HasSuffix(got, "\n"+ThenLabel+`: "マージ"`) {
+	if got := Describe(q); !strings.HasPrefix(got, "尋ねたのはルーティン") || !strings.HasSuffix(got, "\n"+ShowThen(q)) {
+		t.Errorf("got=%q", got)
+	}
+}
+
+func TestShowThen(t *testing.T) {
+	if got := ShowThen(store.Question{Then: "マージ\nする"}); got != thenLabel+`: "マージ\nする"` {
 		t.Errorf("got=%q", got)
 	}
 }

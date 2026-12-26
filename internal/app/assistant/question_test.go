@@ -79,20 +79,15 @@ func TestAssistant_postQuestion(t *testing.T) {
 	})
 
 	t.Run("then limits", func(t *testing.T) {
-		long := strings.Repeat("あ", 1000)
 		for _, c := range []struct {
 			name, then  string
 			routine, ok bool
 		}{
 			{"routine without then", " ", true, false},
-			{"routine with too long then", long + "あ", true, false},
-			{"routine with longest then", long, true, true},
-			{"fence in then", "x\n```\ny", true, false},
-			{"invisible text in then", "x\u202ey", true, false},
-			{"lines in then", "x\n\ty", true, true},
+			{"routine with then", "x", true, true},
 			{"DM without then", "", false, true},
 			{"DM with then", "x", false, true},
-			{"DM with too long then", long + "あ", false, false},
+			{"DM with unreadable then", "```", false, false},
 		} {
 			a, _, chat := newAgent(t, &RunnerMock{})
 			r := a.turns.begin(inDM, "")
@@ -145,7 +140,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 			t.Errorf("out=%q", out)
 		}
 		q := postedQuestions(chat)[0]
-		if talk.OfQuestion(q) != talk.Member("c9", "21") || q.RequestID != "m1" {
+		if question.PlaceOf(q) != talk.Member("c9", "21") || q.RequestID != "m1" {
 			t.Fatalf("posted=%+v", q)
 		}
 		for _, user := range []string{"22", "", "99"} {
@@ -421,7 +416,7 @@ func TestAssistant_Answer(t *testing.T) {
 		askInDM(t, a)
 		asking(t, a, llm, Msg{Place: talk.Channel("c9"), ID: "o1", Text: "調べて"}, mergeQuery(""))
 		qs := questions(st)
-		if talk.OfQuestion(qs[0]) != talk.OwnerDM || talk.OfQuestion(qs[1]) != talk.Channel("c9") || qs[1].RequestID != "o1" {
+		if question.PlaceOf(qs[0]) != talk.OwnerDM || question.PlaceOf(qs[1]) != talk.Channel("c9") || qs[1].RequestID != "o1" {
 			t.Fatalf("questions=%+v", qs)
 		}
 		for _, q := range qs {
@@ -449,7 +444,7 @@ func TestAssistant_Answer(t *testing.T) {
 		a.cfg.Discord.Guests.PerPerson = 1
 		asking(t, a, llm, fromGuest("m1", "名札を調べて"), mergeQuery(""))
 		q := postedQuestions(chat)[0]
-		if talk.OfQuestion(q) != talk.Guest("c9", "99") || q.RequestID != "m1" {
+		if question.PlaceOf(q) != talk.Guest("c9", "99") || q.RequestID != "m1" {
 			t.Fatalf("posted=%+v", q)
 		}
 		for _, user := range []string{"21", "98", ""} {
@@ -911,7 +906,7 @@ func TestAssistant_withdraw(t *testing.T) {
 		a.now = func() time.Time { return now }
 		runMonitor(t, a, llm, func(from func(Query) Query) { ask(t, a, from(mergeQuery("x"))) })
 		now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
-		if out, err := withdraw(a, questions(st)[0].ID); err != nil || !strings.HasSuffix(out, question.ThenLabel+`: "x"`) {
+		if out, err := withdraw(a, questions(st)[0].ID); err != nil || !strings.HasSuffix(out, question.ShowThen(store.Question{Then: "x"})) {
 			t.Errorf("out=%q err=%v", out, err)
 		}
 		now = now.Add(time.Minute)

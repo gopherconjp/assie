@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/health"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -31,7 +32,7 @@ func (a *Assistant) health() health.Health {
 			}
 		}
 		for _, q := range s.Questions {
-			if !q.Closed() && talk.OfQuestion(q) == talk.OwnerDM {
+			if !q.Closed() && question.PlaceOf(q) == talk.OwnerDM {
 				h.Unanswered++
 			}
 		}

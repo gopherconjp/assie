@@ -89,7 +89,7 @@ func TestBook_Post(t *testing.T) {
 	t.Run("refuses to replace a question that does not wait here", func(t *testing.T) {
 		f := newBook(t, store.Question{ID: 1, MessageID: "m", ChannelID: "c9"}, store.Question{ID: 2, MessageID: "m", Expired: true})
 		_, _, err := f.Post(t.Context(), store.Question{Text: "新"}, []int{1, 2}, knowsNothing)
-		if err == nil || !strings.Contains(err.Error(), "#1、#2"+NotWaiting) || len(f.chat.PostQuestionCalls()) != 0 {
+		if err == nil || !strings.Contains(err.Error(), NotWaiting([]int{1, 2}, nil)) || len(f.chat.PostQuestionCalls()) != 0 {
 			t.Errorf("err=%v", err)
 		}
 	})
@@ -135,10 +135,13 @@ func TestBook_Post(t *testing.T) {
 	})
 }
 
-func TestWithout(t *testing.T) {
-	all := []int{1, 2, 3}
-	if got := Without(all, []int{2, 9}); !slices.Equal(got, []int{1, 3}) || !slices.Equal(all, []int{1, 2, 3}) {
-		t.Errorf("got=%v all=%v", got, all)
+func TestNotWaiting(t *testing.T) {
+	asked := []int{1, 2, 3}
+	if got := NotWaiting(asked, []int{2, 9}); !strings.HasPrefix(got, "#1、#3 は、答えを待っている質問ではありません") || !slices.Equal(asked, []int{1, 2, 3}) {
+		t.Errorf("got=%q asked=%v", got, asked)
+	}
+	if got := NotWaiting(asked, asked); got != "" {
+		t.Errorf("got=%q", got)
 	}
 }
 

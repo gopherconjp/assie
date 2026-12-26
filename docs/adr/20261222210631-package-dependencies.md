@@ -22,9 +22,8 @@
   - `prompt` → clip・store（発言と項目を、モデルに渡す文に直す）
   - `sharedfile` → clip（知見メモに足す文を 1 行にまとめる）
   - `clip`・`schedule`・`socket`・`store`・`supervisor`・`watch` → 内部のパッケージに依存しない
-  - `tools/lint` → `tools/lint` の中だけ、外部は go/analysis と golangci-lint の plugin-module-register だけ
+  - `tools/lint` → `tools/lint` の中だけ（リンターどうしで共通処理を使う）、外部は go/analysis と golangci-lint の plugin-module-register だけ
   - `tools/eval` → agent・claude・config・prompt・store（評価する対象）、外部は yaml.v3 だけ
-- `tools` に依存してよいのは `tools/lint` の中どうしだけにし、`main.go`・`cmd`・`internal` からは使わない。リンターの共通処理は `tools/lint` に閉じる。
 - Discord（discordgo）を知るのは discordbot だけ。agent は `Chat` インターフェース越しに Discord を使い、テストでは mimic のモックに差し替える。
 - インターフェース越しの注入（`permission.Serve` に Bot を渡すなど）は依存とみなさないので、deepScan は切る。
 

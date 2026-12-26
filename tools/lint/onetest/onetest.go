@@ -18,7 +18,7 @@ import (
 )
 
 func init() {
-	plugin.Register(Analyzer, register.LoadModeTypesInfo)
+	plugin.Register(Analyzer, register.LoadModeSyntax)
 }
 
 var Analyzer = &analysis.Analyzer{

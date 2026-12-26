@@ -303,6 +303,14 @@ func TestBot_Ack(t *testing.T) {
 	t.Run("gives up at the deadline", func(t *testing.T) {
 		givesUpAtDeadline(t, ackCard, func(ctx context.Context, c assistant.Chat) error { return c.Ack(ctx, talk.OwnerDM, "card") })
 	})
+
+	t.Run("says what was refused", func(t *testing.T) {
+		b, api, _ := newBot(t)
+		api.refused = map[string]bool{"PUT /channels/500/messages/9/reactions/👀/@me": true}
+		if err := b.Ack(t.Context(), talk.Channel("500"), "9"); err == nil || !strings.HasPrefix(err.Error(), "add reaction: ") {
+			t.Errorf("err=%v", err)
+		}
+	})
 }
 
 func TestBot_ShowTyping(t *testing.T) {
@@ -318,6 +326,14 @@ func TestBot_ShowTyping(t *testing.T) {
 
 	t.Run("without a destination", func(t *testing.T) {
 		missingDest(t, func(b *Bot) error { return b.ShowTyping(t.Context(), talk.Place{}) })
+	})
+
+	t.Run("says what was refused", func(t *testing.T) {
+		b, api, _ := newBot(t)
+		api.refused = map[string]bool{"POST /channels/500/typing": true}
+		if err := b.ShowTyping(t.Context(), talk.Channel("500")); err == nil || !strings.HasPrefix(err.Error(), "show typing: ") {
+			t.Errorf("err=%v", err)
+		}
 	})
 }
 

@@ -9,8 +9,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-const TurnEnv = "ASSIE_TURN"
-
 type kind int
 
 const (

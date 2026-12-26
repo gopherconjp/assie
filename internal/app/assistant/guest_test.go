@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -66,7 +67,7 @@ func TestAssistant_limitToGuest(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := mcp.Servers["assie"]
-	if len(mcp.Servers) != 1 || server.Command != "/bin/assie" || !slices.Equal(server.Args, []string{GuestMCPCommand}) || !slices.Contains(req.Env, TurnEnv+"="+server.Env[TurnEnv]) || server.Env[config.StateDirEnv] != a.cfg.StateDir {
+	if len(mcp.Servers) != 1 || server.Command != "/bin/assie" || !slices.Equal(server.Args, []string{GuestMCPCommand}) || !slices.Contains(req.Env, query.TurnEnv+"="+server.Env[query.TurnEnv]) || server.Env[config.StateDirEnv] != a.cfg.StateDir {
 		t.Errorf("mcp=%s", req.MCPConfig)
 	}
 	if id, handoff := session(st, "c9/guest/99"); id != "" || handoff != "" {
@@ -137,7 +138,7 @@ func TestAssistant_accountHider(t *testing.T) {
 	llm := replies(claude.Result{Text: "ok"}, nil)
 	a, _, chat := newAgent(t, llm)
 	a.accountEmail = func() (string, error) { return "owner@example.com", nil }
-	asking(t, a, llm, fromGuest("m", "だれ？"), query(QueryAsk, AskArgs{Text: reply, Options: []store.Option{{Label: reply, Description: reply}, {Label: "b", Description: "b"}}}))
+	asking(t, a, llm, fromGuest("m", "だれ？"), queryOf(query.Ask, query.AskArgs{Text: reply, Options: []store.Option{{Label: reply, Description: reply}, {Label: "b", Description: "b"}}}))
 	q := postedQuestions(chat)[0]
 	if s := q.Text + q.Options[0].Label + q.Options[0].Description; strings.Contains(s, "Example.com") || strings.Count(s, hiddenEmail) != 3 {
 		t.Errorf("question=%+v", q)

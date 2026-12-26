@@ -9,6 +9,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -36,8 +37,8 @@ func Test_turns_of(t *testing.T) {
 	a, st, chat := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	dm, routine := a.turns.begin(inDM, ""), a.turns.begin(notTalking, "monitor")
-	closeItem := query(QueryClose, CloseArgs{ItemID: 1, Reason: "済んだ"})
-	for name, q := range map[string]Query{"ルーティン": in(routine, closeItem), "鍵なし": closeItem, "知らない鍵": in(&turn{key: "x"}, closeItem)} {
+	closeItem := queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "済んだ"})
+	for name, q := range map[string]query.Query{"ルーティン": in(routine, closeItem), "鍵なし": closeItem, "知らない鍵": in(&turn{key: "x"}, closeItem)} {
 		if _, err := a.answer(t.Context(), q); err == nil {
 			t.Errorf("%s closed an item while the owner was talking", name)
 		}
@@ -58,9 +59,9 @@ func Test_turn_readByOthers(t *testing.T) {
 	t.Run("channel cannot read the board while a routine runs", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		channel, routine := a.turns.begin(inChannel, ""), a.turns.begin(notTalking, "monitor")
-		board := Query{Name: QueryBoard}
+		board := query.Query{Name: query.Board}
 		ask(t, a, in(routine, board))
-		for name, q := range map[string]Query{"チャンネル": in(channel, board), "鍵なし": board} {
+		for name, q := range map[string]query.Query{"チャンネル": in(channel, board), "鍵なし": board} {
 			if _, err := a.answer(t.Context(), q); err == nil {
 				t.Errorf("%s read the board", name)
 			}
@@ -75,7 +76,7 @@ func Test_turn_readByOthers(t *testing.T) {
 		a, _, _ := newAgent(t, llm)
 		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 			if req.Prompt == handoffPrompt {
-				_, err := a.answer(ctx, from(req, Query{Name: QueryBoard}))
+				_, err := a.answer(ctx, from(req, query.Query{Name: query.Board}))
 				errs = append(errs, err)
 			}
 			return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
@@ -92,11 +93,11 @@ func Test_turn_knowsDone(t *testing.T) {
 	t.Run("routine cannot repeat a question answered while it runs", func(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
 		a, st, _ := newAgent(t, llm)
-		refused := func(q Query) bool {
+		refused := func(q query.Query) bool {
 			_, err := a.answer(t.Context(), q)
 			return err != nil && strings.Contains(err.Error(), "同じ質問")
 		}
-		runMonitor(t, a, llm, func(from func(Query) Query) {
+		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			ask(t, a, from(mergeQuery("x")))
 			llm.RunFunc = replies(claude.Result{Text: "ok", SessionID: "s"}, nil).RunFunc
 			if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "question", 0); err != nil {
@@ -107,7 +108,7 @@ func Test_turn_knowsDone(t *testing.T) {
 				t.Error("asked again while its prompt still showed the question as waiting")
 			}
 		})
-		runMonitor(t, a, llm, func(from func(Query) Query) {
+		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			if refused(from(mergeQuery("x"))) {
 				t.Error("a later run saw the answer and may ask again")
 			}
@@ -117,7 +118,7 @@ func Test_turn_knowsDone(t *testing.T) {
 	t.Run("routine cannot repeat a question withdrawn by the owners talk", func(t *testing.T) {
 		llm := &RunnerMock{}
 		a, st, _ := newAgent(t, llm)
-		runMonitor(t, a, llm, func(from func(Query) Query) {
+		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			q := from(mergeQuery("x"))
 			ask(t, a, q)
 			if _, err := withdraw(a, questions(st)[0].ID); err != nil {
@@ -128,7 +129,7 @@ func Test_turn_knowsDone(t *testing.T) {
 			}
 			q = from(mergeQuery("y"))
 			ask(t, a, q)
-			ask(t, a, from(query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{questions(st)[1].ID}})))
+			ask(t, a, from(queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: []int{questions(st)[1].ID}})))
 			ask(t, a, q)
 		})
 	})
@@ -136,13 +137,13 @@ func Test_turn_knowsDone(t *testing.T) {
 	t.Run("routine may ask again after replacing its own question", func(t *testing.T) {
 		llm := &RunnerMock{}
 		a, st, _ := newAgent(t, llm)
-		runMonitor(t, a, llm, func(from func(Query) Query) {
+		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			ask(t, a, from(mergeQuery("x")))
 			replace := from(replacing(mergeArgs("y"), questions(st)[0].ID))
 			ask(t, a, replace)
 			ask(t, a, from(mergeQuery("x")))
 		})
-		runMonitor(t, a, llm, func(from func(Query) Query) {
+		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			if _, err := a.answer(t.Context(), from(mergeQuery("y"))); err == nil {
 				t.Error("a question still waiting from an earlier run must block the same one")
 			}

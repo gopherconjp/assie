@@ -1,143 +1,49 @@
 package assistant
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"runtime/debug"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
-type Query struct {
-	Name string          `json:"name"`
-	Turn string          `json:"turn,omitempty"`
-	Args json.RawMessage `json:",embed"`
-}
-
-type ResendArgs struct {
-	ItemIDs []int `json:"item_ids,omitempty"`
-	All     bool  `json:"all,omitempty"`
-}
-
-type CloseArgs struct {
-	ItemID int    `json:"item_id,omitempty"`
-	Reason string `json:"reason,omitempty"`
-}
-
-type AskArgs struct {
-	Text      string         `json:"text,omitempty"`
-	Options   []store.Option `json:"options,omitempty"`
-	Recommend int            `json:"recommend,omitempty"`
-	Then      string         `json:"then,omitempty"`
-	Replace   []int          `json:"question_ids,omitempty"`
-}
-
-type WithdrawArgs struct {
-	QuestionIDs []int `json:"question_ids,omitempty"`
-}
-
-type ReplyArgs struct {
-	MessageID string `json:"message_id,omitempty"`
-	Text      string `json:"text,omitempty"`
-}
-
-type EditNotesArgs struct {
-	Version string `json:"version,omitempty"`
-	Old     string `json:"old,omitempty"`
-	New     string `json:"new,omitempty"`
-}
-
-type AddRoutineArgs struct {
-	Version string         `json:"version,omitempty"`
-	Routine config.Routine `json:"routine,omitzero"`
-}
-
-type ChangeRoutineArgs struct {
-	Version string         `json:"version,omitempty"`
-	Number  int            `json:"number,omitempty"`
-	Current string         `json:"current,omitempty"`
-	Routine config.Routine `json:"routine,omitzero"`
-}
-
-type RemoveRoutineArgs struct {
-	Version string `json:"version,omitempty"`
-	Number  int    `json:"number,omitempty"`
-	Current string `json:"current,omitempty"`
-}
-
-const (
-	QueryRoutines  = "routines"
-	QueryStatus    = "status"
-	QueryHealth    = "health"
-	QueryDeploy    = "deploy"
-	QueryBoard     = "board"
-	QueryResend    = "resend"
-	QueryClose     = "close"
-	QueryAsk       = "ask"
-	QueryQuestions = "questions"
-	QueryWithdraw  = "withdraw"
-	QueryReply     = "reply"
-
-	QueryNotes         = "notes"
-	QueryEditNotes     = "edit-notes"
-	QueryRoutineItems  = "routine-items"
-	QueryAddRoutine    = "add-routine"
-	QueryChangeRoutine = "change-routine"
-	QueryRemoveRoutine = "remove-routine"
-)
-
-func NewQuery(name string, args any) (Query, error) {
-	if args == nil {
-		return Query{Name: name}, nil
-	}
-	b, err := json.Marshal(args)
-	if err != nil {
-		return Query{}, fmt.Errorf("encode %s: %w", name, err)
-	}
-	return Query{Name: name, Args: b}, nil
-}
-
-func Ask(ctx context.Context, path string, q Query, w io.Writer) error {
-	return socket.CallText(ctx, path, q, w)
-}
-
 func (a *Assistant) ServeQueries(ctx context.Context, l *socket.Listener) error {
 	return socket.ServeText(ctx, l, a.answer, a.log)
 }
 
-type answerFunc func(ctx context.Context, a *Assistant, t *turn, q Query) (string, error)
+type answerFunc func(ctx context.Context, a *Assistant, t *turn, q query.Query) (string, error)
 
 var answerers = map[string]answerFunc{
-	QueryRoutines:  withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.routineList()) }),
-	QueryStatus:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.status()) }),
-	QueryHealth:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.health()) }),
-	QueryDeploy:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return a.requestDeploy() }),
-	QueryBoard:     withoutArgs((*Assistant).openBoard),
-	QueryQuestions: withoutArgs((*Assistant).waitingQuestions),
-	QueryResend:    withArgs((*Assistant).resendFromAgent),
-	QueryClose:     withArgs((*Assistant).closeFromDM),
-	QueryAsk:       withArgs((*Assistant).postQuestion),
-	QueryWithdraw:  withArgs((*Assistant).withdraw),
-	QueryReply:     withArgs((*Assistant).replyMidway),
+	query.Routines:  withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.routineList()) }),
+	query.Status:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.status()) }),
+	query.Health:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.health()) }),
+	query.Deploy:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return a.requestDeploy() }),
+	query.Board:     withoutArgs((*Assistant).openBoard),
+	query.Questions: withoutArgs((*Assistant).waitingQuestions),
+	query.Resend:    withArgs((*Assistant).resendFromAgent),
+	query.Close:     withArgs((*Assistant).closeFromDM),
+	query.Ask:       withArgs((*Assistant).postQuestion),
+	query.Withdraw:  withArgs((*Assistant).withdraw),
+	query.Reply:     withArgs((*Assistant).replyMidway),
 
-	QueryNotes:         showFile((*Assistant).showNotes),
-	QueryRoutineItems:  showFile((*Assistant).showRoutineItems),
-	QueryEditNotes:     editFile((*Assistant).editNotes),
-	QueryAddRoutine:    editFile((*Assistant).addRoutine),
-	QueryChangeRoutine: editFile((*Assistant).changeRoutine),
-	QueryRemoveRoutine: editFile((*Assistant).removeRoutine),
+	query.Notes:         showFile((*Assistant).showNotes),
+	query.RoutineItems:  showFile((*Assistant).showRoutineItems),
+	query.EditNotes:     editFile((*Assistant).editNotes),
+	query.AddRoutine:    editFile((*Assistant).addRoutine),
+	query.ChangeRoutine: editFile((*Assistant).changeRoutine),
+	query.RemoveRoutine: editFile((*Assistant).removeRoutine),
 }
 
-func (a *Assistant) answer(ctx context.Context, q Query) (string, error) {
+func (a *Assistant) answer(ctx context.Context, q query.Query) (string, error) {
 	answer, ok := answerers[q.Name]
 	if !ok {
 		return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
@@ -146,8 +52,8 @@ func (a *Assistant) answer(ctx context.Context, q Query) (string, error) {
 }
 
 func withArgs[T any](answer func(*Assistant, context.Context, *turn, T) (string, error)) answerFunc {
-	return func(ctx context.Context, a *Assistant, t *turn, q Query) (string, error) {
-		args, err := readArgs[T](q)
+	return func(ctx context.Context, a *Assistant, t *turn, q query.Query) (string, error) {
+		args, err := query.ReadArgs[T](q)
 		if err != nil {
 			return "", err
 		}
@@ -157,19 +63,6 @@ func withArgs[T any](answer func(*Assistant, context.Context, *turn, T) (string,
 
 func withoutArgs(answer func(*Assistant, *turn) (string, error)) answerFunc {
 	return withArgs(func(a *Assistant, _ context.Context, t *turn, _ struct{}) (string, error) { return answer(a, t) })
-}
-
-func readArgs[T any](q Query) (T, error) {
-	var args T
-	if len(q.Args) == 0 {
-		return args, nil
-	}
-	d := json.NewDecoder(bytes.NewReader(q.Args))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&args); err != nil {
-		return args, fmt.Errorf("%s の引数を読めません: %w", q.Name, err)
-	}
-	return args, nil
 }
 
 func indented(v any) (string, error) {

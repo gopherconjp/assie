@@ -21,16 +21,7 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 
 ## 触るファイルごとの決まり
 
-[.claude/rules](.claude/rules/) に置く。Claude Code は対象のファイルを触るときに自動で読む。ほかの人とエージェントは、触る前に読む。`mise run lint` が見つける決まりは載せていない。
-
-| 触るもの | 決まり |
-| --- | --- |
-| Go のパッケージ | [packages.md](.claude/rules/packages.md) |
-| テスト、ファズテストとプロパティベーステストの失敗例 | [testing.md](.claude/rules/testing.md) |
-| `state.json` の形（`internal/app/store`） | [state-json.md](.claude/rules/state-json.md) |
-| `go.mod`、Go 製の開発ツール | [dependencies.md](.claude/rules/dependencies.md) |
-| mise のタスク | [mise-tasks.md](.claude/rules/mise-tasks.md) |
-| ADR | [adr.md](.claude/rules/adr.md) |
+[.claude/rules](.claude/rules/) にある。Claude Code は自動で読む。ほかの人とエージェントは、触る前に読む。
 
 ## パッケージの依存
 

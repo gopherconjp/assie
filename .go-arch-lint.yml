@@ -37,7 +37,7 @@ vendors:
   go-cmp: { in: github.com/google/go-cmp/cmp }
   mcp-sdk: { in: github.com/modelcontextprotocol/go-sdk/mcp }
   plugin-module-register: { in: github.com/golangci/plugin-module-register/register }
-  yaml: { in: gopkg.in/yaml.v3 }
+  yaml: { in: go.yaml.in/yaml/v3 }
 commonVendors: [go-cmp]
 deps:
   main:

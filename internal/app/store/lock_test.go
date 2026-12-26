@@ -58,7 +58,7 @@ func TestLockUntilExit(t *testing.T) {
 			}
 		}
 		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$")
-		cmd.Env = append(os.Environ(), inheritedLockEnv+"="+lock)
+		cmd.Env = append(os.Environ(), inheritedLockEnv+"="+lock, "GORACE=atexit_sleep_ms=0")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("child process: %v\n%s", err, out)
 		}

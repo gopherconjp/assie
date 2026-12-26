@@ -1,6 +1,6 @@
 package discord
 
-//go:generate mimic gen -o inbox_mock_test.go -pkg discord -skip-ensure . Inbox
+//go:generate go tool mimic gen -o inbox_mock_test.go -pkg discord -skip-ensure . Inbox
 
 import (
 	"bytes"
@@ -337,19 +337,19 @@ func TestBot_Close(t *testing.T) {
 
 	t.Run("close does not wait for a stuck connection", func(t *testing.T) {
 		t.Parallel()
-		b, _, _ := newBot(t)
-		b.s.Lock()
-		defer b.s.Unlock()
-		done := make(chan error, 1)
-		go func() { done <- b.Close() }()
-		select {
-		case err := <-done:
-			if err == nil {
+		synctest.Test(t, func(t *testing.T) {
+			b, _, _ := newBot(t)
+			stuck := make(chan error)
+			defer close(stuck)
+			b.close = func() error { return <-stuck }
+			start := time.Now()
+			if err := b.Close(); err == nil {
 				t.Error("the stuck connection must be reported")
 			}
-		case <-time.After(2 * closeWithin):
-			t.Error("Close is stuck")
-		}
+			if took := time.Since(start); took != closeWithin {
+				t.Errorf("took %s", took)
+			}
+		})
 	})
 }
 

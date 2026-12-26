@@ -2,7 +2,7 @@
 
 ## 準備
 
-必要なものは [README](README.md#入れ方) と同じです。ツールは `mise install` で揃います。
+必要なものは [README](README.md#入れ方) と同じです。Go は `mise install` で入ります。Go 製の開発ツールは `go.mod` と `tools/dev/go.mod` の `tool` で版を固定していて、初めて使うときにビルドされます（[ADR 20261226044201](docs/adr/20261226044201-go-tool.md)）。
 
 クローン後に `git config --local core.hooksPath .githooks` を設定する。コミット前は lint、push 前はテストが動く。 PR では CI（`.github/workflows/ci.yml`）でも lint とテストが動き、通らないと main にマージできない。
 
@@ -12,9 +12,11 @@ Go のコードを変えた PR には、mutation testing の結果がコメン�
 
 ファズテストは、普段のテストではシードと `testdata/fuzz` の入力だけを確かめる。新しい入力は CI が毎日 `mise run fuzz` で探し、失敗した入力を artifact の `fuzz-failures` に残す。リポジトリの同じ場所に置いて、修正と一緒にコミットする（[ADR 20261226133326](docs/adr/20261226133326-fuzz-daily.md)）。
 
+GitHub Actions で使う action は、`uses:` に版のタグを書き、コミットを `.github/workflows/actions.lock` で固定する。`uses:` を変えたら `mise run actions-lock` で作り直し、一緒にコミットする（`gh auth login` が要る。[ADR 20261226042901](docs/adr/20261226042901-actions-lock.md)）。
+
 ## コマンド
 
-`mise tasks` で一覧と説明を見られる。説明は `mise.toml` の `description` に書く。
+`mise tasks` で一覧と説明を見られる。GitHub Actions に関するタスクは `.github/tasks.toml`、ほかは `mise.toml` に置き、説明は `description` に書く。
 
 ## リリース
 

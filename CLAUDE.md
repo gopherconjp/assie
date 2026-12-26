@@ -2,6 +2,8 @@
 
 開発の決まりは [CONTRIBUTING.md](CONTRIBUTING.md) に従う。
 
+リンターが見つける決まりは、`.claude/rules` に書かない。
+
 ## ADR
 
 判断を変えるときや、新しい判断をしたときは、新しい ADR を書き、元の ADR へリンクする。数行の補足や名前の変更だけなら、ADR は作らない。書き方と、すでにある ADR の扱いは、書く前に [.claude/rules/adr.md](.claude/rules/adr.md) を読む。

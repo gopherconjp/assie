@@ -3,7 +3,6 @@ package discord
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -14,8 +13,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
-
-const coreHistory = "GET /channels/500/messages"
 
 type heldRequests struct {
 	OwnerActions
@@ -33,10 +30,7 @@ func newRequestBot(t *testing.T, ids ...string) (*Bot, *fakeDiscord, *store.Stor
 	if err := b.inbox.SetCursor("500", "10"); err != nil {
 		t.Fatal(err)
 	}
-	api.replies["GET /channels/500"] = coreChannel
-	api.replies["GET /guilds/g/channels"] = fmt.Sprintf(`[{"id":"500","name":"core","last_message_id":%q}]`, ids[0])
-	api.replies["GET /guilds/g/threads/active"] = `{"threads":[]}`
-	api.replies[coreHistory] = messagesJSON(ids...)
+	api.setCore(ids...)
 	held := heldRequests{b.owner, map[string]assistant.Msg{}}
 	b.owner = held
 	return b, api, st, held.msgs

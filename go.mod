@@ -8,6 +8,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.6
+	go.ymotongpoo.com/pbt v0.8.5
 )
 
 require (

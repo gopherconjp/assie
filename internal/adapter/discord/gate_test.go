@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -289,6 +290,7 @@ func (b *Bot) ingestAll() {
 	synctest.Wait()
 	b.stopIngest()
 	b.ingesting.Wait()
+	b.ingestCtx, b.stopIngest = context.WithCancel(context.Background())
 }
 
 const ackMember = "PUT /channels/500/messages/41/reactions/👀/@me"

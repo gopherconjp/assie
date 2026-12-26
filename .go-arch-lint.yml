@@ -36,6 +36,7 @@ vendors:
   discordgo: { in: github.com/bwmarrin/discordgo }
   go-cmp: { in: github.com/google/go-cmp/cmp }
   mcp-sdk: { in: github.com/modelcontextprotocol/go-sdk/mcp }
+  pbt: { in: go.ymotongpoo.com/pbt }
   plugin-module-register: { in: github.com/golangci/plugin-module-register/register }
   yaml: { in: go.yaml.in/yaml/v3 }
 commonVendors: [go-cmp]
@@ -70,7 +71,7 @@ deps:
     canUse: [mcp-sdk]
   adapter.discord:
     mayDependOn: [adapter.claude.permission, adapter.claude.prompt, app.assistant.assistant, app.assistant.query, app.assistant.question, app.assistant.talk, app.config, app.store, pkg.chars, pkg.socket]
-    canUse: [discordgo]
+    canUse: [discordgo, pbt]
   pkg.mcp:
     canUse: [mcp-sdk]
   pkg.mcptest:

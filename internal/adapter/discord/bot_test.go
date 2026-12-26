@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 
 	"github.com/bwmarrin/discordgo"
+	"go.ymotongpoo.com/pbt"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -27,9 +30,16 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
+func init() {
+	if err := flag.Set("pbt.seed", "1"); err != nil {
+		panic(err)
+	}
+}
+
 type fakeDiscord struct {
 	mu      sync.Mutex
 	replies map[string]string
+	core    []string
 	refused map[string]bool
 	garbled string
 	stalled map[string]chan struct{}
@@ -63,6 +73,13 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.calls = append(f.calls, c)
 	status := http.StatusOK
 	body, ok := f.replies[c.route]
+	if c.route == coreHistory && f.core != nil {
+		limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
+		if err != nil {
+			return nil, err
+		}
+		body, ok = messagesJSON(f.core[:min(limit, len(f.core))]...), true
+	}
 	switch {
 	case f.refused[c.route], f.garbled != "" && strings.Contains(c.body, f.garbled):
 		status, body = http.StatusForbidden, `{"message":"Missing Access","code":50001}`
@@ -192,7 +209,52 @@ func messagesJSON(ids ...string) string {
 	return "[" + strings.Join(out, ",") + "]"
 }
 
-const coreChannel = `{"id":"500","name":"core"}`
+const (
+	coreChannel = `{"id":"500","name":"core"}`
+	coreHistory = "GET /channels/500/messages"
+)
+
+func (f *fakeDiscord) setCore(ids ...string) {
+	f.core = ids
+	f.replies["GET /channels/500"] = coreChannel
+	f.replies["GET /guilds/g/channels"] = fmt.Sprintf(`[{"id":"500","name":"core","last_message_id":%q}]`, ids[0])
+	f.replies["GET /guilds/g/threads/active"] = `{"threads":[]}`
+}
+
+type gatewayLine struct {
+	b   *Bot
+	api *fakeDiscord
+	st  *store.Store
+	up  bool
+}
+
+func newGatewayLine(t *testing.T, cursor string) *gatewayLine {
+	t.Helper()
+	b, api, st := newBot(t)
+	b.openGate(t)
+	if err := b.inbox.SetCursor("500", cursor); err != nil {
+		t.Fatal(err)
+	}
+	api.setCore(cursor)
+	api.replies[dmHistory] = `[]`
+	return &gatewayLine{b: b, api: api, st: st}
+}
+
+func (l *gatewayLine) post(id string) {
+	l.api.setCore(slices.Insert(l.api.core, 0, id)...)
+	if l.up {
+		l.b.receive(&discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: message(id, "500", "alice")}})
+	}
+}
+
+func (l *gatewayLine) disconnect() { l.up = false }
+
+func (l *gatewayLine) reconnect() {
+	l.up = true
+	l.b.receive(readyEvent())
+}
+
+func (l *gatewayLine) ingest() { l.b.ingestAll() }
 
 func TestNew(t *testing.T) {
 	t.Parallel()
@@ -450,6 +512,41 @@ func TestBot_ingestLoop(t *testing.T) {
 			}
 			b.stopIngest()
 			b.ingesting.Wait()
+		})
+	})
+
+	t.Run("any order of events keeps each message once", func(t *testing.T) {
+		t.Parallel()
+		const cursor = 97
+		pbt.Check(t, func(pt *pbt.T) {
+			var posted []string
+			var line *gatewayLine
+			do := func(name string, run func(*gatewayLine)) pbt.Command {
+				return pbt.Command{Name: name, Run: func(pbt.Env) any { run(line); return nil }}
+			}
+			program := pbt.Commands(func() { posted = nil }, func() pbt.CommandGen {
+				id := strconv.Itoa(cursor + 1 + len(posted))
+				post := do("post", func(l *gatewayLine) { l.post(id) })
+				post.Args = []any{id}
+				post.Next = func(pbt.Var) { posted = append(posted, id) }
+				return pbt.Frequency(
+					pbt.W(3, pbt.Just(post)),
+					pbt.W(1, pbt.Just(do("disconnect", (*gatewayLine).disconnect))),
+					pbt.W(1, pbt.Just(do("reconnect", (*gatewayLine).reconnect))),
+					pbt.W(1, pbt.Just(do("ingest", (*gatewayLine).ingest))),
+				)
+			}, pbt.Length(0, 99)).Draw(pt, "program")
+			var got string
+			synctest.Test(t, func(t *testing.T) {
+				line = newGatewayLine(t, strconv.Itoa(cursor))
+				program.RunSequential(pt)
+				line.reconnect()
+				line.ingest()
+				got = eventIDs(inboxOf(line.st))
+			})
+			if want := strings.Join(posted, ","); got != want {
+				pt.Fatalf("after the last reconnect the inbox has %q, want %q", got, want)
+			}
 		})
 	})
 }

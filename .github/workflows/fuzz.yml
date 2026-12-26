@@ -13,6 +13,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [fuzz, pbt]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -20,14 +24,16 @@ jobs:
       - uses: jdx/mise-action@v5.6.2
         with:
           version: 2026.12.15
-      - run: mise run fuzz
+      - run: mise run ${{ matrix.task }}
       - if: ${{ !success() }}
         run: |
-          mkdir -p bin/fuzz
-          git ls-files -o -- ':(glob)**/testdata/fuzz/**' | xargs -r cp --parents -t bin/fuzz
+          mkdir -p "bin/$TASK"
+          git ls-files -o -- ":(glob)**/testdata/$TASK/**" | xargs -r cp --parents -t "bin/$TASK"
+        env:
+          TASK: ${{ matrix.task }}
       - if: ${{ !success() }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: fuzz-failures
-          path: bin/fuzz
+          name: ${{ matrix.task }}-failures
+          path: bin/${{ matrix.task }}
           if-no-files-found: ignore

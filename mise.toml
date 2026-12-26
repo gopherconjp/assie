@@ -36,6 +36,15 @@ done <<< "$targets"
 exit "$failed"
 '''
 
+[tasks.pbt]
+description = "Search new random cases of the property-based tests for PBT_TIME each (default 2m) and keep failing cases in testdata/pbt"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+packages=$(go list -json=ImportPath,TestImports ./... | jq -r 'select(.TestImports // [] | index("go.ymotongpoo.com/pbt")) | .ImportPath')
+go test $packages -count=1 -timeout 0 -pbt.seed=0 -pbt.checks=1000000000 -pbt.budget="${PBT_TIME:-2m}" -pbt.causality=32
+'''
+
 [tasks.mutation]
 description = "Run mutation testing on the packages changed since MUTATION_BASE (default origin/main) one by one and write the PR comment to bin/mutation/comment.md"
 run = '''

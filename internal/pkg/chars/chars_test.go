@@ -42,11 +42,20 @@ func TestHidden(t *testing.T) {
 	}
 }
 
-func TestRevealHidden(t *testing.T) {
+func TestHiddenInProse(t *testing.T) {
+	t.Parallel()
+	for r, want := range map[rune]bool{'あ': false, '\n': false, '\ufe0d': true, '\ufe0e': false, '\ufe0f': false, '\u202e': true, '\U000e0100': true} {
+		if got := HiddenInProse(r); got != want {
+			t.Errorf("HiddenInProse(%U)=%v want %v", r, got, want)
+		}
+	}
+}
+
+func TestReveal(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{"": "", "あ\n": "あ\n", "\r": `\u000d`, "a\u202eb\U000e0041": `a\u202eb\udb40\udc41`, "\xff\u200b": "\xff" + `\u200b`} {
-		if got := RevealHidden(in); got != want {
-			t.Errorf("RevealHidden(%q)=%q want %q", in, got, want)
+		if got := Reveal(in, Hidden); got != want {
+			t.Errorf("Reveal(%q)=%q want %q", in, got, want)
 		}
 	}
 }

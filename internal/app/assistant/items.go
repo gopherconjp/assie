@@ -76,7 +76,6 @@ func (a *Assistant) apply(ctx context.Context, ops []prompt.Op) {
 	for _, o := range ops {
 		o.Title = chars.Fit(o.Title, store.MaxTitle)
 		o.Detail = chars.Fit(o.Detail, store.MaxDetail)
-		o.Action = chars.Fit(o.Action, store.MaxAction)
 		switch o.Op {
 		case prompt.OpAdd:
 			a.addItem(o)
@@ -122,7 +121,7 @@ func (a *Assistant) addItem(o prompt.Op) {
 	if !slices.Contains(store.Kinds, kind) {
 		kind = store.KindInfo
 	}
-	o.Action = actionOf(kind, o.Action, o.Title)
+	o.Action = chars.Fit(chars.Reveal(actionOf(kind, o.Action, o.Title), chars.HiddenInProse), store.MaxAction)
 	err := a.st.Update(func(s *store.State) bool {
 		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
 		return true

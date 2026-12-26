@@ -145,16 +145,16 @@ func permissionMessage(req permission.Request) (*discordgo.MessageEmbed, []*disc
 	if json.Indent(&pretty, req.Input, "", "  ") == nil {
 		input = strings.TrimSpace(pretty.String())
 	}
-	input = chars.RevealHidden(input)
+	input = chars.Reveal(input, chars.Hidden)
 	escaped := strings.ReplaceAll(input, "```", `\u0060\u0060\u0060`)
 	shown := chars.Fit(escaped, maxPermissionInput)
 	embed := &discordgo.MessageEmbed{
-		Title:       chars.Fit("道具を使う許可: "+chars.RevealHidden(req.ToolName), 256),
+		Title:       chars.Fit("道具を使う許可: "+chars.Reveal(req.ToolName, chars.Hidden), 256),
 		Description: "```json\n" + shown + "\n```",
 		Color:       statusColor[store.StatusRunning],
 	}
 	if req.From != "" {
-		embed.Fields = []*discordgo.MessageEmbedField{{Name: "どの作業から", Value: chars.Fit(chars.RevealHidden(req.From), 1024)}}
+		embed.Fields = []*discordgo.MessageEmbedField{{Name: "どの作業から", Value: chars.Fit(chars.Reveal(req.From, chars.Hidden), 1024)}}
 	}
 	if shown != escaped {
 		embed.Description += "\n全文は添付の input.json"

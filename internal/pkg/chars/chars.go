@@ -31,9 +31,13 @@ func Hidden(r rune) bool {
 	return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
-func RevealHidden(s string) string {
+func HiddenInProse(r rune) bool {
+	return Hidden(r) && r != '\ufe0e' && r != '\ufe0f'
+}
+
+func Reveal(s string, hidden func(rune) bool) string {
 	var b strings.Builder
-	for i := strings.IndexFunc(s, Hidden); i >= 0; i = strings.IndexFunc(s, Hidden) {
+	for i := strings.IndexFunc(s, hidden); i >= 0; i = strings.IndexFunc(s, hidden) {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		b.WriteString(s[:i])
 		for _, unit := range utf16.AppendRune(nil, r) {

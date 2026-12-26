@@ -120,6 +120,19 @@ func TestAssistant_apply(t *testing.T) {
 		}
 	})
 
+	t.Run("shows hidden characters in what runs", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newAgent(t, &RunnerMock{})
+		for i, c := range []struct{ title, action, want string }{
+			{"題", "消す\u202eあ\u26a0\ufe0f", `消す\u202eあ` + "\u26a0\ufe0f"}, {"題\u200b", "", `題\u200b`}, {"題", strings.Repeat("\u200b", store.MaxAction), strings.Repeat(`\u200b`, store.MaxAction)[:store.MaxAction-1] + "…"},
+		} {
+			a.apply(t.Context(), []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: c.title, Action: c.action}})
+			if it := itemOf(st, i+1); it.Action != c.want {
+				t.Errorf("action=%q want %q", it.Action, c.want)
+			}
+		}
+	})
+
 	t.Run("item fields clipped to shown length", func(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
@@ -265,6 +278,21 @@ func TestAssistant_Decide(t *testing.T) {
 		}
 		if p := reqs(llm)[0].Prompt; !strings.Contains(p, "\n\n\"名札を発注する\"\n\n") {
 			t.Errorf("prompt=%s", p)
+		}
+	})
+
+	t.Run("approve keeps action the owner saw", func(t *testing.T) {
+		t.Parallel()
+		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{Text: "済"}, nil }}
+		a, st, _ := newAgent(t, llm)
+		seen := strings.Repeat("\u200b", 500) + "消さない"
+		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "題", Action: seen})
+		if err := a.Decide(t.Context(), id, ActionApprove, ""); err != nil {
+			t.Fatal(err)
+		}
+		runJobs(a)
+		if it := itemOf(st, id); it.Action != seen {
+			t.Errorf("action=%q", it.Action)
 		}
 	})
 

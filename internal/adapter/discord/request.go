@@ -2,6 +2,7 @@ package discord
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -76,7 +77,7 @@ func (b *Bot) settleRequests() error {
 
 func (b *Bot) settleRequest(m *discordgo.Message) error {
 	if err := b.ingestCtx.Err(); err != nil {
-		return err
+		return fmt.Errorf("settle request: %w", err)
 	}
 	ch, err := b.channel(m.ChannelID)
 	if err != nil || !b.reads(m, ch) {

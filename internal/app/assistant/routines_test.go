@@ -14,6 +14,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -311,7 +312,7 @@ func TestAssistant_workRoutines(t *testing.T) {
 			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
 			time.Sleep(routineCheckEvery + time.Second)
-			if err := a.Converse(t.Context(), Msg{Dest: OwnerDM, ID: "m", Text: "調べて"}); err != nil {
+			if err := a.Converse(t.Context(), Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"}); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -404,7 +405,7 @@ func TestAssistant_reportSkipped(t *testing.T) {
 		a, st, chat := newAgent(t, llm)
 		a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, Prompt: "p"}}
 		var failing error
-		chat.SendFunc = func(context.Context, Dest, string, string) error { return failing }
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return failing }
 		failing = errors.New("discord is down")
 		a.runRoutines(t.Context(), t.Context())
 		failing = nil

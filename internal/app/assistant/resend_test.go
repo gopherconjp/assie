@@ -17,6 +17,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -57,7 +58,7 @@ func newDM(chat *ChatMock) *fakeDM {
 		dm.cards[it.MessageID] = it
 		return nil
 	}
-	chat.DeleteMessageFunc = func(_ context.Context, _ Dest, id string) error {
+	chat.DeleteMessageFunc = func(_ context.Context, _ talk.Place, id string) error {
 		dm.mu.Lock()
 		defer dm.mu.Unlock()
 		if err := dm.fail("delete", 0); err != nil {
@@ -228,7 +229,7 @@ func TestAssistant_resendItem(t *testing.T) {
 					defer stop("update")
 					return edit(ctx, it)
 				}
-				chat.DeleteMessageFunc = func(ctx context.Context, to Dest, id string) error {
+				chat.DeleteMessageFunc = func(ctx context.Context, to talk.Place, id string) error {
 					defer stop("delete")
 					return remove(ctx, to, id)
 				}
@@ -353,7 +354,7 @@ func TestAssistant_showBoard(t *testing.T) {
 			a, st, chat, dm := boardOf(t, &RunnerMock{}, maxResend+3)
 			setStatus(t, st, 2, store.StatusRunning)
 			setStatus(t, st, 3, store.StatusFailed)
-			talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "!board"})
+			converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "!board"})
 			synctest.Wait()
 			if got := dm.order(); !slices.Equal(got, []int{2, 12, 13, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11}) {
 				t.Errorf("order=%v", got)
@@ -362,7 +363,7 @@ func TestAssistant_showBoard(t *testing.T) {
 			if got := sent(chat); !slices.Equal(got, []string{want}) || !slices.Equal(sentTo(chat), []string{"/m"}) {
 				t.Errorf("sent=%q to=%q", got, sentTo(chat))
 			}
-			talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "!board"})
+			converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "!board"})
 			synctest.Wait()
 			if got := dm.order(); !slices.Equal(got[len(got)-2:], []int{12, 13}) {
 				t.Errorf("the rest must come next: %v", got)
@@ -373,8 +374,8 @@ func TestAssistant_showBoard(t *testing.T) {
 	t.Run("commands take turns", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a, _, _, dm := boardOf(t, &RunnerMock{}, maxResend+2)
-			talk(t, a, Msg{Dest: OwnerDM, ID: "1", Text: "!board"})
-			talk(t, a, Msg{Dest: OwnerDM, ID: "2", Text: "!board"})
+			converse(t, a, Msg{Place: talk.OwnerDM, ID: "1", Text: "!board"})
+			converse(t, a, Msg{Place: talk.OwnerDM, ID: "2", Text: "!board"})
 			synctest.Wait()
 			if got := dm.order(); !slices.Equal(got, []int{9, 10, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12}) {
 				t.Errorf("the second must start from what the first left: %v", got)
@@ -452,10 +453,10 @@ func TestAssistant_resendFromAgent(t *testing.T) {
 			errs = append(errs, err)
 			return claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil
 		}
-		talk(t, a, Msg{Dest: OwnerDM, ID: "m", Text: "出して"})
+		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "出して"})
 		a.runRoutine(t.Context(), config.Routine{Name: "board", Prompt: "知らせて"})
 		allowed := len(chat.PostPlaceholderCalls())
-		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "出して"})
+		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "出して"})
 		if err := a.Decide(t.Context(), 2, ActionApprove, ""); err != nil {
 			t.Fatal(err)
 		}

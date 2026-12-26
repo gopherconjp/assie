@@ -123,11 +123,11 @@ func (a *Assistant) resendFromAgent(ctx context.Context, t *turn, args ResendArg
 	}
 	var b strings.Builder
 	if len(done) > 0 {
-		fmt.Fprintf(&b, "%s を、ボタン付きで DM に出し直しました。返事に項目を書き直さないでください。ルーティンでほかに知らせることがなければ、%s とだけ返してください。\n", numbers(done), prompt.NoReport)
+		fmt.Fprintf(&b, "%s を、ボタン付きで DM に出し直しました。返事に項目を書き直さないでください。ルーティンでほかに知らせることがなければ、%s とだけ返してください。\n", prompt.Numbers(done), prompt.NoReport)
 	}
 	left = slices.DeleteFunc(left, func(it store.Item) bool { return !it.Actionable() })
 	if len(left) > 0 {
-		fmt.Fprintf(&b, "残りは %s。要るなら、番号を渡して（一度に %d 件まで）出し直してください。\n", numbers(itemIDs(left)), maxResend)
+		fmt.Fprintf(&b, "残りは %s。要るなら、番号を渡して（一度に %d 件まで）出し直してください。\n", prompt.Numbers(itemIDs(left)), maxResend)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s出し直せなかった項目があります。\n%w", b.String(), err)
@@ -144,12 +144,4 @@ func itemIDs(items []store.Item) []int {
 		ids[i] = it.ID
 	}
 	return ids
-}
-
-func numbers(ids []int) string {
-	out := make([]string, len(ids))
-	for i, id := range ids {
-		out[i] = fmt.Sprintf("#%d", id)
-	}
-	return strings.Join(out, "、")
 }

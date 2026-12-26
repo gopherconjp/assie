@@ -14,6 +14,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -241,7 +242,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 			a, st, chat := newAgent(t, downUntil(t, start.Add(time.Hour), errors.New("down")))
 			var discordDown atomic.Bool
 			discordDown.Store(true)
-			chat.SendFunc = func(context.Context, Dest, string, string) error {
+			chat.SendFunc = func(context.Context, talk.Place, string, string) error {
 				if discordDown.Load() {
 					return errors.New("discord down")
 				}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 )
@@ -81,13 +82,13 @@ const guestsBusy = "いまは依頼が多く、この依頼には返事ができ
 var ErrGuestsBusy = errors.New("いまは依頼が多く、答えを受け取れません。1 時間ほどたってから、もう一度押してください。")
 
 func (a *Assistant) AdmitGuest(untilStop context.Context, m Msg) bool {
-	user, now := m.Dest.member, a.now()
+	user, now := m.Place.Member(), a.now()
 	if a.guests.take(user, now, a.cfg.Discord.Guests) {
 		return true
 	}
 	a.log.Info("a guest is over the limit", "message", m.ID)
 	if a.guests.tellOnce(user, now) {
-		a.send(context.WithoutCancel(untilStop), m.Dest, m.ID, guestsBusy)
+		a.send(context.WithoutCancel(untilStop), m.Place, m.ID, guestsBusy)
 	}
 	return false
 }
@@ -131,8 +132,8 @@ var anyEmail = regexp.MustCompile(`[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
 
 const hiddenEmail = "（メールアドレスは伏せました）"
 
-func (a *Assistant) accountHider(where Dest) func(string) string {
-	if where == OwnerDM {
+func (a *Assistant) accountHider(where talk.Place) func(string) string {
+	if where == talk.OwnerDM {
 		return func(text string) string { return text }
 	}
 	email, err := a.accountEmail()

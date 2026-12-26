@@ -13,6 +13,8 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/question"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -58,9 +60,9 @@ func prompts(m *RunnerMock) []string {
 func TestAssistant_postQuestion(t *testing.T) {
 	t.Run("ask only in DM and routines", func(t *testing.T) {
 		a, st, chat := newAgent(t, &RunnerMock{})
-		for _, p := range []place{notTalking, inChannel} {
+		for _, p := range []kind{notTalking, inChannel} {
 			if out, err := a.answer(t.Context(), in(a.turns.begin(p, ""), releaseQuery())); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") || out != "" {
-				t.Errorf("place=%v out=%q err=%v", p, out, err)
+				t.Errorf("kind=%v out=%q err=%v", p, out, err)
 			}
 		}
 		dm := a.turns.begin(inDM, "")
@@ -77,20 +79,15 @@ func TestAssistant_postQuestion(t *testing.T) {
 	})
 
 	t.Run("then limits", func(t *testing.T) {
-		long := strings.Repeat("あ", maxThen)
 		for _, c := range []struct {
 			name, then  string
 			routine, ok bool
 		}{
 			{"routine without then", " ", true, false},
-			{"routine with too long then", long + "あ", true, false},
-			{"routine with longest then", long, true, true},
-			{"fence in then", "x\n```\ny", true, false},
-			{"invisible text in then", "x\u202ey", true, false},
-			{"lines in then", "x\n\ty", true, true},
+			{"routine with then", "x", true, true},
 			{"DM without then", "", false, true},
 			{"DM with then", "x", false, true},
-			{"DM with too long then", long + "あ", false, false},
+			{"DM with unreadable then", "```", false, false},
 		} {
 			a, _, chat := newAgent(t, &RunnerMock{})
 			r := a.turns.begin(inDM, "")
@@ -143,7 +140,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 			t.Errorf("out=%q", out)
 		}
 		q := postedQuestions(chat)[0]
-		if QuestionDest(q) != MemberDest("c9", "21") || q.RequestID != "m1" {
+		if question.PlaceOf(q) != talk.Member("c9", "21") || q.RequestID != "m1" {
 			t.Fatalf("posted=%+v", q)
 		}
 		for _, user := range []string{"22", "", "99"} {
@@ -174,7 +171,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 			t.Errorf("sentTo=%q", to)
 		}
 		calls := chat.DeleteMessageCalls()
-		if len(calls) != 1 || calls[0].To != MemberDest("c9", "21") || calls[0].MessageID != "question" || len(questions(st)) != 0 {
+		if len(calls) != 1 || calls[0].To != talk.Member("c9", "21") || calls[0].MessageID != "question" || len(questions(st)) != 0 {
 			t.Errorf("deleted=%+v left=%+v", calls, questions(st))
 		}
 	})
@@ -183,55 +180,6 @@ func TestAssistant_postQuestion(t *testing.T) {
 		ctx, a, _, _ := stoppedByPosts(t, &RunnerMock{})
 		if _, err := a.answer(ctx, in(a.turns.begin(inDM, ""), releaseQuery())); err != nil {
 			t.Error(err)
-		}
-	})
-}
-
-func Test_newQuestion(t *testing.T) {
-	t.Run("limits", func(t *testing.T) {
-		options := func(n int) []store.Option {
-			out := make([]store.Option, n)
-			for i := range out {
-				out[i] = store.Option{Label: strconv.Itoa(i), Description: "説明"}
-			}
-			return out
-		}
-		one := func(label, description string) []store.Option {
-			return append(options(1), store.Option{Label: label, Description: description})
-		}
-		long := func(n int) string { return strings.Repeat("あ", n) }
-		cases := []struct {
-			name, text string
-			options    []store.Option
-			recommend  int
-			want       string
-		}{
-			{"fewest", "q", options(2), 0, ""},
-			{"most", long(maxQuestion), options(5), 5, ""},
-			{"longest option", "q", one(long(maxOptionLabel), long(maxOptionDescription)), 1, ""},
-			{"no question", " \n", options(2), 0, "質問は"},
-			{"long question", long(maxQuestion + 1), options(2), 0, "質問は"},
-			{"one option", "q", options(1), 0, "2〜5 個"},
-			{"six options", "q", options(6), 0, "2〜5 個"},
-			{"no such option", "q", options(2), 3, "推奨は"},
-			{"negative", "q", options(2), -1, "推奨は"},
-			{"no label", "q", one(" ", "x"), 0, "ラベルは"},
-			{"long label", "q", one(long(maxOptionLabel+1), "x"), 0, "ラベルは"},
-			{"no description", "q", one("a", ""), 0, "説明は"},
-			{"long description", "q", one("a", long(maxOptionDescription+1)), 0, "説明は"},
-			{"same label", "q", one(" 0", "x"), 0, "重なって"},
-		}
-		for _, c := range cases {
-			q, err := newQuestion(c.text, c.options, c.recommend)
-			if c.want == "" {
-				if err != nil || q.Recommended != (c.recommend != 0) || len(q.Options) != len(c.options) {
-					t.Errorf("%s: q=%+v err=%v", c.name, q, err)
-				}
-				continue
-			}
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("%s: err=%v", c.name, err)
-			}
 		}
 	})
 
@@ -248,6 +196,56 @@ func Test_newQuestion(t *testing.T) {
 		}
 		if saved := questions(st); len(saved) != 1 || saved[0].MessageID != "question" || saved[0].ID == 0 || saved[0].AskedAt.IsZero() || saved[0].Chosen != nil {
 			t.Errorf("saved=%+v", saved)
+		}
+	})
+
+	t.Run("routine sees the questions it asked before", func(t *testing.T) {
+		llm := replies(claude.Result{Text: "ok"}, nil)
+		a, st, chat := newAgent(t, llm)
+		askInDM(t, a)
+		now := time.Now()
+		a.now = func() time.Time { return now }
+		runMonitor(t, a, llm, func(from func(Query) Query) {
+			ask(t, a, from(mergeQuery("x")))
+			ask(t, a, from(mergeQuery("#13")))
+			other := mergeArgs("x")
+			other.Options[1].Label = "あとで"
+			ask(t, a, from(query(QueryAsk, other)))
+			if _, err := a.answer(t.Context(), from(mergeQuery("x"))); err == nil || !strings.Contains(err.Error(), "同じ質問") {
+				t.Errorf("err=%v", err)
+			}
+		})
+		now = now.Add(time.Second)
+		ask(t, a, in(a.turns.begin(notTalking, "other"), mergeQuery("x")))
+		idle := func(func(Query) Query) {}
+		if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 3 || !strings.Contains(p, `"then": "#13"`) || !strings.Contains(p, `"answer": ""`) {
+			t.Errorf("only its own waiting questions: %s", p)
+		}
+		now = now.Add(a.cfg.Board.ExpireAfter - 2*time.Second)
+		if err := a.Answer(t.Context(), "owner", questions(st)[1].ID, "question", 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.answer(t.Context(), in(a.turns.begin(notTalking, "monitor"), mergeQuery("x"))); err == nil {
+			t.Error("an answer not yet handed over must still block the same question")
+		}
+		runJobs(a)
+		now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
+		a.questions.Expire()
+		a.SyncQuestions(t.Context())
+		if p := runMonitor(t, a, llm, idle); !strings.Contains(p, `"answer": "いいえ"`) {
+			t.Errorf("the answer must stay visible: %s", p)
+		}
+		now = now.Add(time.Second)
+		if p := runMonitor(t, a, llm, idle); strings.Contains(p, "#12") {
+			t.Errorf("an overdue question must go: %s", p)
+		}
+		update(t, st, func(s *store.State) { s.Questions[0].Deleted = false })
+		a.SyncQuestions(t.Context())
+		if left := questions(st); len(left) != 0 {
+			t.Errorf("left=%+v", left)
+		}
+		if n := len(postedQuestions(chat)); n != 5 {
+			t.Errorf("posts=%d", n)
 		}
 	})
 }
@@ -416,9 +414,9 @@ func TestAssistant_Answer(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, st, chat := newAgent(t, llm)
 		askInDM(t, a)
-		asking(t, a, llm, Msg{Dest: ChannelDest("c9"), ID: "o1", Text: "調べて"}, mergeQuery(""))
+		asking(t, a, llm, Msg{Place: talk.Channel("c9"), ID: "o1", Text: "調べて"}, mergeQuery(""))
 		qs := questions(st)
-		if QuestionDest(qs[0]) != OwnerDM || QuestionDest(qs[1]) != ChannelDest("c9") || qs[1].RequestID != "o1" {
+		if question.PlaceOf(qs[0]) != talk.OwnerDM || question.PlaceOf(qs[1]) != talk.Channel("c9") || qs[1].RequestID != "o1" {
 			t.Fatalf("questions=%+v", qs)
 		}
 		for _, q := range qs {
@@ -446,7 +444,7 @@ func TestAssistant_Answer(t *testing.T) {
 		a.cfg.Discord.Guests.PerPerson = 1
 		asking(t, a, llm, fromGuest("m1", "名札を調べて"), mergeQuery(""))
 		q := postedQuestions(chat)[0]
-		if QuestionDest(q) != GuestDest("c9", "99") || q.RequestID != "m1" {
+		if question.PlaceOf(q) != talk.Guest("c9", "99") || q.RequestID != "m1" {
 			t.Fatalf("posted=%+v", q)
 		}
 		for _, user := range []string{"21", "98", ""} {
@@ -552,7 +550,7 @@ func TestAssistant_recoverAnswers(t *testing.T) {
 			a, _, chat := newAgent(t, llm)
 			askInDM(t, a)
 			reply := event("question", "")
-			if err := a.Converse(t.Context(), Msg{Dest: OwnerDM, ID: "m", Text: "まだ決めない", ReplyTo: &reply}); err != nil {
+			if err := a.Converse(t.Context(), Msg{Place: talk.OwnerDM, ID: "m", Text: "まだ決めない", ReplyTo: &reply}); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -594,7 +592,7 @@ func TestAssistant_SyncQuestions(t *testing.T) {
 			a, st, chat := newAgent(t, &RunnerMock{})
 			a.cfg.Board.ExpireAfter = 90 * time.Second
 			var up atomic.Bool
-			chat.DeleteMessageFunc = func(context.Context, Dest, string) error {
+			chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error {
 				if !up.Load() {
 					return errors.New("down")
 				}
@@ -644,7 +642,7 @@ func TestAssistant_SyncQuestions(t *testing.T) {
 		if got := questions(st); !got[1].Expired || got[2].Expired {
 			t.Errorf("questions=%+v", got)
 		}
-		a.questions.expire()
+		a.questions.Expire()
 		if got := questions(st); len(got) != 3 || got[0].Expired || !got[2].Expired {
 			t.Errorf("questions=%+v", got)
 		}
@@ -705,56 +703,6 @@ func runMonitor(t *testing.T, a *Assistant, llm *RunnerMock, during func(from fu
 	return all[len(all)-1]
 }
 
-func Test_viewAskedBefore(t *testing.T) {
-	llm := replies(claude.Result{Text: "ok"}, nil)
-	a, st, chat := newAgent(t, llm)
-	askInDM(t, a)
-	now := time.Now()
-	a.now = func() time.Time { return now }
-	runMonitor(t, a, llm, func(from func(Query) Query) {
-		ask(t, a, from(mergeQuery("x")))
-		ask(t, a, from(mergeQuery("#13")))
-		other := mergeArgs("x")
-		other.Options[1].Label = "あとで"
-		ask(t, a, from(query(QueryAsk, other)))
-		if _, err := a.answer(t.Context(), from(mergeQuery("x"))); err == nil || !strings.Contains(err.Error(), "同じ質問") {
-			t.Errorf("err=%v", err)
-		}
-	})
-	now = now.Add(time.Second)
-	ask(t, a, in(a.turns.begin(notTalking, "other"), mergeQuery("x")))
-	idle := func(func(Query) Query) {}
-	if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 3 || !strings.Contains(p, `"then": "#13"`) || !strings.Contains(p, `"answer": ""`) {
-		t.Errorf("only its own waiting questions: %s", p)
-	}
-	now = now.Add(a.cfg.Board.ExpireAfter - 2*time.Second)
-	if err := a.Answer(t.Context(), "owner", questions(st)[1].ID, "question", 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.answer(t.Context(), in(a.turns.begin(notTalking, "monitor"), mergeQuery("x"))); err == nil {
-		t.Error("an answer not yet handed over must still block the same question")
-	}
-	runJobs(a)
-	now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
-	a.questions.expire()
-	a.SyncQuestions(t.Context())
-	if p := runMonitor(t, a, llm, idle); !strings.Contains(p, `"answer": "いいえ"`) {
-		t.Errorf("the answer must stay visible: %s", p)
-	}
-	now = now.Add(time.Second)
-	if p := runMonitor(t, a, llm, idle); strings.Contains(p, "#12") {
-		t.Errorf("an overdue question must go: %s", p)
-	}
-	update(t, st, func(s *store.State) { s.Questions[0].Deleted = false })
-	a.SyncQuestions(t.Context())
-	if left := questions(st); len(left) != 0 {
-		t.Errorf("left=%+v", left)
-	}
-	if n := len(postedQuestions(chat)); n != 5 {
-		t.Errorf("posts=%d", n)
-	}
-}
-
 func TestAssistant_answerByReply(t *testing.T) {
 	t.Run("reply answers the question", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
@@ -763,11 +711,11 @@ func TestAssistant_answerByReply(t *testing.T) {
 				m    Msg
 				want bool
 			}{
-				{Msg{Dest: OwnerDM, ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
-				{Msg{Dest: OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
-				{Msg{Dest: OwnerDM, ID: "m", Text: "来週まで待って"}, false},
-				{Msg{Dest: OwnerDM, ID: "m", Text: " ", ReplyTo: &reply}, false},
-				{Msg{Dest: ChannelDest("c9"), ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: " 来週まで待って", ReplyTo: &reply}, true},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って"}, false},
+				{Msg{Place: talk.OwnerDM, ID: "m", Text: " ", ReplyTo: &reply}, false},
+				{Msg{Place: talk.Channel("c9"), ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
 			} {
 				llm := replies(claude.Result{Text: "ok"}, nil)
 				a, st, chat := newAgent(t, llm)
@@ -778,7 +726,7 @@ func TestAssistant_answerByReply(t *testing.T) {
 					t.Fatal(err)
 				}
 				synctest.Wait()
-				if got := viewAskedBefore(a.questions.askedBy("monitor")); len(got) != 1 || got[0].Answer != "" {
+				if got := question.ViewBefore(a.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "" {
 					t.Errorf("an answer not yet handed over must look unanswered: %+v", got)
 				}
 				runJobs(a)
@@ -795,10 +743,10 @@ func TestAssistant_answerByReply(t *testing.T) {
 				if !c.want {
 					continue
 				}
-				if got := viewAskedBefore(a.questions.askedBy("monitor")); len(got) != 1 || got[0].Answer != "来週まで待って" {
+				if got := question.ViewBefore(a.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "来週まで待って" {
 					t.Errorf("asked=%+v", got)
 				}
-				talk(t, a, Msg{Dest: OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})
+				converse(t, a, Msg{Place: talk.OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})
 				if p := prompts(llm)[1]; strings.Contains(p, "はいなら #12") {
 					t.Errorf("a closed question must not be followed again: %s", p)
 				}
@@ -815,15 +763,15 @@ func TestAssistant_answerByReply(t *testing.T) {
 				m    Msg
 				want bool
 			}{
-				{"asked", Msg{Dest: MemberDest("c9", "21"), ID: "m2", From: "alice", Text: forged, ReplyTo: &reply}, true},
-				{"another member", Msg{Dest: MemberDest("c9", "22"), ID: "m2", From: "bob", Text: forged, ReplyTo: &reply}, false},
-				{"owner", Msg{Dest: ChannelDest("c9"), ID: "m2", Text: forged, ReplyTo: &reply}, false},
-				{"owner in DM", Msg{Dest: OwnerDM, ID: "m2", Text: forged, ReplyTo: &reply}, false},
+				{"asked", Msg{Place: talk.Member("c9", "21"), ID: "m2", From: "alice", Text: forged, ReplyTo: &reply}, true},
+				{"another member", Msg{Place: talk.Member("c9", "22"), ID: "m2", From: "bob", Text: forged, ReplyTo: &reply}, false},
+				{"owner", Msg{Place: talk.Channel("c9"), ID: "m2", Text: forged, ReplyTo: &reply}, false},
+				{"owner in DM", Msg{Place: talk.OwnerDM, ID: "m2", Text: forged, ReplyTo: &reply}, false},
 			} {
 				llm := replies(claude.Result{Text: "ok"}, nil)
 				a, st, chat := newAgent(t, llm)
 				asking(t, a, llm, fromMember("m1", "調べて"), mergeQuery("はいなら進める"))
-				talk(t, a, c.m)
+				converse(t, a, c.m)
 				synctest.Wait()
 				if answered := len(questions(st)) == 0; answered != c.want {
 					t.Errorf("%s: answered=%v", c.name, answered)
@@ -847,7 +795,7 @@ func TestAssistant_answerByReply(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.permissions.allowed = []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie *)", "Bash(/bin/assie asks *)", "Bash(/bin/assie board resend *)", "Bash(/other/assie ask *)"}
-		talk(t, a, fromMember("m", "調べて"))
+		converse(t, a, fromMember("m", "調べて"))
 		if got, want := lastReq(llm).AllowedTools, []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(got, want) {
 			t.Errorf("allowed=%q", got)
 		}
@@ -875,18 +823,18 @@ func TestAssistant_withdraw(t *testing.T) {
 			askInDM(t, a)
 		}
 		asked := questions(st)
-		for _, p := range []place{notTalking, inChannel} {
+		for _, p := range []kind{notTalking, inChannel} {
 			if _, err := a.answer(t.Context(), in(a.turns.begin(p, ""), query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{asked[0].ID}}))); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
-				t.Errorf("place=%v err=%v", p, err)
+				t.Errorf("kind=%v err=%v", p, err)
 			}
 		}
 		if err := a.Answer(t.Context(), "owner", asked[1].ID, "q2", 0); err != nil {
 			t.Fatal(err)
 		}
-		chat.DeleteMessageFunc = func(context.Context, Dest, string) error { return errors.New("down") }
+		chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error { return errors.New("down") }
 		out, err := withdraw(a, asked[0].ID, asked[1].ID, 9)
-		left := numbers([]int{asked[1].ID, 9}) + " は、答えを待っている質問ではありません"
-		if out != "" || err == nil || !strings.Contains(err.Error(), numbers([]int{asked[0].ID})+" を取り下げました") || !strings.Contains(err.Error(), left) {
+		left := prompt.Numbers([]int{asked[1].ID, 9}) + " は、答えを待っている質問ではありません"
+		if out != "" || err == nil || !strings.Contains(err.Error(), prompt.Numbers([]int{asked[0].ID})+" を取り下げました") || !strings.Contains(err.Error(), left) {
 			t.Errorf("out=%q err=%v", out, err)
 		}
 		if err := a.Answer(t.Context(), "owner", asked[0].ID, "q1", 0); !errors.Is(err, ErrQuestionClosed) {
@@ -896,7 +844,7 @@ func TestAssistant_withdraw(t *testing.T) {
 			t.Errorf("deleted=%q", got)
 		}
 		b, st := restart(t, a, chat)
-		chat.DeleteMessageFunc = func(context.Context, Dest, string) error { return nil }
+		chat.DeleteMessageFunc = func(context.Context, talk.Place, string) error { return nil }
 		b.sweep(t.Context())
 		runJobs(b)
 		if got := deleted(chat); !slices.Equal(got, []string{"q1", "q1", "q2"}) {
@@ -939,7 +887,7 @@ func TestAssistant_withdraw(t *testing.T) {
 			return post(ctx, q)
 		}
 		out := ask(t, a, replace)
-		if !strings.Contains(out, numbers([]int{second})+" は、答えを待っている質問ではありません") || strings.Contains(out, strconv.Itoa(first)) {
+		if !strings.Contains(out, prompt.Numbers([]int{second})+" は、答えを待っている質問ではありません") || strings.Contains(out, strconv.Itoa(first)) {
 			t.Errorf("out=%q", out)
 		}
 		if got := deleted(chat); !slices.Equal(got, []string{"q1"}) {
@@ -958,7 +906,7 @@ func TestAssistant_withdraw(t *testing.T) {
 		a.now = func() time.Time { return now }
 		runMonitor(t, a, llm, func(from func(Query) Query) { ask(t, a, from(mergeQuery("x"))) })
 		now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
-		if out, err := withdraw(a, questions(st)[0].ID); err != nil || !strings.HasSuffix(out, thenLabel+`: "x"`) {
+		if out, err := withdraw(a, questions(st)[0].ID); err != nil || !strings.HasSuffix(out, question.ShowThen(store.Question{Then: "x"})) {
 			t.Errorf("out=%q err=%v", out, err)
 		}
 		now = now.Add(time.Minute)
@@ -981,8 +929,8 @@ func TestAssistant_withdraw(t *testing.T) {
 	t.Run("questions are handled only where they were asked", func(t *testing.T) {
 		a, st, chat := newAgent(t, &RunnerMock{})
 		numberPosts(chat)
-		at := func(d Dest) *turn { return a.turns.hear(Msg{Dest: d, ID: "m"}) }
-		turns := []*turn{a.turns.begin(inDM, ""), at(ChannelDest("c9")), at(MemberDest("c9", "21")), at(MemberDest("c9", "22")), at(MemberDest("c8", "21"))}
+		at := func(d talk.Place) *turn { return a.turns.hear(Msg{Place: d, ID: "m"}) }
+		turns := []*turn{a.turns.begin(inDM, ""), at(talk.Channel("c9")), at(talk.Member("c9", "21")), at(talk.Member("c9", "22")), at(talk.Member("c8", "21"))}
 		for i, r := range turns {
 			q := mergeArgs("")
 			q.Text = "質問" + strconv.Itoa(i)
@@ -1021,7 +969,7 @@ func TestAssistant_withdraw(t *testing.T) {
 			t.Errorf("deleted=%q", got)
 		}
 		a.turns.end(turns[4])
-		for _, r := range []*turn{turns[4], a.turns.talk(MemberDest("c9", "21")), {}} {
+		for _, r := range []*turn{turns[4], a.turns.talk(talk.Member("c9", "21")), {}} {
 			for _, q := range []Query{mergeQuery(""), {Name: QueryQuestions}, {Name: QueryWithdraw}} {
 				if _, err := a.answer(t.Context(), in(r, q)); err == nil {
 					t.Errorf("%s without a request to answer", q.Name)
@@ -1058,7 +1006,7 @@ func asking(t *testing.T, a *Assistant, llm *RunnerMock, m Msg, q Query) string 
 		out = ask(t, a, from(req, q))
 		return claude.Result{Text: "尋ねました", SessionID: "asked"}, nil
 	}
-	talk(t, a, m)
+	converse(t, a, m)
 	llm.RunFunc = before
 	return out
 }

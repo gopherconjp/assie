@@ -10,12 +10,13 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
 func Test_msgQueue_take(t *testing.T) {
 	t.Run("DM left by the work comes before later ones", func(t *testing.T) {
 		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			say(t, a, Msg{Dest: ChannelDest("c9"), ID: "2", Text: "チャンネルの依頼"}, dm("3", "渡った"))
+			say(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "チャンネルの依頼"}, dm("3", "渡った"))
 			l.OnTaken("3")
 			say(t, a, dm("4", "渡らない"))
 			return "", errors.New("crashed")
@@ -29,7 +30,7 @@ func Test_msgQueue_take(t *testing.T) {
 			}
 			return finish(l, "残りの答え")
 		}, answers("あとの答え"))
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); len(got) != 5 || !slices.Equal(got[1:], []string{"3: " + leftUnanswered, "2: チャンネルの答え", "4: 残りの答え", "6: あとの答え"}) {
 			t.Errorf("replied=%q", got)
 		}
@@ -47,7 +48,7 @@ func Test_msgQueue_take(t *testing.T) {
 			l.OnTaken("2")
 			return finish(l, "直しました。")
 		}, answers("残りの答え"))
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if p := prompts(llm); !slices.Equal(p, []string{"直して", "渡らない"}) {
 			t.Errorf("prompts=%q", p)
 		}
@@ -80,7 +81,7 @@ func Test_msgQueue_take(t *testing.T) {
 			}
 			return claude.Result{Text: "答え", SessionID: "s"}, nil
 		}
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		sending.Wait()
 		runJobs(a)
 		ran := strings.Join(prompts(llm), "\n")

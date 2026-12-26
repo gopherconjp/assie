@@ -9,6 +9,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -42,7 +43,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 		if left() || !a.Accept() {
 			t.Fatal("a queued request must keep the agent, and requests must still be accepted")
 		}
-		say(t, a, Msg{Dest: ChannelDest("c"), ID: "2", Text: "b"})
+		say(t, a, Msg{Place: talk.Channel("c"), ID: "2", Text: "b"})
 		a.Release()
 		runJobs(a)
 		if !left() || len(sent(chat)) != 2 {
@@ -73,7 +74,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 			stays("before the DM queued again was answered")
 			return "答え", nil
 		})
-		talk(t, a, dm("1", "直して"))
+		converse(t, a, dm("1", "直して"))
 		if got := replied(chat); !left() || len(got) == 0 || got[len(got)-1] != "3: 答え" {
 			t.Errorf("left=%v replied=%q", left(), got)
 		}

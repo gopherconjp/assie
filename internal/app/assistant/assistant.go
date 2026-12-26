@@ -14,7 +14,9 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -25,15 +27,15 @@ type Chat interface {
 	PostItem(ctx context.Context, it store.Item) (string, error)
 	UpdateItem(ctx context.Context, it store.Item) error
 	PostPlaceholder(ctx context.Context, it store.Item) (string, error)
-	DeleteMessage(ctx context.Context, to Dest, messageID string) error
+	DeleteMessage(ctx context.Context, to talk.Place, messageID string) error
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
-	Send(ctx context.Context, to Dest, replyTo, text string) error
-	Ack(ctx context.Context, to Dest, messageID string) error
-	ShowTyping(ctx context.Context, to Dest) error
+	Send(ctx context.Context, to talk.Place, replyTo, text string) error
+	Ack(ctx context.Context, to talk.Place, messageID string) error
+	ShowTyping(ctx context.Context, to talk.Place) error
 	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 
@@ -58,7 +60,7 @@ type Assistant struct {
 	caughtUp       atomic.Bool
 	turns          turns
 	cards          cards
-	questions      questionBook
+	questions      question.Book
 	limit          int
 	freshFails     int
 	trigger        reflectTrigger
@@ -94,13 +96,13 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		permissions:    permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
 		keepCheckouts:  claude.KeepCheckouts,
 	}
-	a.questions = questionBook{
-		st:      st,
-		chat:    chat,
-		log:     log,
-		now:     func() time.Time { return a.now() },
-		board:   &cfg.Board,
-		syncing: &a.cards.syncing,
+	a.questions = question.Book{
+		Store:   st,
+		Chat:    chat,
+		Log:     log,
+		Now:     func() time.Time { return a.now() },
+		Board:   &cfg.Board,
+		Syncing: &a.cards.syncing,
 	}
 	a.startedAt = a.now()
 	return a
@@ -258,7 +260,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 	if live == nil {
 		var cancel context.CancelFunc
 		timeout := a.cfg.Claude.Timeout
-		if t.request.Dest.guest {
+		if t.request.Place.Guest() {
 			timeout = min(timeout, guestTimeout)
 		}
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -280,7 +282,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		Env:             []string{TurnEnv + "=" + t.key},
 		Live:            live,
 	}
-	if t.request.Dest.guest {
+	if t.request.Place.Guest() {
 		cleanUp, err := a.limitToGuest(&req, t.key)
 		if err != nil {
 			return claude.Result{}, err

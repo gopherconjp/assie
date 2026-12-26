@@ -97,7 +97,10 @@ func runWorker(ctx context.Context, opts WorkerOptions, connect newGateway) erro
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
 		}
 	}()
-	err := serve(ctx, opts, connect, link, log, failures)
+	cfg, token, err := prepare(opts)
+	if err == nil {
+		err = serve(ctx, cfg, opts, func() (gateway, error) { return connect(cfg.Discord, token, log) }, link, log, failures)
+	}
 	if err != nil {
 		if failErr := link.Fail(err, errors.Is(err, store.ErrUnreadable)); failErr != nil {
 			log.Warn("report the failure", "err", failErr)
@@ -106,32 +109,33 @@ func runWorker(ctx context.Context, opts WorkerOptions, connect newGateway) erro
 	return err
 }
 
-func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *handover.Link, log *slog.Logger, failures *health.FailureLog) error {
-	path := opts.Config
-	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
-		return err
+func prepare(opts WorkerOptions) (cfg *config.Config, token string, err error) {
+	if err = config.LoadEnvFile(filepath.Join(filepath.Dir(opts.Config), "env")); err != nil {
+		return nil, "", err
 	}
-	cfg, err := config.Load(path)
-	if err != nil {
-		return err
+	if cfg, err = config.Load(opts.Config); err != nil {
+		return nil, "", err
 	}
 	if cfg.StateDir != opts.StateDir {
-		return fmt.Errorf("state_dir が %s から %s に変わっています。daemon を再起動してください", opts.StateDir, cfg.StateDir)
+		return nil, "", fmt.Errorf("state_dir が %s から %s に変わっています。daemon を再起動してください", opts.StateDir, cfg.StateDir)
 	}
-	token, err := takeToken(cfg.Discord.TokenEnv)
-	if err != nil {
-		return err
+	if token, err = takeToken(cfg.Discord.TokenEnv); err != nil {
+		return nil, "", err
 	}
 	if _, err = takeServiceToken(); err != nil {
-		return err
+		return nil, "", err
 	}
 	if err = os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
-		return fmt.Errorf("set %s: %w", config.StateDirEnv, err)
+		return nil, "", fmt.Errorf("set %s: %w", config.StateDirEnv, err)
 	}
-	if _, err = store.Open(cfg.StateDir); err != nil {
+	return cfg, token, nil
+}
+
+func serve(ctx context.Context, cfg *config.Config, opts WorkerOptions, connect func() (gateway, error), link *handover.Link, log *slog.Logger, failures *health.FailureLog) error {
+	if _, err := store.Open(cfg.StateDir); err != nil {
 		return err
 	}
-	bot, err := connect(cfg.Discord, token, log)
+	bot, err := connect()
 	if err != nil {
 		return err
 	}

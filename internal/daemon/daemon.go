@@ -52,7 +52,7 @@ func Run(ctx context.Context, path string, debug bool) error {
 		State:   filepath.Join(cfg.StateDir, store.FileName),
 		Version: agent.Version(),
 		Command: func(bin string, deploy bool) *exec.Cmd {
-			cmd := exec.Command(bin, args...)
+			cmd := exec.CommandContext(context.WithoutCancel(ctx), bin, args...)
 			if deploy {
 				cmd.Args = append(cmd.Args, "--"+checkFlag)
 			}

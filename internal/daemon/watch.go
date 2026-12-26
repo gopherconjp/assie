@@ -97,7 +97,7 @@ func askHealth(ctx context.Context, path string) (*watch.Health, error) {
 	}
 	var h watch.Health
 	if err := json.Unmarshal(out.Bytes(), &h); err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr
 	}
 	return &h, nil
 }

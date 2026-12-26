@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -62,7 +63,7 @@ func Test_msgQueue_take(t *testing.T) {
 			if req.Prompt == "直して" {
 				var half sync.WaitGroup
 				for i := range senders {
-					send := func() { say(t, a, dm(fmt.Sprint(100+i), fmt.Sprintf("依頼%d。", i))) }
+					send := func() { say(t, a, dm(strconv.Itoa(100+i), fmt.Sprintf("依頼%d。", i))) }
 					if i%2 == 0 {
 						half.Go(send)
 					} else {
@@ -72,7 +73,7 @@ func Test_msgQueue_take(t *testing.T) {
 				half.Wait()
 				for i := range senders {
 					if i%4 == 0 {
-						req.Live.OnTaken(fmt.Sprint(100 + i))
+						req.Live.OnTaken(strconv.Itoa(100 + i))
 					}
 				}
 				req.Live.Close()

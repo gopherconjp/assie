@@ -2,7 +2,6 @@ package discordbot
 
 import (
 	"bytes"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -20,7 +19,7 @@ func TestFetch(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "f.sock")
 	ctx := t.Context()
-	b := &Bot{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	b := &Bot{log: slog.New(slog.DiscardHandler)}
 	ln, err := socket.Listen(ctx, path)
 	if err != nil {
 		t.Fatal(err)

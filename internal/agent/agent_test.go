@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -99,7 +98,7 @@ func newAgent(t *testing.T, llm claude.Runner) (*Agent, *store.Store, *ChatMock)
 		t.Fatal(err)
 	}
 	chat := newChat()
-	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
 	a.accountEmail = func() (string, error) { return "", nil }
 	a.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 	return a, st, chat

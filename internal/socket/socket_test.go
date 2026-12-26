@@ -19,7 +19,7 @@ type question struct {
 	Text string `json:"text"`
 }
 
-func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+func quiet() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 func tempSocket(t *testing.T) string {
 	t.Helper()
@@ -97,7 +97,7 @@ func TestServeText(t *testing.T) {
 		logged := make(lines, 10)
 		log := slog.New(slog.NewTextHandler(logged, nil))
 		stop := start(t, path, func(ctx context.Context, ln *Listener) error { return ServeText(ctx, ln, answer, log) })
-		conn, err := net.Dial("unix", path)
+		conn, err := new(net.Dialer).DialContext(t.Context(), "unix", path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +198,7 @@ func TestServe(t *testing.T) {
 						return handle(conn)
 					}, quiet())
 				})
-				conn, err := net.Dial("unix", path)
+				conn, err := new(net.Dialer).DialContext(t.Context(), "unix", path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -232,7 +232,7 @@ func TestListen(t *testing.T) {
 
 func TestCallText(t *testing.T) {
 	path := tempSocket(t)
-	ln, err := net.Listen("unix", path)
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}

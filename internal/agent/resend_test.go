@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"slices"
@@ -328,7 +327,7 @@ func restart(t *testing.T, a *Agent, chat *ChatMock) (*Agent, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, st, a.llm, chat, "/bin/assie", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	b := New(a.cfg, st, a.llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
 	if err := b.Recover(); err != nil {
 		t.Fatal(err)
 	}

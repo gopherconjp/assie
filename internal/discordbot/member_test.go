@@ -3,6 +3,7 @@ package discordbot
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -176,9 +177,9 @@ func Test_marks_who(t *testing.T) {
 		k.add("0", listedMember)
 		k.add("1", guest)
 		for i := range keepMarks - 1 {
-			k.add(fmt.Sprint(i+2), listedMember)
+			k.add(strconv.Itoa(i+2), listedMember)
 		}
-		for id, want := range map[string]requester{"0": notRequesting, "1": guest, fmt.Sprint(keepMarks): listedMember} {
+		for id, want := range map[string]requester{"0": notRequesting, "1": guest, strconv.Itoa(keepMarks): listedMember} {
 			if got := k.who(id); got != want {
 				t.Errorf("%s: %v, want %v", id, got, want)
 			}
@@ -213,7 +214,7 @@ func Test_marks_who(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b, _, st := newMemberBot(t)
 			b.openGate(t)
-			b.receive(memberAsked(t, "41"))
+			b.receive(memberAsked(t))
 			b.ingestAll()
 			if got := inboxOf(st); len(got) != 1 || !got[0].Asked {
 				t.Fatalf("inbox=%+v", got)

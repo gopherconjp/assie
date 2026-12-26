@@ -129,7 +129,7 @@ func (f *fakeWorkers) run(limits Limits) {
 	s := Supervisor{
 		Source: filepath.Join(f.dir, "source"), Dir: filepath.Join(f.dir, "copies"), State: filepath.Join(f.dir, "state"), Version: "v0", Log: slog.New(slog.DiscardHandler), Limits: limits,
 		Command: func(bin string, _ bool) *exec.Cmd {
-			cmd := exec.Command("/bin/sh", bin)
+			cmd := exec.CommandContext(context.WithoutCancel(f.t.Context()), "/bin/sh", bin)
 			cmd.Dir = f.dir
 			return cmd
 		},

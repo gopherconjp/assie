@@ -24,3 +24,15 @@ func Funcs(f *ast.File) iter.Seq[*ast.FuncDecl] {
 		}
 	}
 }
+
+func TakesT(fn *ast.FuncType) bool {
+	if len(fn.Params.List) != 1 {
+		return false
+	}
+	star, ok := fn.Params.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := star.X.(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "T"
+}

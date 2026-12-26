@@ -28,54 +28,32 @@ func TestArgs(t *testing.T) {
 		}
 	})
 
-	t.Run("agent", func(t *testing.T) {
-		args := Args(Request{Model: "opus", AppendSystem: "p", AllowedTools: []string{"Read", "Bash(gh *)"}, Resume: "abc", Persist: true})
-		if slices.Contains(args, "--tools") || slices.Contains(args, "--no-session-persistence") {
-			t.Errorf("agent must keep tools and session: %v", args)
-		}
-		if i := slices.Index(args, "--allowed-tools"); i < 0 || args[i+1] != "Read,Bash(gh *)" {
-			t.Errorf("allowed tools: %v", args)
-		}
-		if i := slices.Index(args, "--resume"); i < 0 || args[i+1] != "abc" {
-			t.Errorf("resume: %v", args)
-		}
-	})
-
-	t.Run("permission tool", func(t *testing.T) {
-		args := Args(Request{MCPConfig: `{"mcpServers":{}}`, PermissionTool: "mcp__x__approve"})
-		if i := slices.Index(args, "--mcp-config"); i < 0 || args[i+1] != `{"mcpServers":{}}` {
-			t.Errorf("mcp config: %v", args)
-		}
-		if i := slices.Index(args, "--permission-prompt-tool"); i < 0 || args[i+1] != "mcp__x__approve" {
-			t.Errorf("prompt tool: %v", args)
-		}
-	})
-
-	t.Run("disallowed tools", func(t *testing.T) {
-		args := Args(Request{DisallowedTools: []string{"Read(//a/**)", "Edit(//a/**)"}})
-		if i := slices.Index(args, "--disallowed-tools"); i < 0 || args[i+1] != "Read(//a/**),Edit(//a/**)" {
-			t.Errorf("disallowed tools: %v", args)
-		}
-	})
-
-	t.Run("limited tools", func(t *testing.T) {
-		args := Args(Request{Tools: []string{"Read", "Bash"}, NoSettings: true, Settings: "{}", Persist: true})
-		if i := slices.Index(args, "--tools"); i < 0 || args[i+1] != "Read,Bash" {
-			t.Errorf("tools: %v", args)
-		}
-		if i := slices.Index(args, "--setting-sources"); i < 0 || args[i+1] != "" {
-			t.Errorf("setting sources: %v", args)
-		}
-		if i := slices.Index(args, "--settings"); i < 0 || args[i+1] != "{}" {
-			t.Errorf("settings: %v", args)
-		}
-		if slices.Contains(args, "--strict-mcp-config") {
-			t.Errorf("MCP servers must stay so the owner can allow them: %v", args)
-		}
-		if args := Args(Request{}); slices.Contains(args, "--setting-sources") {
-			t.Errorf("settings must be read by default: %v", args)
-		}
-	})
+	for _, c := range []struct {
+		name   string
+		req    Request
+		flags  map[string]string
+		absent []string
+	}{
+		{"agent", Request{Model: "opus", AppendSystem: "p", AllowedTools: []string{"Read", "Bash(gh *)"}, Resume: "abc", Persist: true}, map[string]string{"--allowed-tools": "Read,Bash(gh *)", "--resume": "abc"}, []string{"--tools", "--no-session-persistence"}},
+		{"permission tool", Request{MCPConfig: `{"mcpServers":{}}`, PermissionTool: "mcp__x__approve"}, map[string]string{"--mcp-config": `{"mcpServers":{}}`, "--permission-prompt-tool": "mcp__x__approve"}, nil},
+		{"disallowed tools", Request{DisallowedTools: []string{"Read(//a/**)", "Edit(//a/**)"}}, map[string]string{"--disallowed-tools": "Read(//a/**),Edit(//a/**)"}, nil},
+		{"limited tools keep MCP servers", Request{Tools: []string{"Read", "Bash"}, NoSettings: true, Settings: "{}", Persist: true}, map[string]string{"--tools": "Read,Bash", "--setting-sources": "", "--settings": "{}"}, []string{"--strict-mcp-config"}},
+		{"settings are read by default", Request{}, nil, []string{"--setting-sources"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			args := Args(c.req)
+			for flag, want := range c.flags {
+				if i := slices.Index(args, flag); i < 0 || args[i+1] != want {
+					t.Errorf("%s must be %q: %q", flag, want, args)
+				}
+			}
+			for _, flag := range c.absent {
+				if slices.Contains(args, flag) {
+					t.Errorf("%s must be absent: %q", flag, args)
+				}
+			}
+		})
+	}
 
 	t.Run("in full", func(t *testing.T) {
 		if got, want := Args(Request{Persist: true}), []string{"-p", "--output-format", "json"}; !slices.Equal(got, want) {

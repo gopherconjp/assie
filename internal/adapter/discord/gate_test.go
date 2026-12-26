@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -139,7 +140,7 @@ func TestBot_receive(t *testing.T) {
 		b.receive(readyEvent())
 		b.receive(pressed(t, "i1", "item:1:ack"))
 		for i := range maxHeld + 10 {
-			b.receive(said(t, fmt.Sprint(1000+i), "500", "g", "x"))
+			b.receive(said(t, strconv.Itoa(1000+i), "500", "g", "x"))
 		}
 		held := b.gate.held
 		if len(held) != maxHeld {
@@ -151,7 +152,7 @@ func TestBot_receive(t *testing.T) {
 		if _, ok := held[1].event.Struct.(*discordgo.InteractionCreate); !ok {
 			t.Error("presses must stay")
 		}
-		if last := held[len(held)-1].event.Struct.(*discordgo.MessageCreate); last.ID != fmt.Sprint(1000+maxHeld+9) {
+		if last := held[len(held)-1].event.Struct.(*discordgo.MessageCreate); last.ID != strconv.Itoa(1000+maxHeld+9) {
 			t.Errorf("last=%s", last.ID)
 		}
 	})
@@ -200,8 +201,8 @@ func TestBot_receive(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newMemberBot(t)
 			b.openGate(t)
-			b.receive(memberAsked(t, "41"))
-			b.receive(memberAsked(t, "41"))
+			b.receive(memberAsked(t))
+			b.receive(memberAsked(t))
 			b.ingestAll()
 			if n := answers(api); n != 1 {
 				t.Errorf("answered %d times", n)
@@ -219,13 +220,13 @@ func TestBot_receive(t *testing.T) {
 					old, oldAPI, oldState := newMemberBot(t)
 					old.openGate(t)
 					old.owner.(*assistant.Assistant).LeaveWhenIdle(func() {})
-					old.receive(memberAsked(t, "41"))
+					old.receive(memberAsked(t))
 					if n := answers(oldAPI); n != 0 || len(takenBy(oldState)) != 0 {
 						t.Errorf("the closed version answered %d times", n)
 					}
 
 					next, api, st := newMemberBot(t)
-					next.receive(memberAsked(t, "41"))
+					next.receive(memberAsked(t))
 					if n := answers(api); n != 0 || len(takenBy(st)) != 0 {
 						t.Errorf("the waiting version answered %d times", n)
 					}
@@ -257,9 +258,9 @@ func handOver(t *testing.T, from, to *store.Store) {
 	}
 }
 
-func memberAsked(t *testing.T, id string) *discordgo.Event {
+func memberAsked(t *testing.T) *discordgo.Event {
 	t.Helper()
-	return gatewayEvent(t, "MESSAGE_CREATE", fmt.Sprintf(`{"id":%q,"channel_id":"500","guild_id":"g","content":"調べて","author":{"id":"21"},"mentions":[{"id":"bot"}]}`, id))
+	return gatewayEvent(t, "MESSAGE_CREATE", `{"id":"41","channel_id":"500","guild_id":"g","content":"調べて","author":{"id":"21"},"mentions":[{"id":"bot"}]}`)
 }
 
 func newMemberBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {

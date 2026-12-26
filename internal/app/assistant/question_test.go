@@ -13,23 +13,24 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-func releaseArgs() AskArgs {
-	return AskArgs{Text: " 次のリリースは\nどのバージョンにしますか ", Recommend: 2, Options: []store.Option{{Label: "v0.3.0", Description: "機能を足す"}, {Label: " v0.2.2 ", Description: "修正\nだけ"}, {Label: "まだ出さない", Description: "次の週に決める"}}}
+func releaseArgs() query.AskArgs {
+	return query.AskArgs{Text: " 次のリリースは\nどのバージョンにしますか ", Recommend: 2, Options: []store.Option{{Label: "v0.3.0", Description: "機能を足す"}, {Label: " v0.2.2 ", Description: "修正\nだけ"}, {Label: "まだ出さない", Description: "次の週に決める"}}}
 }
 
-func releaseQuery() Query {
-	return query(QueryAsk, releaseArgs())
+func releaseQuery() query.Query {
+	return queryOf(query.Ask, releaseArgs())
 }
 
-func replacing(args AskArgs, ids ...int) Query {
+func replacing(args query.AskArgs, ids ...int) query.Query {
 	args.Replace = ids
-	return query(QueryAsk, args)
+	return queryOf(query.Ask, args)
 }
 
 func questions(st *store.Store) []store.Question {
@@ -108,7 +109,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 		for i := range maxGuestQuestions + 2 {
 			args := mergeArgs("")
 			args.Text = strings.Repeat("?", i+1)
-			if _, err := a.answer(t.Context(), in(guest, query(QueryAsk, args))); err != nil {
+			if _, err := a.answer(t.Context(), in(guest, queryOf(query.Ask, args))); err != nil {
 				refused++
 			}
 		}
@@ -121,7 +122,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 		llm := &RunnerMock{}
 		a, _, chat := newAgent(t, llm)
 		post := chat.PostQuestionFunc
-		runMonitor(t, a, llm, func(from func(Query) Query) {
+		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", errors.New("DM closed") }
 			if _, err := a.answer(t.Context(), from(mergeQuery("x"))); err == nil {
 				t.Error("want error")
@@ -205,19 +206,19 @@ func TestAssistant_postQuestion(t *testing.T) {
 		askInDM(t, a)
 		now := time.Now()
 		a.now = func() time.Time { return now }
-		runMonitor(t, a, llm, func(from func(Query) Query) {
+		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			ask(t, a, from(mergeQuery("x")))
 			ask(t, a, from(mergeQuery("#13")))
 			other := mergeArgs("x")
 			other.Options[1].Label = "あとで"
-			ask(t, a, from(query(QueryAsk, other)))
+			ask(t, a, from(queryOf(query.Ask, other)))
 			if _, err := a.answer(t.Context(), from(mergeQuery("x"))); err == nil || !strings.Contains(err.Error(), "同じ質問") {
 				t.Errorf("err=%v", err)
 			}
 		})
 		now = now.Add(time.Second)
 		ask(t, a, in(a.turns.begin(notTalking, "other"), mergeQuery("x")))
-		idle := func(func(Query) Query) {}
+		idle := func(func(query.Query) query.Query) {}
 		if p := runMonitor(t, a, llm, idle); strings.Count(p, `"question"`) != 3 || !strings.Contains(p, `"then": "#13"`) || !strings.Contains(p, `"answer": ""`) {
 			t.Errorf("only its own waiting questions: %s", p)
 		}
@@ -333,7 +334,7 @@ func TestAssistant_Answer(t *testing.T) {
 		llm := replies(claude.Result{Text: "マージしました", SessionID: "s"}, nil)
 		a, st, chat := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
-		first := runMonitor(t, a, llm, func(from func(Query) Query) {
+		first := runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			if out := ask(t, a, from(mergeQuery(" "+then+"\n"))); !strings.Contains(out, prompt.NoReport) {
 				t.Errorf("out=%q", out)
 			}
@@ -682,19 +683,19 @@ func TestAssistant_SyncQuestions(t *testing.T) {
 	})
 }
 
-func mergeArgs(then string) AskArgs {
-	return AskArgs{Text: "#12 をマージしてよいですか", Then: then, Options: []store.Option{{Label: "はい", Description: "マージする"}, {Label: "いいえ", Description: "そのままにする"}}}
+func mergeArgs(then string) query.AskArgs {
+	return query.AskArgs{Text: "#12 をマージしてよいですか", Then: then, Options: []store.Option{{Label: "はい", Description: "マージする"}, {Label: "いいえ", Description: "そのままにする"}}}
 }
 
-func mergeQuery(then string) Query {
-	return query(QueryAsk, mergeArgs(then))
+func mergeQuery(then string) query.Query {
+	return queryOf(query.Ask, mergeArgs(then))
 }
 
-func runMonitor(t *testing.T, a *Assistant, llm *RunnerMock, during func(from func(Query) Query)) string {
+func runMonitor(t *testing.T, a *Assistant, llm *RunnerMock, during func(from func(query.Query) query.Query)) string {
 	t.Helper()
 	before := llm.RunFunc
 	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
-		during(func(q Query) Query { return from(req, q) })
+		during(func(q query.Query) query.Query { return from(req, q) })
 		return claude.Result{Text: prompt.NoReport}, nil
 	}
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "PR を見る"})
@@ -811,7 +812,7 @@ func numberPosts(chat *ChatMock) {
 func withdraw(a *Assistant, ids ...int) (string, error) {
 	dm := a.turns.begin(inDM, "")
 	defer a.turns.end(dm)
-	return a.answer(context.Background(), in(dm, query(QueryWithdraw, WithdrawArgs{QuestionIDs: ids})))
+	return a.answer(context.Background(), in(dm, queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: ids})))
 }
 
 func TestAssistant_withdraw(t *testing.T) {
@@ -824,7 +825,7 @@ func TestAssistant_withdraw(t *testing.T) {
 		}
 		asked := questions(st)
 		for _, p := range []kind{notTalking, inChannel} {
-			if _, err := a.answer(t.Context(), in(a.turns.begin(p, ""), query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{asked[0].ID}}))); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
+			if _, err := a.answer(t.Context(), in(a.turns.begin(p, ""), queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: []int{asked[0].ID}}))); err == nil || !strings.Contains(err.Error(), "ルーティンの実行中だけ") {
 				t.Errorf("kind=%v err=%v", p, err)
 			}
 		}
@@ -904,13 +905,13 @@ func TestAssistant_withdraw(t *testing.T) {
 		a, st, chat := newAgent(t, llm)
 		now := time.Now()
 		a.now = func() time.Time { return now }
-		runMonitor(t, a, llm, func(from func(Query) Query) { ask(t, a, from(mergeQuery("x"))) })
+		runMonitor(t, a, llm, func(from func(query.Query) query.Query) { ask(t, a, from(mergeQuery("x"))) })
 		now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
 		if out, err := withdraw(a, questions(st)[0].ID); err != nil || !strings.HasSuffix(out, question.ShowThen(store.Question{Then: "x"})) {
 			t.Errorf("out=%q err=%v", out, err)
 		}
 		now = now.Add(time.Minute)
-		if p := runMonitor(t, a, llm, func(from func(Query) Query) {
+		if p := runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			ask(t, a, from(mergeQuery("x")))
 			now = now.Add(time.Second)
 			ask(t, a, from(replacing(mergeArgs("x"), questions(st)[1].ID)))
@@ -921,7 +922,7 @@ func TestAssistant_withdraw(t *testing.T) {
 			t.Errorf("deleted=%d", n)
 		}
 		now = now.Add(a.cfg.Board.ExpireAfter)
-		if p := runMonitor(t, a, llm, func(func(Query) Query) {}); strings.Contains(p, "#12") {
+		if p := runMonitor(t, a, llm, func(func(query.Query) query.Query) {}); strings.Contains(p, "#12") {
 			t.Errorf("prompt=%s", p)
 		}
 	})
@@ -934,13 +935,13 @@ func TestAssistant_withdraw(t *testing.T) {
 		for i, r := range turns {
 			q := mergeArgs("")
 			q.Text = "質問" + strconv.Itoa(i)
-			ask(t, a, in(r, query(QueryAsk, q)))
+			ask(t, a, in(r, queryOf(query.Ask, q)))
 		}
 		qs := questions(st)
 		routine := a.turns.begin(notTalking, "monitor")
 		for i, r := range append(slices.Clone(turns), routine) {
 			own := i % len(turns)
-			got := ask(t, a, in(r, Query{Name: QueryQuestions}))
+			got := ask(t, a, in(r, query.Query{Name: query.Questions}))
 			for j, q := range qs {
 				if strings.Contains(got, q.Text) != (j == own) {
 					t.Errorf("turn %d lists %s", i, got)
@@ -948,8 +949,8 @@ func TestAssistant_withdraw(t *testing.T) {
 				if j == own {
 					continue
 				}
-				_, unknown := a.answer(t.Context(), in(r, query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{9}})))
-				_, err := a.answer(t.Context(), in(r, query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{q.ID}})))
+				_, unknown := a.answer(t.Context(), in(r, queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: []int{9}})))
+				_, err := a.answer(t.Context(), in(r, queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: []int{q.ID}})))
 				if err == nil || strings.ReplaceAll(err.Error(), strconv.Itoa(q.ID), "9") != unknown.Error() {
 					t.Errorf("turn %d withdraws %d: %v", i, j, err)
 				}
@@ -962,7 +963,7 @@ func TestAssistant_withdraw(t *testing.T) {
 			t.Fatalf("questions=%+v", got)
 		}
 		ask(t, a, in(turns[2], replacing(mergeArgs("別の件"), qs[2].ID)))
-		if out := ask(t, a, in(turns[3], query(QueryWithdraw, WithdrawArgs{QuestionIDs: []int{qs[3].ID}}))); strings.Contains(out, "DM") {
+		if out := ask(t, a, in(turns[3], queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: []int{qs[3].ID}}))); strings.Contains(out, "DM") {
 			t.Errorf("out=%q", out)
 		}
 		if got := deleted(chat); !slices.Equal(got, []string{"q3", "q4"}) {
@@ -970,7 +971,7 @@ func TestAssistant_withdraw(t *testing.T) {
 		}
 		a.turns.end(turns[4])
 		for _, r := range []*turn{turns[4], a.turns.talk(talk.Member("c9", "21")), {}} {
-			for _, q := range []Query{mergeQuery(""), {Name: QueryQuestions}, {Name: QueryWithdraw}} {
+			for _, q := range []query.Query{mergeQuery(""), {Name: query.Questions}, {Name: query.Withdraw}} {
 				if _, err := a.answer(t.Context(), in(r, q)); err == nil {
 					t.Errorf("%s without a request to answer", q.Name)
 				}
@@ -981,7 +982,7 @@ func TestAssistant_withdraw(t *testing.T) {
 
 func TestAssistant_waitingQuestions(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
-	list := Query{Name: QueryQuestions}
+	list := query.Query{Name: query.Questions}
 	if got := ask(t, a, list); got != prompt.WrapExternal([]waitingView{}) {
 		t.Errorf("got=%s", got)
 	}
@@ -998,7 +999,7 @@ func TestAssistant_waitingQuestions(t *testing.T) {
 	}
 }
 
-func asking(t *testing.T, a *Assistant, llm *RunnerMock, m Msg, q Query) string {
+func asking(t *testing.T, a *Assistant, llm *RunnerMock, m Msg, q query.Query) string {
 	t.Helper()
 	before := llm.RunFunc
 	var out string

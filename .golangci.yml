@@ -1,17 +1,33 @@
 version: "2"
 linters:
   enable:
+    - bidichk
+    - bodyclose
     - errorlint
+    - fatcontext
     - funcname
+    - gocheckcompilerdirectives
     - gocritic
+    - makezero
     - misspell
+    - nilerr
+    - nilnesserr
     - nocomment
+    - noctx
+    - nolintlint
     - onelinetestdata
     - onetest
+    - perfsprint
+    - predeclared
     - revive
+    - sloglint
     - tabletest
     - testpair
     - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - wastedassign
   settings:
     custom:
       funcname:
@@ -32,6 +48,10 @@ linters:
       testpair:
         type: module
         description: "requires x.go next to every x_test.go (docs/adr/20261225211959-test-file-per-source-file.md)"
+    nolintlint:
+      require-specific: true
+    usetesting:
+      os-mkdir-temp: false
   exclusions:
     presets:
       - comments

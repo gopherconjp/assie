@@ -12,7 +12,7 @@ import (
 	"syscall"
 
 	"github.com/gopherconjp/assie/internal/adapter/discord"
-	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/health"
@@ -83,12 +83,8 @@ func runWatch(ctx context.Context, path string, debug bool) error {
 }
 
 func askHealth(ctx context.Context, path string) (*health.Health, error) {
-	q, err := assistant.NewQuery(assistant.QueryHealth, nil)
-	if err != nil {
-		return nil, err
-	}
 	var out bytes.Buffer
-	err = assistant.Ask(ctx, path, q, &out)
+	err := query.Send(ctx, path, query.Query{Name: query.Health}, &out)
 	if _, refused := errors.AsType[socket.Refusal](err); refused {
 		return nil, nil
 	}
@@ -97,7 +93,7 @@ func askHealth(ctx context.Context, path string) (*health.Health, error) {
 	}
 	var h health.Health
 	if err := json.Unmarshal(out.Bytes(), &h); err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr
 	}
 	return &h, nil
 }

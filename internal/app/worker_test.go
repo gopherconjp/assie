@@ -20,6 +20,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
@@ -169,7 +170,7 @@ func (e *daemonEnv) serve(t *testing.T, bot *gatewayMock, check bool) *served {
 		}
 	}()
 	link, ctx := handover.Connect(t.Context(), in, out)
-	failures := health.NewFailureLog(slog.NewTextHandler(io.Discard, nil))
+	failures := health.NewFailureLog(slog.NewTextHandler(io.Discard, nil)) //nolint:sloglint
 	opts := WorkerOptions{Config: e.config, StateDir: e.state, Self: e.bin, Check: check}
 	go func() {
 		err := serve(ctx, opts, connectTo(bot), link, slog.New(failures), failures)
@@ -338,7 +339,7 @@ func Test_serve(t *testing.T) {
 		e := newDaemonEnv(t)
 		w := e.serveReady(t, newGatewayMock())
 		for name, path := range e.sockets() {
-			conn, err := net.Dial("unix", path)
+			conn, err := new(net.Dialer).DialContext(t.Context(), "unix", path)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -379,7 +380,7 @@ func Test_serve(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 
 		paths := e.paths()
-		if err := assistant.Ask(t.Context(), paths.QuerySocket(), assistant.Query{Name: assistant.QueryStatus}, io.Discard); err != nil {
+		if err := query.Send(t.Context(), paths.QuerySocket(), query.Query{Name: query.Status}, io.Discard); err != nil {
 			t.Errorf("query while stopping: %v", err)
 		}
 		if err := discord.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {

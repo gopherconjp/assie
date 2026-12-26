@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -15,7 +16,7 @@ func closeDuringRun(a *Assistant, llm *RunnerMock, result error, ids ...int) *[]
 	var errs []error
 	llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 		for _, id := range ids {
-			_, err := a.answer(ctx, from(req, query(QueryClose, CloseArgs{ItemID: id, Reason: "送った"})))
+			_, err := a.answer(ctx, from(req, queryOf(query.Close, query.CloseArgs{ItemID: id, Reason: "送った"})))
 			errs = append(errs, err)
 		}
 		return claude.Result{Text: "済みました。", SessionID: "s"}, result
@@ -130,7 +131,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 		dm := a.turns.begin(inDM, "")
 		unblock := blockSaves(t, a)
-		_, err := a.answer(t.Context(), in(dm, query(QueryClose, CloseArgs{ItemID: 1, Reason: "送った"})))
+		_, err := a.answer(t.Context(), in(dm, queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "送った"})))
 		if err == nil || !strings.Contains(err.Error(), "まだ保存できていません") {
 			t.Errorf("err=%v", err)
 		}
@@ -148,7 +149,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 		dm := a.turns.begin(inDM, "")
-		if out := ask(t, a, in(dm, query(QueryClose, CloseArgs{ItemID: 1, Reason: "送った"}))); strings.Contains(out, "外部の題名") {
+		if out := ask(t, a, in(dm, queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "送った"}))); strings.Contains(out, "外部の題名") {
 			t.Errorf("out=%s", out)
 		}
 	})
@@ -159,7 +160,7 @@ func TestAssistant_openBoard(t *testing.T) {
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "開いている項目"})
 		setStatus(t, st, addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "閉じた項目"}), store.StatusDone)
-		got := ask(t, a, Query{Name: QueryBoard})
+		got := ask(t, a, query.Query{Name: query.Board})
 		if !strings.HasPrefix(got, "<external_event>") || !strings.Contains(got, `"id": 1`) || !strings.Contains(got, "開いている項目") || strings.Contains(got, "閉じた項目") {
 			t.Errorf("board=%s", got)
 		}
@@ -170,7 +171,7 @@ func TestAssistant_openBoard(t *testing.T) {
 		llm := &RunnerMock{}
 		a, st, _ := newAgent(t, llm)
 		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
-			_, err := a.answer(ctx, from(req, Query{Name: QueryBoard}))
+			_, err := a.answer(ctx, from(req, query.Query{Name: query.Board}))
 			errs = append(errs, err)
 			return claude.Result{Text: "ok", SessionID: "s"}, nil
 		}

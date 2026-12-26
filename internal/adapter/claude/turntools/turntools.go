@@ -11,6 +11,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
@@ -25,9 +26,9 @@ func ServeDM(ctx context.Context, in io.Reader, out io.Writer) error {
 }
 
 func serve(ctx context.Context, in io.Reader, out io.Writer, server string, tools func(turn string, paths config.Paths) []mcp.Tool) error {
-	turn := os.Getenv(assistant.TurnEnv)
+	turn := os.Getenv(query.TurnEnv)
 	if turn == "" {
-		return errors.New(assistant.TurnEnv + " がないので、どの依頼からか分かりません")
+		return errors.New(query.TurnEnv + " がないので、どの依頼からか分かりません")
 	}
 	return mcp.Serve(ctx, in, out, server, tools(turn, config.ForClient())...)
 }
@@ -39,22 +40,21 @@ type guestQuestion struct {
 	Replace   []int          `json:"replace"`
 }
 
-func queryFrom(turn string, paths config.Paths) func(ctx context.Context, name string, args any) (string, error) {
+func sendFrom(turn string, paths config.Paths) func(ctx context.Context, name string, args any) (string, error) {
 	return func(ctx context.Context, name string, args any) (string, error) {
-		q, err := assistant.NewQuery(name, args)
+		q, err := query.New(name, turn, args)
 		if err != nil {
 			return "", err
 		}
-		q.Turn = turn
 		var out strings.Builder
-		err = assistant.Ask(ctx, paths.QuerySocket(), q, &out)
+		err = query.Send(ctx, paths.QuerySocket(), q, &out)
 		return out.String(), err
 	}
 }
 
 func dmTools(turn string, paths config.Paths) []mcp.Tool {
 	text := map[string]any{"type": "string"}
-	query := queryFrom(turn, paths)
+	send := sendFrom(turn, paths)
 	return []mcp.Tool{{
 		Name:        assistant.ToolReply,
 		Description: "作業の途中で届いたオーナーの DM に、作業を続けたまま返事を送る。dm は、届いた DM と一緒に渡された ID。その作業に渡した DM のほかには送れない。送れなければエラーになる。",
@@ -67,7 +67,7 @@ func dmTools(turn string, paths config.Paths) []mcp.Tool {
 			if err := decode(arguments, &in); err != nil {
 				return "", err
 			}
-			return query(ctx, assistant.QueryReply, assistant.ReplyArgs{MessageID: in.DM, Text: in.Text})
+			return send(ctx, query.Reply, query.ReplyArgs{MessageID: in.DM, Text: in.Text})
 		},
 	}}
 }
@@ -75,7 +75,7 @@ func dmTools(turn string, paths config.Paths) []mcp.Tool {
 func guestTools(turn string, paths config.Paths) []mcp.Tool {
 	text, number := map[string]any{"type": "string"}, map[string]any{"type": "integer"}
 	numbers := map[string]any{"type": "array", "items": number}
-	query := queryFrom(turn, paths)
+	send := sendFrom(turn, paths)
 	return []mcp.Tool{
 		{
 			Name:        assistant.ToolFetch,
@@ -108,7 +108,7 @@ func guestTools(turn string, paths config.Paths) []mcp.Tool {
 				if err := decode(arguments, &in); err != nil {
 					return "", err
 				}
-				return query(ctx, assistant.QueryAsk, assistant.AskArgs{Text: in.Question, Options: in.Options, Recommend: in.Recommend, Replace: in.Replace})
+				return send(ctx, query.Ask, query.AskArgs{Text: in.Question, Options: in.Options, Recommend: in.Recommend, Replace: in.Replace})
 			},
 		},
 		{
@@ -116,7 +116,7 @@ func guestTools(turn string, paths config.Paths) []mcp.Tool {
 			Description: "この会話で尋ねて、答えを待っている質問を番号付きで出す。",
 			InputSchema: mcp.Object(map[string]any{}),
 			Call: func(ctx context.Context, _ json.RawMessage) (string, error) {
-				return query(ctx, assistant.QueryQuestions, nil)
+				return send(ctx, query.Questions, nil)
 			},
 		},
 		{
@@ -130,7 +130,7 @@ func guestTools(turn string, paths config.Paths) []mcp.Tool {
 				if err := decode(arguments, &in); err != nil {
 					return "", err
 				}
-				return query(ctx, assistant.QueryWithdraw, assistant.WithdrawArgs{QuestionIDs: in.IDs})
+				return send(ctx, query.Withdraw, query.WithdrawArgs{QuestionIDs: in.IDs})
 			},
 		},
 	}

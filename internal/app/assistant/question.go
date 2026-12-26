@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -20,7 +21,7 @@ var (
 	ErrNotAsked         = errors.New("この質問に答えられるのは、頼んだ人とオーナーだけです。")
 )
 
-func (a *Assistant) postQuestion(ctx context.Context, t *turn, args AskArgs) (string, error) {
+func (a *Assistant) postQuestion(ctx context.Context, t *turn, args query.AskArgs) (string, error) {
 	where, routine, ok := t.asksIn()
 	if !ok {
 		return "", errors.New("選択肢で尋ねられるのは、依頼を受けた会話の間と、ルーティンの実行中だけです")
@@ -65,7 +66,7 @@ func (a *Assistant) postQuestion(ctx context.Context, t *turn, args AskArgs) (st
 	return posted + "答えを待たずに、この返事を終えてください。答えは、次の依頼としてこの会話に届きます。", nil
 }
 
-func (a *Assistant) withdraw(ctx context.Context, t *turn, args WithdrawArgs) (string, error) {
+func (a *Assistant) withdraw(ctx context.Context, t *turn, args query.WithdrawArgs) (string, error) {
 	where, _, ok := t.asksIn()
 	if !ok {
 		return "", errors.New("質問を取り下げられるのは、依頼を受けた会話の間と、ルーティンの実行中だけです")

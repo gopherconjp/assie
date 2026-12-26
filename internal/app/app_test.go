@@ -18,6 +18,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
@@ -108,13 +109,13 @@ func (e *daemonEnv) serving(t *testing.T) bool {
 			return false
 		}
 	}
-	return assistant.Ask(t.Context(), paths.QuerySocket(), assistant.Query{Name: assistant.QueryStatus}, io.Discard) == nil
+	return query.Send(t.Context(), paths.QuerySocket(), query.Query{Name: query.Status}, io.Discard) == nil
 }
 
 func (e *daemonEnv) ask(t *testing.T, name string) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := assistant.Ask(t.Context(), e.paths().QuerySocket(), assistant.Query{Name: name}, &out); err != nil {
+	if err := query.Send(t.Context(), e.paths().QuerySocket(), query.Query{Name: name}, &out); err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
 	return out.String()
@@ -122,7 +123,7 @@ func (e *daemonEnv) ask(t *testing.T, name string) string {
 
 func (e *daemonEnv) deployStatus() (handover.Status, bool) {
 	var out bytes.Buffer
-	if err := assistant.Ask(context.Background(), e.paths().QuerySocket(), assistant.Query{Name: assistant.QueryStatus}, &out); err != nil {
+	if err := query.Send(context.Background(), e.paths().QuerySocket(), query.Query{Name: query.Status}, &out); err != nil {
 		return handover.Status{}, false
 	}
 	var s struct {
@@ -256,7 +257,7 @@ func TestRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := e.startReady(t)
-		if got := e.ask(t, assistant.QueryBoard); !strings.Contains(got, `"id": 1`) {
+		if got := e.ask(t, query.Board); !strings.Contains(got, `"id": 1`) {
 			t.Errorf("board=%s", got)
 		}
 		if s, ok := e.deployStatus(); !ok || s.State != handover.Failed || !strings.Contains(s.Error, "控えに戻しました") {
@@ -275,7 +276,7 @@ func TestRun(t *testing.T) {
 		d := e.startReady(t)
 		waitJob(t, prompts)
 		before := e.saved(t).AliveAt
-		e.ask(t, assistant.QueryDeploy)
+		e.ask(t, query.Deploy)
 		eventually(t, "the new version waits", func() bool {
 			s, ok := e.deployStatus()
 			return ok && s.State == handover.Waiting
@@ -295,7 +296,7 @@ func TestRun(t *testing.T) {
 		if got := e.saved(t).Gaps; len(got) != 0 {
 			t.Errorf("the swap was recorded as a gap: %v", got)
 		}
-		if got, want := e.ask(t, assistant.QueryStatus), `"supervisor_version": "`+assistant.Version()+`"`; !strings.Contains(got, want) {
+		if got, want := e.ask(t, query.Status), `"supervisor_version": "`+assistant.Version()+`"`; !strings.Contains(got, want) {
 			t.Errorf("no %s in %s", want, got)
 		}
 		d.stop(t, syscall.SIGTERM)
@@ -308,7 +309,7 @@ func TestRun(t *testing.T) {
 		if err := os.WriteFile(e.config, []byte("discord: {}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		e.ask(t, assistant.QueryDeploy)
+		e.ask(t, query.Deploy)
 		e.waitDeployFailed(t, "guild_id")
 		d.stop(t, syscall.SIGTERM)
 	})
@@ -324,7 +325,7 @@ func TestRun(t *testing.T) {
 		writeExecutable(t, e.bin, body)
 		d := e.startReady(t)
 		writeExecutable(t, e.bin, []byte("#!/bin/sh\necho '{\"type\":\"ready\"}'\nread line\necho '{\"type\":\"failed\",\"error\":\"broken\"}'\nexit 1\n"))
-		e.ask(t, assistant.QueryDeploy)
+		e.ask(t, query.Deploy)
 		e.waitDeployFailed(t, "broken")
 		d.stop(t, syscall.SIGTERM)
 	})

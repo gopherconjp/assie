@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
@@ -124,7 +125,7 @@ func (a *Assistant) turnServer(command, turnKey string) mcp.ServerCommand {
 	return mcp.ServerCommand{
 		Command: cmp.Or(a.copied, a.self),
 		Args:    []string{command},
-		Env:     map[string]string{TurnEnv: turnKey, config.StateDirEnv: a.cfg.StateDir},
+		Env:     map[string]string{query.TurnEnv: turnKey, config.StateDirEnv: a.cfg.StateDir},
 	}
 }
 

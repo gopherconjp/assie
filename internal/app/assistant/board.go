@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/clip"
 )
@@ -24,7 +25,7 @@ func (a *Assistant) openItems() []store.Item {
 	return open
 }
 
-func (a *Assistant) closeFromDM(_ context.Context, t *turn, args CloseArgs) (string, error) {
+func (a *Assistant) closeFromDM(_ context.Context, t *turn, args query.CloseArgs) (string, error) {
 	isDM, closed, err := t.closeInDM(func() (store.Item, bool, error) {
 		return a.updateItem(args.ItemID, func(it *store.Item) bool {
 			if !it.Actionable() {

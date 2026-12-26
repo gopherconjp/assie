@@ -8,27 +8,26 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 )
 
-func queryCommand(name, query, short, long string) *cobra.Command {
+func queryCommand(name, asked, short, long string) *cobra.Command {
 	return &cobra.Command{
 		Use:   name,
 		Short: short,
 		Long:  long,
 		Args:  rejectArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return ask(cmd, query, nil) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return ask(cmd, asked, nil) },
 	}
 }
 
 func ask(cmd *cobra.Command, name string, args any) error {
-	q, err := assistant.NewQuery(name, args)
+	q, err := query.New(name, os.Getenv(query.TurnEnv), args)
 	if err != nil {
 		return err
 	}
-	q.Turn = os.Getenv(assistant.TurnEnv)
-	return assistant.Ask(cmd.Context(), config.ForClient().QuerySocket(), q, cmd.OutOrStdout())
+	return query.Send(cmd.Context(), config.ForClient().QuerySocket(), q, cmd.OutOrStdout())
 }
 
 func parseIDs(cmd *cobra.Command, what string, args []string) ([]int, error) {

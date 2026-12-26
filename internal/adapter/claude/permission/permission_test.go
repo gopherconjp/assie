@@ -18,6 +18,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
+	"github.com/gopherconjp/assie/internal/pkg/mcptest"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
@@ -74,36 +75,9 @@ func (f askFunc) AskPermission(ctx context.Context, req Request) (Decision, erro
 	return f(ctx, req)
 }
 
-func connect(t *testing.T, server *sdk.Server) *sdk.ClientSession {
-	t.Helper()
-	ours, theirs := sdk.NewInMemoryTransports()
-	if _, err := server.Connect(t.Context(), theirs, nil); err != nil {
-		t.Fatal(err)
-	}
-	session, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ours, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = session.Close() })
-	return session
-}
-
-func call(t *testing.T, server *sdk.Server, arguments string) (text string, isError bool) {
-	t.Helper()
-	res, err := connect(t, server).CallTool(t.Context(), &sdk.CallToolParams{Name: ToolName, Arguments: json.RawMessage(arguments)})
-	if err != nil {
-		t.Fatalf("%s: %v", arguments, err)
-	}
-	content, ok := res.Content[0].(*sdk.TextContent)
-	if !ok || len(res.Content) != 1 {
-		t.Fatalf("%s: content=%+v", arguments, res.Content)
-	}
-	return content.Text, res.IsError
-}
-
 func answer(t *testing.T, socket, arguments string) response {
 	t.Helper()
-	text, _ := call(t, newServer(socket, "DM の会話"), arguments)
+	text, _ := mcptest.Call(t, newServer(socket, "DM の会話"), ToolName, arguments)
 	var res response
 	if err := json.Unmarshal([]byte(text), &res); err != nil {
 		t.Fatal(err)
@@ -116,7 +90,7 @@ func Test_newServer(t *testing.T) {
 	t.Run("asks the owner", func(t *testing.T) {
 		t.Parallel()
 		asker := &fakeAsker{d: Decision{Message: "だめ"}}
-		got, _ := call(t, newServer(listen(t, asker), "DM の会話"), `{"tool_name":"Bash","input":{"command":"rm -rf x"}}`)
+		got, _ := mcptest.Call(t, newServer(listen(t, asker), "DM の会話"), ToolName, `{"tool_name":"Bash","input":{"command":"rm -rf x"}}`)
 		if got != `{"behavior":"deny","message":"だめ"}` {
 			t.Errorf("text=%s", got)
 		}
@@ -127,7 +101,7 @@ func Test_newServer(t *testing.T) {
 
 	t.Run("tool schema matches request", func(t *testing.T) {
 		t.Parallel()
-		list, err := connect(t, newServer("", "")).ListTools(t.Context(), nil)
+		list, err := mcptest.Connect(t, newServer("", "")).ListTools(t.Context(), nil)
 		if err != nil || len(list.Tools) != 1 || mcp.ToolName(ServerName, list.Tools[0].Name) != PromptTool {
 			t.Fatalf("list=%+v err=%v", list, err)
 		}
@@ -139,7 +113,7 @@ func Test_newServer(t *testing.T) {
 
 	t.Run("allows with the same input", func(t *testing.T) {
 		t.Parallel()
-		got, _ := call(t, newServer(listen(t, &fakeAsker{d: Decision{Allow: true}}), ""), `{"tool_name":"x","input":{"n":12345678901234567890},"tool_use_id":"t"}`)
+		got, _ := mcptest.Call(t, newServer(listen(t, &fakeAsker{d: Decision{Allow: true}}), ""), ToolName, `{"tool_name":"x","input":{"n":12345678901234567890},"tool_use_id":"t"}`)
 		if want := `{"behavior":"allow","updatedInput":{"n":12345678901234567890}}`; got != want {
 			t.Errorf("got %s", got)
 		}
@@ -148,7 +122,7 @@ func Test_newServer(t *testing.T) {
 	t.Run("stops asking when the call is canceled", func(t *testing.T) {
 		t.Parallel()
 		asked, ended := make(chan struct{}), make(chan struct{})
-		client := connect(t, newServer(listen(t, askFunc(func(ctx context.Context, _ Request) (Decision, error) {
+		client := mcptest.Connect(t, newServer(listen(t, askFunc(func(ctx context.Context, _ Request) (Decision, error) {
 			close(asked)
 			<-ctx.Done()
 			close(ended)
@@ -177,7 +151,7 @@ func Test_newServer(t *testing.T) {
 		if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
 			t.Errorf("socket down: %+v", down)
 		}
-		if text, isError := call(t, newServer("", ""), `{"tool_name":"Bash","input":"ls"}`); !isError {
+		if text, isError := mcptest.Call(t, newServer("", ""), ToolName, `{"tool_name":"Bash","input":"ls"}`); !isError {
 			t.Errorf("bad params: %s", text)
 		}
 		socket := listen(t, askFunc(func(context.Context, Request) (Decision, error) {

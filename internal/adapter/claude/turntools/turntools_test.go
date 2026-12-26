@@ -12,35 +12,9 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/gopherconjp/assie/internal/app/config"
+	"github.com/gopherconjp/assie/internal/pkg/mcptest"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
-
-func connect(t *testing.T, server *sdk.Server) *sdk.ClientSession {
-	t.Helper()
-	ours, theirs := sdk.NewInMemoryTransports()
-	if _, err := server.Connect(t.Context(), theirs, nil); err != nil {
-		t.Fatal(err)
-	}
-	session, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ours, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = session.Close() })
-	return session
-}
-
-func call(t *testing.T, server *sdk.Server, name, arguments string) (text string, isError bool) {
-	t.Helper()
-	res, err := connect(t, server).CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: json.RawMessage(arguments)})
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	content, ok := res.Content[0].(*sdk.TextContent)
-	if !ok || len(res.Content) != 1 {
-		t.Fatalf("%s: content=%+v", name, res.Content)
-	}
-	return content.Text, res.IsError
-}
 
 func Test_newServer(t *testing.T) {
 	dir, err := os.MkdirTemp("", "assie")
@@ -83,7 +57,7 @@ func Test_newServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text, isError := call(t, server, c.name, c.arguments); isError {
+		if text, isError := mcptest.Call(t, server, c.name, c.arguments); isError {
 			t.Fatalf("%s: %s", c.arguments, text)
 		}
 		if q := <-got; q != c.want {
@@ -98,7 +72,7 @@ func Test_newServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text, isError := call(t, server, "reply", c.arguments); !isError || !strings.Contains(text, c.want) {
+		if text, isError := mcptest.Call(t, server, "reply", c.arguments); !isError || !strings.Contains(text, c.want) {
 			t.Errorf("%s: text=%s isError=%v", c.arguments, text, isError)
 		}
 	}

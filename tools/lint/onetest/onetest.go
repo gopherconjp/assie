@@ -13,8 +13,8 @@ import (
 	"github.com/golangci/plugin-module-register/register"
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/gopherconjp/assie/tools/lint/internal/plugin"
-	"github.com/gopherconjp/assie/tools/lint/internal/syntax"
+	"github.com/gopherconjp/assie/tools/lint/plugin"
+	"github.com/gopherconjp/assie/tools/lint/syntax"
 )
 
 func init() {

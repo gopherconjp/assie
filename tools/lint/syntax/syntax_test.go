@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/gopherconjp/assie/tools/lint/internal/syntax"
+	"github.com/gopherconjp/assie/tools/lint/syntax"
 )
 
 func parse(t *testing.T, fset *token.FileSet, name, src string) *ast.File {

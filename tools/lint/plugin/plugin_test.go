@@ -6,7 +6,7 @@ import (
 	"github.com/golangci/plugin-module-register/register"
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/gopherconjp/assie/tools/lint/internal/plugin"
+	"github.com/gopherconjp/assie/tools/lint/plugin"
 )
 
 func TestRegister(t *testing.T) {

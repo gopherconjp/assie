@@ -21,11 +21,9 @@
 - 複数の関数にまたがる動きは、入り口になる関数・メソッドのサブテストにする。
 - golangci-lint の module plugin `onetest`（`tools/lint/onetest`）が、名前の合わないテスト関数を見つける。対象ごとに許す名前が 1 つなので、2 つ目のテスト関数も見つかる。`TestMain`・ベンチマーク・ファズテストは対象にしない。
 - 本物の claude を動かすテストは `TestE2E` で始め、`onetest` の対象から外す。`mise run e2e` がこの名前で選んで動かすため、サブテストに移すと 1 件も動かないまま成功する。
-- 導入前からあるテスト関数は `tools/lint/onetest/known.txt` に 1 件ずつ並べ、指摘から外す。ここには足さず、まとめ直したら消す。消し忘れた行も `onetest` が見つける。
 
 ## 結果
 
 - 関数・メソッドを改名・移動するときは、テスト関数も合わせる。
 - 1 つのテスト関数の中で場合分けがサブテストかテーブル駆動になっているかは、レビューで見る。
-- テストのファイルごと消したり改名したりしたときは、`known.txt` の行を手で消す。
-- golangci-lint のキャッシュは `tools/lint` の中身の変化に気づかず、`known.txt` を直しても前の指摘を返す。キャッシュはリポジトリごとに `bin/golangci-lint-cache` へ分け、`mise run lint-build` で作り直したあとに消す。
+- golangci-lint のキャッシュは `tools/lint` の中身の変化に気づかず、リンターを直しても前の指摘を返す。キャッシュはリポジトリごとに `bin/golangci-lint-cache` へ分け、`mise run lint-build` で作り直したあとに消す。

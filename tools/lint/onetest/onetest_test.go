@@ -8,7 +8,6 @@ import (
 	"github.com/gopherconjp/assie/tools/lint/onetest"
 )
 
-func TestNewAnalyzer(t *testing.T) {
-	known := "a/a_test.go TestKnownBehavior\na/stale_test.go TestStale\na/stale_test.go TestGone\nb/a_test.go TestDueLate\n"
-	analysistest.Run(t, analysistest.TestData(), onetest.NewAnalyzer(known), "a")
+func Test_run(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), onetest.Analyzer, "a")
 }

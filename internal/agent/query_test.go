@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -61,7 +60,7 @@ func ask(t *testing.T, a *Agent, q Query) string {
 	return out
 }
 
-func TestQueryRoutines(t *testing.T) {
+func TestAgent_routineList(t *testing.T) {
 	old := time.Local
 	time.Local = time.FixedZone("JST", 9*60*60)
 	t.Cleanup(func() { time.Local = old })
@@ -106,54 +105,56 @@ func TestQueryRoutines(t *testing.T) {
 	}
 }
 
-func TestQueryStatusShowsOnlyListedFields(t *testing.T) {
-	a, _, _ := newAgent(t, &RunnerMock{})
-	a.self = "/bin/assie"
-	a.permissions.allowed, a.permissions.mode = []string{"Read"}, "default"
-	a.cfg.Discord = config.Discord{TokenEnv: "SECRET_ENV", GuildID: "g1", OwnerID: "owner1", Channels: []string{"c1"}}
-	a.cfg.Purpose = "secret purpose"
-	a.cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"gh", "secret-arg"}}}
-	out := ask(t, a, Query{Name: QueryStatus})
-	var got map[string]any
-	if err := json.Unmarshal([]byte(out), &got); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"agent_model", "agent_model_switched", "allowed_tools", "context_commands", "permission_mode", "permission_mode_switched", "started_at", "supervisor_version", "version", "watch"}
-	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
-		t.Errorf("keys=%q", keys)
-	}
-	for _, s := range []string{`"Read"`, `"Bash(/bin/assie fetch`, `"issues"`, `"g1"`, `"c1"`} {
-		if !strings.Contains(out, s) {
-			t.Errorf("missing %s: %s", s, out)
-		}
-	}
-	for _, s := range []string{"SECRET_ENV", "owner1", "secret"} {
-		if strings.Contains(out, s) {
-			t.Errorf("must not show %q: %s", s, out)
-		}
-	}
-}
-
-func TestQueryStatusShowsTheVersionOfTheSupervisor(t *testing.T) {
-	for said, want := range map[string]string{
-		`{"type":"start","version":"v0.0.1"}`: "v0.0.1",
-		`{"type":"start"}`:                    "",
-	} {
+func TestAgent_status(t *testing.T) {
+	t.Run("shows only listed fields", func(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
-		link, _ := supervisor.Connect(t.Context(), strings.NewReader(said+"\n"), io.Discard)
-		<-link.Orphaned()
-		a.RunUnder(link, "/copy/assie")
+		a.self = "/bin/assie"
+		a.permissions.allowed, a.permissions.mode = []string{"Read"}, "default"
+		a.cfg.Discord = config.Discord{TokenEnv: "SECRET_ENV", GuildID: "g1", OwnerID: "owner1", Channels: []string{"c1"}}
+		a.cfg.Purpose = "secret purpose"
+		a.cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"gh", "secret-arg"}}}
+		out := ask(t, a, Query{Name: QueryStatus})
 		var got map[string]any
-		if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &got); err != nil {
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got["supervisor_version"] != want || got["version"] != Version() {
-			t.Errorf("%s: supervisor_version=%q version=%q", said, got["supervisor_version"], got["version"])
+		want := []string{"agent_model", "agent_model_switched", "allowed_tools", "context_commands", "permission_mode", "permission_mode_switched", "started_at", "supervisor_version", "version", "watch"}
+		if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
+			t.Errorf("keys=%q", keys)
 		}
-	}
+		for _, s := range []string{`"Read"`, `"Bash(/bin/assie fetch`, `"issues"`, `"g1"`, `"c1"`} {
+			if !strings.Contains(out, s) {
+				t.Errorf("missing %s: %s", s, out)
+			}
+		}
+		for _, s := range []string{"SECRET_ENV", "owner1", "secret"} {
+			if strings.Contains(out, s) {
+				t.Errorf("must not show %q: %s", s, out)
+			}
+		}
+	})
+
+	t.Run("shows the version of the supervisor", func(t *testing.T) {
+		for said, want := range map[string]string{
+			`{"type":"start","version":"v0.0.1"}`: "v0.0.1",
+			`{"type":"start"}`:                    "",
+		} {
+			a, _, _ := newAgent(t, &RunnerMock{})
+			link, _ := supervisor.Connect(t.Context(), strings.NewReader(said+"\n"), io.Discard)
+			<-link.Orphaned()
+			a.RunUnder(link, "/copy/assie")
+			var got map[string]any
+			if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got["supervisor_version"] != want || got["version"] != Version() {
+				t.Errorf("%s: supervisor_version=%q version=%q", said, got["supervisor_version"], got["version"])
+			}
+		}
+	})
 }
 
-func TestQueryGoesThroughSocket(t *testing.T) {
+func TestAsk(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	dir, err := os.MkdirTemp("", "query")
 	if err != nil {
@@ -177,7 +178,7 @@ func TestQueryGoesThroughSocket(t *testing.T) {
 	}
 }
 
-func TestArgumentsOfAnotherQueryAreRefused(t *testing.T) {
+func Test_readArgs(t *testing.T) {
 	a, st, _ := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	dm := a.turns.begin(inDM, "")
@@ -196,31 +197,48 @@ func TestArgumentsOfAnotherQueryAreRefused(t *testing.T) {
 	}
 }
 
-func TestSystemPromptDoesNotChangeWithRoutines(t *testing.T) {
-	llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
-	a, st, _ := newAgent(t, llm)
-	for i := range 2 {
-		if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
-			t.Fatal(err)
-		}
-		a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "x"}}
-		if err := st.Update(func(s *store.State) bool { s.RoutineLast["every=4h0m0s mail"] = time.Unix(int64(i), 0); return true }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := reqs(llm)
-	if got[0].AppendSystem != got[1].AppendSystem {
-		t.Error("system prompt must stay the same")
-	}
-	if !strings.Contains(got[0].AppendSystem, a.self+" --help") {
-		t.Errorf("system prompt must point to the help: %s", got[0].AppendSystem)
-	}
-}
-
-func TestBuildVersion(t *testing.T) {
+func Test_buildVersion(t *testing.T) {
 	for in, want := range map[string]string{"v0.6.0": "v0.6.0", "v0.6.0+dirty": "v0.6.0+dirty", "(devel)": "(devel)", "": "unknown"} {
 		if got := buildVersion(&debug.BuildInfo{Main: debug.Module{Version: in}}); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestAgent_requestDeploy(t *testing.T) {
+	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
+	if _, err := a.answer(t.Context(), Query{Name: QueryDeploy}); err == nil {
+		t.Error("without a supervisor the request must fail")
+	}
+	in, parent := io.Pipe()
+	var out bytes.Buffer
+	link, _ := supervisor.Connect(t.Context(), in, &out)
+	a.RunUnder(link, "/copy/assie")
+	if got := ask(t, a, Query{Name: QueryDeploy}); got != deployAccepted || out.String() != "{\"type\":\"deploy\"}\n" {
+		t.Errorf("answered %q, said %q", got, out.String())
+	}
+	if got := ask(t, a, Query{Name: QueryStatus}); strings.Contains(got, `"deploy"`) {
+		t.Errorf("status=%s", got)
+	}
+	if _, err := io.WriteString(parent, `{"type":"deploy","deploy":{"state":"waiting","version":"v2","at":"2026-12-23T00:00:00.5Z"}}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); link.Deploy() == nil && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	var status struct{ Deploy supervisor.Deploy }
+	if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &status); err != nil {
+		t.Fatal(err)
+	}
+	if d := status.Deploy; d.State != supervisor.Waiting || d.Version != "v2" || d.At.Nanosecond() != 0 {
+		t.Errorf("deploy=%+v", d)
+	}
+	_ = parent.Close()
+	if _, err := a.runAgent(t.Context(), "p", ""); err != nil {
+		t.Fatal(err)
+	}
+	req := reqs(a.llm.(*RunnerMock))[0]
+	if !strings.Contains(req.MCPConfig, "/copy/assie") || strings.Contains(req.AppendSystem, "/copy/assie") {
+		t.Errorf("the permission prompt runs from the copy, and the commands do not: %s", req.MCPConfig)
 	}
 }

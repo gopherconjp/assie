@@ -8,6 +8,6 @@ import (
 	"github.com/gopherconjp/assie/tools/lint/testpair"
 )
 
-func TestAnalyzer(t *testing.T) {
+func Test_run(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), testpair.Analyzer, "a")
 }

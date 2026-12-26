@@ -24,8 +24,6 @@ func Test_pair_Swap(t *testing.T) {}
 
 func TestOther(t *testing.T) {} // want `^TestOther に対応する`
 
-func TestKnownBehavior(t *testing.T) {}
-
 func TestE2EDueWithRealCLI(t *testing.T) {}
 
 func Testing(t *testing.T) {}

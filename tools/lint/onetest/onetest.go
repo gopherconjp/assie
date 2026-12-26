@@ -1,13 +1,11 @@
 package onetest
 
 import (
-	_ "embed"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -20,26 +18,13 @@ func init() {
 	register.Plugin("onetest", New)
 }
 
-//go:embed known.txt
-var knownList string
-
-func NewAnalyzer(knownList string) *analysis.Analyzer {
-	known := map[string][]string{}
-	for line := range strings.Lines(knownList) {
-		if file, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
-			known[file] = append(known[file], name)
-		}
-	}
-	return &analysis.Analyzer{
-		Name: "onetest",
-		Doc:  "requires one test function per function or method, named after it (docs/adr/20261225234500-one-test-per-function.md)",
-		Run: func(pass *analysis.Pass) (any, error) {
-			return nil, run(pass, known)
-		},
-	}
+var Analyzer = &analysis.Analyzer{
+	Name: "onetest",
+	Doc:  "requires one test function per function or method, named after it (docs/adr/20261225234500-one-test-per-function.md)",
+	Run:  run,
 }
 
-func run(pass *analysis.Pass, known map[string][]string) error {
+func run(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
 		path := pass.Fset.File(f.Package).Name()
 		base, isTest := strings.CutSuffix(path, "_test.go")
@@ -49,25 +34,17 @@ func run(pass *analysis.Pass, known map[string][]string) error {
 		source := base + ".go"
 		want, err := testNames(source)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		pending := slices.Clone(known[strings.TrimSuffix(pass.Pkg.Path(), "_test")+"/"+filepath.Base(path)])
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)
 			if !ok || !isTestFunc(fn) || want[fn.Name.Name] {
 				continue
 			}
-			if i := slices.Index(pending, fn.Name.Name); i >= 0 {
-				pending = slices.Delete(pending, i, i+1)
-				continue
-			}
 			pass.Reportf(fn.Name.Pos(), "%s に対応する関数・メソッドが %s にありません。テスト関数は対象ごとに 1 つ（TestFunc・Test_func・TestType_Method）にまとめ、場合分けはサブテストかテーブル駆動で書く", fn.Name.Name, filepath.Base(source))
 		}
-		if len(pending) > 0 {
-			pass.Reportf(f.Package, "%s は tools/lint/onetest/known.txt から消す", strings.Join(pending, "・"))
-		}
 	}
-	return nil
+	return nil, nil
 }
 
 func testNames(source string) (map[string]bool, error) {
@@ -139,7 +116,7 @@ func New(any) (register.LinterPlugin, error) {
 }
 
 func (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{NewAnalyzer(knownList)}, nil
+	return []*analysis.Analyzer{Analyzer}, nil
 }
 
 func (plugin) GetLoadMode() string {

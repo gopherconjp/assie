@@ -40,7 +40,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
-git diff --name-only --diff-filter=d "$base" HEAD -- '*.go' ':!*_test.go' ':!tools/' ':!main.go' |
+git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go' ':!tools/' ':!main.go' |
   jq -Rnc '[inputs | sub("/[^/]*$"; "")] | unique'
 '''
 
@@ -65,7 +65,7 @@ fi
 trap 'rm -rf "$home" "$only"' EXIT
 {
   echo '*.go'
-  git diff --name-only --diff-filter=d "$base" HEAD -- ":(glob)$package/*.go" ':!*_test.go' | sed 's|.*/|!|'
+  git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go' | sed -n "s|^$package/\([^/]*\)$|!\1|p"
   find "$package" -mindepth 1 -maxdepth 1 -type d | sed 's|.*/||; s|$|/|'
 } > "$only"
 GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE) GOPATH=$(go env GOPATH) \

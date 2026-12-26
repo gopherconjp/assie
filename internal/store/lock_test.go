@@ -10,57 +10,59 @@ import (
 )
 
 func TestLockUntilExit(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "state")
-	if err := LockUntilExit(dir, DaemonLock); err != nil {
-		t.Fatal(err)
-	}
-	if err := LockUntilExit(dir, DaemonLock); !errors.Is(err, ErrLocked) {
-		t.Errorf("second lock: %v", err)
-	}
-	if err := LockUntilExit(filepath.Join(t.TempDir(), "other"), DaemonLock); err != nil {
-		t.Errorf("another state dir: %v", err)
-	}
-	if err := LockUntilExit(dir, SupervisorLock); err != nil {
-		t.Errorf("another lock: %v", err)
-	}
-}
+	t.Run("one holder per lock", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "state")
+		if err := LockUntilExit(dir, DaemonLock); err != nil {
+			t.Fatal(err)
+		}
+		if err := LockUntilExit(dir, DaemonLock); !errors.Is(err, ErrLocked) {
+			t.Errorf("second lock: %v", err)
+		}
+		if err := LockUntilExit(filepath.Join(t.TempDir(), "other"), DaemonLock); err != nil {
+			t.Errorf("another state dir: %v", err)
+		}
+		if err := LockUntilExit(dir, SupervisorLock); err != nil {
+			t.Errorf("another lock: %v", err)
+		}
+	})
 
-func TestLockUntilExitReportsUnusableDir(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "daemon.lock"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := LockUntilExit(dir, DaemonLock); err == nil || errors.Is(err, ErrLocked) {
-		t.Errorf("lock path is a directory: %v", err)
-	}
-	if err := LockUntilExit(filepath.Join(dir, "daemon.lock", "\x00"), DaemonLock); err == nil {
-		t.Error("invalid state dir was accepted")
-	}
+	t.Run("reports unusable dir", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "daemon.lock"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := LockUntilExit(dir, DaemonLock); err == nil || errors.Is(err, ErrLocked) {
+			t.Errorf("lock path is a directory: %v", err)
+		}
+		if err := LockUntilExit(filepath.Join(dir, "daemon.lock", "\x00"), DaemonLock); err == nil {
+			t.Error("invalid state dir was accepted")
+		}
+	})
+
+	t.Run("private and not inherited", func(t *testing.T) {
+		if lock := os.Getenv(inheritedLockEnv); lock != "" {
+			failIfOpen(t, lock)
+			return
+		}
+		dir := filepath.Join(t.TempDir(), "state")
+		if err := LockUntilExit(dir, DaemonLock); err != nil {
+			t.Fatal(err)
+		}
+		lock := filepath.Join(dir, "daemon.lock")
+		for path, want := range map[string]os.FileMode{dir: 0o700, lock: 0o600} {
+			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != want {
+				t.Errorf("mode of %s: %v, %v", path, info, err)
+			}
+		}
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), inheritedLockEnv+"="+lock)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("child process: %v\n%s", err, out)
+		}
+	})
 }
 
 const inheritedLockEnv = "STORE_TEST_LOCK"
-
-func TestLockIsPrivateAndNotInherited(t *testing.T) {
-	if lock := os.Getenv(inheritedLockEnv); lock != "" {
-		failIfOpen(t, lock)
-		return
-	}
-	dir := filepath.Join(t.TempDir(), "state")
-	if err := LockUntilExit(dir, DaemonLock); err != nil {
-		t.Fatal(err)
-	}
-	lock := filepath.Join(dir, "daemon.lock")
-	for path, want := range map[string]os.FileMode{dir: 0o700, lock: 0o600} {
-		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != want {
-			t.Errorf("mode of %s: %v, %v", path, info, err)
-		}
-	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestLockIsPrivateAndNotInherited$")
-	cmd.Env = append(os.Environ(), inheritedLockEnv+"="+lock)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Errorf("child process: %v\n%s", err, out)
-	}
-}
 
 func failIfOpen(t *testing.T, path string) {
 	t.Helper()

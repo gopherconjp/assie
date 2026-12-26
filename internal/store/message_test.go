@@ -19,7 +19,7 @@ func TestCompareMessageIDs(t *testing.T) {
 	}
 }
 
-func TestAdvanceOnlyMovesForward(t *testing.T) {
+func TestState_Advance(t *testing.T) {
 	s := State{Cursors: map[string]string{}}
 	for _, c := range []struct {
 		id    string

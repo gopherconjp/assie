@@ -20,6 +20,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
@@ -379,7 +380,7 @@ func Test_serve(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 
 		paths := e.paths()
-		if err := assistant.Ask(t.Context(), paths.QuerySocket(), assistant.Query{Name: assistant.QueryStatus}, io.Discard); err != nil {
+		if err := query.Send(t.Context(), paths.QuerySocket(), query.Query{Name: query.Status}, io.Discard); err != nil {
 			t.Errorf("query while stopping: %v", err)
 		}
 		if err := discord.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -266,9 +267,9 @@ func TestAssistant_Requester(t *testing.T) {
 		if got, _ := a.Requester(""); got != "21" {
 			t.Errorf("a missing key must not widen what a member reads: %q", got)
 		}
-		for _, name := range []string{QueryBoard, QueryClose, QueryAsk, QueryQuestions, QueryResend, QueryNotes, QueryEditNotes, QueryRoutineItems, QueryAddRoutine} {
+		for _, name := range []string{query.Board, query.Close, query.Ask, query.Questions, query.Resend, query.Notes, query.EditNotes, query.RoutineItems, query.AddRoutine} {
 			for _, turn := range []string{member.key, ""} {
-				if _, err := a.answer(t.Context(), Query{Name: name, Turn: turn}); err == nil {
+				if _, err := a.answer(t.Context(), query.Query{Name: name, Turn: turn}); err == nil {
 					t.Errorf("a member's request could use %s", name)
 				}
 			}
@@ -288,11 +289,11 @@ func TestAssistant_Requester(t *testing.T) {
 		if who, _ := a.Requester(""); who != "" {
 			t.Errorf("the owner's terminal must not be limited by a guest: %q", who)
 		}
-		if _, err := a.answer(t.Context(), Query{Name: QueryBoard}); err != nil {
+		if _, err := a.answer(t.Context(), query.Query{Name: query.Board}); err != nil {
 			t.Error(err)
 		}
-		for _, name := range []string{QueryBoard, QueryClose, QueryResend, QueryNotes, QueryEditNotes, QueryRoutineItems, QueryAddRoutine} {
-			if _, err := a.answer(t.Context(), Query{Name: name, Turn: guest.key}); err == nil {
+		for _, name := range []string{query.Board, query.Close, query.Resend, query.Notes, query.EditNotes, query.RoutineItems, query.AddRoutine} {
+			if _, err := a.answer(t.Context(), query.Query{Name: name, Turn: guest.key}); err == nil {
 				t.Errorf("a guest could use %s", name)
 			}
 		}

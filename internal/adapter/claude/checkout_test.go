@@ -103,7 +103,7 @@ func TestKeepCheckouts(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				wrap := keep(t, c.workdir)
-				kept := [][]string{{"rev-parse", "HEAD"}, {"status", "--porcelain", "--branch"}}
+				kept := [][]string{{"rev-parse", "HEAD"}, {"--no-optional-locks", "status", "--porcelain", "--branch"}}
 				var before []string
 				for _, args := range kept {
 					before = append(before, git(t, c.checkout, args...))

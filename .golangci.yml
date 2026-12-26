@@ -15,20 +15,6 @@ linters:
       funcname:
         type: module
         description: "requires functions that do something to start with a verb and functions that return a value not to start with Get (docs/adr/20261226104701-function-names.md)"
-        settings:
-          verbs: [
-            abandon, accept, ack, add, answer, append, apply, arrive, ask, await,
-            backfill, beat, bind, call, catch, change, check, clear, close, collect,
-            connect, converse, decide, decode, defer, delete, discard, drop, edit, end,
-            enqueue, execute, exit, expire, explain, fail, fetch, finish, flush, forget,
-            go, handle, hang, hold, ingest, keep, kill, learn, leave, load, lock, make,
-            mark, notify, offer, open, pick, post, prepare, press, prune, publish, read,
-            receive, record, recover, reflect, refresh, refuse, reject, release, remove, reply,
-            report, request, resend, resolve, respond, restart, rotate, run, save, say,
-            send, serve, set, settle, share, show, stand, start, stay, stop, submit,
-            sweep, sync, take, tell, try, unmarshal, unwrap, update, validate, view, wait,
-            watch, work, wrap, write,
-          ]
       nocomment:
         type: module
         description: "forbids comments except //go: directives and //nolint (docs/adr/20261222210619-no-code-comments.md)"

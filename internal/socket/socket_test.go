@@ -240,7 +240,7 @@ func TestCallText(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	err = CallText(ctx, path, question{Text: "hi"}, io.Discard)
-	if _, refused := errors.AsType[Refusal](err); err == nil || refused {
+	if _, refused := errors.AsType[RefusalError](err); err == nil || refused {
 		t.Errorf("err=%v", err)
 	}
 }

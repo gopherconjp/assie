@@ -89,7 +89,7 @@ func askHealth(ctx context.Context, path string) (*watch.Health, error) {
 	}
 	var out bytes.Buffer
 	err = agent.Ask(ctx, path, q, &out)
-	if _, refused := errors.AsType[socket.Refusal](err); refused {
+	if _, refused := errors.AsType[socket.RefusalError](err); refused {
 		return nil, nil
 	}
 	if err != nil {

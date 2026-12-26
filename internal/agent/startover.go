@@ -43,7 +43,7 @@ func (a *Agent) dropIfBroken(where Dest, cause claude.Cause) (continues bool) {
 }
 
 func brokeBeforeActing(err error) bool {
-	f, _ := errors.AsType[claude.Failure](err)
+	f, _ := errors.AsType[claude.RunError](err)
 	return f.Cause == claude.CauseConversation && !f.Acted
 }
 

@@ -18,18 +18,18 @@ const (
 	CauseElsewhere
 )
 
-type Failure struct {
+type RunError struct {
 	Cause Cause
 	Acted bool
 	Err   error
 }
 
-func (f Failure) Error() string { return f.Err.Error() }
+func (f RunError) Error() string { return f.Err.Error() }
 
-func (f Failure) Unwrap() error { return f.Err }
+func (f RunError) Unwrap() error { return f.Err }
 
 func CauseOf(err error) Cause {
-	if f, ok := errors.AsType[Failure](err); ok {
+	if f, ok := errors.AsType[RunError](err); ok {
 		return f.Cause
 	}
 	return CauseElsewhere

@@ -5,6 +5,7 @@ linters:
     - bodyclose
     - durationcheck
     - errchkjson
+    - errname
     - errorlint
     - exhaustive
     - fatcontext

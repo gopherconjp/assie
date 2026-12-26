@@ -177,7 +177,7 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 		stdout, exit = c.exec(ctx, req.Dir, req.environ(), req.Prompt, argv)
 	}
 	res, parseErr := Parse(stdout)
-	if f, ok := errors.AsType[Failure](parseErr); ok && req.Live != nil && req.Live.acted {
+	if f, ok := errors.AsType[RunError](parseErr); ok && req.Live != nil && req.Live.acted {
 		f.Acted = true
 		parseErr = f
 	}
@@ -223,7 +223,7 @@ func wrapFailure(err error, stderr *bytes.Buffer) error {
 	if err == nil {
 		return nil
 	}
-	return Failure{
+	return RunError{
 		Cause: exitCause(err, stderr.String()),
 		Err:   fmt.Errorf("claude: %w: %s", err, clip.CutAndMark(stderr.String(), 500, "…")),
 	}
@@ -267,14 +267,14 @@ var errUnparsed = errors.New("claude: parse output")
 func Parse(b []byte) (Result, error) {
 	var o output
 	if err := json.Unmarshal(bytes.TrimSpace(b), &o); err != nil {
-		return Result{}, Failure{Err: fmt.Errorf("%w: %w", errUnparsed, err)}
+		return Result{}, RunError{Err: fmt.Errorf("%w: %w", errUnparsed, err)}
 	}
 	res := Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed(), Models: slices.Sorted(maps.Keys(o.ModelUsage))}
 	if len(o.StructuredOutput) > 0 && string(o.StructuredOutput) != "null" {
 		res.Structured = o.StructuredOutput
 	}
 	if o.IsError {
-		return res, Failure{
+		return res, RunError{
 			Cause: o.cause(),
 			Acted: o.Turns > 1,
 			Err:   errors.New("claude: " + o.Subtype + ": " + clip.CutAndMark(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500, "…")),

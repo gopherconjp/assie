@@ -258,7 +258,7 @@ func TestCLI_Run(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
 				_, err := stub(t, c.script).Run(t.Context(), Request{Dir: t.TempDir()})
-				if f, ok := errors.AsType[Failure](err); !ok || f.Cause != c.want || f.Acted != c.acted {
+				if f, ok := errors.AsType[RunError](err); !ok || f.Cause != c.want || f.Acted != c.acted {
 					t.Errorf("failure=%+v ok=%v err=%v", f, ok, err)
 				}
 			})
@@ -272,7 +272,7 @@ func TestCLI_Run(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 				_, err := stub(t, `exec sleep 30`).Run(ctx, Request{Dir: t.TempDir(), Live: live})
-				if f, ok := errors.AsType[Failure](err); !ok || f.Cause != CauseElsewhere {
+				if f, ok := errors.AsType[RunError](err); !ok || f.Cause != CauseElsewhere {
 					t.Errorf("failure=%+v err=%v", f, err)
 				}
 			})
@@ -282,7 +282,7 @@ func TestCLI_Run(t *testing.T) {
 	t.Run("claude that cannot start is not the conversation", func(t *testing.T) {
 		for _, live := range []*Live{nil, NewLive(time.Second)} {
 			_, err := CLI{Bin: filepath.Join(t.TempDir(), "none")}.Run(t.Context(), Request{Dir: t.TempDir(), Live: live})
-			if f, ok := errors.AsType[Failure](err); !ok || f.Cause != CauseElsewhere {
+			if f, ok := errors.AsType[RunError](err); !ok || f.Cause != CauseElsewhere {
 				t.Errorf("failure=%+v err=%v", f, err)
 			}
 		}

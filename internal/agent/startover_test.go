@@ -12,7 +12,7 @@ import (
 )
 
 func failure(cause claude.Cause, acted bool) error {
-	return claude.Failure{Cause: cause, Acted: acted, Err: errors.New("秘密のパス")}
+	return claude.RunError{Cause: cause, Acted: acted, Err: errors.New("秘密のパス")}
 }
 
 func failsWhileResuming(err error) *RunnerMock {

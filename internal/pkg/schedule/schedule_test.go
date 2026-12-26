@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -84,6 +85,46 @@ func TestDue(t *testing.T) {
 		}
 		if Due(Spec{Minute: 30, Days: []time.Weekday{6}}, saturday, sunday) {
 			t.Error("Saturday routine ran again on Sunday")
+		}
+	})
+}
+
+func FuzzDue(f *testing.F) {
+	tokyo, err := time.LoadLocation("Asia/Tokyo")
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(uint16(1134), uint16(0), uint16(9*60), uint8(0), uint8(0))
+	f.Add(uint16(1134), uint16(0), uint16(23*60+50), uint8(0), uint8(59))
+	f.Add(uint16(1214), uint16(0), uint16(2*60+30), uint8(0b0100001), uint8(59))
+	f.Add(uint16(296), uint16(0), uint16(0), uint8(0), uint8(0))
+	f.Fuzz(func(t *testing.T, date, minute, at uint16, days, step uint8) {
+		every := time.Duration(step%60+1) * time.Minute
+		spec := Spec{Hour: int(at) / 60 % 24, Minute: int(at) % 60}
+		for d := range 7 {
+			if days>>d&1 == 1 {
+				spec.Days = append(spec.Days, time.Weekday(d))
+			}
+		}
+		start := time.Unix(1_700_000_000, 0).Add(time.Duration(date%3472)*24*time.Hour + time.Duration(minute%1440)*time.Minute).In(tokyo)
+		last, now, ran := start, start, 0
+		for now.Sub(start) < 72*time.Hour {
+			now = now.Add(every)
+			if Due(spec, last, now) {
+				last = now
+				ran++
+			}
+		}
+		want := 0
+		for d := range 6 {
+			day := time.Date(start.Year(), start.Month(), start.Day()+d-1, 12, 0, 0, 0, tokyo)
+			target := time.Date(day.Year(), day.Month(), day.Day(), spec.Hour, spec.Minute, 0, 0, tokyo)
+			if (len(spec.Days) == 0 || slices.Contains(spec.Days, day.Weekday())) && target.After(start) && !target.After(now) {
+				want++
+			}
+		}
+		if ran != want {
+			t.Errorf("%s from %s every %s: ran %d times, want %d", spec.Key(), start, every, ran, want)
 		}
 	})
 }

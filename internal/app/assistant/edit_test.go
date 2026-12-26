@@ -289,3 +289,31 @@ func TestAssistant_changeRoutine(t *testing.T) {
 		}
 	}
 }
+
+func FuzzReplaceOnce(f *testing.F) {
+	for _, from := range []string{"", "一件目", "- 済\n- 済\n", "済"} {
+		f.Add("# 知見\n- 一件目\n- 済\n- 済\n- 済", from, "直した")
+	}
+	f.Fuzz(func(t *testing.T, text, from, to string) {
+		if from == to {
+			return
+		}
+		out, err := replaceOnce(text, from, to)
+		want, places := endLine(text)+to, 1
+		if from != "" {
+			places = 0
+			for i := range len(text) {
+				if rest, ok := strings.CutPrefix(text[i:], from); ok {
+					want = text[:i] + to + rest
+					places++
+				}
+			}
+		}
+		if (err == nil) != (places == 1) {
+			t.Fatalf("%q is at %d places in %q: %v", from, places, text, err)
+		}
+		if got := string(out); err == nil && got != want && got != want+"\n" {
+			t.Errorf("replaced %q with %q in %q: got %q want %q", from, to, text, got, want)
+		}
+	})
+}

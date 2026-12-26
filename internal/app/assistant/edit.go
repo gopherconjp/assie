@@ -57,7 +57,13 @@ func replaceOnce(text, from, to string) ([]byte, error) {
 	if from == "" {
 		return []byte(endLine(text) + endLine(to)), nil
 	}
-	if n := strings.Count(text, from); n != 1 {
+	n := 0
+	for i := range len(text) {
+		if strings.HasPrefix(text[i:], from) {
+			n++
+		}
+	}
+	if n != 1 {
 		return nil, fmt.Errorf("今の文が %d か所にあります。1 か所に決まる長さで渡してください", n)
 	}
 	return []byte(endLine(strings.Replace(text, from, to, 1))), nil

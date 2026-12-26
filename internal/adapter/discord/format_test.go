@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"slices"
@@ -219,6 +220,39 @@ func Test_permissionMessage(t *testing.T) {
 			t.Error("attachment must hold the whole input")
 		}
 	})
+}
+
+func FuzzPermissionMessage(f *testing.F) {
+	for _, input := range []string{`{"command":"ls"}`, "{\"command\":\"echo ```\"}", "broken ````", `{"command":"` + strings.Repeat("a", maxPermissionInput) + `"}`} {
+		f.Add("Bash", []byte(input))
+	}
+	f.Fuzz(func(t *testing.T, tool string, input []byte) {
+		embed, files := permissionMessage(permission.Request{ToolName: tool, Input: input})
+		if utf8.RuneCountInString(embed.Title) > 256 || utf8.RuneCountInString(embed.Description) > 4096 {
+			t.Errorf("too long for Discord: %+v", embed)
+		}
+		shown, opened := strings.CutPrefix(embed.Description, "```json\n")
+		shown, note, closed := strings.Cut(shown, "\n```")
+		if !opened || !closed || strings.Contains(shown, "```") || strings.Contains(note, "添付") != (len(files) == 1) {
+			t.Fatalf("description=%q files=%v", embed.Description, files)
+		}
+		whole, want := []byte(shown), bytes.ReplaceAll(input, []byte("```"), []byte("'''"))
+		if len(files) > 0 {
+			whole, _ = io.ReadAll(files[0].Reader)
+			want = input
+		}
+		if !bytes.Equal(compactJSON(whole), compactJSON(want)) {
+			t.Errorf("shown %q for %q", whole, want)
+		}
+	})
+}
+
+func compactJSON(b []byte) []byte {
+	var out bytes.Buffer
+	if json.Compact(&out, b) != nil {
+		return b
+	}
+	return out.Bytes()
 }
 
 func Test_permissionComponents(t *testing.T) {

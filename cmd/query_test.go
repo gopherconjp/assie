@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/socket"
+	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/config"
+	"github.com/gopherconjp/assie/internal/pkg/socket"
 
 	"github.com/google/go-cmp/cmp"
 )
@@ -55,7 +55,7 @@ func Test_ask(t *testing.T) {
 		t.Setenv("ASSIE_TURN", "k1")
 		ln := listen(t, config.ForClient().QuerySocket())
 		go func() {
-			_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q agent.Query) (string, error) { return "turn=" + q.Turn, nil }, slog.New(slog.DiscardHandler))
+			_ = socket.ServeText(t.Context(), ln, func(_ context.Context, q assistant.Query) (string, error) { return "turn=" + q.Turn, nil }, slog.New(slog.DiscardHandler))
 		}()
 		root := newRoot()
 		var out bytes.Buffer

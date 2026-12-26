@@ -3,6 +3,9 @@ name: golangci-lint-custom
 destination: ./bin
 plugins:
   - module: github.com/gopherconjp/assie/tools/lint
+    import: github.com/gopherconjp/assie/tools/lint/funcname
+    path: ./tools/lint
+  - module: github.com/gopherconjp/assie/tools/lint
     import: github.com/gopherconjp/assie/tools/lint/nocomment
     path: ./tools/lint
   - module: github.com/gopherconjp/assie/tools/lint

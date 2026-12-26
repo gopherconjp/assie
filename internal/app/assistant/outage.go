@@ -14,7 +14,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 const (
@@ -58,7 +58,7 @@ func outageHint(err error) string {
 
 func outageNotice(since time.Time, err error) string {
 	text := fmt.Sprintf("通知の消化が %s から止まっています。発言は捨てておらず、直れば自動で再開します。この知らせへの返事は要りません。\nエラー: %s",
-		prompt.LocalTime(since), clip.OneLine(secretLike.ReplaceAllString(err.Error(), "（伏せました）")))
+		prompt.LocalTime(since), chars.OneLine(secretLike.ReplaceAllString(err.Error(), "（伏せました）")))
 	if hint := outageHint(err); hint != "" {
 		text += "\n直し方: " + hint
 	}

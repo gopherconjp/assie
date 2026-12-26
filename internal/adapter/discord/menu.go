@@ -12,7 +12,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 type menuButton struct {
@@ -86,7 +86,7 @@ func pickerEmbed(p assistant.Picker) *discordgo.MessageEmbed {
 func (b *Bot) PostPicker(ctx context.Context, p assistant.Picker) error {
 	options := make([]discordgo.SelectMenuOption, len(p.Choices))
 	for n, c := range p.Choices {
-		options[n] = discordgo.SelectMenuOption{Label: clip.Fit(c.Label, maxSelectText), Value: strconv.Itoa(n), Description: clip.Fit(c.Description, maxSelectText), Default: c.Current}
+		options[n] = discordgo.SelectMenuOption{Label: chars.Fit(c.Label, maxSelectText), Value: strconv.Itoa(n), Description: chars.Fit(c.Description, maxSelectText), Default: c.Current}
 	}
 	menu := discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: pickerID{p.Key}.String(), Options: options}
 	if _, err := b.postCard(ctx, pickerEmbed(p), row(menu)); err != nil {

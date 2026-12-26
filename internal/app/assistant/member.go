@@ -15,7 +15,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 var (
@@ -112,7 +112,7 @@ func (a *Assistant) Requester(key string) (userID string, running bool) {
 
 func (a *Assistant) tellOwnerUnanswered(ctx context.Context, to talk.Place, messageID string, reason error) {
 	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", a.cfg.Discord.GuildID, to.Channel(), messageID)
-	a.send(ctx, talk.OwnerDM, "", fmt.Sprintf("%s の依頼に返事ができませんでした。\n%s\n%s", to.Who(), link, clip.CutAndMark(reason.Error(), 500, "…")))
+	a.send(ctx, talk.OwnerDM, "", fmt.Sprintf("%s の依頼に返事ができませんでした。\n%s\n%s", to.Who(), link, chars.CutAndMark(reason.Error(), 500, "…")))
 }
 
 const onlyOwnerCommands = "`!` で始まるコマンドを使えるのは、オーナーだけです。"

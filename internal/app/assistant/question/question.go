@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/gopherconjp/assie/internal/app/store"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 const (
@@ -59,12 +59,8 @@ func CheckThen(then string) error {
 	if err := checkLength("答えのあとにすること（--then）", then, maxThen); err != nil {
 		return err
 	}
-	if strings.Contains(then, "```") || strings.ContainsFunc(then, func(r rune) bool { return Hidden(r) && r != '\ufe0e' && r != '\ufe0f' }) {
+	if strings.Contains(then, "```") || strings.ContainsFunc(then, func(r rune) bool { return chars.Hidden(r) && r != '\ufe0e' && r != '\ufe0f' }) {
 		return errors.New("答えのあとにすること（--then）に、``` と、見えない文字は書けません（渡す文をそのまま見せるため）")
 	}
 	return nil
-}
-
-func Hidden(r rune) bool {
-	return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }

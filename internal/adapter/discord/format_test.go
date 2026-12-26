@@ -13,8 +13,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
-	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/store"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 func TestSplitMessage(t *testing.T) {
@@ -255,12 +255,12 @@ func FuzzPermissionMessage(f *testing.F) {
 		if !opened || !closed || strings.Contains(shown, "```") || strings.Contains(note, "添付") != (len(files) == 1) {
 			t.Fatalf("description=%q files=%v", embed.Description, files)
 		}
-		whole, want := shown, strings.ReplaceAll(revealHidden(string(input)), "```", `\u0060\u0060\u0060`)
+		whole, want := shown, strings.ReplaceAll(chars.RevealHidden(string(input)), "```", `\u0060\u0060\u0060`)
 		if len(files) > 0 {
 			b, _ := io.ReadAll(files[0].Reader)
-			whole, want = string(b), revealHidden(string(input))
+			whole, want = string(b), chars.RevealHidden(string(input))
 		}
-		if strings.ContainsFunc(strings.Join([]string{embed.Title, shown, whole}, "\n"), question.Hidden) {
+		if strings.ContainsFunc(strings.Join([]string{embed.Title, shown, whole}, "\n"), chars.Hidden) {
 			t.Errorf("hidden characters: %q %q %q", embed.Title, shown, whole)
 		}
 		if json.Valid(input) {

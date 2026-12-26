@@ -9,7 +9,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 func (a *Assistant) openBoard(t *turn) (string, error) {
@@ -32,7 +32,7 @@ func (a *Assistant) closeFromDM(_ context.Context, t *turn, args query.CloseArgs
 				return false
 			}
 			it.Status = store.StatusDone
-			it.Result = "会話で済ませた: " + clip.OneLine(args.Reason)
+			it.Result = "会話で済ませた: " + chars.OneLine(args.Reason)
 			return true
 		})
 	})

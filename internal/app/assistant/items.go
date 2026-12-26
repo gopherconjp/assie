@@ -11,7 +11,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 type Action string
@@ -74,9 +74,9 @@ func boardFor(s store.State, now time.Time, withClosed bool) []store.Item {
 
 func (a *Assistant) apply(ctx context.Context, ops []prompt.Op) {
 	for _, o := range ops {
-		o.Title = clip.Fit(o.Title, store.MaxTitle)
-		o.Detail = clip.Fit(o.Detail, store.MaxDetail)
-		o.Action = clip.Fit(o.Action, store.MaxAction)
+		o.Title = chars.Fit(o.Title, store.MaxTitle)
+		o.Detail = chars.Fit(o.Detail, store.MaxDetail)
+		o.Action = chars.Fit(o.Action, store.MaxAction)
 		switch o.Op {
 		case prompt.OpAdd:
 			a.addItem(o)
@@ -307,7 +307,7 @@ func boardSummary(items []store.Item) string {
 	for _, it := range items {
 		fmt.Fprintf(&b, "- #%d [%s] %s", it.ID, it.Status.Label(), it.Title)
 		if it.Status == store.StatusFailed && it.Result != "" {
-			fmt.Fprintf(&b, "（%s）", clip.OneLine(it.Result))
+			fmt.Fprintf(&b, "（%s）", chars.OneLine(it.Result))
 		}
 		b.WriteString("\n")
 	}

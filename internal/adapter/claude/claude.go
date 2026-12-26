@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/pkg/clip"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 type Request struct {
@@ -225,7 +225,7 @@ func wrapFailure(err error, stderr *bytes.Buffer) error {
 	}
 	return RunError{
 		Cause: exitCause(err, stderr.String()),
-		Err:   fmt.Errorf("claude: %w: %s", err, clip.CutAndMark(stderr.String(), 500, "…")),
+		Err:   fmt.Errorf("claude: %w: %s", err, chars.CutAndMark(stderr.String(), 500, "…")),
 	}
 }
 
@@ -277,7 +277,7 @@ func Parse(b []byte) (Result, error) {
 		return res, RunError{
 			Cause: o.cause(),
 			Acted: o.Turns > 1,
-			Err:   errors.New("claude: " + o.Subtype + ": " + clip.CutAndMark(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500, "…")),
+			Err:   errors.New("claude: " + o.Subtype + ": " + chars.CutAndMark(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500, "…")),
 		}
 	}
 	return res, nil

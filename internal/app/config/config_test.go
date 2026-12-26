@@ -24,8 +24,10 @@ func write(t *testing.T, body string) string {
 	return p
 }
 
+//nolint:tparallel
 func TestLoad(t *testing.T) {
 	t.Run("fills defaults", func(t *testing.T) {
+		t.Parallel()
 		c, err := Load(write(t, `
 discord: {guild_id: "1", owner_id: "2"}
 claude: {workdir: /tmp/w}
@@ -47,6 +49,7 @@ routines:
 	})
 
 	t.Run("validates", func(t *testing.T) {
+		t.Parallel()
 		_, err := Load(write(t, "{}"))
 		if err == nil {
 			t.Fatal("want error")
@@ -59,6 +62,7 @@ routines:
 	})
 
 	t.Run("mistyped routine value breaks only that routine", func(t *testing.T) {
+		t.Parallel()
 		items := "- {name: a, every: 30min, prompt: x}\n- {name: b, at: \"09:00\", days: [mon], prompt: x}\n- {name: c, every: 5, prompt: x}\n- d\n- {name: e, every: 1h, prompt: x}\n"
 		c, err := Load(write(t, "discord: {guild_id: \"1\", owner_id: \"2\"}\nclaude: {workdir: /tmp/w}\nroutines:\n"+items))
 		if err != nil {
@@ -95,6 +99,7 @@ routines:
 	})
 
 	t.Run("example config loads", func(t *testing.T) {
+		t.Parallel()
 		c, err := Load(filepath.Join("..", "..", "..", "config.example.yaml"))
 		if err != nil {
 			t.Fatal(err)
@@ -129,6 +134,7 @@ state_dir: state
 	})
 
 	t.Run("member IDs are user IDs", func(t *testing.T) {
+		t.Parallel()
 		load := func(discord string) (*Config, error) {
 			return Load(write(t, "discord: {guild_id: \"1\", owner_id: \"2\""+discord+"}\nclaude: {workdir: /tmp/w}\n"))
 		}
@@ -157,6 +163,7 @@ state_dir: state
 	})
 
 	t.Run("checks context commands", func(t *testing.T) {
+		t.Parallel()
 		base := "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w}\ncontext_commands:\n  - "
 		for body, ok := range map[string]bool{"{name: a, run: [ls]}": true, "{name: a}": false, "{run: [ls]}": false} {
 			if _, err := Load(write(t, base+body)); (err == nil) != ok {
@@ -178,6 +185,7 @@ state_dir: state
 	})
 
 	t.Run("reports unreadable file", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct{ name, path, want string }{{"missing file", filepath.Join(t.TempDir(), "none"), "read config"}, {"broken file", write(t, "discord: [broken"), "parse config"}} {
 			if _, err := Load(c.path); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("%s: %v", c.name, err)
@@ -187,6 +195,7 @@ state_dir: state
 }
 
 func TestGuests_Answered(t *testing.T) {
+	t.Parallel()
 	for given, want := range map[string]bool{"": true, "answer: true": true, "answer: false": false} {
 		var c Config
 		if err := yaml.Unmarshal([]byte("discord: {guests: {"+given+"}}"), &c); err != nil || c.Discord.Guests.Answered() != want {
@@ -200,6 +209,7 @@ func TestGuests_Answered(t *testing.T) {
 }
 
 func TestConfig_validate(t *testing.T) {
+	t.Parallel()
 	for url, ok := range map[string]bool{"": true, "https://x.test/": true, "http://x.test/": false, "x.test": false} {
 		c := Config{Discord: Discord{GuildID: "g", OwnerID: "o"}, Claude: Claude{Workdir: "/w"}, Watch: Watch{URL: url}}
 		if err := c.validate(); (err == nil) != ok {
@@ -256,6 +266,7 @@ func Test_expandHome(t *testing.T) {
 }
 
 func TestClaude_AsksPermission(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		set  *bool
 		want bool
@@ -267,31 +278,37 @@ func TestClaude_AsksPermission(t *testing.T) {
 }
 
 func TestPaths_RoutinesPath(t *testing.T) {
+	t.Parallel()
 	if got := (Paths{StateDir: "/s"}).RoutinesPath(); got != "/s/routines.yaml" {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestPaths_FetchSocket(t *testing.T) {
+	t.Parallel()
 	if got := (Paths{StateDir: "/s"}).FetchSocket(); got != "/s/fetch.sock" {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestPaths_QuerySocket(t *testing.T) {
+	t.Parallel()
 	if got := (Paths{StateDir: "/s"}).QuerySocket(); got != "/s/query.sock" {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestPaths_PermissionSocket(t *testing.T) {
+	t.Parallel()
 	if got := (Paths{StateDir: "/s"}).PermissionSocket(); got != "/s/permission.sock" {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestRoutine_Schedule(t *testing.T) {
+	t.Parallel()
 	t.Run("spec", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			r    Routine
 			want schedule.Spec
@@ -314,6 +331,7 @@ func TestRoutine_Schedule(t *testing.T) {
 	})
 
 	t.Run("reports mistakes", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name string
 			r    Routine
@@ -357,6 +375,7 @@ func TestRoutine_Schedule(t *testing.T) {
 }
 
 func TestLoadRoutines(t *testing.T) {
+	t.Parallel()
 	if rs, err := LoadRoutines(filepath.Join(t.TempDir(), "none")); rs != nil || err != nil {
 		t.Errorf("missing file: %v %v", rs, err)
 	}

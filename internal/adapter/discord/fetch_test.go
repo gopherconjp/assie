@@ -12,6 +12,7 @@ import (
 )
 
 func TestFetch(t *testing.T) {
+	t.Parallel()
 	dir, err := os.MkdirTemp("", "fetch")
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +36,7 @@ func TestFetch(t *testing.T) {
 }
 
 func Test_parseTarget(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ in, ch, msg string }{
 		{"https://discord.com/channels/1/22/333", "22", "333"},
 		{"https://ptb.discord.com/channels/1/22", "22", ""},
@@ -52,6 +54,7 @@ func Test_parseTarget(t *testing.T) {
 }
 
 func TestBot_fetch(t *testing.T) {
+	t.Parallel()
 	b, api, _ := newBot(t)
 	b.cfg.IgnoreChannels = []string{"501"}
 	api.replies["GET /channels/500"] = `{"id":"500","name":"core","guild_id":"g"}`

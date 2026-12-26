@@ -40,6 +40,7 @@ func running(ctx context.Context, a *Assistant) (stop func()) {
 func TestAssistant_Run(t *testing.T) {
 	t.Parallel()
 	t.Run("reflects after quiet and waits after failure", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			down := true
 			llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
@@ -75,6 +76,7 @@ func TestAssistant_Run(t *testing.T) {
 	})
 
 	t.Run("keeps board in sync and expires", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, &RunnerMock{})
 			a.cfg.Board.ExpireAfter = 90 * time.Second
@@ -99,6 +101,7 @@ func TestAssistant_Run(t *testing.T) {
 	})
 
 	t.Run("works through jobs and routines", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: "ok"}, nil)
 			a, _, chat := newAgent(t, llm)
@@ -192,6 +195,7 @@ func TestAssistant_Run(t *testing.T) {
 	})
 
 	t.Run("broken model does not burn calls", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 				if isProbe(req) {
@@ -271,6 +275,7 @@ func TestAssistant_Run(t *testing.T) {
 	})
 
 	t.Run("unknown context does not hold event", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
 			chat.BeforeFunc = contextOf("壊れた")
@@ -286,6 +291,7 @@ func TestAssistant_Run(t *testing.T) {
 	})
 
 	t.Run("sweep finishes when stopped", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
 			update(t, st, func(s *store.State) {
@@ -300,6 +306,7 @@ func TestAssistant_Run(t *testing.T) {
 	})
 
 	t.Run("running work is reported and nothing new is taken after stop", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name  string
 			start func(context.Context, *Assistant) error
@@ -310,6 +317,7 @@ func TestAssistant_Run(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					llm := &RunnerMock{}
 					a, st, chat := newAgent(t, llm)
@@ -348,7 +356,9 @@ func TestAssistant_Run(t *testing.T) {
 }
 
 func TestAssistant_sweep(t *testing.T) {
+	t.Parallel()
 	t.Run("slow sweeps are spaced apart", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			const slow = sweepEvery + 20*time.Second
 			a, _, chat := newAgent(t, &RunnerMock{})
@@ -370,6 +380,7 @@ func TestAssistant_sweep(t *testing.T) {
 	})
 
 	t.Run("saves what could not be saved", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		unblock := blockSaves(t, a)
 		if err := a.Enqueue(event("1", "x")); err == nil {
@@ -384,7 +395,9 @@ func TestAssistant_sweep(t *testing.T) {
 }
 
 func TestAssistant_shouldReflect(t *testing.T) {
+	t.Parallel()
 	t.Run("waits for quiet", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 		a.now = func() time.Time { return now }
@@ -417,6 +430,7 @@ func TestAssistant_shouldReflect(t *testing.T) {
 	})
 
 	t.Run("boundaries", func(t *testing.T) {
+		t.Parallel()
 		start := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 		a, _, _ := newAgent(t, &RunnerMock{})
 		now := start
@@ -443,7 +457,9 @@ func TestAssistant_shouldReflect(t *testing.T) {
 }
 
 func TestAssistant_RequestReflect(t *testing.T) {
+	t.Parallel()
 	t.Run("is used once", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		a.RequestReflect()
 		if a.shouldReflect() {
@@ -456,6 +472,7 @@ func TestAssistant_RequestReflect(t *testing.T) {
 	})
 
 	t.Run("request during reflect is kept", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		a, _, _ := newAgent(t, llm)
 		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
@@ -477,6 +494,7 @@ func TestAssistant_RequestReflect(t *testing.T) {
 	})
 
 	t.Run("reads fresh events first", func(t *testing.T) {
+		t.Parallel()
 		llm := poisoned(t, "haiku", "壊れた")
 		a, st, _ := newAgent(t, llm)
 		enqueue(t, a, event("1", "壊れた"), event("2", "x"))
@@ -493,6 +511,7 @@ func TestAssistant_RequestReflect(t *testing.T) {
 	})
 
 	t.Run("survives the deploy", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		enqueue(t, a, event("1", "x"))
 		a.RequestReflect()
@@ -529,7 +548,9 @@ func isProbe(req claude.Request) bool {
 }
 
 func TestAssistant_Reflect(t *testing.T) {
+	t.Parallel()
 	t.Run("adds item and resolves", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if !req.NoTools {
@@ -572,6 +593,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("reader sees preceding messages", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		var read string
 		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
@@ -599,6 +621,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("skips reflector when nothing relevant", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
 			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: false}}}), nil
@@ -621,6 +644,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("reads in batches", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(structured(t, prompt.ReaderOutput{}), nil)
 		a, st, _ := newAgent(t, llm)
 		for i := range maxBatch + 1 {
@@ -640,6 +664,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("outage keeps events uncounted", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			want  string
 			model string
@@ -675,6 +700,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("hung read is probed with fresh deadline", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
 				if isProbe(req) {
@@ -699,6 +725,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("shutdown is not counted", func(t *testing.T) {
+		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		llm := &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
 			cancel()
@@ -718,6 +745,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("event is not blamed for its context", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
 		chat.BeforeFunc = contextOf("壊れた")
 		enqueue(t, a, event("20", "x"))
@@ -730,6 +758,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("known bad events leave context only after failure", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			name  string
 			bad   []string
@@ -758,6 +787,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("others must pass between failures", func(t *testing.T) {
+		t.Parallel()
 		llm := poisoned(t, "haiku", "壊れた")
 		a, st, chat := newAgent(t, llm)
 		enqueue(t, a, event("1", "壊れた"))
@@ -774,6 +804,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("chatter does not vouch for the reflector", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, replies(structured(t, prompt.ReaderOutput{}), nil))
 		enqueue(t, a, event("1", "x"), event("2", "雑談"))
 		update(t, st, func(s *store.State) {
@@ -788,6 +819,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("slow stages are not the events fault", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
 				select {
@@ -806,6 +838,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("retry does not restart narrowing", func(t *testing.T) {
+		t.Parallel()
 		a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
 		enqueue(t, a, event("1", "壊れた"))
 		update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
@@ -816,6 +849,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("blame continues after restart", func(t *testing.T) {
+		t.Parallel()
 		now := time.Now()
 		a, _, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
 		a.now = func() time.Time { return now }
@@ -865,6 +899,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("event stays until notice is sent", func(t *testing.T) {
+		t.Parallel()
 		now := time.Now()
 		a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
 		a.now = func() time.Time { return now }
@@ -892,6 +927,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("shows board and drops old items", func(t *testing.T) {
+		t.Parallel()
 		titles := []string{"会場を予約", "名札を発注", "懇親会の案内"}
 		prompts := map[string]string{}
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
@@ -927,6 +963,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("pass restores pace", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, poisoned(t, "haiku"))
 		a.limit, a.freshFails = 12, 2
 		for _, want := range []int{24, 48, maxBatch} {
@@ -941,6 +978,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("retry interval doubles up to the cap", func(t *testing.T) {
+		t.Parallel()
 		now := time.Now().Round(0)
 		a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
 		a.now = func() time.Time { return now }
@@ -961,6 +999,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("skip remembers newest IDs", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
 		enqueue(t, a, event("1", "壊れた"))
 		update(t, st, func(s *store.State) {
@@ -983,6 +1022,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("posts what it decided when stopped", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if req.Model != "sonnet" {
 				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}), nil
@@ -1007,6 +1047,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("skip notice is sent when stopped", func(t *testing.T) {
+		t.Parallel()
 		ctx, a, st, _ := stoppedByPosts(t, poisoned(t, "haiku", "壊れた"))
 		bad := event("1", "壊れた")
 		bad.Attempts, bad.Blamed, bad.OthersPassed = maxBlamed, maxBlamed-1, true
@@ -1020,6 +1061,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("stop cuts model calls", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
 				<-ctx.Done()
@@ -1040,6 +1082,7 @@ func TestAssistant_Reflect(t *testing.T) {
 	})
 
 	t.Run("stop cuts whichever call reflect waits for", func(t *testing.T) {
+		t.Parallel()
 		relevant := prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}
 		cases := []struct {
 			name  string
@@ -1056,6 +1099,7 @@ func TestAssistant_Reflect(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					a, st, chat := newAgent(t, &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
 						switch {
@@ -1110,6 +1154,7 @@ func contextOf(content ...string) func(context.Context, string, string, int) ([]
 }
 
 func TestAssistant_nextBatch(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
 	a.now = func() time.Time { return now }
@@ -1129,6 +1174,7 @@ func TestAssistant_nextBatch(t *testing.T) {
 }
 
 func TestAssistant_contextFor(t *testing.T) {
+	t.Parallel()
 	a, _, chat := newAgent(t, &RunnerMock{})
 	chat.BeforeFunc = func(_ context.Context, ch, _ string, _ int) ([]store.Event, error) {
 		if ch == "c1" {

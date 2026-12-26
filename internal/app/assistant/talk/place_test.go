@@ -6,6 +6,7 @@ import (
 )
 
 func TestChannel(t *testing.T) {
+	t.Parallel()
 	if d := Channel(""); d != (Place{}) {
 		t.Errorf("place=%+v", d)
 	}
@@ -15,6 +16,7 @@ func TestChannel(t *testing.T) {
 }
 
 func TestMember(t *testing.T) {
+	t.Parallel()
 	for _, d := range []Place{Member("", "21"), Member("c9", "")} {
 		if d != (Place{}) {
 			t.Errorf("place=%+v", d)
@@ -26,6 +28,7 @@ func TestMember(t *testing.T) {
 }
 
 func TestGuest(t *testing.T) {
+	t.Parallel()
 	for _, d := range []Place{Guest("", "99"), Guest("c9", "")} {
 		if d != (Place{}) {
 			t.Errorf("place=%+v", d)
@@ -37,6 +40,7 @@ func TestGuest(t *testing.T) {
 }
 
 func TestPlace_Who(t *testing.T) {
+	t.Parallel()
 	if got := Member("c9", "21").Who(); got != "運営メンバー <@21>" {
 		t.Errorf("who=%q", got)
 	}
@@ -46,6 +50,7 @@ func TestPlace_Who(t *testing.T) {
 }
 
 func TestPlace_ChannelID(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		d    Place
 		want string
@@ -65,6 +70,7 @@ func TestPlace_ChannelID(t *testing.T) {
 }
 
 func TestPlace_Key(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		d    Place
 		want string

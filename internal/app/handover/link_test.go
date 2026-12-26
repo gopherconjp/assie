@@ -11,7 +11,9 @@ import (
 )
 
 func TestConnect(t *testing.T) {
+	t.Parallel()
 	t.Run("ignores what it does not know", func(t *testing.T) {
+		t.Parallel()
 		in, parent := io.Pipe()
 		var out bytes.Buffer
 		l, ctx := Connect(t.Context(), in, &out)
@@ -38,6 +40,7 @@ func TestConnect(t *testing.T) {
 	})
 
 	t.Run("keeps the latest of leave and stay", func(t *testing.T) {
+		t.Parallel()
 		for said, want := range map[string]bool{
 			"{\"type\":\"leave\"}\n{\"type\":\"stay\"}\n":                       false,
 			"{\"type\":\"leave\"}\n{\"type\":\"stay\"}\n{\"type\":\"leave\"}\n": true,
@@ -51,6 +54,7 @@ func TestConnect(t *testing.T) {
 	})
 
 	t.Run("stops with the supervisor", func(t *testing.T) {
+		t.Parallel()
 		in, parent := io.Pipe()
 		l, ctx := Connect(t.Context(), in, io.Discard)
 		go func() { _, _ = io.WriteString(parent, "{\"type\":\"stop\"}\n") }()
@@ -71,6 +75,7 @@ func TestConnect(t *testing.T) {
 	})
 
 	t.Run("reports a closed pipe", func(t *testing.T) {
+		t.Parallel()
 		in, _ := io.Pipe()
 		l, ctx := Connect(context.WithoutCancel(t.Context()), in, closedPipe{})
 		if _, err := l.WaitStart(ctx, "v1"); !errors.Is(err, io.ErrClosedPipe) {

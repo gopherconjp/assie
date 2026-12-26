@@ -34,6 +34,7 @@ func slowRoutine(took time.Duration) *RunnerMock {
 }
 
 func Test_turns_of(t *testing.T) {
+	t.Parallel()
 	a, st, chat := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 	dm, routine := a.turns.begin(inDM, ""), a.turns.begin(notTalking, "monitor")
@@ -56,7 +57,9 @@ func Test_turns_of(t *testing.T) {
 }
 
 func Test_turn_readByOthers(t *testing.T) {
+	t.Parallel()
 	t.Run("channel cannot read the board while a routine runs", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		channel, routine := a.turns.begin(inChannel, ""), a.turns.begin(notTalking, "monitor")
 		board := query.Query{Name: query.Board}
@@ -71,6 +74,7 @@ func Test_turn_readByOthers(t *testing.T) {
 	})
 
 	t.Run("channel handoff cannot read the board", func(t *testing.T) {
+		t.Parallel()
 		var errs []error
 		llm := &RunnerMock{}
 		a, _, _ := newAgent(t, llm)
@@ -90,7 +94,9 @@ func Test_turn_readByOthers(t *testing.T) {
 }
 
 func Test_turn_knowsDone(t *testing.T) {
+	t.Parallel()
 	t.Run("routine cannot repeat a question answered while it runs", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
 		a, st, _ := newAgent(t, llm)
 		refused := func(q query.Query) bool {
@@ -116,6 +122,7 @@ func Test_turn_knowsDone(t *testing.T) {
 	})
 
 	t.Run("routine cannot repeat a question withdrawn by the owners talk", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		a, st, _ := newAgent(t, llm)
 		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
@@ -135,6 +142,7 @@ func Test_turn_knowsDone(t *testing.T) {
 	})
 
 	t.Run("routine may ask again after replacing its own question", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		a, st, _ := newAgent(t, llm)
 		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
@@ -152,6 +160,7 @@ func Test_turn_knowsDone(t *testing.T) {
 }
 
 func Test_turn_name(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil))
 	llm := a.llm.(*RunnerMock)
 	converse(t, a, Msg{Place: talk.OwnerDM, ID: "1", Text: "x"})

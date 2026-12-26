@@ -105,7 +105,9 @@ func answer(t *testing.T, line string) response {
 }
 
 func TestServeMCP(t *testing.T) {
+	t.Parallel()
 	t.Run("asks the owner", func(t *testing.T) {
+		t.Parallel()
 		asker := &fakeAsker{d: Decision{Message: "だめ"}}
 		path := listen(t, asker)
 		lines := serve(t, path,
@@ -129,6 +131,7 @@ func TestServeMCP(t *testing.T) {
 	})
 
 	t.Run("protocol", func(t *testing.T) {
+		t.Parallel()
 		got := serve(t, "", "broken",
 			`{"jsonrpc":"2.0","id":1,"method":"ping"}`,
 			`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`,
@@ -140,6 +143,7 @@ func TestServeMCP(t *testing.T) {
 	})
 
 	t.Run("tool schema matches request", func(t *testing.T) {
+		t.Parallel()
 		var list struct {
 			Result struct {
 				Tools []struct {
@@ -166,6 +170,7 @@ func TestServeMCP(t *testing.T) {
 	})
 
 	t.Run("call denies when owner cannot be asked", func(t *testing.T) {
+		t.Parallel()
 		call := `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{}}}}`
 		down := answer(t, serve(t, filepath.Join(t.TempDir(), "none"), call)[0])
 		if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
@@ -186,7 +191,9 @@ func TestServeMCP(t *testing.T) {
 }
 
 func Test_responseFor(t *testing.T) {
+	t.Parallel()
 	t.Run("allow keeps input", func(t *testing.T) {
+		t.Parallel()
 		req := Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
 		b, err := json.Marshal(responseFor(req, Decision{Allow: true}))
 		if err != nil {
@@ -198,12 +205,14 @@ func Test_responseFor(t *testing.T) {
 	})
 
 	t.Run("deny always has reason", func(t *testing.T) {
+		t.Parallel()
 		if got := responseFor(Request{}, Decision{}); got.Behavior != "deny" || got.Message != "オーナーが許可しませんでした" {
 			t.Errorf("got %+v", got)
 		}
 	})
 }
 
+//nolint:paralleltest
 func TestE2EClaudeAsksThroughTool(t *testing.T) {
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")
@@ -239,6 +248,7 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 }
 
 func TestServe(t *testing.T) {
+	t.Parallel()
 	asked, ended := make(chan struct{}), make(chan struct{})
 	socket := listen(t, askFunc(func(ctx context.Context, _ Request) (Decision, error) {
 		close(asked)
@@ -268,6 +278,7 @@ func TestServe(t *testing.T) {
 }
 
 func Test_handle(t *testing.T) {
+	t.Parallel()
 	for _, leaves := range []bool{false, true} {
 		client, conn := net.Pipe()
 		asker := askFunc(func(context.Context, Request) (Decision, error) {
@@ -289,6 +300,7 @@ func Test_handle(t *testing.T) {
 }
 
 func TestMCPServer(t *testing.T) {
+	t.Parallel()
 	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s","--from","DM の会話"],"command":"/bin/assie"}}}`
 	if got := mcp.Config(map[string]mcp.ServerCommand{ServerName: MCPServer("/bin/assie", "/s", "DM の会話")}); got != want {
 		t.Errorf("got %s", got)

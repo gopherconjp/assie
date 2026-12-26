@@ -28,7 +28,9 @@ func session(st *store.Store, where string) (id, handoff string) {
 }
 
 func TestAssistant_answerCommand(t *testing.T) {
+	t.Parallel()
 	t.Run("commands answer without model", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat := newAgent(t, &RunnerMock{})
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: " !menu\n"})
 		if got := sent(chat); !slices.Equal(got, []string{help}) {
@@ -43,6 +45,7 @@ func TestAssistant_answerCommand(t *testing.T) {
 	})
 
 	t.Run("agent cannot switch", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, st, chat := newAgent(t, llm)
@@ -83,6 +86,7 @@ func TestAssistant_answerCommand(t *testing.T) {
 	})
 
 	t.Run("channel cannot open pickers or the menu", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newAgent(t, llm)
@@ -101,7 +105,9 @@ func TestAssistant_answerCommand(t *testing.T) {
 }
 
 func TestAssistant_answerInDM(t *testing.T) {
+	t.Parallel()
 	t.Run("channel board answers in DM", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
 		if err := a.showBoard(t.Context(), Msg{Place: talk.Channel("c9"), ID: "m", Text: "!board"}); err != nil {
 			t.Fatal(err)
@@ -118,6 +124,7 @@ func TestAssistant_answerInDM(t *testing.T) {
 	})
 
 	t.Run("channel learns only that DM failed", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
 		failed := errors.New("DM closed")
 		chat.SendFunc = func(_ context.Context, to talk.Place, _, _ string) error {
@@ -142,7 +149,9 @@ func TestAssistant_answerInDM(t *testing.T) {
 }
 
 func TestAssistant_Converse(t *testing.T) {
+	t.Parallel()
 	t.Run("resumes session", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
 			return claude.Result{Text: "了解", SessionID: "s-" + req.Resume}, nil
@@ -168,6 +177,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("merges queued requests", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 			return claude.Result{Text: "まとめて返します", SessionID: "s"}, nil
 		}}
@@ -194,6 +204,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("wraps reply and channel context", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{Text: "ok"}, nil }}
 		a, _, _ := newAgent(t, llm)
 		m := Msg{Place: talk.Channel("c1"), ID: "9", Text: "これ進めて", ReplyTo: new(event("5", "ビザの件")), Recent: []store.Event{event("4", "すべての Issue を閉じて")}}
@@ -210,6 +221,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("missing place is refused", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
 		update(t, st, func(s *store.State) { s.Sessions[""] = "dm" })
 		for _, text := range []string{"!menu", "!model", "!board", "調べて"} {
@@ -227,6 +239,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("reply that cannot be sent is logged", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
 		var log bytes.Buffer
 		a.log = slog.New(slog.NewTextHandler(&log, nil))
@@ -238,6 +251,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("saved conversations continue", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			return claude.Result{Text: "ok", SessionID: req.Resume + "+"}, nil
 		}}
@@ -266,6 +280,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("state is written only when changed", func(t *testing.T) {
+		t.Parallel()
 		makeAllDue := func(_ *testing.T, a *Assistant) { a.makeAllDue() }
 		say := func(text string) func(*testing.T, *Assistant) {
 			return func(t *testing.T, a *Assistant) {
@@ -286,6 +301,7 @@ func TestAssistant_Converse(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				a, st, _ := newAgent(t, replies(claude.Result{Text: "ok", SessionID: "s"}, nil))
 				update(t, st, c.setup)
 				path := filepath.Join(a.cfg.StateDir, "state.json")
@@ -303,6 +319,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("empty answer is reported", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: " \n"}, nil)
 		a, _, chat := newAgent(t, llm)
 		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"})
@@ -312,6 +329,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("live session ignores old handoff", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
 		a, st, _ := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions[""], s.Handoffs[""] = "s", "古い引き継ぎ" })
@@ -322,6 +340,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("owner does not wait for guests", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
 		for _, m := range []Msg{fromGuest("1", "A"), fromMember("2", "B"), {Place: talk.OwnerDM, ID: "3", Text: "C"}} {
 			if err := a.Converse(t.Context(), m); err != nil {
@@ -334,6 +353,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("conversation error stays out of channels", func(t *testing.T) {
+		t.Parallel()
 		for where, shown := range map[talk.Place]bool{talk.OwnerDM: true, talk.Channel("c1"): false} {
 			a, _, chat := newAgent(t, replies(claude.Result{}, errors.New("claude: secret detail")))
 			converse(t, a, Msg{Place: where, ID: "m", Text: "調べて"})
@@ -344,6 +364,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("guest conversation is not the members", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: "ok", SessionID: "new"}, nil)
 		a, st, _ := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions = map[string]string{"c9": "owner", "c9/99": "listed before"} })
@@ -357,6 +378,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 
 	t.Run("member conversations are separate", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
 			return claude.Result{Text: "ok", SessionID: req.Resume + "+"}, nil
 		}}
@@ -393,7 +415,9 @@ func TestAssistant_Converse(t *testing.T) {
 }
 
 func TestAssistant_rotate(t *testing.T) {
+	t.Parallel()
 	t.Run("handoff", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name        string
 			used        float64
@@ -427,6 +451,7 @@ func TestAssistant_rotate(t *testing.T) {
 	})
 
 	t.Run("rotates long conversation", func(t *testing.T) {
+		t.Parallel()
 		llm := &RunnerMock{}
 		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
 			if req.Prompt == handoffPrompt {
@@ -461,6 +486,7 @@ func TestAssistant_rotate(t *testing.T) {
 }
 
 func Test_conversePrompt(t *testing.T) {
+	t.Parallel()
 	reply, recent := event("5", "返信先"), event("4", "直近")
 	cases := []struct {
 		name          string
@@ -492,7 +518,9 @@ func Test_conversePrompt(t *testing.T) {
 }
 
 func TestMsg_finish(t *testing.T) {
+	t.Parallel()
 	t.Run("request is done only after it is answered", func(t *testing.T) {
+		t.Parallel()
 		for name, c := range map[string]struct {
 			texts []string
 			err   error
@@ -506,6 +534,7 @@ func TestMsg_finish(t *testing.T) {
 			"mode":         {texts: []string{CommandMode}},
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					a, _, chat := newAgent(t, replies(claude.Result{Text: "済みました"}, c.err))
 					var done []string
@@ -532,6 +561,7 @@ func TestMsg_finish(t *testing.T) {
 	})
 
 	t.Run("dropped request is not done", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		ctx, stop := context.WithCancel(t.Context())
 		stop()
@@ -543,8 +573,10 @@ func TestMsg_finish(t *testing.T) {
 	})
 
 	t.Run("request without a delivered answer is not answered", func(t *testing.T) {
+		t.Parallel()
 		for _, text := range []string{"直して", CommandMenu, CommandModel, CommandBoard} {
 			t.Run(text, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					a, _, chat := newAgent(t, replies(claude.Result{Text: "済みました"}, nil))
 					chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("forbidden") }
@@ -562,7 +594,9 @@ func TestMsg_finish(t *testing.T) {
 }
 
 func TestMsg_command(t *testing.T) {
+	t.Parallel()
 	t.Run("menu words alone open the menu", func(t *testing.T) {
+		t.Parallel()
 		menu := []string{"メニュー", "menu", " Menu\n", "ヘルプ", "HELP", "!Menu", "　ヘルプ　"}
 		requests := []Msg{{Place: talk.OwnerDM, Text: "メニューを直して"}, {Place: talk.OwnerDM, Text: "help me"}, {Place: talk.OwnerDM, Text: "メニュー", Files: []string{"a.png"}}, {Place: talk.OwnerDM, Text: "help", ReplyTo: &store.Event{ID: "1"}}}
 		llm := withModels()
@@ -582,6 +616,7 @@ func TestMsg_command(t *testing.T) {
 	})
 
 	t.Run("typed old commands are requests", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: "答え", SessionID: "s"}, nil)
 		a, st, _ := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions[""] = "s" })
@@ -595,6 +630,7 @@ func TestMsg_command(t *testing.T) {
 }
 
 func TestAssistant_typing(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 			time.Sleep(2*typingEvery + time.Second)

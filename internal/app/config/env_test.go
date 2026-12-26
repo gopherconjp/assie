@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+//nolint:paralleltest
 func TestLoadEnvFile(t *testing.T) {
 	t.Run("values", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "env")

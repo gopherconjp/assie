@@ -24,6 +24,7 @@ linters:
     - nolintlint
     - onelinetestdata
     - onetest
+    - paralleltest
     - perfsprint
     - predeclared
     - recvcheck

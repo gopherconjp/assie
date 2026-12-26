@@ -9,6 +9,7 @@ import (
 )
 
 func TestBot_ownRoles(t *testing.T) {
+	t.Parallel()
 	b, api, _ := newBot(t)
 	api.replies["GET /channels/500"] = coreChannel
 	api.replies["GET /guilds/g/members/bot"] = `{"roles":["staff","own"]}`

@@ -67,6 +67,7 @@ func shortDir(t *testing.T) string {
 	return dir
 }
 
+//nolint:paralleltest
 func Test_newRoot(t *testing.T) {
 	t.Run("help shows every command in its group", func(t *testing.T) {
 		help, err := execute(t, "--help")

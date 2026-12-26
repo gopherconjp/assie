@@ -56,7 +56,9 @@ func takenBy(st *store.Store) []string {
 func callback(id string) string { return "POST /interactions/" + id + "/t/callback" }
 
 func TestBot_receive(t *testing.T) {
+	t.Parallel()
 	t.Run("standby holds without touching anything", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			addItem(t, st)
@@ -71,6 +73,7 @@ func TestBot_receive(t *testing.T) {
 	})
 
 	t.Run("held events run once in order", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			addItem(t, st)
@@ -109,6 +112,7 @@ func TestBot_receive(t *testing.T) {
 	})
 
 	t.Run("standby drops what is too late", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			addItem(t, st)
@@ -136,6 +140,7 @@ func TestBot_receive(t *testing.T) {
 	})
 
 	t.Run("standby holds a limited number", func(t *testing.T) {
+		t.Parallel()
 		b, _, _ := newBot(t)
 		b.receive(readyEvent())
 		b.receive(pressed(t, "i1", "item:1:ack"))
@@ -158,6 +163,7 @@ func TestBot_receive(t *testing.T) {
 	})
 
 	t.Run("closed version leaves the rest to the next", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			old, oldAPI, oldState := newBot(t)
 			addItem(t, oldState)
@@ -198,6 +204,7 @@ func TestBot_receive(t *testing.T) {
 	})
 
 	t.Run("member is answered once when the mention arrives twice", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newMemberBot(t)
 			b.openGate(t)
@@ -214,8 +221,10 @@ func TestBot_receive(t *testing.T) {
 	})
 
 	t.Run("member mention during the switch is answered by the next version", func(t *testing.T) {
+		t.Parallel()
 		for name, takenBefore := range map[string]bool{"left by the old version": false, "answered by the old version": true} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					old, oldAPI, oldState := newMemberBot(t)
 					old.openGate(t)

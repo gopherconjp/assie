@@ -13,7 +13,9 @@ import (
 )
 
 func TestState_Prune(t *testing.T) {
+	t.Parallel()
 	t.Run("persist and prune", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		s, err := Open(dir)
 		if err != nil {
@@ -50,6 +52,7 @@ func TestState_Prune(t *testing.T) {
 	})
 
 	t.Run("keeps until period passes", func(t *testing.T) {
+		t.Parallel()
 		now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 		st := State{Items: []Item{{ID: 1, Status: StatusDone, UpdatedAt: now.Add(-time.Hour)}, {ID: 2, Status: StatusRejected, UpdatedAt: now.Add(-time.Hour - 1)}}}
 		st.Prune(now, time.Hour)
@@ -60,6 +63,7 @@ func TestState_Prune(t *testing.T) {
 }
 
 func TestItem_Closed(t *testing.T) {
+	t.Parallel()
 	for status, want := range map[Status]bool{
 		StatusOpen:     false,
 		StatusRunning:  false,
@@ -74,6 +78,7 @@ func TestItem_Closed(t *testing.T) {
 }
 
 func TestItem_Actionable(t *testing.T) {
+	t.Parallel()
 	for status, want := range map[Status]bool{
 		StatusOpen:     true,
 		StatusRunning:  false,
@@ -88,6 +93,7 @@ func TestItem_Actionable(t *testing.T) {
 }
 
 func TestState_AddItem(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 	var st State
 	st.AddItem(Item{Title: "a"}, now)
@@ -103,7 +109,9 @@ func TestState_AddItem(t *testing.T) {
 }
 
 func TestStore_Update(t *testing.T) {
+	t.Parallel()
 	t.Run("saves only changes", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		s, err := Open(dir)
 		if err != nil {
@@ -125,6 +133,7 @@ func TestStore_Update(t *testing.T) {
 	})
 
 	t.Run("keeps and retries unsaved changes", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		s, err := Open(dir)
 		if err != nil {
@@ -199,7 +208,9 @@ func checkNotShared(t *testing.T, path string, a, b reflect.Value) {
 }
 
 func TestStore_View(t *testing.T) {
+	t.Parallel()
 	t.Run("shares nothing", func(t *testing.T) {
+		t.Parallel()
 		s, err := Open(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -214,6 +225,7 @@ func TestStore_View(t *testing.T) {
 	})
 
 	t.Run("viewed state outlives the lock", func(t *testing.T) {
+		t.Parallel()
 		s, err := Open(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -237,7 +249,9 @@ func TestStore_View(t *testing.T) {
 }
 
 func TestOpen(t *testing.T) {
+	t.Parallel()
 	t.Run("prepares maps for old state", func(t *testing.T) {
+		t.Parallel()
 		dir := filepath.Join(t.TempDir(), "new")
 		if _, err := Open(dir); err != nil {
 			t.Fatal(err)
@@ -257,6 +271,7 @@ func TestOpen(t *testing.T) {
 	})
 
 	t.Run("keeps saved maps", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		s, err := Open(dir)
 		if err != nil {
@@ -280,6 +295,7 @@ func TestOpen(t *testing.T) {
 	})
 
 	t.Run("refuses broken state", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		path := filepath.Join(dir, "state.json")
 		if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {

@@ -67,8 +67,10 @@ func keep(t *testing.T, dir string) []string {
 	return wrap
 }
 
+//nolint:tparallel
 func TestKeepCheckouts(t *testing.T) {
 	t.Run("stops git in shared checkouts", func(t *testing.T) {
+		t.Parallel()
 		parent := filepath.Join(t.TempDir(), `仕事 (x) "q"`)
 		single := filepath.Join(t.TempDir(), "single")
 		origin := filepath.Join(t.TempDir(), "origin")
@@ -99,6 +101,7 @@ func TestKeepCheckouts(t *testing.T) {
 			"リンクされた worktree":    {linked, linked},
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				wrap := keep(t, c.workdir)
 				kept := [][]string{{"rev-parse", "HEAD"}, {"status", "--porcelain", "--branch"}}
 				var before []string
@@ -120,6 +123,7 @@ func TestKeepCheckouts(t *testing.T) {
 	})
 
 	t.Run("leaves other work alone", func(t *testing.T) {
+		t.Parallel()
 		parent := t.TempDir()
 		a := filepath.Join(parent, "a")
 		repo(t, a)
@@ -149,6 +153,7 @@ func TestKeepCheckouts(t *testing.T) {
 	})
 
 	t.Run("leaves no half-done work", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		a := filepath.Join(dir, "a")
 		repo(t, a)
@@ -182,6 +187,7 @@ func TestKeepCheckouts(t *testing.T) {
 	})
 
 	t.Run("fails without workdir", func(t *testing.T) {
+		t.Parallel()
 		if wrap, err := KeepCheckouts(t.Context(), filepath.Join(t.TempDir(), "gone")); err == nil || wrap != nil {
 			t.Errorf("wrap=%q err=%v", wrap, err)
 		}

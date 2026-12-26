@@ -14,7 +14,9 @@ import (
 )
 
 func TestSplitMessage(t *testing.T) {
+	t.Parallel()
 	t.Run("lines", func(t *testing.T) {
+		t.Parallel()
 		if got := SplitMessage("", 10); got != nil {
 			t.Errorf("empty: %v", got)
 		}
@@ -30,6 +32,7 @@ func TestSplitMessage(t *testing.T) {
 	})
 
 	t.Run("boundaries", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name, in string
 			want     []string
@@ -65,6 +68,7 @@ func labels(comps []discordgo.MessageComponent) []string {
 }
 
 func Test_itemComponents(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		it   store.Item
 		want string
@@ -91,7 +95,9 @@ func fields(e *discordgo.MessageEmbed) []string {
 }
 
 func Test_itemEmbed(t *testing.T) {
+	t.Parallel()
 	t.Run("fields", func(t *testing.T) {
+		t.Parallel()
 		e := itemEmbed(store.Item{ID: 3, Kind: store.KindTask, Status: store.StatusFailed, Title: "送る", Detail: "詳細", Action: "Issue を作る", Links: []string{"l1", "l2"}, Result: "失敗した"})
 		if e.Title != "#3 送る" || e.Description != "詳細" || e.Footer.Text != "やること ・ 失敗" || e.Color != statusColor[store.StatusFailed] {
 			t.Errorf("embed=%+v footer=%+v", e, e.Footer)
@@ -105,6 +111,7 @@ func Test_itemEmbed(t *testing.T) {
 	})
 
 	t.Run("fits Discord limits", func(t *testing.T) {
+		t.Parallel()
 		long := strings.Repeat("あ", 5000)
 		e := itemEmbed(store.Item{Title: long, Detail: long, Action: long, Links: []string{long}, Result: long})
 		for _, title := range []string{e.Title, placeholderEmbed(store.Item{ID: 1234567, Title: long}).Title} {
@@ -127,6 +134,7 @@ func Test_itemEmbed(t *testing.T) {
 }
 
 func Test_displayName(t *testing.T) {
+	t.Parallel()
 	author := &discordgo.User{Username: "alice", GlobalName: "Alice"}
 	cases := []struct {
 		m    discordgo.Message
@@ -144,6 +152,7 @@ func Test_displayName(t *testing.T) {
 }
 
 func Test_messageText(t *testing.T) {
+	t.Parallel()
 	m := &discordgo.Message{Content: "本文", Attachments: []*discordgo.MessageAttachment{{Filename: "a.pdf"}}, Embeds: []*discordgo.MessageEmbed{{Title: "題", Description: strings.Repeat("あ", 301)}, {Title: "題だけ"}, {Description: "説明だけ"}, {Fields: []*discordgo.MessageEmbedField{{Name: "欄", Value: strings.Repeat("い", 301)}}}}}
 	want := "本文\n[添付: a.pdf]\n[埋め込み: 題 " + strings.Repeat("あ", 299) + "…]\n[埋め込み: 題だけ ]\n[埋め込み: 説明だけ]\n[欄: " + strings.Repeat("い", 299) + "…]"
 	if got := strings.ReplaceAll(messageText(m), "  ", " "); got != want {
@@ -152,7 +161,9 @@ func Test_messageText(t *testing.T) {
 }
 
 func Test_permissionMessage(t *testing.T) {
+	t.Parallel()
 	t.Run("shows input", func(t *testing.T) {
+		t.Parallel()
 		embed, files := permissionMessage(permission.Request{ToolName: "Bash", Input: json.RawMessage("{\"command\":\"echo ```\"}")})
 		if embed.Title != "道具を使う許可: Bash" || embed.Description != "```json\n{\n  \"command\": \"echo '''\"\n}\n```" || files != nil {
 			t.Errorf("embed=%+v files=%v", embed, files)
@@ -163,6 +174,7 @@ func Test_permissionMessage(t *testing.T) {
 	})
 
 	t.Run("shows which work asks", func(t *testing.T) {
+		t.Parallel()
 		embed, _ := permissionMessage(permission.Request{ToolName: "Bash", Input: json.RawMessage(`{}`), From: "ルーティン「x」"})
 		if len(embed.Fields) != 1 || embed.Fields[0].Value != "ルーティン「x」" {
 			t.Errorf("fields=%+v", embed.Fields)
@@ -170,6 +182,7 @@ func Test_permissionMessage(t *testing.T) {
 	})
 
 	t.Run("long input is attached", func(t *testing.T) {
+		t.Parallel()
 		short := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
 		if embed, files := permissionMessage(short); files != nil || strings.Contains(embed.Description, "添付") {
 			t.Error("short input must be shown inline only")
@@ -188,6 +201,7 @@ func Test_permissionMessage(t *testing.T) {
 }
 
 func Test_permissionComponents(t *testing.T) {
+	t.Parallel()
 	var got []string
 	for _, c := range permissionComponents("k")[0].(discordgo.ActionsRow).Components {
 		btn := c.(discordgo.Button)
@@ -199,6 +213,7 @@ func Test_permissionComponents(t *testing.T) {
 }
 
 func Test_permissionResult(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		allow, timedOut bool
 		want            string

@@ -18,7 +18,9 @@ const (
 )
 
 func TestArgs(t *testing.T) {
+	t.Parallel()
 	t.Run("no tools", func(t *testing.T) {
+		t.Parallel()
 		args := Args(Request{Model: "haiku", System: "s", Schema: []byte(`{}`), NoTools: true})
 		joined := strings.Join(args, " ")
 		for _, want := range []string{"--tools  --strict-mcp-config", "--setting-sources ", "--json-schema {}", "--no-session-persistence", "--model haiku"} {
@@ -41,6 +43,7 @@ func TestArgs(t *testing.T) {
 		{"settings are read by default", Request{}, nil, []string{"--setting-sources"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			args := Args(c.req)
 			for flag, want := range c.flags {
 				if i := slices.Index(args, flag); i < 0 || args[i+1] != want {
@@ -56,6 +59,7 @@ func TestArgs(t *testing.T) {
 	}
 
 	t.Run("in full", func(t *testing.T) {
+		t.Parallel()
 		if got, want := Args(Request{Persist: true}), []string{"-p", "--output-format", "json"}; !slices.Equal(got, want) {
 			t.Errorf("empty request: %q", got)
 		}
@@ -68,7 +72,9 @@ func TestArgs(t *testing.T) {
 }
 
 func TestParse(t *testing.T) {
+	t.Parallel()
 	t.Run("result", func(t *testing.T) {
+		t.Parallel()
 		res, err := Parse([]byte(`{"result":"ok","structured_output":{"a":1},"session_id":"s","is_error":false,"subtype":"success"}`))
 		if err != nil || res.Text != "ok" || string(res.Structured) != `{"a":1}` || res.SessionID != "s" {
 			t.Fatalf("res=%+v err=%v", res, err)
@@ -83,6 +89,7 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("context used", func(t *testing.T) {
+		t.Parallel()
 		res, err := Parse([]byte(`{"result":"x","usage":{"iterations":[{"input_tokens":1,"cache_read_input_tokens":9,"cache_creation_input_tokens":0},{"input_tokens":10,"cache_read_input_tokens":80000,"cache_creation_input_tokens":19990}]},"modelUsage":{"claude-haiku":{"contextWindow":200000},"claude-opus":{"contextWindow":1000000}}}`))
 		if err != nil {
 			t.Fatal(err)
@@ -93,6 +100,7 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("context used needs window and usage", func(t *testing.T) {
+		t.Parallel()
 		for _, in := range []string{
 			`{"usage":{"iterations":[{"input_tokens":1}]}}`,
 			`{"modelUsage":{"m":{"contextWindow":100}}}`,
@@ -104,6 +112,7 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("tells which models ran", func(t *testing.T) {
+		t.Parallel()
 		res, err := Parse([]byte(`{"result":"ok","modelUsage":{"b":{},"a":{}}}`))
 		if err != nil || !slices.Equal(res.Models, []string{"a", "b"}) {
 			t.Errorf("models=%q err=%v", res.Models, err)
@@ -111,6 +120,7 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("errors", func(t *testing.T) {
+		t.Parallel()
 		res, err := Parse([]byte(`{"result":"` + strings.Repeat("あ", 501) + `","is_error":true,"subtype":"error_max_turns","session_id":"s"}`))
 		if err == nil || err.Error() != "claude: error_max_turns: "+strings.Repeat("あ", 500)+"…" || res.SessionID != "s" {
 			t.Errorf("res=%+v err=%v", res, err)
@@ -132,8 +142,10 @@ func stub(t *testing.T, script string) CLI {
 	return CLI{Bin: p}
 }
 
+//nolint:tparallel
 func TestCLI_Run(t *testing.T) {
 	t.Run("passes prompt, dir and args", func(t *testing.T) {
+		t.Parallel()
 		dir, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -161,6 +173,7 @@ func TestCLI_Run(t *testing.T) {
 	})
 
 	t.Run("wraps the command", func(t *testing.T) {
+		t.Parallel()
 		cli := stub(t, `cat >/dev/null; echo "{\"result\":\"$WRAPPED $*\"}"`)
 		res, err := cli.Run(t.Context(), Request{Dir: t.TempDir(), Model: "opus", Wrap: []string{"/usr/bin/env", "WRAPPED=yes"}})
 		if err != nil || !strings.HasPrefix(res.Text, "yes -p") || !strings.Contains(res.Text, "--model opus") {
@@ -175,6 +188,7 @@ func TestCLI_Run(t *testing.T) {
 	})
 
 	t.Run("keeps the result of a non-zero exit", func(t *testing.T) {
+		t.Parallel()
 		res, err := stub(t, `cat >/dev/null; echo '{"result":"ok"}'; exit 1`).Run(t.Context(), Request{Dir: t.TempDir()})
 		if err != nil || res.Text != "ok" {
 			t.Errorf("res=%+v err=%v", res, err)
@@ -182,6 +196,7 @@ func TestCLI_Run(t *testing.T) {
 	})
 
 	t.Run("failures", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name, script, want string
 		}{
@@ -201,6 +216,7 @@ func TestCLI_Run(t *testing.T) {
 	})
 
 	t.Run("cause of a failure", func(t *testing.T) {
+		t.Parallel()
 		report := func(fields string) string {
 			return `cat >/dev/null; echo '{"is_error":true,"subtype":"success","result":"x",` + fields + `}'; exit 1`
 		}
@@ -244,6 +260,7 @@ func TestCLI_Run(t *testing.T) {
 	})
 
 	t.Run("timeout is not the conversation", func(t *testing.T) {
+		t.Parallel()
 		for name, live := range map[string]*Live{"json": nil, "live": NewLive(500 * time.Millisecond)} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
@@ -258,6 +275,7 @@ func TestCLI_Run(t *testing.T) {
 	})
 
 	t.Run("claude that cannot start is not the conversation", func(t *testing.T) {
+		t.Parallel()
 		for _, live := range []*Live{nil, NewLive(time.Second)} {
 			_, err := CLI{Bin: filepath.Join(t.TempDir(), "none")}.Run(t.Context(), Request{Dir: t.TempDir(), Live: live})
 			if f, ok := errors.AsType[RunError](err); !ok || f.Cause != CauseElsewhere {
@@ -268,6 +286,7 @@ func TestCLI_Run(t *testing.T) {
 }
 
 func TestCLI_Models(t *testing.T) {
+	t.Parallel()
 	cli := stub(t, `out=$(dirname "$0"); cat > "$out/stdin"; echo "$@" > "$out/args"
 echo 'noise'
 echo '{"type":"system"}'

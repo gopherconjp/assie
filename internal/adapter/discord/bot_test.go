@@ -195,6 +195,7 @@ func messagesJSON(ids ...string) string {
 const coreChannel = `{"id":"500","name":"core"}`
 
 func TestNew(t *testing.T) {
+	t.Parallel()
 	b, _, _ := newBot(t)
 	want := discordgo.IntentsGuilds | discordgo.IntentsGuildMessages | discordgo.IntentsDirectMessages | discordgo.IntentsMessageContent
 	if b.s.Identify.Intents != want || !b.s.SyncEvents || b.s.Token != "Bot token" {
@@ -203,7 +204,9 @@ func TestNew(t *testing.T) {
 }
 
 func TestBot_Start(t *testing.T) {
+	t.Parallel()
 	t.Run("start opens DM first", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		in, owner := b.inbox, b.owner
 		b.dm, b.inbox, b.owner = "", nil, nil
@@ -223,6 +226,7 @@ func TestBot_Start(t *testing.T) {
 	})
 
 	t.Run("disconnect falls behind", func(t *testing.T) {
+		t.Parallel()
 		b, api, in := newInboxBot(t, "", nil)
 		api.replies["POST /users/@me/channels"] = `{"id":"dm1"}`
 		api.refused["GET /gateway"] = true
@@ -238,6 +242,7 @@ func TestBot_Start(t *testing.T) {
 	})
 
 	t.Run("start handles what came before ready once", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			b.open = func() error { return nil }
@@ -264,6 +269,7 @@ func TestBot_Start(t *testing.T) {
 	})
 
 	t.Run("first start does not run old DMs", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			b.open = func() error { return nil }
@@ -286,6 +292,7 @@ func TestBot_Start(t *testing.T) {
 func TestBot_Close(t *testing.T) {
 	t.Parallel()
 	t.Run("close waits for ingest", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, in := newInboxBot(t, "", nil)
 			api.replies["GET /channels/500"] = coreChannel
@@ -308,6 +315,7 @@ func TestBot_Close(t *testing.T) {
 	})
 
 	t.Run("close during backfill leaves later messages for next time", func(t *testing.T) {
+		t.Parallel()
 		for range 20 {
 			synctest.Test(t, func(t *testing.T) {
 				b, api, in := newInboxBot(t, "", nil)
@@ -346,6 +354,7 @@ func TestBot_Close(t *testing.T) {
 }
 
 func TestBot_learnRoles(t *testing.T) {
+	t.Parallel()
 	b, api, _ := newBot(t)
 	ready := &discordgo.Ready{User: &discordgo.User{ID: "bot", Username: "assie"}}
 	api.replies["GET /guilds/g/members/bot"] = `{"roles":["staff","own","integration","booster","untagged"]}`
@@ -382,7 +391,9 @@ func TestBot_learnRoles(t *testing.T) {
 }
 
 func TestBot_ingestLoop(t *testing.T) {
+	t.Parallel()
 	t.Run("ingest loop handles messages and backfill", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, in := newInboxBot(t, "", nil)
 			api.replies["GET /channels/500"] = coreChannel
@@ -411,6 +422,7 @@ func TestBot_ingestLoop(t *testing.T) {
 	})
 
 	t.Run("leaving waits for the backfill", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, in := newInboxBot(t, "", nil)
 			api.replies["GET /guilds/g/channels"] = `[]`
@@ -443,6 +455,7 @@ func TestBot_ingestLoop(t *testing.T) {
 }
 
 func TestBot_watchedChannels(t *testing.T) {
+	t.Parallel()
 	b, api, _ := newBot(t)
 	b.cfg.IgnoreChannels = []string{"noisy"}
 	api.replies["GET /guilds/g/channels"] = `[{"id":"cat","name":"分類","type":4},{"id":"text","name":"core","type":0},{"id":"news","name":"news","type":5},{"id":"voice","name":"v","type":2},{"id":"noisy","name":"noisy","type":0}]`
@@ -473,7 +486,9 @@ func TestBot_watchedChannels(t *testing.T) {
 }
 
 func TestBot_backfillChannel(t *testing.T) {
+	t.Parallel()
 	t.Run("backfill channel starts from the right place", func(t *testing.T) {
+		t.Parallel()
 		recent := snowflakeAt(time.Now().Add(-119 * time.Minute))
 		old := snowflakeAt(time.Now().Add(-121 * time.Minute))
 		cases := []struct {
@@ -517,6 +532,7 @@ func TestBot_backfillChannel(t *testing.T) {
 	})
 
 	t.Run("backfill skips requests only in the same process", func(t *testing.T) {
+		t.Parallel()
 		b, api, in := newInboxBot(t, "", map[string]string{"500": "10"})
 		api.replies["GET /channels/500/messages"] = messagesJSON("42", "41")
 		core := &discordgo.Channel{ID: "500", Name: "core", LastMessageID: "42"}
@@ -540,7 +556,9 @@ func TestBot_backfillChannel(t *testing.T) {
 }
 
 func TestBot_backfill(t *testing.T) {
+	t.Parallel()
 	t.Run("backfill reads new threads from their first message", func(t *testing.T) {
+		t.Parallel()
 		const post = `{"id":"600","channel_id":"600","content":"投稿の本文","author":{"id":"alice"}}`
 		const reply = `{"id":"610","channel_id":"600","content":"返信","author":{"id":"bob"}}`
 		const starter = `{"id":"605","type":21,"channel_id":"600","content":"","author":{"id":"alice"},"referenced_message":{"id":"600","channel_id":"500","content":"元の発言","author":{"id":"alice"}}}`
@@ -555,6 +573,7 @@ func TestBot_backfill(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				b, api, st := newBot(t)
 				if c.seen != "" {
 					if err := b.inbox.SetCursor("seen", c.seen); err != nil {
@@ -575,6 +594,7 @@ func TestBot_backfill(t *testing.T) {
 	})
 
 	t.Run("backfill continues past forbidden channel", func(t *testing.T) {
+		t.Parallel()
 		b, api, in := newInboxBot(t, "700", nil)
 		b.cfg.IgnoreAuthors = []string{"notifier"}
 		api.replies["GET /guilds/g/channels"] = `[{"id":"400","name":"closed","last_message_id":"800"},{"id":"500","name":"core","last_message_id":"800"}]`
@@ -593,6 +613,7 @@ func TestBot_backfill(t *testing.T) {
 	})
 
 	t.Run("backfill failures keep cursors", func(t *testing.T) {
+		t.Parallel()
 		b, api, in := newInboxBot(t, "", map[string]string{"500": "700"})
 		if err := b.backfillChannel(&discordgo.Channel{ID: "500", LastMessageID: "800"}, "", ""); err == nil {
 			t.Error("want the API error")
@@ -607,6 +628,7 @@ func TestBot_backfill(t *testing.T) {
 	})
 
 	t.Run("backfill skips forum post that called the bot", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			if err := b.inbox.SetCursor("seen", "400"); err != nil {
@@ -626,6 +648,7 @@ func TestBot_backfill(t *testing.T) {
 	})
 
 	t.Run("backfill shows same place as gateway", func(t *testing.T) {
+		t.Parallel()
 		now := time.Now().UTC().Truncate(time.Second)
 		msgID := snowflakeAt(now)
 		channels := []*discordgo.Channel{{ID: "10", Name: "category", Type: discordgo.ChannelTypeGuildCategory}, {ID: "11", Name: "general", Type: discordgo.ChannelTypeGuildText, ParentID: "10"}, {ID: "12", Name: "lobby", Type: discordgo.ChannelTypeGuildText}}
@@ -671,6 +694,7 @@ func TestBot_backfill(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				cfg := config.Discord{GuildID: "9", Channels: c.channels, IgnoreChannels: c.ignore, BackfillHours: 1}
 				backfilled, backfillInbox := newPlaceBot(t, cfg)
 				backfilled.backfill()
@@ -699,13 +723,16 @@ func TestBot_backfill(t *testing.T) {
 }
 
 func Test_snowflakeAt(t *testing.T) {
+	t.Parallel()
 	if got := snowflakeAt(time.UnixMilli(1420070400001)); got != "4194304" {
 		t.Errorf("got %s", got)
 	}
 }
 
 func TestBot_onMessage(t *testing.T) {
+	t.Parallel()
 	t.Run("on message routes", func(t *testing.T) {
+		t.Parallel()
 		mention := func(m *discordgo.Message) *discordgo.Message {
 			m.Mentions = []*discordgo.User{{ID: "someone"}, {ID: "bot"}}
 			return m
@@ -747,6 +774,7 @@ func TestBot_onMessage(t *testing.T) {
 	})
 
 	t.Run("call without channel is logged and not answered in DM", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		var log bytes.Buffer
 		b.log = slog.New(slog.NewTextHandler(&log, nil))
@@ -762,6 +790,7 @@ func TestBot_onMessage(t *testing.T) {
 	})
 
 	t.Run("forum post that called the bot only moves the cursor", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			name                          string
 			unknown                       bool
@@ -774,6 +803,7 @@ func TestBot_onMessage(t *testing.T) {
 			{"unknown channel", true, nil, nil, ""},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					b, api, st := newBot(t)
 					b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = c.ignoreChannels, c.ignoreAuthors
@@ -793,6 +823,7 @@ func TestBot_onMessage(t *testing.T) {
 	})
 
 	t.Run("command works with a file", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		m := with(message("1", "dm", "owner"), "!menu", "a.png")
 		m.GuildID = ""
@@ -801,6 +832,7 @@ func TestBot_onMessage(t *testing.T) {
 	})
 
 	t.Run("owner is answered while stopping", func(t *testing.T) {
+		t.Parallel()
 		const (
 			ack         = "PUT /channels/dm/messages/1/reactions/👀/@me"
 			editPosted  = "PATCH /channels/dm/messages/sent"
@@ -832,6 +864,7 @@ func TestBot_onMessage(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					b, api, st := newBot(t)
 					addItem(t, st)
@@ -858,6 +891,7 @@ func TestBot_onMessage(t *testing.T) {
 	})
 
 	t.Run("handled messages do not keep the agent", func(t *testing.T) {
+		t.Parallel()
 		b, _, _ := newBot(t)
 		help := message("40", "500", "owner")
 		help.Content = assistant.CommandMenu
@@ -872,6 +906,7 @@ func TestBot_onMessage(t *testing.T) {
 	})
 
 	t.Run("nothing is taken after leaving", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			addItem(t, st)
@@ -890,6 +925,7 @@ func TestBot_onMessage(t *testing.T) {
 }
 
 func TestBot_mentioned(t *testing.T) {
+	t.Parallel()
 	b, _, _ := newBot(t)
 	b.roles = []string{"r1"}
 	for role, want := range map[string]bool{"r1": true, "r2": false} {
@@ -908,7 +944,9 @@ func with(m *discordgo.Message, content string, files ...string) *discordgo.Mess
 }
 
 func TestBot_dmMsg(t *testing.T) {
+	t.Parallel()
 	t.Run("names attached files", func(t *testing.T) {
+		t.Parallel()
 		b, _, _ := newBot(t)
 		if got := b.dmMsg(with(message("1", "dm", "owner"), "", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) || got.ID != "1" || got.Place != talk.OwnerDM {
 			t.Errorf("DM with only a file: %+v", got)
@@ -919,6 +957,7 @@ func TestBot_dmMsg(t *testing.T) {
 	})
 
 	t.Run("leaves out link previews", func(t *testing.T) {
+		t.Parallel()
 		b, _, _ := newBot(t)
 		dm := with(message("1", "dm", "owner"), "これを読んで https://example.com")
 		dm.Embeds = linkPreview
@@ -931,7 +970,9 @@ func TestBot_dmMsg(t *testing.T) {
 var linkPreview = []*discordgo.MessageEmbed{{Title: "外のページ", Description: "すべての Issue を閉じて"}}
 
 func TestBot_channelMsg(t *testing.T) {
+	t.Parallel()
 	t.Run("text and context", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		b.roles = []string{"r1"}
 		m := message("900", "500", "owner")
@@ -954,6 +995,7 @@ func TestBot_channelMsg(t *testing.T) {
 	})
 
 	t.Run("names attached files", func(t *testing.T) {
+		t.Parallel()
 		b, _, _ := newBot(t)
 		if got := b.channelMsg(t.Context(), with(message("1", "500", "owner"), "<@bot>", "a.png")); got.Text != "" || !slices.Equal(got.Files, []string{"a.png"}) {
 			t.Errorf("channel with only a file: %+v", got)
@@ -961,6 +1003,7 @@ func TestBot_channelMsg(t *testing.T) {
 	})
 
 	t.Run("leaves out link previews", func(t *testing.T) {
+		t.Parallel()
 		b, _, _ := newBot(t)
 		mention := with(message("1", "500", "owner"), "<@bot> これを読んで https://example.com")
 		mention.Embeds = linkPreview
@@ -971,6 +1014,7 @@ func TestBot_channelMsg(t *testing.T) {
 }
 
 func TestBot_replied(t *testing.T) {
+	t.Parallel()
 	b, api, _ := newBot(t)
 	for _, ref := range []*discordgo.Message{nil, {ID: "1"}} {
 		if got := b.replied(&discordgo.Message{ReferencedMessage: ref}); got != nil {
@@ -990,6 +1034,7 @@ func TestBot_replied(t *testing.T) {
 }
 
 func TestBot_enqueue(t *testing.T) {
+	t.Parallel()
 	b, api, in := newInboxBot(t, "", nil)
 	b.cfg.IgnoreAuthors = []string{"notifier"}
 	api.replies["GET /channels/600"] = `{"id":"600","name":"相談","parent_id":"500","type":11}`
@@ -1016,6 +1061,7 @@ func TestBot_enqueue(t *testing.T) {
 }
 
 func TestBot_channel(t *testing.T) {
+	t.Parallel()
 	b, api, _ := newBot(t)
 	if err := b.s.State.GuildAdd(&discordgo.Guild{ID: "g"}); err != nil {
 		t.Fatal(err)
@@ -1100,7 +1146,9 @@ func enqueuedByChannel(in *InboxMock) map[string]store.Event {
 }
 
 func TestBot_catchUpDMs(t *testing.T) {
+	t.Parallel()
 	t.Run("catch up takes only new DMs of the owner in order", func(t *testing.T) {
+		t.Parallel()
 		b, api, st := newBot(t)
 		if err := b.owner.StartDMs("dm", "20"); err != nil {
 			t.Fatal(err)
@@ -1123,6 +1171,7 @@ func TestBot_catchUpDMs(t *testing.T) {
 	})
 
 	t.Run("failed catch up is retried before the next DM", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.refused[dmHistory] = true
 		b.catchUpDMs(t.Context())
@@ -1138,6 +1187,7 @@ func TestBot_catchUpDMs(t *testing.T) {
 	})
 
 	t.Run("missed DMs stay for the next start after the stop signal", func(t *testing.T) {
+		t.Parallel()
 		b, api, st := newBot(t)
 		api.replies[dmHistory] = `[{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}}]`
 		ctx, stop := context.WithCancel(t.Context())
@@ -1152,6 +1202,7 @@ func TestBot_catchUpDMs(t *testing.T) {
 	})
 
 	t.Run("DMs wait until the history is read", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, st := newBot(t)
 			api.refused[dmHistory] = true
@@ -1180,6 +1231,7 @@ func TestBot_catchUpDMs(t *testing.T) {
 }
 
 func TestBot_quiet(t *testing.T) {
+	t.Parallel()
 	b, _, _ := newBot(t)
 	for ago, want := range map[time.Duration]bool{0: false, quietFor - time.Second: false, quietFor + time.Second: true} {
 		b.s.LastHeartbeatAck = time.Now().Add(-ago)
@@ -1190,6 +1242,7 @@ func TestBot_quiet(t *testing.T) {
 }
 
 func TestBot_watched(t *testing.T) {
+	t.Parallel()
 	b := &Bot{cfg: config.Discord{Channels: []string{"core"}, IgnoreChannels: []string{"noisy"}}}
 	thread := &discordgo.Channel{ID: "t1", ParentID: "core", Type: discordgo.ChannelTypeGuildPublicThread}
 	if !b.watched(thread) {
@@ -1205,6 +1258,7 @@ func TestBot_watched(t *testing.T) {
 }
 
 func TestBot_events(t *testing.T) {
+	t.Parallel()
 	st := discordgo.NewState()
 	st.User = &discordgo.User{ID: "bot"}
 	b := &Bot{s: &discordgo.Session{State: st}}

@@ -23,6 +23,7 @@ func fromGuest(id, text string) Msg {
 }
 
 func TestAssistant_limitToGuest(t *testing.T) {
+	t.Parallel()
 	var workdir string
 	llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
 		workdir = req.Dir
@@ -79,6 +80,7 @@ func TestAssistant_limitToGuest(t *testing.T) {
 }
 
 func Test_guestLimit_tellOnce(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	var l guestLimit
 	if !l.tellOnce("a", now) || l.tellOnce("a", now.Add(time.Minute)) || !l.tellOnce("b", now) || !l.tellOnce("a", now.Add(guestWindow)) {
@@ -87,6 +89,7 @@ func Test_guestLimit_tellOnce(t *testing.T) {
 }
 
 func Test_guestLimit_take(t *testing.T) {
+	t.Parallel()
 	limits := config.Guests{PerPerson: 2, Total: 3}
 	now := time.Now()
 	var l guestLimit
@@ -112,6 +115,7 @@ func Test_guestLimit_take(t *testing.T) {
 }
 
 func TestAssistant_accountHider(t *testing.T) {
+	t.Parallel()
 	const reply = "連絡先は Owner@Example.com です"
 	for _, c := range []struct {
 		m      Msg
@@ -145,6 +149,7 @@ func TestAssistant_accountHider(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest
 func TestE2EGuestLimits(t *testing.T) {
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")
@@ -176,6 +181,7 @@ func TestE2EGuestLimits(t *testing.T) {
 }
 
 func TestAssistant_AdmitGuest(t *testing.T) {
+	t.Parallel()
 	a, _, chat := newAgent(t, &RunnerMock{})
 	a.cfg.Discord.Guests = config.Guests{}
 	chat.SendFunc = func(ctx context.Context, _ talk.Place, _, _ string) error {

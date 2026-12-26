@@ -35,7 +35,9 @@ func readBack(t *testing.T, path string) string {
 }
 
 func TestAssistant_editNotes(t *testing.T) {
+	t.Parallel()
 	t.Run("adds and replaces", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		v := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
 		for _, c := range []struct{ old, new, want string }{
@@ -66,6 +68,7 @@ func TestAssistant_editNotes(t *testing.T) {
 	})
 
 	t.Run("keeps the symlink", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		target := filepath.Join(t.TempDir(), "real.md")
 		writeFile(t, target, "前\n")
@@ -81,7 +84,9 @@ func TestAssistant_editNotes(t *testing.T) {
 }
 
 func Test_editFile(t *testing.T) {
+	t.Parallel()
 	t.Run("edits from an old version are refused", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		const routines = "- {name: 手で足した, every: 1h, prompt: p}\n"
 		added := config.Routine{Name: "追加", Every: time.Hour, Prompt: "p"}
@@ -111,6 +116,7 @@ func Test_editFile(t *testing.T) {
 	})
 
 	t.Run("concurrent writes keep every change", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		const n = 20
 		retry := func(read string, write func(version string) query.Query) {
@@ -158,6 +164,7 @@ func Test_editFile(t *testing.T) {
 	})
 
 	t.Run("others cannot edit files", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		v := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
 		queries := []query.Query{
@@ -192,6 +199,7 @@ func Test_editFile(t *testing.T) {
 	})
 
 	t.Run("routines", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
 		v := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
@@ -229,6 +237,7 @@ func Test_editFile(t *testing.T) {
 }
 
 func TestAssistant_checkRoutine(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	writeFile(t, a.cfg.RoutinesPath(), "- {name: 壊れた, every: 30min, prompt: p}\n- {name: 曜日, at: \"9:00\", days: [mon], prompt: p}\n")
 	v := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
@@ -239,6 +248,7 @@ func TestAssistant_checkRoutine(t *testing.T) {
 }
 
 func Test_showFile(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.notes.Path = t.TempDir()
 	writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
@@ -250,6 +260,7 @@ func Test_showFile(t *testing.T) {
 }
 
 func TestAssistant_showRoutineItems(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	writeFile(t, a.cfg.RoutinesPath(), "-\n- {name: a, every: 1h, prompt: p}\n- {name: b, every: 1h, prompt: p}\n")
 	out := ask(t, a, query.Query{Name: query.RoutineItems})
@@ -268,6 +279,7 @@ func TestAssistant_showRoutineItems(t *testing.T) {
 }
 
 func TestAssistant_changeRoutine(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	file := "- {name: a, every: 1h, prompt: p}\n"
 	writeFile(t, a.cfg.RoutinesPath(), file)

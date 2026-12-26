@@ -11,7 +11,9 @@ import (
 )
 
 func TestNew(t *testing.T) {
+	t.Parallel()
 	t.Run("limits", func(t *testing.T) {
+		t.Parallel()
 		options := func(n int) []store.Option {
 			out := make([]store.Option, n)
 			for i := range out {
@@ -59,6 +61,7 @@ func TestNew(t *testing.T) {
 	})
 
 	t.Run("puts recommended first and folds spaces", func(t *testing.T) {
+		t.Parallel()
 		q, err := New(" 次は\nどれ ", []store.Option{{Label: "a", Description: "あ"}, {Label: " b ", Description: "い\nう"}, {Label: "c", Description: "え"}}, 2)
 		want := store.Question{Text: "次は\nどれ", Recommended: true, Options: []store.Option{{Label: "b", Description: "い う"}, {Label: "a", Description: "あ"}, {Label: "c", Description: "え"}}}
 		if diff := cmp.Diff(want, q); diff != "" || err != nil {
@@ -68,6 +71,7 @@ func TestNew(t *testing.T) {
 }
 
 func TestCheckThen(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("あ", maxThen)
 	for _, c := range []struct {
 		name, then string

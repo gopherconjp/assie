@@ -111,7 +111,9 @@ func pressable(a *Assistant, dm *fakeDM, id int) []string {
 }
 
 func TestAssistant_resendItem(t *testing.T) {
+	t.Parallel()
 	t.Run("moves the card and keeps the item", func(t *testing.T) {
+		t.Parallel()
 		a, st, _, dm := boardOf(t, &RunnerMock{}, 2)
 		setStatus(t, st, 1, store.StatusFailed)
 		a.syncItems(t.Context())
@@ -145,6 +147,7 @@ func TestAssistant_resendItem(t *testing.T) {
 	})
 
 	t.Run("refuses items without buttons", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat, _ := boardOf(t, &RunnerMock{}, 3)
 		for i, s := range []store.Status{store.StatusRunning, store.StatusDone, store.StatusRejected} {
 			setStatus(t, st, i+1, s)
@@ -160,6 +163,7 @@ func TestAssistant_resendItem(t *testing.T) {
 	})
 
 	t.Run("posts an item never shown", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat, dm := boardOf(t, &RunnerMock{}, 0)
 		update(t, st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, time.Now()) })
 		if err := a.resendItem(t.Context(), 1); err != nil {
@@ -171,10 +175,12 @@ func TestAssistant_resendItem(t *testing.T) {
 	})
 
 	t.Run("survives failure and crash", func(t *testing.T) {
+		t.Parallel()
 		type crash struct{}
 		for _, call := range []string{"placeholder", "update", "delete"} {
 			for _, crashes := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s crash=%v", call, crashes), func(t *testing.T) {
+					t.Parallel()
 					a, st, chat, dm := boardOf(t, &RunnerMock{}, 1)
 					dm.fail = func(c string, _ int) error {
 						if c != call {
@@ -212,8 +218,10 @@ func TestAssistant_resendItem(t *testing.T) {
 	})
 
 	t.Run("survives crash after Discord accepted", func(t *testing.T) {
+		t.Parallel()
 		for _, call := range []string{"placeholder", "update", "delete"} {
 			t.Run(call, func(t *testing.T) {
+				t.Parallel()
 				a, _, chat, dm := boardOf(t, &RunnerMock{}, 1)
 				post, edit, remove := chat.PostPlaceholderFunc, chat.UpdateItemFunc, chat.DeleteMessageFunc
 				stop := func(c string) {
@@ -251,6 +259,7 @@ func TestAssistant_resendItem(t *testing.T) {
 	})
 
 	t.Run("waits until the old message is gone", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, dm := boardOf(t, &RunnerMock{}, 1)
 		dm.fail = func(call string, _ int) error {
 			if call == "delete" {
@@ -270,6 +279,7 @@ func TestAssistant_resendItem(t *testing.T) {
 	})
 
 	t.Run("resent item is approved once", func(t *testing.T) {
+		t.Parallel()
 		llm := replies(claude.Result{Text: "済"}, nil)
 		a, st, _, _ := boardOf(t, llm, 1)
 		var wg sync.WaitGroup
@@ -290,6 +300,7 @@ func TestAssistant_resendItem(t *testing.T) {
 	})
 
 	t.Run("replaces a message that is gone", func(t *testing.T) {
+		t.Parallel()
 		a, st, _, dm := boardOf(t, &RunnerMock{}, 1)
 		update(t, st, func(s *store.State) {
 			s.Item(1).Status, s.Item(1).UpdatedAt = store.StatusFailed, time.Now()
@@ -304,6 +315,7 @@ func TestAssistant_resendItem(t *testing.T) {
 	})
 
 	t.Run("old message stays until the new ID is saved", func(t *testing.T) {
+		t.Parallel()
 		a, _, chat, dm := boardOf(t, &RunnerMock{}, 1)
 		unblock := blockSaves(t, a)
 		if err := a.resendItem(t.Context(), 1); err == nil {
@@ -337,6 +349,7 @@ func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Sto
 }
 
 func TestAssistant_resendBoard(t *testing.T) {
+	t.Parallel()
 	llm := &RunnerMock{}
 	a, st, _, _ := boardOf(t, llm, 2)
 	if _, _, err := a.resendBoard(t.Context()); err != nil {
@@ -349,7 +362,9 @@ func TestAssistant_resendBoard(t *testing.T) {
 }
 
 func TestAssistant_showBoard(t *testing.T) {
+	t.Parallel()
 	t.Run("resends oldest cards first", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat, dm := boardOf(t, &RunnerMock{}, maxResend+3)
 			setStatus(t, st, 2, store.StatusRunning)
@@ -372,6 +387,7 @@ func TestAssistant_showBoard(t *testing.T) {
 	})
 
 	t.Run("commands take turns", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, _, dm := boardOf(t, &RunnerMock{}, maxResend+2)
 			converse(t, a, Msg{Place: talk.OwnerDM, ID: "1", Text: "!board"})
@@ -385,6 +401,7 @@ func TestAssistant_showBoard(t *testing.T) {
 }
 
 func Test_boardNotice(t *testing.T) {
+	t.Parallel()
 	running := store.Item{ID: 1, Status: store.StatusRunning, Title: "t"}
 	for _, c := range []struct {
 		done int
@@ -402,7 +419,9 @@ func Test_boardNotice(t *testing.T) {
 }
 
 func TestAssistant_resendFromAgent(t *testing.T) {
+	t.Parallel()
 	t.Run("board and items", func(t *testing.T) {
+		t.Parallel()
 		a, st, _, dm := boardOf(t, &RunnerMock{}, maxResend+2)
 		talking := a.turns.begin(inDM, "")
 		if out := ask(t, a, in(talking, queryOf(query.Resend, query.ResendArgs{ItemIDs: []int{3, 1, 3}}))); !strings.HasPrefix(out, "#1、#3 を") || strings.Contains(out, "残り") || strings.Contains(out, "t1") {
@@ -445,6 +464,7 @@ func TestAssistant_resendFromAgent(t *testing.T) {
 	})
 
 	t.Run("only where the owner is the reader", func(t *testing.T) {
+		t.Parallel()
 		var errs []error
 		llm := &RunnerMock{}
 		a, _, chat, _ := boardOf(t, llm, 2)

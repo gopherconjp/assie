@@ -11,6 +11,7 @@ import (
 )
 
 func Test_openSockets(t *testing.T) {
+	t.Parallel()
 	dir, err := os.MkdirTemp("", "assie")
 	if err != nil {
 		t.Fatal(err)

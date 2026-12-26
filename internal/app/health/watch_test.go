@@ -122,7 +122,9 @@ func (d *daemon) pass(t time.Duration) {
 }
 
 func TestWatcher_Run(t *testing.T) {
+	t.Parallel()
 	t.Run("restarts once after five minutes of silence", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{revives: true}
 		var answered time.Time
 		watching(t, d, func(string, func()) {
@@ -151,6 +153,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("gives up once and tells the recovery", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{}
 		watching(t, d, func(_ string, restart func()) {
 			d.down = true
@@ -177,6 +180,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("short silence is not a stop", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{}
 		watching(t, d, func(string, func()) {
 			for range 3 {
@@ -192,6 +196,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("sleep starts the count over", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{}
 		watching(t, d, func(string, func()) {
 			d.down = true
@@ -211,6 +216,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("nap longer than two intervals starts the count over", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{}
 		watching(t, d, func(string, func()) {
 			d.down = true
@@ -226,6 +232,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("waits longer while swapping", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{swapping: true}
 		watching(t, d, func(string, func()) {
 			d.pass(time.Minute)
@@ -242,6 +249,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("ends when the daemon is replaced", func(t *testing.T) {
+		t.Parallel()
 		old := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 		for _, c := range []struct {
 			name     string
@@ -259,6 +267,7 @@ func TestWatcher_Run(t *testing.T) {
 			{"to a version without the start time", &Health{StartedAt: old}, &Health{Version: "v2"}, false, false},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					d := &daemon{health: c.before}
 					path := filepath.Join(t.TempDir(), "watch.json")
@@ -290,6 +299,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("ends once the deploy is done", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 			d := &daemon{health: &Health{StartedAt: at}}
@@ -310,6 +320,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("notice is kept until it is sent", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{mute: true}
 		watching(t, d, func(_ string, restart func()) {
 			d.down = true
@@ -324,6 +335,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("keeps errors across restarts of the daemon", func(t *testing.T) {
+		t.Parallel()
 		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 		d := &daemon{health: &Health{Version: "v1", Errors: []Failure{{At: at, Kind: "reflect"}}}}
 		watching(t, d, func(string, func()) {
@@ -341,6 +353,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("counts the silence whatever the probe takes", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{revives: true, takes: 7 * time.Second}
 		watching(t, d, func(string, func()) {
 			d.down = true
@@ -352,6 +365,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("restart is recorded before it runs", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{}
 		watching(t, d, func(string, func()) {
 			d.down = true
@@ -363,6 +377,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("watch killed during the restart does not restart again", func(t *testing.T) {
+		t.Parallel()
 		for _, back := range []bool{false, true} {
 			d := &daemon{down: true}
 			synctest.Test(t, func(t *testing.T) {
@@ -391,6 +406,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("waits two minutes for the restarted daemon", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			returns time.Duration
 			notices []string
@@ -413,6 +429,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("stopping the watch says nothing", func(t *testing.T) {
+		t.Parallel()
 		d := &daemon{}
 		w := d.watcher(filepath.Join(t.TempDir(), "watch.json"))
 		ctx, cancel := context.WithCancel(t.Context())
@@ -423,6 +440,7 @@ func TestWatcher_Run(t *testing.T) {
 	})
 
 	t.Run("watches without the page", func(t *testing.T) {
+		t.Parallel()
 		for name, change := range map[string]func(*Watcher, *daemon){
 			"no page":          func(w *Watcher, _ *daemon) { w.Publish = nil },
 			"unreachable page": func(_ *Watcher, d *daemon) { d.offline = true },
@@ -445,6 +463,7 @@ func TestWatcher_Run(t *testing.T) {
 }
 
 func TestWatcher_load(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "watch.json")
 	if err := os.WriteFile(path, []byte(`{"gave_up":true,"notices":["x"],"last_alive":1}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -459,6 +478,7 @@ func TestWatcher_load(t *testing.T) {
 }
 
 func TestWatcher_probe(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		w := (&daemon{}).watcher(filepath.Join(t.TempDir(), "watch.json"))
 		w.Probe = func(ctx context.Context) (*Health, error) { <-ctx.Done(); return nil, ctx.Err() }
@@ -470,6 +490,7 @@ func TestWatcher_probe(t *testing.T) {
 }
 
 func TestWatcher_collect(t *testing.T) {
+	t.Parallel()
 	w := (&daemon{}).watcher("")
 	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	for i := range keepFailures + 5 {

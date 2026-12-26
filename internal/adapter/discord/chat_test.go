@@ -50,7 +50,9 @@ func givesUpAtDeadline(t *testing.T, route string, call func(context.Context, as
 }
 
 func TestBot_Send(t *testing.T) {
+	t.Parallel()
 	t.Run("splits and replies", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		if err := b.Send(t.Context(), talk.OwnerDM, "", "やあ"); err != nil {
 			t.Fatal(err)
@@ -85,6 +87,7 @@ func TestBot_Send(t *testing.T) {
 	})
 
 	t.Run("notifies nobody", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		if err := b.Send(t.Context(), talk.Guest("500", "99"), "510", strings.Repeat(mentionAll+"\n", 100)); err != nil {
 			t.Fatal(err)
@@ -93,10 +96,12 @@ func TestBot_Send(t *testing.T) {
 	})
 
 	t.Run("without a destination", func(t *testing.T) {
+		t.Parallel()
 		missingDest(t, func(b *Bot) error { return b.Send(t.Context(), talk.Place{}, "", "やあ") })
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error { return c.Send(ctx, talk.OwnerDM, "", "やあ") })
 	})
 }
@@ -117,7 +122,9 @@ func notifiesNobody(t *testing.T, api *fakeDiscord, posts int) {
 }
 
 func TestBot_PostQuestion(t *testing.T) {
+	t.Parallel()
 	t.Run("routine question shows what follows", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		q := store.Question{ID: 1, Text: "q", Routine: "monitor", Then: "はいならマージ", Options: []store.Option{{Label: "はい", Description: "x"}, {Label: "いいえ", Description: "y"}}}
 		if _, err := b.PostQuestion(t.Context(), q); err != nil {
@@ -127,6 +134,7 @@ func TestBot_PostQuestion(t *testing.T) {
 	})
 
 	t.Run("owner question in a channel names the owner", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		q := store.Question{ID: 1, Text: "q", ChannelID: "500", RequestID: "510"}
 		if _, err := b.PostQuestion(t.Context(), q); err != nil {
@@ -138,6 +146,7 @@ func TestBot_PostQuestion(t *testing.T) {
 	})
 
 	t.Run("notifies nobody", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		q := store.Question{ID: 1, Text: mentionAll, ChannelID: "500", RequestID: "510", Member: "99", Guest: true, Options: []store.Option{{Label: mentionAll, Description: mentionAll}, {Label: "b", Description: "b"}}}
 		if _, err := b.PostQuestion(t.Context(), q); err != nil {
@@ -147,6 +156,7 @@ func TestBot_PostQuestion(t *testing.T) {
 	})
 
 	t.Run("without its channel", func(t *testing.T) {
+		t.Parallel()
 		missingDest(t, func(b *Bot) error {
 			_, err := b.PostQuestion(t.Context(), lostQuestion)
 			return err
@@ -154,6 +164,7 @@ func TestBot_PostQuestion(t *testing.T) {
 	})
 
 	t.Run("reports errors", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.refused[postDM] = true
 		if id, err := b.PostQuestion(t.Context(), store.Question{MessageID: "board", Text: "q"}); err == nil || id != "" || !strings.Contains(err.Error(), "post question") {
@@ -162,6 +173,7 @@ func TestBot_PostQuestion(t *testing.T) {
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error {
 			_, err := c.PostQuestion(ctx, store.Question{MessageID: "card"})
 			return err
@@ -172,7 +184,9 @@ func TestBot_PostQuestion(t *testing.T) {
 var lostQuestion = store.Question{ID: 1, Text: "q", Member: "21", MessageID: "m"}
 
 func TestBot_DeleteMessage(t *testing.T) {
+	t.Parallel()
 	t.Run("a message already gone is done", func(t *testing.T) {
+		t.Parallel()
 		const deleteOld = "DELETE /channels/dm/messages/old"
 		b, api, _ := newBot(t)
 		if err := b.DeleteMessage(t.Context(), talk.OwnerDM, "old"); err != nil {
@@ -190,6 +204,7 @@ func TestBot_DeleteMessage(t *testing.T) {
 	})
 
 	t.Run("deleting a message out of reach", func(t *testing.T) {
+		t.Parallel()
 		const remove = "DELETE /channels/500/messages/m"
 		for body, gone := range map[string]bool{
 			`{"message":"Unknown Message","code":10008}`:    true,
@@ -207,12 +222,14 @@ func TestBot_DeleteMessage(t *testing.T) {
 	})
 
 	t.Run("without its channel", func(t *testing.T) {
+		t.Parallel()
 		missingDest(t, func(b *Bot) error {
 			return b.DeleteMessage(t.Context(), question.PlaceOf(lostQuestion), "m")
 		})
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, "DELETE "+boardCard, func(ctx context.Context, c assistant.Chat) error {
 			return c.DeleteMessage(ctx, talk.OwnerDM, "card")
 		})
@@ -220,7 +237,9 @@ func TestBot_DeleteMessage(t *testing.T) {
 }
 
 func TestBot_PostItem(t *testing.T) {
+	t.Parallel()
 	t.Run("buttons and errors", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		it := store.Item{ID: 7, MessageID: "board", Kind: store.KindTask, Status: store.StatusOpen, Title: "題"}
 		if id, err := b.PostItem(t.Context(), it); err != nil || id != "sent" {
@@ -234,6 +253,7 @@ func TestBot_PostItem(t *testing.T) {
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error {
 			_, err := c.PostItem(ctx, store.Item{MessageID: "card"})
 			return err
@@ -242,7 +262,9 @@ func TestBot_PostItem(t *testing.T) {
 }
 
 func TestBot_UpdateItem(t *testing.T) {
+	t.Parallel()
 	t.Run("closes the card and reports errors", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		it := store.Item{ID: 7, MessageID: "board", Kind: store.KindTask, Status: store.StatusDone, Title: "題"}
 		if err := b.UpdateItem(t.Context(), it); err != nil {
@@ -256,6 +278,7 @@ func TestBot_UpdateItem(t *testing.T) {
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, "PATCH "+boardCard, func(ctx context.Context, c assistant.Chat) error {
 			return c.UpdateItem(ctx, store.Item{MessageID: "card"})
 		})
@@ -263,7 +286,9 @@ func TestBot_UpdateItem(t *testing.T) {
 }
 
 func TestBot_PostPlaceholder(t *testing.T) {
+	t.Parallel()
 	t.Run("has no buttons", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		if id, err := b.PostPlaceholder(t.Context(), store.Item{ID: 7, Title: "題"}); err != nil || id != "sent" {
 			t.Errorf("id=%q err=%v", id, err)
@@ -278,6 +303,7 @@ func TestBot_PostPlaceholder(t *testing.T) {
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error {
 			_, err := c.PostPlaceholder(ctx, store.Item{MessageID: "card"})
 			return err
@@ -286,7 +312,9 @@ func TestBot_PostPlaceholder(t *testing.T) {
 }
 
 func TestBot_Ack(t *testing.T) {
+	t.Parallel()
 	t.Run("DM and channel", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		for place, to := range map[talk.Place]string{talk.OwnerDM: "dm", talk.Channel("500"): "500"} {
 			if err := b.Ack(t.Context(), place, "9"); err != nil {
@@ -297,14 +325,17 @@ func TestBot_Ack(t *testing.T) {
 	})
 
 	t.Run("without a destination", func(t *testing.T) {
+		t.Parallel()
 		missingDest(t, func(b *Bot) error { return b.Ack(t.Context(), talk.Place{}, "9") })
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, ackCard, func(ctx context.Context, c assistant.Chat) error { return c.Ack(ctx, talk.OwnerDM, "card") })
 	})
 
 	t.Run("says what was refused", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.refused = map[string]bool{"PUT /channels/500/messages/9/reactions/👀/@me": true}
 		if err := b.Ack(t.Context(), talk.Channel("500"), "9"); err == nil || !strings.HasPrefix(err.Error(), "add reaction: ") {
@@ -314,7 +345,9 @@ func TestBot_Ack(t *testing.T) {
 }
 
 func TestBot_ShowTyping(t *testing.T) {
+	t.Parallel()
 	t.Run("DM and channel", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		for place, to := range map[talk.Place]string{talk.OwnerDM: "dm", talk.Channel("500"): "500"} {
 			if err := b.ShowTyping(t.Context(), place); err != nil {
@@ -325,10 +358,12 @@ func TestBot_ShowTyping(t *testing.T) {
 	})
 
 	t.Run("without a destination", func(t *testing.T) {
+		t.Parallel()
 		missingDest(t, func(b *Bot) error { return b.ShowTyping(t.Context(), talk.Place{}) })
 	})
 
 	t.Run("says what was refused", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.refused = map[string]bool{"POST /channels/500/typing": true}
 		if err := b.ShowTyping(t.Context(), talk.Channel("500")); err == nil || !strings.HasPrefix(err.Error(), "show typing: ") {
@@ -338,13 +373,16 @@ func TestBot_ShowTyping(t *testing.T) {
 }
 
 func TestBot_UpdateQuestion(t *testing.T) {
+	t.Parallel()
 	t.Run("without its channel", func(t *testing.T) {
+		t.Parallel()
 		missingDest(t, func(b *Bot) error {
 			return b.UpdateQuestion(t.Context(), lostQuestion)
 		})
 	})
 
 	t.Run("reports errors", func(t *testing.T) {
+		t.Parallel()
 		b, api, _ := newBot(t)
 		api.refused[editBoard] = true
 		if err := b.UpdateQuestion(t.Context(), store.Question{MessageID: "board", Text: "q"}); err == nil || !strings.Contains(err.Error(), "edit question") {
@@ -353,6 +391,7 @@ func TestBot_UpdateQuestion(t *testing.T) {
 	})
 
 	t.Run("gives up at the deadline", func(t *testing.T) {
+		t.Parallel()
 		givesUpAtDeadline(t, "PATCH "+boardCard, func(ctx context.Context, c assistant.Chat) error {
 			return c.UpdateQuestion(ctx, store.Question{MessageID: "card"})
 		})
@@ -360,6 +399,7 @@ func TestBot_UpdateQuestion(t *testing.T) {
 }
 
 func TestBot_Before(t *testing.T) {
+	t.Parallel()
 	b, api, _ := newBot(t)
 	if _, err := b.Before(t.Context(), "500", "900", 2); err == nil || !strings.Contains(err.Error(), "channel 500") {
 		t.Errorf("err=%v", err)
@@ -382,6 +422,7 @@ func TestBot_Before(t *testing.T) {
 }
 
 func TestBot_lastRead(t *testing.T) {
+	t.Parallel()
 	st := discordgo.NewState()
 	st.User = &discordgo.User{ID: "bot"}
 	b := &Bot{cfg: config.Discord{IgnoreAuthors: []string{"notifier"}}, s: &discordgo.Session{State: st}}

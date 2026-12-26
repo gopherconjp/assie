@@ -52,7 +52,9 @@ func stages(t *testing.T, out prompt.ReaderOutput, reflectorErr func() error) *R
 }
 
 func TestAssistant_recordOutage(t *testing.T) {
+	t.Parallel()
 	t.Run("long outage is noticed once and recovery once", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
 			llm := downUntil(t, start.Add(3*time.Hour), errors.New("claude: exit status 1: Invalid API key · Please run /login"))
@@ -107,6 +109,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 
 	t.Run("short outage is silent", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := downUntil(t, time.Now().Add(outageNotifyAfter-6*time.Minute), errors.New("overloaded"))
 			a, st, chat := newAgent(t, llm)
@@ -127,6 +130,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 
 	t.Run("outage notice needs unbroken failures", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			name      string
 			since     time.Duration
@@ -162,6 +166,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 
 	t.Run("reflector outage is noticed among chatter", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := stages(t, prompt.ReaderOutput{}, func() error { return errors.New("reflector down") })
 			a, st, chat := newAgent(t, llm)
@@ -191,6 +196,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 
 	t.Run("outage is noticed once when state cannot be saved", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
 		update(t, st, func(s *store.State) {
 			s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Failures: 9}
@@ -208,6 +214,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 
 	t.Run("outage notice is not repeated after restart", func(t *testing.T) {
+		t.Parallel()
 		since := time.Now().Add(-time.Hour)
 		a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
 		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: since, Last: time.Now(), Failures: 9} })
@@ -239,6 +246,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 
 	t.Run("unsent notices are sent later", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
 			a, st, chat := newAgent(t, downUntil(t, start.Add(time.Hour), errors.New("down")))
@@ -291,6 +299,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 
 	t.Run("outage notice is sent when stopped", func(t *testing.T) {
+		t.Parallel()
 		ctx, a, st, _ := stoppedByPosts(t, replies(claude.Result{}, errors.New("down")))
 		long := a.now().Add(-2 * outageNotifyAfter)
 		update(t, st, func(s *store.State) {
@@ -306,6 +315,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 
 	t.Run("reflector outage notice is sent when stopped", func(t *testing.T) {
+		t.Parallel()
 		ctx, a, st, _ := stoppedByPosts(t, stages(t, prompt.ReaderOutput{}, func() error { return errors.New("down") }))
 		last := a.now().Add(-a.cfg.Reflect.MaxWait)
 		update(t, st, func(s *store.State) {
@@ -322,7 +332,9 @@ func TestAssistant_recordOutage(t *testing.T) {
 }
 
 func TestAssistant_reflectorPasses(t *testing.T) {
+	t.Parallel()
 	t.Run("reflector outage ends only when reflector passes", func(t *testing.T) {
+		t.Parallel()
 		now := time.Now().Round(0)
 		reflectorDown := true
 		llm := stages(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1"}, {ID: "2", Relevant: true}}}, func() error {
@@ -357,6 +369,7 @@ func TestAssistant_reflectorPasses(t *testing.T) {
 	})
 
 	t.Run("reflector outage ends when probe passes after chatter", func(t *testing.T) {
+		t.Parallel()
 		llm := stages(t, prompt.ReaderOutput{}, func() error { return nil })
 		a, st, chat := newAgent(t, llm)
 		update(t, st, func(s *store.State) {
@@ -378,7 +391,9 @@ func TestAssistant_reflectorPasses(t *testing.T) {
 }
 
 func TestAssistant_notifyRecovery(t *testing.T) {
+	t.Parallel()
 	t.Run("recovery is not noticed until state is saved", func(t *testing.T) {
+		t.Parallel()
 		a, st, chat := newAgent(t, replies(structured(t, prompt.ReaderOutput{}), nil))
 		update(t, st, func(s *store.State) {
 			s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Notified: true}
@@ -396,6 +411,7 @@ func TestAssistant_notifyRecovery(t *testing.T) {
 	})
 
 	t.Run("relapse before recovery notice stays one outage", func(t *testing.T) {
+		t.Parallel()
 		now := time.Now()
 		a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
 		update(t, st, func(s *store.State) {
@@ -413,7 +429,9 @@ func TestAssistant_notifyRecovery(t *testing.T) {
 }
 
 func Test_outageHint(t *testing.T) {
+	t.Parallel()
 	t.Run("real start failures", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		plain := filepath.Join(dir, "plain")
 		writeFile(t, plain, "x")
@@ -435,6 +453,7 @@ func Test_outageHint(t *testing.T) {
 	})
 
 	t.Run("only for known causes", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct {
 			err  error
 			want string
@@ -460,6 +479,7 @@ func Test_outageHint(t *testing.T) {
 }
 
 func Test_outageNotice(t *testing.T) {
+	t.Parallel()
 	token := "sk-ant-oat01-" + strings.Repeat("aB3_", 20)
 	long := errors.New("reader: claude: exit status 1: Authorization: Bearer " + token + "\n" + strings.Repeat("stack trace line\n", 200))
 	got := outageNotice(time.Now(), long)

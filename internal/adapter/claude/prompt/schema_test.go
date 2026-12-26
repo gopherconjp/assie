@@ -14,23 +14,33 @@ type schemaNode struct {
 }
 
 func TestReaderSchema(t *testing.T) {
+	t.Parallel()
 	t.Run("content and order", func(t *testing.T) {
+		t.Parallel()
 		if got, want := string(ReaderSchema()), `{"type":"object","properties":{"events":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"relevant":{"type":"boolean"},"summary":{"type":"string"},"suggestion":{"type":"string"}},"required":["id","relevant","summary","suggestion"]}}},"required":["events"]}`; got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}
 	})
 
-	t.Run("matches the go type", func(t *testing.T) { matchSchema(t, ReaderSchema(), ReaderOutput{}) })
+	t.Run("matches the go type", func(t *testing.T) {
+		t.Parallel()
+		matchSchema(t, ReaderSchema(), ReaderOutput{})
+	})
 }
 
 func TestReflectorSchema(t *testing.T) {
+	t.Parallel()
 	t.Run("content and order", func(t *testing.T) {
+		t.Parallel()
 		if got, want := string(ReflectorSchema()), `{"type":"object","properties":{"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["add","update","close"]},"item_id":{"type":"integer"},"kind":{"type":"string","enum":["task","decide","info"]},"title":{"type":"string"},"detail":{"type":"string"},"action":{"type":"string"},"links":{"type":"array","items":{"type":"string"}},"reason":{"type":"string"}},"required":["op"]}}},"required":["ops"]}`; got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}
 	})
 
-	t.Run("matches the go type", func(t *testing.T) { matchSchema(t, ReflectorSchema(), ReflectorOutput{}) })
+	t.Run("matches the go type", func(t *testing.T) {
+		t.Parallel()
+		matchSchema(t, ReflectorSchema(), ReflectorOutput{})
+	})
 }
 
 func matchSchema(t *testing.T, schema json.RawMessage, output any) {

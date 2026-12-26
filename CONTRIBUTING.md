@@ -12,6 +12,8 @@ Go のコードを変えた PR には、mutation testing の結果がコメン�
 
 ファズテストは、普段のテストではシードと `testdata/fuzz` の入力だけを確かめる。新しい入力は CI が毎日 `mise run fuzz` で探し、失敗した入力を artifact の `fuzz-failures` に残す。リポジトリの同じ場所に置いて、修正と一緒にコミットする（[ADR 20261226133326](docs/adr/20261226133326-fuzz-daily.md)）。
 
+操作の順番は、プロパティベーステスト（[pbt](https://github.com/ymotongpoo/pbt)）で確かめる。普段のテストは毎回同じ順番と `testdata/pbt` の失敗例を試し、新しい順番は CI が毎日 `mise run pbt` で探す。失敗した順番は artifact の `pbt-failures` に残るので、ファズテストと同じように、修正と一緒にコミットする（[ADR 20261226210538](docs/adr/20261226210538-property-based-testing.md)）。
+
 GitHub Actions で使う action は、`uses:` に版のタグを書き、コミットを `.github/workflows/actions.lock` で固定する。`uses:` を変えたら `mise run actions-lock` で作り直し、一緒にコミットする（`gh auth login` が要る。[ADR 20261226042901](docs/adr/20261226042901-actions-lock.md)）。
 
 ## コマンド

@@ -9,6 +9,7 @@ linters:
     - onelinetestdata
     - onetest
     - revive
+    - tabletest
     - testpair
     - unconvert
   settings:
@@ -25,6 +26,9 @@ linters:
       onetest:
         type: module
         description: "requires one test function per function or method, named after it (docs/adr/20261225234500-one-test-per-function.md)"
+      tabletest:
+        type: module
+        description: "suggests a table for subtests or consecutive checks that differ only in values (docs/adr/20261226112914-suggest-table-tests.md)"
       testpair:
         type: module
         description: "requires x.go next to every x_test.go (docs/adr/20261225211959-test-file-per-source-file.md)"

@@ -120,14 +120,13 @@ func TestAssistant_apply(t *testing.T) {
 		a.apply(context.Background(), []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: long, Detail: long + long, Action: long}})
 		var it store.Item
 		st.View(func(s store.State) { it = s.Items[0] })
-		if n := len([]rune(it.Action)); n != store.MaxAction {
-			t.Errorf("action length %d", n)
-		}
-		if n := len([]rune(it.Detail)); n != store.MaxDetail {
-			t.Errorf("detail length %d", n)
-		}
-		if n := len([]rune(it.Title)); n != store.MaxTitle {
-			t.Errorf("title length %d", n)
+		for _, c := range []struct {
+			field, got string
+			want       int
+		}{{"action", it.Action, store.MaxAction}, {"detail", it.Detail, store.MaxDetail}, {"title", it.Title, store.MaxTitle}} {
+			if n := len([]rune(c.got)); n != c.want {
+				t.Errorf("%s length %d, want %d", c.field, n, c.want)
+			}
 		}
 	})
 }

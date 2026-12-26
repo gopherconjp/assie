@@ -60,14 +60,10 @@ func TestArgs(t *testing.T) {
 
 	t.Run("limited tools", func(t *testing.T) {
 		args := Args(Request{Tools: []string{"Read", "Bash"}, NoSettings: true, Settings: "{}", Persist: true})
-		if i := slices.Index(args, "--tools"); i < 0 || args[i+1] != "Read,Bash" {
-			t.Errorf("tools: %v", args)
-		}
-		if i := slices.Index(args, "--setting-sources"); i < 0 || args[i+1] != "" {
-			t.Errorf("setting sources: %v", args)
-		}
-		if i := slices.Index(args, "--settings"); i < 0 || args[i+1] != "{}" {
-			t.Errorf("settings: %v", args)
+		for flag, want := range map[string]string{"--tools": "Read,Bash", "--setting-sources": "", "--settings": "{}"} {
+			if i := slices.Index(args, flag); i < 0 || args[i+1] != want {
+				t.Errorf("%s: %v", flag, args)
+			}
 		}
 		if slices.Contains(args, "--strict-mcp-config") {
 			t.Errorf("MCP servers must stay so the owner can allow them: %v", args)

@@ -104,38 +104,107 @@ func answer(t *testing.T, line string) response {
 	return res
 }
 
-func TestServeMCPAsksOwner(t *testing.T) {
-	asker := &fakeAsker{d: Decision{Message: "だめ"}}
-	path := listen(t, asker)
-	lines := serve(t, path,
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"rm -rf x"}}}}`,
-	)
-	if len(lines) != 3 {
-		t.Fatalf("want 3 responses (no reply to notifications): %q", lines)
-	}
-	if !strings.Contains(lines[0], `"protocolVersion":"2025-06-18"`) || !strings.Contains(lines[1], `"approve"`) {
-		t.Errorf("init/list: %q", lines[:2])
-	}
-	if got := answerText(t, lines[2]); got != `{"behavior":"deny","message":"だめ"}` {
-		t.Errorf("text=%s", got)
-	}
-	if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].From != "DM の会話" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
-		t.Errorf("reqs=%+v", asker.reqs)
-	}
+func TestServeMCP(t *testing.T) {
+	t.Run("asks the owner", func(t *testing.T) {
+		asker := &fakeAsker{d: Decision{Message: "だめ"}}
+		path := listen(t, asker)
+		lines := serve(t, path,
+			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"rm -rf x"}}}}`,
+		)
+		if len(lines) != 3 {
+			t.Fatalf("want 3 responses (no reply to notifications): %q", lines)
+		}
+		if !strings.Contains(lines[0], `"protocolVersion":"2025-06-18"`) || !strings.Contains(lines[1], `"approve"`) {
+			t.Errorf("init/list: %q", lines[:2])
+		}
+		if got := answerText(t, lines[2]); got != `{"behavior":"deny","message":"だめ"}` {
+			t.Errorf("text=%s", got)
+		}
+		if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].From != "DM の会話" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
+			t.Errorf("reqs=%+v", asker.reqs)
+		}
+	})
+
+	t.Run("protocol", func(t *testing.T) {
+		got := serve(t, "", "broken",
+			`{"jsonrpc":"2.0","id":1,"method":"ping"}`,
+			`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`,
+		)
+		want := []string{
+			`{"jsonrpc":"2.0","id":1,"result":{}}`,
+			`{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"method not found: resources/list"}}`,
+		}
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("got %q", got)
+		}
+	})
+
+	t.Run("tool schema matches request", func(t *testing.T) {
+		var list struct {
+			Result struct {
+				Tools []struct {
+					Name        string `json:"name"`
+					InputSchema struct {
+						Type       string                       `json:"type"`
+						Properties map[string]map[string]string `json:"properties"`
+						Required   []string                     `json:"required"`
+					} `json:"inputSchema"`
+				} `json:"tools"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(serve(t, "", `{"id":1,"method":"tools/list"}`)[0]), &list); err != nil || len(list.Result.Tools) != 1 {
+			t.Fatalf("%+v %v", list, err)
+		}
+		tool := list.Result.Tools[0]
+		s := tool.InputSchema
+		if "mcp__"+ServerName+"__"+tool.Name != PromptTool || s.Type != "object" || strings.Join(s.Required, ",") != "tool_name,input" {
+			t.Errorf("tool=%+v", tool)
+		}
+		if s.Properties["tool_name"]["type"] != "string" || s.Properties["input"]["type"] != "object" {
+			t.Errorf("properties=%v", s.Properties)
+		}
+	})
+
+	t.Run("call denies when owner cannot be asked", func(t *testing.T) {
+		call := `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{}}}}`
+		down := answer(t, serve(t, filepath.Join(t.TempDir(), "none"), call)[0])
+		if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
+			t.Errorf("socket down: %+v", down)
+		}
+		unreadable := answer(t, serve(t, "", `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":[]}}`)[0])
+		if unreadable.Behavior != "deny" || !strings.Contains(unreadable.Message, "読めませんでした") {
+			t.Errorf("bad params: %+v", unreadable)
+		}
+		socket := listen(t, askFunc(func(context.Context, Request) (Decision, error) {
+			return Decision{Allow: true}, errors.New("discord is down")
+		}))
+		failed := answer(t, serve(t, socket, call)[0])
+		if failed.Behavior != "deny" || failed.Message != "確認できませんでした: discord is down" {
+			t.Errorf("asker failed: %+v", failed)
+		}
+	})
 }
 
-func TestAllowKeepsInput(t *testing.T) {
-	req := Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
-	b, err := json.Marshal(responseFor(req, Decision{Allow: true}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(b) != `{"behavior":"allow","updatedInput":{"command":"ls"}}` {
-		t.Errorf("got %s", b)
-	}
+func Test_responseFor(t *testing.T) {
+	t.Run("allow keeps input", func(t *testing.T) {
+		req := Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
+		b, err := json.Marshal(responseFor(req, Decision{Allow: true}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(b) != `{"behavior":"allow","updatedInput":{"command":"ls"}}` {
+			t.Errorf("got %s", b)
+		}
+	})
+
+	t.Run("deny always has reason", func(t *testing.T) {
+		if got := responseFor(Request{}, Decision{}); got.Behavior != "deny" || got.Message != "オーナーが許可しませんでした" {
+			t.Errorf("got %+v", got)
+		}
+	})
 }
 
 func TestE2EClaudeAsksThroughTool(t *testing.T) {
@@ -174,72 +243,7 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 	}
 }
 
-func TestServeMCPProtocol(t *testing.T) {
-	got := serve(t, "", "broken",
-		`{"jsonrpc":"2.0","id":1,"method":"ping"}`,
-		`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`,
-	)
-	want := []string{
-		`{"jsonrpc":"2.0","id":1,"result":{}}`,
-		`{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"method not found: resources/list"}}`,
-	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("got %q", got)
-	}
-}
-
-func TestToolSchemaMatchesRequest(t *testing.T) {
-	var list struct {
-		Result struct {
-			Tools []struct {
-				Name        string `json:"name"`
-				InputSchema struct {
-					Type       string                       `json:"type"`
-					Properties map[string]map[string]string `json:"properties"`
-					Required   []string                     `json:"required"`
-				} `json:"inputSchema"`
-			} `json:"tools"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(serve(t, "", `{"id":1,"method":"tools/list"}`)[0]), &list); err != nil || len(list.Result.Tools) != 1 {
-		t.Fatalf("%+v %v", list, err)
-	}
-	tool := list.Result.Tools[0]
-	s := tool.InputSchema
-	if "mcp__"+ServerName+"__"+tool.Name != PromptTool || s.Type != "object" || strings.Join(s.Required, ",") != "tool_name,input" {
-		t.Errorf("tool=%+v", tool)
-	}
-	if s.Properties["tool_name"]["type"] != "string" || s.Properties["input"]["type"] != "object" {
-		t.Errorf("properties=%v", s.Properties)
-	}
-}
-
-func TestCallDeniesWhenOwnerCannotBeAsked(t *testing.T) {
-	call := `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{}}}}`
-	down := answer(t, serve(t, filepath.Join(t.TempDir(), "none"), call)[0])
-	if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
-		t.Errorf("socket down: %+v", down)
-	}
-	unreadable := answer(t, serve(t, "", `{"id":1,"method":"tools/call","params":{"name":"approve","arguments":[]}}`)[0])
-	if unreadable.Behavior != "deny" || !strings.Contains(unreadable.Message, "読めませんでした") {
-		t.Errorf("bad params: %+v", unreadable)
-	}
-	socket := listen(t, askFunc(func(context.Context, Request) (Decision, error) {
-		return Decision{Allow: true}, errors.New("discord is down")
-	}))
-	failed := answer(t, serve(t, socket, call)[0])
-	if failed.Behavior != "deny" || failed.Message != "確認できませんでした: discord is down" {
-		t.Errorf("asker failed: %+v", failed)
-	}
-}
-
-func TestDenyAlwaysHasReason(t *testing.T) {
-	if got := responseFor(Request{}, Decision{}); got.Behavior != "deny" || got.Message != "オーナーが許可しませんでした" {
-		t.Errorf("got %+v", got)
-	}
-}
-
-func TestQuestionEndsWhenCallerLeaves(t *testing.T) {
+func TestServe(t *testing.T) {
 	asked, ended := make(chan struct{}), make(chan struct{})
 	socket := listen(t, askFunc(func(ctx context.Context, _ Request) (Decision, error) {
 		close(asked)

@@ -22,7 +22,7 @@ func (f fromAsker) AskPermission(_ context.Context, req permission.Request) (per
 	return permission.Decision{Allow: true}, nil
 }
 
-func TestPermissionMCPTellsWhichWorkAsks(t *testing.T) {
+func Test_permissionMCPCommand(t *testing.T) {
 	path := filepath.Join(shortDir(t), "p.sock")
 	ln := listen(t, path)
 	asked := make(fromAsker, 1)
@@ -44,7 +44,7 @@ func TestPermissionMCPTellsWhichWorkAsks(t *testing.T) {
 	}
 }
 
-func TestMCPCommandsOfferTheirOwnTools(t *testing.T) {
+func Test_turnMCPCommand(t *testing.T) {
 	t.Setenv("ASSIE_TURN", "k1")
 	for _, c := range []struct {
 		command string

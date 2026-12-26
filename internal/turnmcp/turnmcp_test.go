@@ -14,7 +14,7 @@ import (
 	"github.com/gopherconjp/assie/internal/socket"
 )
 
-func TestMCPToolsReachTheDaemonWithTheirTurn(t *testing.T) {
+func Test_serve(t *testing.T) {
 	dir, err := os.MkdirTemp("", "assie")
 	if err != nil {
 		t.Fatal(err)

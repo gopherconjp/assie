@@ -10,7 +10,7 @@ import (
 	"github.com/gopherconjp/assie/internal/socket"
 )
 
-func TestBrokenSocketStopsTheDaemonAndIsReported(t *testing.T) {
+func Test_openSockets(t *testing.T) {
 	dir, err := os.MkdirTemp("", "assie")
 	if err != nil {
 		t.Fatal(err)

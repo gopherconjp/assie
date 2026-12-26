@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestFailureLogKeepsOnlyTimeAndKind(t *testing.T) {
+func TestFailureLog_Failures(t *testing.T) {
 	l := NewFailureLog(slog.NewTextHandler(io.Discard, nil))
 	log := slog.New(l)
 	log.Warn("ack")

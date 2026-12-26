@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestEditReplacesOnlyTheVersionThatWasRead(t *testing.T) {
+func TestFile_Edit(t *testing.T) {
 	f := File{Path: filepath.Join(t.TempDir(), "routines.yaml")}
 	to := func(s string) func([]byte) ([]byte, error) {
 		return func([]byte) ([]byte, error) { return []byte(s), nil }

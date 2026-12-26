@@ -259,224 +259,226 @@ func (e *daemonEnv) failToStart(t *testing.T, bot *gatewayMock) string {
 	return err.Error()
 }
 
-func TestWorkerRefusesAChangedStateDir(t *testing.T) {
-	e := newDaemonEnv(t)
-	opts := WorkerOptions{Config: e.config, StateDir: e.state + "-old"}
-	if err := serve(t.Context(), opts, nil, nil, slog.New(slog.DiscardHandler), nil); err == nil || !strings.Contains(err.Error(), "state_dir") {
-		t.Errorf("err=%v", err)
-	}
-}
-
-func TestFailsWhenASocketCannotOpen(t *testing.T) {
-	for _, name := range []string{"fetch", "query", "permission"} {
-		t.Run(name, func(t *testing.T) {
-			e := newDaemonEnv(t)
-			path := e.sockets()[name]
-			if err := os.MkdirAll(filepath.Join(path, "blocker"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			bot := newGatewayMock()
-			if err := e.failToStart(t, bot); !strings.Contains(err, name+" socket: ") || !strings.Contains(err, path) {
-				t.Errorf("err=%s", err)
-			}
-			if len(bot.StartCalls()) != 0 {
-				t.Error("reached Discord")
-			}
-		})
-	}
-}
-
-func TestFailsWhenDiscordIsUnreachable(t *testing.T) {
-	e := newDaemonEnv(t)
-	bot := newGatewayMock()
-	bot.StartFunc = func(context.Context, discordbot.Inbox, discordbot.OwnerActions) error {
-		return errors.New("unreachable")
-	}
-	if err := e.failToStart(t, bot); !strings.Contains(err, "unreachable") {
-		t.Errorf("err=%s", err)
-	}
-	for name, path := range e.sockets() {
-		if _, err := os.Stat(path); err == nil {
-			t.Errorf("%s socket is left behind", name)
+func Test_serve(t *testing.T) {
+	t.Run("worker refuses a changed state dir", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		opts := WorkerOptions{Config: e.config, StateDir: e.state + "-old"}
+		if err := serve(t.Context(), opts, nil, nil, slog.New(slog.DiscardHandler), nil); err == nil || !strings.Contains(err.Error(), "state_dir") {
+			t.Errorf("err=%v", err)
 		}
-	}
-}
-
-func TestFailsWhenRecoveryCannotBeSaved(t *testing.T) {
-	e := newDaemonEnv(t)
-	blocker := e.writeState(t, runningItem) + ".tmp"
-	if err := os.Mkdir(blocker, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	bot := newGatewayMock()
-	if err := e.failToStart(t, bot); !strings.Contains(err, "復旧できませんでした") || !strings.Contains(err, blocker) {
-		t.Errorf("err=%s", err)
-	}
-	if len(bot.StartCalls()) != 0 {
-		t.Error("reached Discord")
-	}
-}
-
-func TestRecoversBeforeItReachesDiscord(t *testing.T) {
-	e := newDaemonEnv(t)
-	path := e.writeState(t, runningItem)
-	var state []byte
-	bot := newGatewayMock()
-	bot.StartFunc = func(context.Context, discordbot.Inbox, discordbot.OwnerActions) error {
-		state, _ = os.ReadFile(path)
-		return errors.New("unreachable")
-	}
-	e.failToStart(t, bot)
-	if !strings.Contains(string(state), `"status": "failed"`) {
-		t.Errorf("state at the start: %s", state)
-	}
-}
-
-func TestStopsWithIdleConnections(t *testing.T) {
-	e := newDaemonEnv(t)
-	w := e.serveReady(t, newGatewayMock())
-	for name, path := range e.sockets() {
-		conn, err := net.Dial("unix", path)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		defer func() { _ = conn.Close() }()
-	}
-	w.stop(t)
-}
-
-func TestSavesUnsavedStateBeforeItStops(t *testing.T) {
-	e := newDaemonEnv(t)
-	blocker := filepath.Join(e.state, store.FileName+".tmp")
-	script := "#!/bin/sh\nmkdir '" + blocker + "'\necho '{\"type\":\"result\",\"result\":\"job done\",\"session_id\":\"s1\"}'\n"
-	writeExecutable(t, e.claude, []byte(script))
-	w := e.serveReady(t, newGatewayMock())
-	w.dm(t, "50", "go")
-	eventually(t, "the job ends", func() bool { return len(w.bot.SendCalls()) > 0 })
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
-	w.stop(t)
-	if got := e.saved(t).Sessions[""]; got != "s1" {
-		t.Errorf("session=%q", got)
-	}
-}
-
-func TestSocketsServeTheRunningJobUntilItEnds(t *testing.T) {
-	e := newDaemonEnv(t)
-	bot := newGatewayMock()
-	bot.CloseFunc = func() error {
-		if sent := bot.SendCalls(); len(sent) != 1 || !strings.Contains(sent[0].Text, "job done") {
-			t.Errorf("sent before Discord was closed: %+v", sent)
-		}
-		return nil
-	}
-	w, _, finish := e.serveBusy(t, bot)
-	w.tell(t, "stop")
-	<-bot.StartCalls()[0].Ctx.Done()
-	time.Sleep(50 * time.Millisecond)
-
-	paths := e.paths()
-	if err := agent.Ask(t.Context(), paths.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard); err != nil {
-		t.Errorf("query while stopping: %v", err)
-	}
-	if err := discordbot.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {
-		t.Errorf("fetch while stopping: %v", err)
-	}
-	var out bytes.Buffer
-	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"true"}}}}`)
-	if err := permission.ServeMCP(t.Context(), in, &out, paths.PermissionSocket(), "DM の会話"); err != nil || !strings.Contains(out.String(), `\"behavior\":\"allow\"`) {
-		t.Errorf("permission while stopping: %s err=%v", out.String(), err)
-	}
-	select {
-	case err := <-w.done:
-		t.Fatalf("stopped before the job ended: %v", err)
-	default:
-	}
-	finish()
-	if err := w.ended(t); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestAnswersItsHealth(t *testing.T) {
-	e := newDaemonEnv(t)
-	w := e.serveReady(t, newGatewayMock())
-	path := e.paths().QuerySocket()
-	h, err := askHealth(t.Context(), path)
-	if err != nil || h == nil || h.Version == "" || h.SupervisorVersion != "v0" || h.StartedAt.IsZero() {
-		t.Errorf("health=%+v err=%v", h, err)
-	}
-	w.dm(t, "50", "claude がないので失敗する")
-	eventually(t, "the failure is shown", func() bool {
-		h, err := askHealth(t.Context(), path)
-		return err == nil && h != nil && len(h.Errors) > 0
 	})
-	w.stop(t)
-}
 
-func TestNewVersionIsNotReadyWhenDiscordRefusesIt(t *testing.T) {
-	bot := newGatewayMock()
-	bot.StandbyFunc = func(context.Context) error { return errors.New("open DM: refused") }
-	w := newDaemonEnv(t).serve(t, bot, true)
-	if err := w.ended(t); err == nil || !strings.Contains(err.Error(), "open DM") {
-		t.Errorf("err=%v", err)
-	}
-	if len(w.said) != 0 {
-		t.Errorf("said %s", <-w.said)
-	}
-}
+	t.Run("fails when a socket cannot open", func(t *testing.T) {
+		for _, name := range []string{"fetch", "query", "permission"} {
+			t.Run(name, func(t *testing.T) {
+				e := newDaemonEnv(t)
+				path := e.sockets()[name]
+				if err := os.MkdirAll(filepath.Join(path, "blocker"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				bot := newGatewayMock()
+				if err := e.failToStart(t, bot); !strings.Contains(err, name+" socket: ") || !strings.Contains(err, path) {
+					t.Errorf("err=%s", err)
+				}
+				if len(bot.StartCalls()) != 0 {
+					t.Error("reached Discord")
+				}
+			})
+		}
+	})
 
-func TestWaitingVersionTouchesNothingAndLeavesWhenStopped(t *testing.T) {
-	e := newDaemonEnv(t)
-	path := e.writeState(t, runningItem)
-	bot := newGatewayMock()
-	w := e.serve(t, bot, true)
-	w.hear(t, "ready")
-	if len(bot.StandbyCalls()) != 1 {
-		t.Error("ready before Discord was checked")
-	}
-	time.Sleep(100 * time.Millisecond)
-	w.stop(t)
-	if got, err := os.ReadFile(path); err != nil || string(got) != runningItem {
-		t.Errorf("state=%s err=%v", got, err)
-	}
-	if len(bot.StartCalls()) != 0 {
-		t.Error("started without being told")
-	}
-}
+	t.Run("fails when Discord is unreachable", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		bot := newGatewayMock()
+		bot.StartFunc = func(context.Context, discordbot.Inbox, discordbot.OwnerActions) error {
+			return errors.New("unreachable")
+		}
+		if err := e.failToStart(t, bot); !strings.Contains(err, "unreachable") {
+			t.Errorf("err=%s", err)
+		}
+		for name, path := range e.sockets() {
+			if _, err := os.Stat(path); err == nil {
+				t.Errorf("%s socket is left behind", name)
+			}
+		}
+	})
 
-func TestLeavesAfterTheWorkEnds(t *testing.T) {
-	e := newDaemonEnv(t)
-	w, _, finish := e.serveBusy(t, newGatewayMock())
-	w.tell(t, "leave")
-	time.Sleep(100 * time.Millisecond)
-	if len(w.said) != 0 || len(w.bot.CloseCalls()) != 0 {
-		t.Error("left while a job is running")
-	}
-	finish()
-	w.hear(t, "leaving")
-	if err := w.ended(t); err != nil {
-		t.Error(err)
-	}
-	if got := w.bot.SendCalls(); len(got) != 1 || !strings.Contains(got[0].Text, "job done") {
-		t.Errorf("sent=%+v", got)
-	}
-}
+	t.Run("fails when recovery cannot be saved", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		blocker := e.writeState(t, runningItem) + ".tmp"
+		if err := os.Mkdir(blocker, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		bot := newGatewayMock()
+		if err := e.failToStart(t, bot); !strings.Contains(err, "復旧できませんでした") || !strings.Contains(err, blocker) {
+			t.Errorf("err=%s", err)
+		}
+		if len(bot.StartCalls()) != 0 {
+			t.Error("reached Discord")
+		}
+	})
 
-func TestStaysAndCatchesUpWhenTheNewVersionDies(t *testing.T) {
-	e := newDaemonEnv(t)
-	w, prompts, finish := e.serveBusy(t, newGatewayMock())
-	w.tell(t, "leave")
-	time.Sleep(100 * time.Millisecond)
-	w.tell(t, "stay")
-	eventually(t, "it catches up", func() bool { return len(w.bot.CatchUpCalls()) == 1 })
-	finish()
-	eventually(t, "the job ends", func() bool { return len(w.bot.SendCalls()) == 1 })
-	w.dm(t, "51", "second")
-	eventually(t, "the next request runs", func() bool { return len(w.bot.SendCalls()) == 2 })
-	if got := prompts(); !strings.Contains(got, "second") {
-		t.Errorf("prompts=%q", got)
-	}
-	w.stop(t)
+	t.Run("recovers before it reaches Discord", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		path := e.writeState(t, runningItem)
+		var state []byte
+		bot := newGatewayMock()
+		bot.StartFunc = func(context.Context, discordbot.Inbox, discordbot.OwnerActions) error {
+			state, _ = os.ReadFile(path)
+			return errors.New("unreachable")
+		}
+		e.failToStart(t, bot)
+		if !strings.Contains(string(state), `"status": "failed"`) {
+			t.Errorf("state at the start: %s", state)
+		}
+	})
+
+	t.Run("stops with idle connections", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		w := e.serveReady(t, newGatewayMock())
+		for name, path := range e.sockets() {
+			conn, err := net.Dial("unix", path)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			defer func() { _ = conn.Close() }()
+		}
+		w.stop(t)
+	})
+
+	t.Run("saves unsaved state before it stops", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		blocker := filepath.Join(e.state, store.FileName+".tmp")
+		script := "#!/bin/sh\nmkdir '" + blocker + "'\necho '{\"type\":\"result\",\"result\":\"job done\",\"session_id\":\"s1\"}'\n"
+		writeExecutable(t, e.claude, []byte(script))
+		w := e.serveReady(t, newGatewayMock())
+		w.dm(t, "50", "go")
+		eventually(t, "the job ends", func() bool { return len(w.bot.SendCalls()) > 0 })
+		if err := os.Remove(blocker); err != nil {
+			t.Fatal(err)
+		}
+		w.stop(t)
+		if got := e.saved(t).Sessions[""]; got != "s1" {
+			t.Errorf("session=%q", got)
+		}
+	})
+
+	t.Run("sockets serve the running job until it ends", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		bot := newGatewayMock()
+		bot.CloseFunc = func() error {
+			if sent := bot.SendCalls(); len(sent) != 1 || !strings.Contains(sent[0].Text, "job done") {
+				t.Errorf("sent before Discord was closed: %+v", sent)
+			}
+			return nil
+		}
+		w, _, finish := e.serveBusy(t, bot)
+		w.tell(t, "stop")
+		<-bot.StartCalls()[0].Ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+
+		paths := e.paths()
+		if err := agent.Ask(t.Context(), paths.QuerySocket(), agent.Query{Name: agent.QueryStatus}, io.Discard); err != nil {
+			t.Errorf("query while stopping: %v", err)
+		}
+		if err := discordbot.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {
+			t.Errorf("fetch while stopping: %v", err)
+		}
+		var out bytes.Buffer
+		in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"true"}}}}`)
+		if err := permission.ServeMCP(t.Context(), in, &out, paths.PermissionSocket(), "DM の会話"); err != nil || !strings.Contains(out.String(), `\"behavior\":\"allow\"`) {
+			t.Errorf("permission while stopping: %s err=%v", out.String(), err)
+		}
+		select {
+		case err := <-w.done:
+			t.Fatalf("stopped before the job ended: %v", err)
+		default:
+		}
+		finish()
+		if err := w.ended(t); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("answers its health", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		w := e.serveReady(t, newGatewayMock())
+		path := e.paths().QuerySocket()
+		h, err := askHealth(t.Context(), path)
+		if err != nil || h == nil || h.Version == "" || h.SupervisorVersion != "v0" || h.StartedAt.IsZero() {
+			t.Errorf("health=%+v err=%v", h, err)
+		}
+		w.dm(t, "50", "claude がないので失敗する")
+		eventually(t, "the failure is shown", func() bool {
+			h, err := askHealth(t.Context(), path)
+			return err == nil && h != nil && len(h.Errors) > 0
+		})
+		w.stop(t)
+	})
+
+	t.Run("new version is not ready when Discord refuses it", func(t *testing.T) {
+		bot := newGatewayMock()
+		bot.StandbyFunc = func(context.Context) error { return errors.New("open DM: refused") }
+		w := newDaemonEnv(t).serve(t, bot, true)
+		if err := w.ended(t); err == nil || !strings.Contains(err.Error(), "open DM") {
+			t.Errorf("err=%v", err)
+		}
+		if len(w.said) != 0 {
+			t.Errorf("said %s", <-w.said)
+		}
+	})
+
+	t.Run("waiting version touches nothing and leaves when stopped", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		path := e.writeState(t, runningItem)
+		bot := newGatewayMock()
+		w := e.serve(t, bot, true)
+		w.hear(t, "ready")
+		if len(bot.StandbyCalls()) != 1 {
+			t.Error("ready before Discord was checked")
+		}
+		time.Sleep(100 * time.Millisecond)
+		w.stop(t)
+		if got, err := os.ReadFile(path); err != nil || string(got) != runningItem {
+			t.Errorf("state=%s err=%v", got, err)
+		}
+		if len(bot.StartCalls()) != 0 {
+			t.Error("started without being told")
+		}
+	})
+
+	t.Run("leaves after the work ends", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		w, _, finish := e.serveBusy(t, newGatewayMock())
+		w.tell(t, "leave")
+		time.Sleep(100 * time.Millisecond)
+		if len(w.said) != 0 || len(w.bot.CloseCalls()) != 0 {
+			t.Error("left while a job is running")
+		}
+		finish()
+		w.hear(t, "leaving")
+		if err := w.ended(t); err != nil {
+			t.Error(err)
+		}
+		if got := w.bot.SendCalls(); len(got) != 1 || !strings.Contains(got[0].Text, "job done") {
+			t.Errorf("sent=%+v", got)
+		}
+	})
+
+	t.Run("stays and catches up when the new version dies", func(t *testing.T) {
+		e := newDaemonEnv(t)
+		w, prompts, finish := e.serveBusy(t, newGatewayMock())
+		w.tell(t, "leave")
+		time.Sleep(100 * time.Millisecond)
+		w.tell(t, "stay")
+		eventually(t, "it catches up", func() bool { return len(w.bot.CatchUpCalls()) == 1 })
+		finish()
+		eventually(t, "the job ends", func() bool { return len(w.bot.SendCalls()) == 1 })
+		w.dm(t, "51", "second")
+		eventually(t, "the next request runs", func() bool { return len(w.bot.SendCalls()) == 2 })
+		if got := prompts(); !strings.Contains(got, "second") {
+			t.Errorf("prompts=%q", got)
+		}
+		w.stop(t)
+	})
 }

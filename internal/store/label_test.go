@@ -2,21 +2,30 @@ package store
 
 import "testing"
 
-func TestLabels(t *testing.T) {
-	for _, c := range []struct{ got, want string }{
-		{KindTask.Label(), "やること"},
-		{KindDecide.Label(), "決めること"},
-		{KindInfo.Label(), "お知らせ"},
-		{Kind("x").Label(), ""},
-		{StatusOpen.Label(), "あなたの番"},
-		{StatusRunning.Label(), "進めています"},
-		{StatusFailed.Label(), "失敗"},
-		{StatusDone.Label(), "完了"},
-		{StatusRejected.Label(), "しない"},
-		{Status("x").Label(), "x"},
+func TestKind_Label(t *testing.T) {
+	for kind, want := range map[Kind]string{
+		KindTask:   "やること",
+		KindDecide: "決めること",
+		KindInfo:   "お知らせ",
+		"x":        "",
 	} {
-		if c.got != c.want {
-			t.Errorf("got %q, want %q", c.got, c.want)
+		if got := kind.Label(); got != want {
+			t.Errorf("%s: got %q, want %q", kind, got, want)
+		}
+	}
+}
+
+func TestStatus_Label(t *testing.T) {
+	for status, want := range map[Status]string{
+		StatusOpen:     "あなたの番",
+		StatusRunning:  "進めています",
+		StatusFailed:   "失敗",
+		StatusDone:     "完了",
+		StatusRejected: "しない",
+		"x":            "x",
+	} {
+		if got := status.Label(); got != want {
+			t.Errorf("%s: got %q, want %q", status, got, want)
 		}
 	}
 }

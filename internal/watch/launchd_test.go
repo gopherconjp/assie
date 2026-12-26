@@ -50,63 +50,65 @@ func (f *fakeLaunchd) run(_ context.Context, args ...string) error {
 	return nil
 }
 
-func TestRestartWaitsUntilTheJobIsGone(t *testing.T) {
-	plist := filepath.Join(t.TempDir(), "x.plist")
-	if err := os.WriteFile(plist, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		name  string
-		f     *fakeLaunchd
-		calls []string
-		fails string
-	}{
-		{"loaded", &fakeLaunchd{loaded: true, unloads: time.Minute}, []string{"bootout", "print", "bootstrap"}, ""},
-		{"not loaded", &fakeLaunchd{}, []string{"bootout", "print", "bootstrap"}, ""},
-		{"launchctl does not run", &fakeLaunchd{loaded: true, broken: true}, []string{"bootout", "print"}, "executable file not found"},
-		{"never ends", &fakeLaunchd{loaded: true, unloads: time.Hour}, []string{"bootout", "print"}, "止まりきりません"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				start := time.Now()
-				err := Launchd{Label: "l", Plist: plist, run: c.f.run}.Restart(t.Context())
-				if !slices.Equal(c.f.calls, c.calls) {
-					t.Errorf("calls=%q", c.f.calls)
-				}
-				if c.f.broken && time.Since(start) != 0 {
-					t.Errorf("kept asking for %s", time.Since(start))
-				}
-				if (err == nil) != (c.fails == "") || err != nil && !strings.Contains(err.Error(), c.fails) {
-					t.Errorf("err=%v", err)
-				}
+func TestLaunchd_Restart(t *testing.T) {
+	t.Run("waits until the job is gone", func(t *testing.T) {
+		plist := filepath.Join(t.TempDir(), "x.plist")
+		if err := os.WriteFile(plist, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			name  string
+			f     *fakeLaunchd
+			calls []string
+			fails string
+		}{
+			{"loaded", &fakeLaunchd{loaded: true, unloads: time.Minute}, []string{"bootout", "print", "bootstrap"}, ""},
+			{"not loaded", &fakeLaunchd{}, []string{"bootout", "print", "bootstrap"}, ""},
+			{"launchctl does not run", &fakeLaunchd{loaded: true, broken: true}, []string{"bootout", "print"}, "executable file not found"},
+			{"never ends", &fakeLaunchd{loaded: true, unloads: time.Hour}, []string{"bootout", "print"}, "止まりきりません"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					start := time.Now()
+					err := Launchd{Label: "l", Plist: plist, run: c.f.run}.Restart(t.Context())
+					if !slices.Equal(c.f.calls, c.calls) {
+						t.Errorf("calls=%q", c.f.calls)
+					}
+					if c.f.broken && time.Since(start) != 0 {
+						t.Errorf("kept asking for %s", time.Since(start))
+					}
+					if (err == nil) != (c.fails == "") || err != nil && !strings.Contains(err.Error(), c.fails) {
+						t.Errorf("err=%v", err)
+					}
+				})
 			})
-		})
-	}
+		}
+	})
+
+	t.Run("leaves the job alone without its plist", func(t *testing.T) {
+		f := &fakeLaunchd{loaded: true}
+		if err := (Launchd{Label: "l", Plist: filepath.Join(t.TempDir(), "none"), run: f.run}).Restart(t.Context()); err == nil || len(f.calls) != 0 {
+			t.Errorf("err=%v calls=%q", err, f.calls)
+		}
+	})
+
+	t.Run("names the job and its plist", func(t *testing.T) {
+		plist := filepath.Join(t.TempDir(), "x.plist")
+		if err := os.WriteFile(plist, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f := &fakeLaunchd{}
+		if err := (Launchd{Label: "jp.example", Plist: plist, run: f.run}).Restart(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		domain := fmt.Sprintf("gui/%d", os.Getuid())
+		if want := []string{"bootout " + domain + "/jp.example", "print " + domain + "/jp.example", "bootstrap " + domain + " " + plist}; !slices.Equal(f.args, want) {
+			t.Errorf("args=%q want %q", f.args, want)
+		}
+	})
 }
 
-func TestRestartLeavesTheJobAloneWithoutItsPlist(t *testing.T) {
-	f := &fakeLaunchd{loaded: true}
-	if err := (Launchd{Label: "l", Plist: filepath.Join(t.TempDir(), "none"), run: f.run}).Restart(t.Context()); err == nil || len(f.calls) != 0 {
-		t.Errorf("err=%v calls=%q", err, f.calls)
-	}
-}
-
-func TestRestartNamesTheJobAndItsPlist(t *testing.T) {
-	plist := filepath.Join(t.TempDir(), "x.plist")
-	if err := os.WriteFile(plist, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f := &fakeLaunchd{}
-	if err := (Launchd{Label: "jp.example", Plist: plist, run: f.run}).Restart(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	domain := fmt.Sprintf("gui/%d", os.Getuid())
-	if want := []string{"bootout " + domain + "/jp.example", "print " + domain + "/jp.example", "bootstrap " + domain + " " + plist}; !slices.Equal(f.args, want) {
-		t.Errorf("args=%q want %q", f.args, want)
-	}
-}
-
-func TestCommandFailureKeepsTheExitAndTheOutput(t *testing.T) {
+func Test_runCommand(t *testing.T) {
 	err := runCommand(t.Context(), "/bin/sh", "-c", "echo Bootstrap failed: 5 >&2; exit 5")
 	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 5 || !strings.Contains(err.Error(), "Bootstrap failed: 5") {
 		t.Errorf("err=%v", err)

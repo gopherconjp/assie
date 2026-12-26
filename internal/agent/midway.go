@@ -24,13 +24,13 @@ const (
 var replyTool = mcp.ToolName(DMMCPServer, ToolReply)
 
 type exchange struct {
-	where      Dest
-	log        *slog.Logger
-	send       func(replyTo, text string) error
-	save       func(session string)
-	failed     func(error) (continues bool)
-	told       func()
-	unanswered func(messageID string, reason error)
+	where        Dest
+	log          *slog.Logger
+	send         func(replyTo, text string) error
+	save         func(session string)
+	onFail       func(error) (continues bool)
+	onTell       func()
+	onUnanswered func(messageID string, reason error)
 
 	mu      sync.Mutex
 	live    *claude.Live
@@ -63,15 +63,15 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg, isNew b
 			}
 			return err
 		},
-		save:       func(session string) { a.saveSession(where, session) },
-		failed:     func(err error) bool { return a.dropIfBroken(where, claude.CauseOf(err)) },
-		told:       func() { a.forgetLost(where) },
-		isNew:      isNew,
-		unanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
-		first:      last,
-		origin:     last,
-		notice:     answerNotice(msgs),
-		replies:    map[string]string{},
+		save:         func(session string) { a.saveSession(where, session) },
+		onFail:       func(err error) bool { return a.dropIfBroken(where, claude.CauseOf(err)) },
+		onTell:       func() { a.forgetLost(where) },
+		isNew:        isNew,
+		onUnanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
+		first:        last,
+		origin:       last,
+		notice:       answerNotice(msgs),
+		replies:      map[string]string{},
 	}
 }
 
@@ -152,7 +152,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) (answered bo
 		if err != nil {
 			x.log.Error("converse", "err", err)
 			if !x.counted {
-				x.failed(err)
+				x.onFail(err)
 			}
 		}
 		x.held = &outcome{to: x.origin, err: err}
@@ -185,7 +185,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 			detail = "。詳しくは Bot のログにあります。"
 		}
 		next := nextIsNew
-		if x.failed(err) {
+		if x.onFail(err) {
 			next = nextContinues
 		}
 		o.text = "うまく動きませんでした（" + next + "）" + detail + x.notice
@@ -211,10 +211,10 @@ func (x *exchange) sendHeld() (sent bool) {
 	err := x.send(o.to, text)
 	if tells && err == nil {
 		x.isNew = false
-		x.told()
+		x.onTell()
 	}
 	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
-		x.unanswered(o.to, failed)
+		x.onUnanswered(o.to, failed)
 	}
 	return err == nil
 }

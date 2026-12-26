@@ -89,7 +89,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		case e := <-r.events:
 			switch {
 			case e.exited:
-				if ended, err := r.exited(e.from, e.err); ended {
+				if ended, err := r.onExit(e.from, e.err); ended {
 					return err
 				}
 			case e.expired != 0:
@@ -356,7 +356,7 @@ func (r *run) forgetPrevious() {
 	}
 }
 
-func (r *run) exited(w *worker, err error) (ended bool, _ error) {
+func (r *run) onExit(w *worker, err error) (ended bool, _ error) {
 	w.clearLimit()
 	if w != r.current {
 		r.onDrop(w, err)

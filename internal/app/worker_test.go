@@ -159,8 +159,10 @@ type served struct {
 
 func (e *daemonEnv) serve(t *testing.T, bot *gatewayMock, check bool) *served {
 	t.Helper()
-	t.Setenv("DISCORD_TOKEN", "dummy")
-	t.Setenv(config.StateDirEnv, e.state)
+	cfg, err := config.Load(e.config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	in, tell := io.Pipe()
 	hear, out := io.Pipe()
 	w := &served{bot: bot, in: tell, said: make(chan string, 10), done: make(chan error, 1)}
@@ -173,7 +175,7 @@ func (e *daemonEnv) serve(t *testing.T, bot *gatewayMock, check bool) *served {
 	failures := health.NewFailureLog(slog.NewTextHandler(io.Discard, nil)) //nolint:sloglint
 	opts := WorkerOptions{Config: e.config, StateDir: e.state, Self: e.bin, Check: check}
 	go func() {
-		err := serve(ctx, opts, connectTo(bot), link, slog.New(failures), failures)
+		err := serve(ctx, cfg, opts, func() (gateway, error) { return bot, nil }, link, slog.New(failures), failures)
 		_ = out.Close()
 		w.done <- err
 	}()
@@ -261,19 +263,67 @@ func (e *daemonEnv) failToStart(t *testing.T, bot *gatewayMock) string {
 	return err.Error()
 }
 
-//nolint:paralleltest
-func Test_serve(t *testing.T) {
-	t.Run("worker refuses a changed state dir", func(t *testing.T) {
+func Test_prepare(t *testing.T) {
+	t.Run("failures", func(t *testing.T) {
+		for _, c := range []struct{ name, env, config, state, token, want string }{
+			{"broken env file", "broken\n", "config.yaml", "state", "dummy", "env:1:"},
+			{"no config", "", "none.yaml", "state", "dummy", "read config"},
+			{"worker refuses a changed state dir", "", "config.yaml", "state-old", "dummy", "state_dir"},
+			{"no token", "", "config.yaml", "state", "", "DISCORD_TOKEN"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				e := newDaemonEnv(t)
+				if err := os.WriteFile(filepath.Join(e.home, "env"), []byte(c.env), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("DISCORD_TOKEN", c.token)
+				t.Setenv(config.StateDirEnv, "")
+				cfg, token, err := prepare(WorkerOptions{Config: filepath.Join(e.home, c.config), StateDir: filepath.Join(e.home, c.state)})
+				if cfg != nil || token != "" || err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("cfg=%+v token=%q err=%v", cfg, token, err)
+				}
+			})
+		}
+	})
+
+	t.Run("hides the tokens and hands over the state dir", func(t *testing.T) {
 		e := newDaemonEnv(t)
-		opts := WorkerOptions{Config: e.config, StateDir: e.state + "-old"}
-		if err := serve(t.Context(), opts, nil, nil, slog.New(slog.DiscardHandler), nil); err == nil || !strings.Contains(err.Error(), "state_dir") {
+		t.Setenv("DISCORD_TOKEN", "dummy")
+		t.Setenv(config.WatchClientSecretEnv, "secret")
+		t.Setenv(config.StateDirEnv, "")
+		cfg, token, err := prepare(WorkerOptions{Config: e.config, StateDir: e.state})
+		if err != nil || cfg.StateDir != e.state || token != "dummy" {
+			t.Errorf("cfg=%+v token=%q err=%v", cfg, token, err)
+		}
+		if got := os.Getenv("DISCORD_TOKEN") + os.Getenv(config.WatchClientSecretEnv); got != "" {
+			t.Errorf("left %q", got)
+		}
+		if got := os.Getenv(config.StateDirEnv); got != e.state {
+			t.Errorf("state dir=%q", got)
+		}
+	})
+}
+
+func Test_serve(t *testing.T) {
+	t.Parallel()
+	t.Run("unreadable state stops it before it connects", func(t *testing.T) {
+		t.Parallel()
+		e := newDaemonEnv(t)
+		e.writeState(t, "{")
+		connect := func() (gateway, error) {
+			t.Error("connected")
+			return nil, errors.New("connected")
+		}
+		if err := serve(t.Context(), &config.Config{Paths: e.paths()}, WorkerOptions{}, connect, nil, nil, nil); !errors.Is(err, store.ErrUnreadable) {
 			t.Errorf("err=%v", err)
 		}
 	})
 
 	t.Run("fails when a socket cannot open", func(t *testing.T) {
+		t.Parallel()
 		for _, name := range []string{"fetch", "query", "permission"} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				e := newDaemonEnv(t)
 				path := e.sockets()[name]
 				if err := os.MkdirAll(filepath.Join(path, "blocker"), 0o700); err != nil {
@@ -291,6 +341,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("fails when Discord is unreachable", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		bot := newGatewayMock()
 		bot.StartFunc = func(context.Context, discord.Inbox, discord.OwnerActions) error {
@@ -307,6 +358,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("fails when recovery cannot be saved", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		blocker := e.writeState(t, runningItem) + ".tmp"
 		if err := os.Mkdir(blocker, 0o700); err != nil {
@@ -322,6 +374,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("recovers before it reaches Discord", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		path := e.writeState(t, runningItem)
 		var state []byte
@@ -337,6 +390,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("stops with idle connections", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		w := e.serveReady(t, newGatewayMock())
 		for name, path := range e.sockets() {
@@ -350,6 +404,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("saves unsaved state before it stops", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		blocker := filepath.Join(e.state, store.FileName+".tmp")
 		script := "#!/bin/sh\nmkdir '" + blocker + "'\necho '{\"type\":\"result\",\"result\":\"job done\",\"session_id\":\"s1\"}'\n"
@@ -367,6 +422,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("sockets serve the running job until it ends", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		bot := newGatewayMock()
 		bot.CloseFunc = func() error {
@@ -404,6 +460,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("answers its health", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		w := e.serveReady(t, newGatewayMock())
 		path := e.paths().QuerySocket()
@@ -420,6 +477,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("new version is not ready when Discord refuses it", func(t *testing.T) {
+		t.Parallel()
 		bot := newGatewayMock()
 		bot.StandByFunc = func(context.Context) error { return errors.New("open DM: refused") }
 		w := newDaemonEnv(t).serve(t, bot, true)
@@ -432,6 +490,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("waiting version touches nothing and leaves when stopped", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		path := e.writeState(t, runningItem)
 		bot := newGatewayMock()
@@ -451,6 +510,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("leaves after the work ends", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		w, _, finish := e.serveBusy(t, newGatewayMock())
 		w.tell(t, "leave")
@@ -469,6 +529,7 @@ func Test_serve(t *testing.T) {
 	})
 
 	t.Run("stays and catches up when the new version dies", func(t *testing.T) {
+		t.Parallel()
 		e := newDaemonEnv(t)
 		w, prompts, finish := e.serveBusy(t, newGatewayMock())
 		w.tell(t, "leave")

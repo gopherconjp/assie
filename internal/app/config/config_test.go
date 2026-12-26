@@ -94,7 +94,7 @@ routines:
 	})
 
 	t.Run("example config loads", func(t *testing.T) {
-		c, err := Load(filepath.Join("..", "..", "config.example.yaml"))
+		c, err := Load(filepath.Join("..", "..", "..", "config.example.yaml"))
 		if err != nil {
 			t.Fatal(err)
 		}

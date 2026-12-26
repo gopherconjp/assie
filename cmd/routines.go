@@ -7,15 +7,15 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/config"
+	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/config"
 )
 
 func routinesCommand() *cobra.Command {
-	cmd := queryCommand(agent.QueryRoutines, agent.QueryRoutines, "登録済みのルーティンを JSON で出す（読み取りだけ）",
+	cmd := queryCommand(assistant.QueryRoutines, assistant.QueryRoutines, "登録済みのルーティンを JSON で出す（読み取りだけ）",
 		"設定ファイル（config.yaml）と routines.yaml の両方。名前、時刻（every か、at と days か、after_gap）、前回の実行時刻（last。なければまだ動いていない）、登録先（source）。\n今動いているルーティンの last は、今回の時刻になる。同じ名前でも、時刻の指定が違えば別のルーティン。読めない routines.yaml、書き方に誤りのある定義、名前も時刻の指定も重なる定義（後に書いた方）は動かない。その理由が skipped に出る。")
 	cmd.AddCommand(
-		queryCommand("file", agent.QueryRoutineItems, "routines.yaml の版と、番号を付けた項目を prompt も含めて出す（読み取りだけ。チャンネルの会話では使えない）",
+		queryCommand("file", assistant.QueryRoutineItems, "routines.yaml の版と、番号を付けた項目を prompt も含めて出す（読み取りだけ。チャンネルの会話では使えない）",
 			"その版と番号を渡して、add・change・remove で直す。"),
 		addRoutineCommand(),
 		changeRoutineCommand(),
@@ -32,7 +32,7 @@ const (
 )
 
 func addRoutineCommand() *cobra.Command {
-	var routine agent.AddRoutineArgs
+	var routine assistant.AddRoutineArgs
 	cmd := &cobra.Command{
 		Use:   "add --version <版> " + routineUsage,
 		Short: "routines.yaml にルーティンを足す",
@@ -45,7 +45,7 @@ func addRoutineCommand() *cobra.Command {
 			if err := checkRoutineVersion(cmd, routine.Version); err != nil {
 				return err
 			}
-			return ask(cmd, agent.QueryAddRoutine, routine)
+			return ask(cmd, assistant.QueryAddRoutine, routine)
 		},
 	}
 	routineVersionFlag(cmd, &routine.Version)
@@ -54,7 +54,7 @@ func addRoutineCommand() *cobra.Command {
 }
 
 func changeRoutineCommand() *cobra.Command {
-	var routine agent.ChangeRoutineArgs
+	var routine assistant.ChangeRoutineArgs
 	cmd := &cobra.Command{
 		Use:   "change <番号> --version <版> --current '<今の名前>' " + routineUsage,
 		Short: "routines.yaml の項目を、渡した所だけ変える",
@@ -71,7 +71,7 @@ func changeRoutineCommand() *cobra.Command {
 				return err
 			}
 			routine.Number = number
-			return ask(cmd, agent.QueryChangeRoutine, routine)
+			return ask(cmd, assistant.QueryChangeRoutine, routine)
 		},
 	}
 	routineVersionFlag(cmd, &routine.Version)
@@ -81,7 +81,7 @@ func changeRoutineCommand() *cobra.Command {
 }
 
 func removeRoutineCommand() *cobra.Command {
-	var routine agent.RemoveRoutineArgs
+	var routine assistant.RemoveRoutineArgs
 	cmd := &cobra.Command{
 		Use:   "remove <番号> --version <版> --current '<今の名前>'",
 		Short: "routines.yaml の項目を消す",
@@ -95,7 +95,7 @@ func removeRoutineCommand() *cobra.Command {
 				return err
 			}
 			routine.Number = number
-			return ask(cmd, agent.QueryRemoveRoutine, routine)
+			return ask(cmd, assistant.QueryRemoveRoutine, routine)
 		},
 	}
 	routineVersionFlag(cmd, &routine.Version)

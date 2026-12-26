@@ -6,9 +6,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/permission"
-	"github.com/gopherconjp/assie/internal/turnmcp"
+	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/adapter/claude/turntools"
+	"github.com/gopherconjp/assie/internal/app/assistant"
 )
 
 func permissionMCPCommand() *cobra.Command {
@@ -27,11 +27,11 @@ func permissionMCPCommand() *cobra.Command {
 }
 
 func guestMCPCommand() *cobra.Command {
-	return turnMCPCommand(agent.GuestMCPCommand, "一覧にない人の依頼に、発言の読み取りと質問だけを渡す MCP サーバー（daemon が起動した claude が使う）", turnmcp.ServeGuest)
+	return turnMCPCommand(assistant.GuestMCPCommand, "一覧にない人の依頼に、発言の読み取りと質問だけを渡す MCP サーバー（daemon が起動した claude が使う）", turntools.ServeGuest)
 }
 
 func dmMCPCommand() *cobra.Command {
-	return turnMCPCommand(agent.DMMCPCommand, "作業の途中で届いたオーナーの DM に返事を送る MCP サーバー（daemon が起動した claude が使う）", turnmcp.ServeDM)
+	return turnMCPCommand(assistant.DMMCPCommand, "作業の途中で届いたオーナーの DM に返事を送る MCP サーバー（daemon が起動した claude が使う）", turntools.ServeDM)
 }
 
 func turnMCPCommand(name, short string, serve func(context.Context, io.Reader, io.Writer) error) *cobra.Command {

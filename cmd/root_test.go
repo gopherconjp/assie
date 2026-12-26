@@ -12,8 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/socket"
+	"github.com/gopherconjp/assie/internal/app/config"
+	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
 func TestMain(m *testing.M) {

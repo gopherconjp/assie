@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/discordbot"
+	"github.com/gopherconjp/assie/internal/adapter/discord"
+	"github.com/gopherconjp/assie/internal/app/config"
 )
 
 func fetchCommand() *cobra.Command {
@@ -22,9 +22,9 @@ func fetchCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return discordbot.Fetch(cmd.Context(), config.ForClient().FetchSocket(), args[0], limit, cmd.OutOrStdout())
+			return discord.Fetch(cmd.Context(), config.ForClient().FetchSocket(), args[0], limit, cmd.OutOrStdout())
 		},
 	}
-	cmd.Flags().IntVar(&limit, "limit", discordbot.DefaultFetchLimit, "読む件数 `N`（100 まで）")
+	cmd.Flags().IntVar(&limit, "limit", discord.DefaultFetchLimit, "読む件数 `N`（100 まで）")
 	return cmd
 }

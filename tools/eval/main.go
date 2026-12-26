@@ -18,11 +18,11 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/claude"
-	"github.com/gopherconjp/assie/internal/config"
-	"github.com/gopherconjp/assie/internal/prompt"
-	"github.com/gopherconjp/assie/internal/store"
+	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/config"
+	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 type evalCase struct {
@@ -200,7 +200,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	}
 	rec := &recorder{CLI: r.cli}
 	ch := &chat{before: before}
-	a := agent.New(cfg, st, rec, ch, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a := assistant.New(cfg, st, rec, ch, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := a.Enqueue(msgs...); err != nil {
 		return verdict{}, "", err
 	}
@@ -303,15 +303,15 @@ type chat struct {
 func (*chat) PostItem(context.Context, store.Item) (string, error)         { return "board", nil }
 func (*chat) UpdateItem(context.Context, store.Item) error                 { return nil }
 func (*chat) PostPlaceholder(context.Context, store.Item) (string, error)  { return "board", nil }
-func (*chat) DeleteMessage(context.Context, agent.Dest, string) error      { return nil }
+func (*chat) DeleteMessage(context.Context, assistant.Dest, string) error  { return nil }
 func (*chat) PostQuestion(context.Context, store.Question) (string, error) { return "question", nil }
 func (*chat) UpdateQuestion(context.Context, store.Question) error         { return nil }
 func (*chat) PostMenu(context.Context, string) error                       { return nil }
-func (*chat) PostPicker(context.Context, agent.Picker) error               { return nil }
-func (*chat) UpdatePicker(context.Context, string, agent.Picker) error     { return nil }
-func (*chat) Send(context.Context, agent.Dest, string, string) error       { return nil }
-func (*chat) Ack(context.Context, agent.Dest, string) error                { return nil }
-func (*chat) Typing(context.Context, agent.Dest) error                     { return nil }
+func (*chat) PostPicker(context.Context, assistant.Picker) error           { return nil }
+func (*chat) UpdatePicker(context.Context, string, assistant.Picker) error { return nil }
+func (*chat) Send(context.Context, assistant.Dest, string, string) error   { return nil }
+func (*chat) Ack(context.Context, assistant.Dest, string) error            { return nil }
+func (*chat) Typing(context.Context, assistant.Dest) error                 { return nil }
 func (c *chat) Before(_ context.Context, _, _ string, limit int) ([]store.Event, error) {
 	c.served = c.before[max(len(c.before)-limit, 0):]
 	return c.served, nil

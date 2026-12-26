@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/permission"
+	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant"
 )
 
 type fromAsker chan string
@@ -50,8 +50,8 @@ func Test_turnMCPCommand(t *testing.T) {
 		command string
 		want    []string
 	}{
-		{agent.GuestMCPCommand, []string{agent.ToolFetch, agent.ToolAsk, agent.ToolQuestions, agent.ToolWithdraw}},
-		{agent.DMMCPCommand, []string{agent.ToolReply}},
+		{assistant.GuestMCPCommand, []string{assistant.ToolFetch, assistant.ToolAsk, assistant.ToolQuestions, assistant.ToolWithdraw}},
+		{assistant.DMMCPCommand, []string{assistant.ToolReply}},
 	} {
 		root := newRoot()
 		var out bytes.Buffer

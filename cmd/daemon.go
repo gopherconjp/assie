@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/agent"
-	"github.com/gopherconjp/assie/internal/daemon"
+	"github.com/gopherconjp/assie/internal/app"
+	"github.com/gopherconjp/assie/internal/app/assistant"
 )
 
 func daemonCommand() *cobra.Command {
@@ -19,7 +19,7 @@ func daemonCommand() *cobra.Command {
 		Short: "常駐して Discord を見張る",
 		Long:  "設定ファイルと同じディレクトリの env から bot トークンを読む。仕事は子プロセスがし、deploy で入れ替えられる。version のほかのコマンドは、動いている daemon に尋ねる。",
 		Args:  noArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return daemon.Run(cmd.Context(), path, debug) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return app.Run(cmd.Context(), path, debug) },
 	}
 	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
 	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
@@ -34,7 +34,7 @@ func watchCommand() *cobra.Command {
 		Short: "常駐プロセスを見張り、止まったら 1 回だけ再起動して DM で知らせる",
 		Long:  "daemon とは別に launchd で動かす。1 分ごとに尋ね、Mac が起きているのに 5 分続けて応答がなければ、launchd に登録し直す。watch.url があれば、様子を見る画面に状態を送る。\ndaemon をわざと止めるときは、先に watch を止める。",
 		Args:  noArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return daemon.Watch(cmd.Context(), path, debug) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return app.Watch(cmd.Context(), path, debug) },
 	}
 	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
 	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
@@ -42,12 +42,12 @@ func watchCommand() *cobra.Command {
 }
 
 func deployCommand() *cobra.Command {
-	return queryCommand(agent.QueryDeploy, agent.QueryDeploy, "常駐プロセスをブルーグリーンデプロイで更新する。新しい版を今の版と並べて準備し、作業が空いたら切り替え、失敗したら前の版に戻す",
+	return queryCommand(assistant.QueryDeploy, assistant.QueryDeploy, "常駐プロセスをブルーグリーンデプロイで更新する。新しい版を今の版と並べて準備し、作業が空いたら切り替え、失敗したら前の版に戻す",
 		"入れ直した実行ファイルを使う。ダウンロードやビルドはしない。実行ファイルを入れ直すか、設定ファイルを直したあとに打つ。受け付けたらすぐ終わる。新しい版の準備ができ、動いている作業と待っている依頼がなくなったら切り替わる。待つ間も、今の版が依頼を受ける。準備や起動に失敗したら、今の版を使い続ける。\n進み具合は status の deploy に出る。state は preparing（準備中）、waiting（作業の終わりを待っている）、failed（失敗。理由は error）。切り替わると version と started_at が変わり、deploy は消える。待つ間に打ち直した入れ替えが失敗していたときは、先に準備できていた版に切り替わり、failed が残る。")
 }
 
 func statusCommand() *cobra.Command {
-	return queryCommand(agent.QueryStatus, agent.QueryStatus, "常駐プロセスの版・起動時刻と、今効いている設定を JSON で出す（読み取りだけ）",
+	return queryCommand(assistant.QueryStatus, assistant.QueryStatus, "常駐プロセスの版・起動時刻と、今効いている設定を JSON で出す（読み取りだけ）",
 		"入れ替えを受け持つ親プロセスの版（supervisor_version）、本体のモデル（agent_model）と permission_mode、それを DM で設定ファイルの値から切り替えているか（agent_model_switched・permission_mode_switched）、確認なしで使える道具（allowed_tools）、内省役に渡す材料の名前（context_commands）、見張る対象（watch。channels が空なら読めるもの全部）。\nsupervisor_version が version と違うか空なら、親は古い版のまま動いている（空は、版を伝えない古い親）。親は deploy では新しくならない。親を直した版にするときだけ、deploy が消えてから launchd から再起動する。")
 }
 
@@ -57,19 +57,19 @@ func versionCommand() *cobra.Command {
 		Short: "この実行ファイルの版を出す（常駐プロセスには尋ねない）",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), agent.Version())
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), assistant.Version())
 			return err
 		},
 	}
 }
 
 func workerCommand() *cobra.Command {
-	var opts daemon.WorkerOptions
+	var opts app.WorkerOptions
 	cmd := &cobra.Command{
-		Use:   daemon.WorkerCommand + " --config PATH --state-dir PATH --self PATH [--check] [--debug]",
+		Use:   app.WorkerCommand + " --config PATH --state-dir PATH --self PATH [--check] [--debug]",
 		Short: "常駐の仕事をする子プロセス（daemon が起動する）",
 		Args:  noArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return daemon.RunWorker(cmd.Context(), opts) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return app.RunWorker(cmd.Context(), opts) },
 	}
 	opts.Bind(cmd.Flags())
 	return cmd

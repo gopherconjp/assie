@@ -21,7 +21,11 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 
 ## パッケージ
 
-`main.go` から `cmd`（コマンドの定義）を呼び、処理は `internal` の各パッケージに置く。
+`main.go` から `cmd`（コマンドの定義）を呼び、処理は `internal` に置く（[ADR 20261226110700](docs/adr/20261226110700-group-internal-by-role.md)）。
+
+- `internal/app`: assie 自身のこと。直下のファイルは部品の組み立てと起動
+- `internal/adapter`: 外の相手（Claude・Discord）とのつなぎ
+- `internal/pkg`: assie のことも外の相手も知らない共通の部品
 
 依存の向きは `.go-arch-lint.yml` で固定している（[ADR 20261222210631](docs/adr/20261222210631-package-dependencies.md)）。
 

@@ -16,7 +16,7 @@ type Tool struct {
 }
 
 func Config(servers map[string]ServerCommand) string {
-	b, _ := json.Marshal(map[string]any{"mcpServers": servers})
+	b, _ := json.Marshal(map[string]map[string]ServerCommand{"mcpServers": servers}) //nolint:errchkjson
 	return string(b)
 }
 

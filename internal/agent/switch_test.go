@@ -355,7 +355,10 @@ func TestAgent_effective(t *testing.T) {
 			if err := json.Unmarshal([]byte(ask(t, a, Query{Name: QueryStatus})), &got); err != nil {
 				t.Fatal(err)
 			}
-			b, _ := json.Marshal([]any{got["agent_model"], got["agent_model_switched"], got["permission_mode"], got["permission_mode_switched"]})
+			b, err := json.Marshal([]any{got["agent_model"], got["agent_model_switched"], got["permission_mode"], got["permission_mode_switched"]})
+			if err != nil {
+				t.Fatal(err)
+			}
 			return string(b)
 		}
 		if got := status(); got != `["opus",false,"default",false]` {

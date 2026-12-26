@@ -62,6 +62,7 @@ func (d Dest) ChannelID(dm string) (string, error) {
 		return dm, nil
 	case inChannel:
 		return d.channelID, nil
+	case notTalking:
 	}
 	return "", ErrNoDest
 }

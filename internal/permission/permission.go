@@ -91,12 +91,12 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from strin
 			"input":     map[string]any{"type": "object"},
 		}, "tool_name", "input"),
 		Call: func(ctx context.Context, arguments json.RawMessage) (string, error) {
-			return askOwner(ctx, path, from, arguments), nil
+			return askOwner(ctx, path, from, arguments)
 		},
 	})
 }
 
-func askOwner(ctx context.Context, path, from string, arguments json.RawMessage) string {
+func askOwner(ctx context.Context, path, from string, arguments json.RawMessage) (string, error) {
 	res := response{Behavior: "deny", Message: "権限の確認を読めませんでした"}
 	var req Request
 	if err := json.Unmarshal(arguments, &req); err == nil {
@@ -107,6 +107,6 @@ func askOwner(ctx context.Context, path, from string, arguments json.RawMessage)
 			res = r
 		}
 	}
-	text, _ := json.Marshal(res)
-	return string(text)
+	text, err := json.Marshal(res)
+	return string(text), err
 }

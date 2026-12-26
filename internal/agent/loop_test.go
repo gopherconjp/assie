@@ -942,12 +942,12 @@ func TestAgent_Reflect(t *testing.T) {
 		a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
 		a.now = func() time.Time { return now }
 		enqueue(t, a, event("1", "壊れた"))
-		for i, times := range []time.Duration{0, 1, 2, 4, 8, 16, 32, 32} {
+		for i, times := range []int{0, 1, 2, 4, 8, 16, 32, 32} {
 			if err := a.Reflect(t.Context()); !errors.Is(err, errEvents) {
 				t.Fatalf("err=%v", err)
 			}
 			next := inbox(st)[0].RetryAt
-			if got := next.Sub(now); got != times*a.cfg.Reflect.MaxWait {
+			if got := next.Sub(now); got != time.Duration(times)*a.cfg.Reflect.MaxWait {
 				t.Errorf("wait %d = %s", i, got)
 			}
 			now = next

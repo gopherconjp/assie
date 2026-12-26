@@ -22,7 +22,7 @@ func TestAccountEmail(t *testing.T) {
 	}
 }
 
-func TestHideAccountIsWrittenWhole(t *testing.T) {
+func TestWriteHideAccount(t *testing.T) {
 	dir, err := WriteHideAccount(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

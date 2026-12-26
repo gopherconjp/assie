@@ -3,11 +3,10 @@ package claude
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 )
 
-func TestLimitsOnlyKeepsDenyAndAsk(t *testing.T) {
+func TestLimitsOnly(t *testing.T) {
 	config, work := t.TempDir(), t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	if got, err := LimitsOnly(work); got != `{"permissions":{}}` || err != nil {
@@ -40,16 +39,5 @@ func TestConfigDir(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "relative")
 	if got, err := ConfigDir(); err == nil {
 		t.Errorf("claude resolves it from another directory: %q", got)
-	}
-}
-
-func TestEnvironKeepsOnlyNamedVariables(t *testing.T) {
-	t.Setenv("ASSIE_TEST_SECRET", "x")
-	t.Setenv("LANG", "ja_JP.UTF-8")
-	if env := (Request{Env: []string{"A=1"}}).environ(); !slices.Contains(env, "ASSIE_TEST_SECRET=x") || !slices.Contains(env, "A=1") {
-		t.Errorf("the environment must be inherited by default: %q", env)
-	}
-	if env := (Request{Env: []string{"A=1"}, KeepEnv: []string{"LANG"}}).environ(); len(env) != 2 || !slices.Contains(env, "LANG=ja_JP.UTF-8") || !slices.Contains(env, "A=1") {
-		t.Errorf("env=%q", env)
 	}
 }

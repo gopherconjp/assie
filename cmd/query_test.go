@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/agent"
 	"github.com/gopherconjp/assie/internal/config"
 	"github.com/gopherconjp/assie/internal/socket"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func Test_ask(t *testing.T) {
@@ -111,8 +112,8 @@ func Test_ask(t *testing.T) {
 			if err := json.Unmarshal([]byte(c.want), &want); err != nil {
 				t.Fatal(err)
 			}
-			if q := <-got; !reflect.DeepEqual(q, want) {
-				t.Errorf("%q: got %+v, want %+v", c.args, q, want)
+			if diff := cmp.Diff(want, <-got); diff != "" {
+				t.Errorf("%q (-want +got):\n%s", c.args, diff)
 			}
 		}
 	})

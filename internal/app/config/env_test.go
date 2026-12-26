@@ -48,6 +48,12 @@ func TestLoadEnvFile(t *testing.T) {
 		}
 	})
 
+	t.Run("value that cannot be set", func(t *testing.T) {
+		if err := LoadEnvFile(write(t, "# comment\nDA_TEST_NUL=a\x00b\n")); err == nil || !strings.Contains(err.Error(), ":2: ") {
+			t.Errorf("err=%v", err)
+		}
+	})
+
 	t.Run("quotes", func(t *testing.T) {
 		cases := map[string]string{
 			`"a b"`: "a b",

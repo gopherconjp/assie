@@ -288,6 +288,21 @@ func TestBot_visibleTo(t *testing.T) {
 	check("member", "依頼した人", map[string]bool{"500": false})
 }
 
+func TestBot_permissionsOf(t *testing.T) {
+	for route, want := range map[string]string{"GET /guilds/g": "get guild: ", "GET /channels/500": "get channel: ", "GET /guilds/g/members/21": "get member: "} {
+		b, api, _ := newBot(t)
+		letRead(api, canReadCore)
+		api.replies["GET /channels/500"] = coreChannel
+		if perms, err := b.permissionsOf(t.Context(), "21", "500"); err != nil || perms == 0 {
+			t.Errorf("perms=%d err=%v", perms, err)
+		}
+		api.refused = map[string]bool{route: true}
+		if perms, err := b.permissionsOf(t.Context(), "21", "500"); perms != 0 || err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%s: perms=%d err=%v", route, perms, err)
+		}
+	}
+}
+
 func TestBot_recentFor(t *testing.T) {
 	for permissions, want := range map[int64]int{canReadCore: 1, discordgo.PermissionViewChannel: 0} {
 		b, api, _ := newBot(t)

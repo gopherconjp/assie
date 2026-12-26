@@ -263,13 +263,26 @@ func (e *daemonEnv) failToStart(t *testing.T, bot *gatewayMock) string {
 	return err.Error()
 }
 
-//nolint:paralleltest
 func Test_prepare(t *testing.T) {
-	t.Run("worker refuses a changed state dir", func(t *testing.T) {
-		e := newDaemonEnv(t)
-		opts := WorkerOptions{Config: e.config, StateDir: e.state + "-old"}
-		if _, _, err := prepare(opts); err == nil || !strings.Contains(err.Error(), "state_dir") {
-			t.Errorf("err=%v", err)
+	t.Run("failures", func(t *testing.T) {
+		for _, c := range []struct{ name, env, config, state, token, want string }{
+			{"broken env file", "broken\n", "config.yaml", "state", "dummy", "env:1:"},
+			{"no config", "", "none.yaml", "state", "dummy", "read config"},
+			{"worker refuses a changed state dir", "", "config.yaml", "state-old", "dummy", "state_dir"},
+			{"no token", "", "config.yaml", "state", "", "DISCORD_TOKEN"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				e := newDaemonEnv(t)
+				if err := os.WriteFile(filepath.Join(e.home, "env"), []byte(c.env), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("DISCORD_TOKEN", c.token)
+				t.Setenv(config.StateDirEnv, "")
+				cfg, token, err := prepare(WorkerOptions{Config: filepath.Join(e.home, c.config), StateDir: filepath.Join(e.home, c.state)})
+				if cfg != nil || token != "" || err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("cfg=%+v token=%q err=%v", cfg, token, err)
+				}
+			})
 		}
 	})
 
@@ -293,6 +306,19 @@ func Test_prepare(t *testing.T) {
 
 func Test_serve(t *testing.T) {
 	t.Parallel()
+	t.Run("unreadable state stops it before it connects", func(t *testing.T) {
+		t.Parallel()
+		e := newDaemonEnv(t)
+		e.writeState(t, "{")
+		connect := func() (gateway, error) {
+			t.Error("connected")
+			return nil, errors.New("connected")
+		}
+		if err := serve(t.Context(), &config.Config{Paths: e.paths()}, WorkerOptions{}, connect, nil, nil, nil); !errors.Is(err, store.ErrUnreadable) {
+			t.Errorf("err=%v", err)
+		}
+	})
+
 	t.Run("fails when a socket cannot open", func(t *testing.T) {
 		t.Parallel()
 		for _, name := range []string{"fetch", "query", "permission"} {

@@ -3,6 +3,7 @@ package handover
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"time"
 )
@@ -44,7 +45,10 @@ type Status struct {
 }
 
 func send(w io.Writer, m message) error {
-	return json.NewEncoder(w).Encode(m)
+	if err := json.NewEncoder(w).Encode(m); err != nil {
+		return fmt.Errorf("write the message: %w", err)
+	}
+	return nil
 }
 
 func receive(r io.Reader, handle func(message)) {

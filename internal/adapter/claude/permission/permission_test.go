@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -263,6 +264,27 @@ func TestServe(t *testing.T) {
 	case <-ended:
 	case <-time.After(5 * time.Second):
 		t.Error("the question outlived the caller")
+	}
+}
+
+func Test_handle(t *testing.T) {
+	for _, leaves := range []bool{false, true} {
+		client, conn := net.Pipe()
+		asker := askFunc(func(context.Context, Request) (Decision, error) {
+			if leaves {
+				_ = client.Close()
+			}
+			return Decision{Allow: true}, nil
+		})
+		go func() {
+			_, _ = io.WriteString(client, "{}\n")
+			_, _ = io.Copy(io.Discard, client)
+		}()
+		err := handle(t.Context(), conn, asker)
+		if !leaves && err != nil || leaves && (err == nil || !strings.HasPrefix(err.Error(), "send the decision: ")) {
+			t.Errorf("leaves=%v err=%v", leaves, err)
+		}
+		_ = client.Close()
 	}
 }
 

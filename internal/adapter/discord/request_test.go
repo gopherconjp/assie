@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -250,4 +251,14 @@ func Test_requests_forget(t *testing.T) {
 			t.Errorf("kept=%+v", b.requests.kept)
 		}
 	})
+}
+
+func TestBot_settleRequest(t *testing.T) {
+	b, _, _ := newBot(t)
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	b.ingestCtx = stopped
+	if err := b.settleRequest(message("41", "500", "99")); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "settle request: ") {
+		t.Errorf("err=%v", err)
+	}
 }

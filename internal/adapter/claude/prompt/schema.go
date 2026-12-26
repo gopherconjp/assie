@@ -27,7 +27,7 @@ func (ps properties) MarshalJSON() ([]byte, error) {
 	for i, p := range ps {
 		value, err := json.Marshal(p.schema)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode %s: %w", p.name, err)
 		}
 		if i > 0 {
 			b = append(b, ',')

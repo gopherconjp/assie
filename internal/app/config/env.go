@@ -35,7 +35,7 @@ func LoadEnvFile(path string) error {
 			continue
 		}
 		if err := os.Setenv(key, val); err != nil {
-			return err
+			return fmt.Errorf("env file %s:%d: %w", path, n, err)
 		}
 	}
 	return nil

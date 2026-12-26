@@ -32,7 +32,7 @@ func (b *Bot) replyCard(ctx context.Context, to talk.Place, replyTo string, embe
 		Reference:       reference(channelID, replyTo),
 	}, discordgo.WithContext(ctx))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("channel %s: %w", channelID, err)
 	}
 	return msg.ID, nil
 }
@@ -50,8 +50,10 @@ func (b *Bot) editCard(ctx context.Context, to talk.Place, messageID string, emb
 		return err
 	}
 	embeds := []*discordgo.MessageEmbed{embed}
-	_, err = b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: messageID, Channel: channelID, Embeds: &embeds, Components: &comps}, discordgo.WithContext(ctx))
-	return err
+	if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: messageID, Channel: channelID, Embeds: &embeds, Components: &comps}, discordgo.WithContext(ctx)); err != nil {
+		return fmt.Errorf("channel %s: %w", channelID, err)
+	}
+	return nil
 }
 
 func (b *Bot) PostItem(ctx context.Context, it store.Item) (string, error) {
@@ -136,7 +138,10 @@ func (b *Bot) Ack(ctx context.Context, to talk.Place, messageID string) error {
 	if err != nil {
 		return err
 	}
-	return b.s.MessageReactionAdd(channelID, messageID, "👀", discordgo.WithContext(ctx))
+	if err := b.s.MessageReactionAdd(channelID, messageID, "👀", discordgo.WithContext(ctx)); err != nil {
+		return fmt.Errorf("add reaction: %w", err)
+	}
+	return nil
 }
 
 func (b *Bot) ShowTyping(ctx context.Context, to talk.Place) error {
@@ -144,7 +149,10 @@ func (b *Bot) ShowTyping(ctx context.Context, to talk.Place) error {
 	if err != nil {
 		return err
 	}
-	return b.s.ChannelTyping(channelID, discordgo.WithContext(ctx))
+	if err := b.s.ChannelTyping(channelID, discordgo.WithContext(ctx)); err != nil {
+		return fmt.Errorf("show typing: %w", err)
+	}
+	return nil
 }
 
 func (b *Bot) Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error) {

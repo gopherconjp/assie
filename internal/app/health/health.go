@@ -56,7 +56,7 @@ func (l *FailureLog) Handle(ctx context.Context, r slog.Record) error {
 		l.failures.kept = latest(append(l.failures.kept, Failure{At: r.Time.Round(0), Kind: r.Message}))
 		l.failures.mu.Unlock()
 	}
-	return l.Handler.Handle(ctx, r)
+	return l.Handler.Handle(ctx, r) //nolint:wrapcheck
 }
 
 func (l *FailureLog) WithAttrs(attrs []slog.Attr) slog.Handler {

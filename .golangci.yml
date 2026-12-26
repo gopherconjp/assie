@@ -36,6 +36,7 @@ linters:
     - usestdlibvars
     - usetesting
     - wastedassign
+    - wrapcheck
   settings:
     custom:
       funcname:
@@ -75,6 +76,16 @@ linters:
       require-specific: true
     usetesting:
       os-mkdir-temp: false
+    wrapcheck:
+      extra-ignore-sigs:
+        - fmt.Fprintln(
+      ignore-package-globs:
+        - github.com/gopherconjp/assie/*
+        - gopkg.in/yaml.v3
+        - io/fs
+        - net/http
+        - os
+        - path/filepath
   exclusions:
     presets:
       - comments
@@ -88,6 +99,7 @@ linters:
           - forcetypeassert
           - funcname
           - gosec
+          - wrapcheck
 formatters:
   enable:
     - gofumpt

@@ -79,7 +79,10 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 	if err != nil {
 		d = Decision{Message: "確認できませんでした: " + err.Error()}
 	}
-	return json.NewEncoder(conn).Encode(responseFor(req, d))
+	if err := json.NewEncoder(conn).Encode(responseFor(req, d)); err != nil {
+		return fmt.Errorf("send the decision: %w", err)
+	}
+	return nil
 }
 
 func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from string) error {

@@ -3,6 +3,7 @@ package discord
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -121,20 +122,24 @@ func (b *Bot) visibleTo(ctx context.Context, userID string, ch *discordgo.Channe
 func (b *Bot) permissionsOf(ctx context.Context, userID, channelID string) (int64, error) {
 	guild, err := b.s.Guild(b.cfg.GuildID, discordgo.WithContext(ctx))
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("get guild: %w", err)
 	}
 	ch, err := b.s.Channel(channelID, discordgo.WithContext(ctx))
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("get channel: %w", err)
 	}
 	m, err := b.s.GuildMember(b.cfg.GuildID, userID, discordgo.WithContext(ctx))
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("get member: %w", err)
 	}
 	ch.GuildID = b.cfg.GuildID
 	now := discordgo.NewState()
 	if err := now.GuildAdd(&discordgo.Guild{ID: b.cfg.GuildID, OwnerID: guild.OwnerID, Roles: guild.Roles, Channels: []*discordgo.Channel{ch}, Members: []*discordgo.Member{m}}); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("add guild: %w", err)
 	}
-	return now.UserChannelPermissions(userID, channelID)
+	perms, err := now.UserChannelPermissions(userID, channelID)
+	if err != nil {
+		return 0, fmt.Errorf("compute permissions: %w", err)
+	}
+	return perms, nil
 }

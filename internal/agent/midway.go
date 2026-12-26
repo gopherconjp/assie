@@ -24,13 +24,13 @@ const (
 var replyTool = mcp.ToolName(DMMCPServer, ToolReply)
 
 type exchange struct {
-	where      Dest
-	log        *slog.Logger
-	send       func(replyTo, text string) error
-	save       func(session string)
-	failed     func(error) (continues bool)
-	told       func()
-	unanswered func(messageID string, reason error)
+	where        Dest
+	log          *slog.Logger
+	send         func(replyTo, text string) error
+	save         func(session string)
+	onFail       func(error) (continues bool)
+	onTell       func()
+	onUnanswered func(messageID string, reason error)
 
 	mu      sync.Mutex
 	live    *claude.Live
@@ -63,19 +63,19 @@ func (a *Agent) newExchange(ctx context.Context, where Dest, msgs []Msg, isNew b
 			}
 			return err
 		},
-		save:       func(session string) { a.saveSession(where, session) },
-		failed:     func(err error) bool { return a.dropIfBroken(where, claude.CauseOf(err)) },
-		told:       func() { a.toldNew(where) },
-		isNew:      isNew,
-		unanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
-		first:      last,
-		origin:     last,
-		notice:     answerNotice(msgs),
-		replies:    map[string]string{},
+		save:         func(session string) { a.saveSession(where, session) },
+		onFail:       func(err error) bool { return a.dropIfBroken(where, claude.CauseOf(err)) },
+		onTell:       func() { a.forgetLost(where) },
+		isNew:        isNew,
+		onUnanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
+		first:        last,
+		origin:       last,
+		notice:       answerNotice(msgs),
+		replies:      map[string]string{},
 	}
 }
 
-func (x *exchange) taken(id string) {
+func (x *exchange) onTake(id string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.next {
@@ -131,7 +131,7 @@ func (x *exchange) reply(id, text string) error {
 	return err
 }
 
-func (x *exchange) finished(res claude.Result, err error, more bool) {
+func (x *exchange) onFinish(res claude.Result, err error, more bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.held != nil && (x.held.to != x.first || len(x.waiting) > 0) {
@@ -152,7 +152,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) (answered bo
 		if err != nil {
 			x.log.Error("converse", "err", err)
 			if !x.counted {
-				x.failed(err)
+				x.onFail(err)
 			}
 		}
 		x.held = &outcome{to: x.origin, err: err}
@@ -185,7 +185,7 @@ func (x *exchange) hold(res claude.Result, err error) {
 			detail = "。詳しくは Bot のログにあります。"
 		}
 		next := nextIsNew
-		if x.failed(err) {
+		if x.onFail(err) {
 			next = nextContinues
 		}
 		o.text = "うまく動きませんでした（" + next + "）" + detail + x.notice
@@ -211,10 +211,10 @@ func (x *exchange) sendHeld() (sent bool) {
 	err := x.send(o.to, text)
 	if tells && err == nil {
 		x.isNew = false
-		x.told()
+		x.onTell()
 	}
 	if failed := errors.Join(o.err, err); failed != nil && x.where.member != "" {
-		x.unanswered(o.to, failed)
+		x.onUnanswered(o.to, failed)
 	}
 	return err == nil
 }
@@ -222,7 +222,7 @@ func (x *exchange) sendHeld() (sent bool) {
 func midwayPrompt(m Msg) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "作業の途中で、オーナーから次の DM が届いた。答えられるようになったらすぐ、道具 `%s` で返事を送る（dm は %s）。送れたかどうかが返る。文章で書いても、この DM への返事にはならない。選択肢のボタンで尋ねたときも、尋ねたことをこの道具で返す。最後の返事には、送った返事を繰り返さず、元の作業の結果を書く。元の作業の返事をもう終えていて、ほかに伝えることがなければ、最後の返事は送った文と同じにする（二重には届かない）。DM で止められていなければ、元の作業を続ける。\n\n", replyTool, m.ID)
-	repliedSection(&b, ownerReplied, m)
-	prompt.Section(&b, "届いた DM", m.request())
+	writeRepliedSection(&b, ownerReplied, m)
+	prompt.WriteSection(&b, "届いた DM", m.request())
 	return b.String()
 }

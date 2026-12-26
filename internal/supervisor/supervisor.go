@@ -89,7 +89,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		case e := <-r.events:
 			switch {
 			case e.exited:
-				if ended, err := r.exited(e.from, e.err); ended {
+				if ended, err := r.onExit(e.from, e.err); ended {
 					return err
 				}
 			case e.expired != 0:
@@ -98,7 +98,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 					e.from.kill()
 				}
 			default:
-				r.heard(e.from, e.said)
+				r.onMessage(e.from, e.said)
 			}
 		}
 	}
@@ -124,7 +124,7 @@ func (r *run) end(w *worker) {
 	if w == nil {
 		return
 	}
-	r.within(w, r.Limits.Discard)
+	r.setLimit(w, r.Limits.Discard)
 	r.tell(w, message{Type: tellStop})
 }
 
@@ -215,13 +215,13 @@ func (r *run) post(e event) {
 	}
 }
 
-func (r *run) within(w *worker, d time.Duration) {
-	w.unlimited()
+func (r *run) setLimit(w *worker, d time.Duration) {
+	w.clearLimit()
 	n := w.limits
 	w.limit = time.AfterFunc(d, func() { r.post(event{from: w, expired: n}) })
 }
 
-func (w *worker) unlimited() {
+func (w *worker) clearLimit() {
 	w.limits++
 	if w.limit != nil {
 		w.limit.Stop()
@@ -257,30 +257,30 @@ func (r *run) refuse(version, reason string) {
 	r.show(&shown)
 }
 
-func (r *run) heard(w *worker, m message) {
+func (r *run) onMessage(w *worker, m message) {
 	switch m.Type {
 	case saidReady:
 		w.version = m.Version
 		switch w {
 		case r.current:
-			w.unlimited()
+			w.clearLimit()
 			r.start()
 		case r.preparing:
 			if !r.stopping {
-				w.unlimited()
+				w.clearLimit()
 				r.offer()
 			}
 		}
 	case saidServing:
 		if w == r.current {
-			r.served()
+			r.onServing()
 		}
 	case saidDeploy:
 		if w == r.current {
 			r.prepare()
 		}
 	case saidLeaving:
-		r.within(w, r.Limits.Leave)
+		r.setLimit(w, r.Limits.Leave)
 	case saidFailed:
 		w.reason, w.lost = m.Error, m.StateUnreadable
 	}
@@ -301,7 +301,7 @@ func (r *run) prepare() {
 		return
 	}
 	r.preparing = w
-	r.within(w, r.Limits.Prepare)
+	r.setLimit(w, r.Limits.Prepare)
 }
 
 func (r *run) discard(w *worker) {
@@ -322,15 +322,15 @@ func (r *run) offer() {
 
 func (r *run) start() {
 	if r.previous != "" {
-		r.within(r.current, r.Limits.Start)
+		r.setLimit(r.current, r.Limits.Start)
 	}
 	r.show(r.deploy)
 	r.tell(r.current, message{Type: tellStart, Version: r.Version})
 }
 
-func (r *run) served() {
+func (r *run) onServing() {
 	r.current.serving = true
-	r.current.unlimited()
+	r.current.clearLimit()
 	r.Log.Info("worker is serving", "version", r.current.version)
 	if r.previous != "" {
 		r.settled = time.After(r.Limits.Settle)
@@ -356,10 +356,10 @@ func (r *run) forgetPrevious() {
 	}
 }
 
-func (r *run) exited(w *worker, err error) (ended bool, _ error) {
-	w.unlimited()
+func (r *run) onExit(w *worker, err error) (ended bool, _ error) {
+	w.clearLimit()
 	if w != r.current {
-		r.dropped(w, err)
+		r.onDrop(w, err)
 		return false, nil
 	}
 	if r.stopping {
@@ -413,7 +413,7 @@ func (r *run) relaunch(bin string) (ended bool, err error) {
 	return err != nil, err
 }
 
-func (r *run) dropped(w *worker, err error) {
+func (r *run) onDrop(w *worker, err error) {
 	switch w {
 	case r.preparing:
 		r.preparing = nil

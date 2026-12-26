@@ -47,7 +47,7 @@ func (o *WorkerOptions) Bind(flags flagSet) {
 type gateway interface {
 	agent.Chat
 	permission.Asker
-	Standby(ctx context.Context) error
+	StandBy(ctx context.Context) error
 	Start(ctx context.Context, inbox discordbot.Inbox, owner discordbot.OwnerActions) error
 	CatchUp(ctx context.Context)
 	ServeFetch(ctx context.Context, l *socket.Listener) error
@@ -74,7 +74,7 @@ func lockState(ctx context.Context, dir string) error {
 			return err
 		}
 		if ctx.Err() != nil || time.Now().After(deadline) {
-			return alreadyRunning(dir)
+			return rejectDuplicate(dir)
 		}
 		time.Sleep(lockEvery)
 	}
@@ -142,7 +142,7 @@ func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *su
 	})
 	defer closeBot()
 	if opts.Check {
-		if err := bot.Standby(ctx); err != nil {
+		if err := bot.StandBy(ctx); err != nil {
 			return err
 		}
 	}
@@ -188,7 +188,7 @@ func serve(ctx context.Context, opts WorkerOptions, connect newGateway, link *su
 	}
 	socks.serve(cancel)
 	log.Info("assie started", "state", cfg.StateDir)
-	if err := link.Serving(); err != nil {
+	if err := link.ReportServing(); err != nil {
 		log.Warn("report the start", "err", err)
 	}
 	go leaveWhenAsked(ctx, link, a, bot, cancel, log)
@@ -210,7 +210,7 @@ func leaveWhenAsked(ctx context.Context, link *supervisor.Link, a *agent.Agent, 
 				continue
 			}
 			a.LeaveWhenIdle(func() {
-				if err := link.Leaving(); err != nil {
+				if err := link.ReportLeaving(); err != nil {
 					log.Warn("report leaving", "err", err)
 				}
 				stop()

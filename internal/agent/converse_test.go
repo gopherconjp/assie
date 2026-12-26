@@ -160,8 +160,8 @@ func TestAgent_Converse(t *testing.T) {
 				t.Errorf("session=%q", s.Sessions[""])
 			}
 		})
-		if len(chat.AckCalls()) != 2 || len(chat.TypingCalls()) != 2 || len(sent(chat)) != 2 {
-			t.Errorf("acks=%v typing=%v sent=%v", chat.AckCalls(), chat.TypingCalls(), sent(chat))
+		if len(chat.AckCalls()) != 2 || len(chat.ShowTypingCalls()) != 2 || len(sent(chat)) != 2 {
+			t.Errorf("acks=%v typing=%v sent=%v", chat.AckCalls(), chat.ShowTypingCalls(), sent(chat))
 		}
 	})
 
@@ -551,7 +551,7 @@ func TestAgent_typing(t *testing.T) {
 		talk(t, a, Msg{Dest: ChannelDest("c9"), ID: "m", Text: "調べて"})
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if got := chat.TypingCalls(); len(got) != 3 || got[0].To != ChannelDest("c9") {
+		if got := chat.ShowTypingCalls(); len(got) != 3 || got[0].To != ChannelDest("c9") {
 			t.Errorf("typing=%d", len(got))
 		}
 	})

@@ -11,44 +11,20 @@ import (
 
 // InboxMock is a mock of discordbot.Inbox.
 type InboxMock struct {
-	CaughtUpFunc   func()
-	CursorFunc     func(channelID string) string
-	EnqueueFunc    func(evs ...store.Event) error
-	FellBehindFunc func()
-	LastSeenFunc   func() string
-	SetCursorFunc  func(channelID string, messageID string) error
+	CursorFunc       func(channelID string) string
+	EnqueueFunc      func(evs ...store.Event) error
+	LastSeenFunc     func() string
+	MarkBehindFunc   func()
+	MarkCaughtUpFunc func()
+	SetCursorFunc    func(channelID string, messageID string) error
 
-	mu              sync.Mutex
-	callsCaughtUp   []InboxMockCaughtUpCall
-	callsCursor     []InboxMockCursorCall
-	callsEnqueue    []InboxMockEnqueueCall
-	callsFellBehind []InboxMockFellBehindCall
-	callsLastSeen   []InboxMockLastSeenCall
-	callsSetCursor  []InboxMockSetCursorCall
-}
-
-// InboxMockCaughtUpCall is one call of Inbox.CaughtUp.
-type InboxMockCaughtUpCall = struct {
-}
-
-func (mock *InboxMock) CaughtUp() {
-	if mock.CaughtUpFunc == nil {
-		panic("mimic: InboxMock.CaughtUp called, but CaughtUpFunc is nil")
-	}
-	callInfo := InboxMockCaughtUpCall{}
-	mock.mu.Lock()
-	mock.callsCaughtUp = append(mock.callsCaughtUp, callInfo)
-	mock.mu.Unlock()
-	mock.CaughtUpFunc()
-}
-
-// CaughtUpCalls returns the calls made to CaughtUp so far.
-func (mock *InboxMock) CaughtUpCalls() []InboxMockCaughtUpCall {
-	mock.mu.Lock()
-	calls := append([]InboxMockCaughtUpCall(nil), mock.callsCaughtUp...)
-	mock.mu.Unlock()
-
-	return calls
+	mu                sync.Mutex
+	callsCursor       []InboxMockCursorCall
+	callsEnqueue      []InboxMockEnqueueCall
+	callsLastSeen     []InboxMockLastSeenCall
+	callsMarkBehind   []InboxMockMarkBehindCall
+	callsMarkCaughtUp []InboxMockMarkCaughtUpCall
+	callsSetCursor    []InboxMockSetCursorCall
 }
 
 // InboxMockCursorCall is one call of Inbox.Cursor.
@@ -101,30 +77,6 @@ func (mock *InboxMock) EnqueueCalls() []InboxMockEnqueueCall {
 	return calls
 }
 
-// InboxMockFellBehindCall is one call of Inbox.FellBehind.
-type InboxMockFellBehindCall = struct {
-}
-
-func (mock *InboxMock) FellBehind() {
-	if mock.FellBehindFunc == nil {
-		panic("mimic: InboxMock.FellBehind called, but FellBehindFunc is nil")
-	}
-	callInfo := InboxMockFellBehindCall{}
-	mock.mu.Lock()
-	mock.callsFellBehind = append(mock.callsFellBehind, callInfo)
-	mock.mu.Unlock()
-	mock.FellBehindFunc()
-}
-
-// FellBehindCalls returns the calls made to FellBehind so far.
-func (mock *InboxMock) FellBehindCalls() []InboxMockFellBehindCall {
-	mock.mu.Lock()
-	calls := append([]InboxMockFellBehindCall(nil), mock.callsFellBehind...)
-	mock.mu.Unlock()
-
-	return calls
-}
-
 // InboxMockLastSeenCall is one call of Inbox.LastSeen.
 type InboxMockLastSeenCall = struct {
 }
@@ -144,6 +96,54 @@ func (mock *InboxMock) LastSeen() string {
 func (mock *InboxMock) LastSeenCalls() []InboxMockLastSeenCall {
 	mock.mu.Lock()
 	calls := append([]InboxMockLastSeenCall(nil), mock.callsLastSeen...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// InboxMockMarkBehindCall is one call of Inbox.MarkBehind.
+type InboxMockMarkBehindCall = struct {
+}
+
+func (mock *InboxMock) MarkBehind() {
+	if mock.MarkBehindFunc == nil {
+		panic("mimic: InboxMock.MarkBehind called, but MarkBehindFunc is nil")
+	}
+	callInfo := InboxMockMarkBehindCall{}
+	mock.mu.Lock()
+	mock.callsMarkBehind = append(mock.callsMarkBehind, callInfo)
+	mock.mu.Unlock()
+	mock.MarkBehindFunc()
+}
+
+// MarkBehindCalls returns the calls made to MarkBehind so far.
+func (mock *InboxMock) MarkBehindCalls() []InboxMockMarkBehindCall {
+	mock.mu.Lock()
+	calls := append([]InboxMockMarkBehindCall(nil), mock.callsMarkBehind...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// InboxMockMarkCaughtUpCall is one call of Inbox.MarkCaughtUp.
+type InboxMockMarkCaughtUpCall = struct {
+}
+
+func (mock *InboxMock) MarkCaughtUp() {
+	if mock.MarkCaughtUpFunc == nil {
+		panic("mimic: InboxMock.MarkCaughtUp called, but MarkCaughtUpFunc is nil")
+	}
+	callInfo := InboxMockMarkCaughtUpCall{}
+	mock.mu.Lock()
+	mock.callsMarkCaughtUp = append(mock.callsMarkCaughtUp, callInfo)
+	mock.mu.Unlock()
+	mock.MarkCaughtUpFunc()
+}
+
+// MarkCaughtUpCalls returns the calls made to MarkCaughtUp so far.
+func (mock *InboxMock) MarkCaughtUpCalls() []InboxMockMarkCaughtUpCall {
+	mock.mu.Lock()
+	calls := append([]InboxMockMarkCaughtUpCall(nil), mock.callsMarkCaughtUp...)
 	mock.mu.Unlock()
 
 	return calls

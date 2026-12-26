@@ -37,7 +37,7 @@ func addRoutineCommand() *cobra.Command {
 		Use:   "add --version <版> " + routineUsage,
 		Short: "routines.yaml にルーティンを足す",
 		Long:  "name と prompt と、every・at・after_gap のどれか 1 つが要る。" + routineRules,
-		Args:  noArgs,
+		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := checkRoutineFields(cmd); err != nil {
 				return err
@@ -48,8 +48,8 @@ func addRoutineCommand() *cobra.Command {
 			return ask(cmd, agent.QueryAddRoutine, routine)
 		},
 	}
-	routineVersionFlag(cmd, &routine.Version)
-	routineFlags(cmd, &routine.Routine)
+	bindVersionFlag(cmd, &routine.Version)
+	bindRoutineFlags(cmd, &routine.Routine)
 	return cmd
 }
 
@@ -74,9 +74,9 @@ func changeRoutineCommand() *cobra.Command {
 			return ask(cmd, agent.QueryChangeRoutine, routine)
 		},
 	}
-	routineVersionFlag(cmd, &routine.Version)
-	currentFlag(cmd, &routine.Current)
-	routineFlags(cmd, &routine.Routine)
+	bindVersionFlag(cmd, &routine.Version)
+	bindCurrentFlag(cmd, &routine.Current)
+	bindRoutineFlags(cmd, &routine.Routine)
 	return cmd
 }
 
@@ -98,20 +98,20 @@ func removeRoutineCommand() *cobra.Command {
 			return ask(cmd, agent.QueryRemoveRoutine, routine)
 		},
 	}
-	routineVersionFlag(cmd, &routine.Version)
-	currentFlag(cmd, &routine.Current)
+	bindVersionFlag(cmd, &routine.Version)
+	bindCurrentFlag(cmd, &routine.Current)
 	return cmd
 }
 
-func routineVersionFlag(cmd *cobra.Command, version *string) {
+func bindVersionFlag(cmd *cobra.Command, version *string) {
 	cmd.Flags().StringVar(version, "version", "", "routines file で読んだ `版`")
 }
 
-func currentFlag(cmd *cobra.Command, current *string) {
+func bindCurrentFlag(cmd *cobra.Command, current *string) {
 	cmd.Flags().StringVar(current, "current", "", "番号で指す項目の `今の名前`（名前がなければ空）")
 }
 
-func routineFlags(cmd *cobra.Command, r *config.Routine) {
+func bindRoutineFlags(cmd *cobra.Command, r *config.Routine) {
 	cmd.Flags().StringVar(&r.Name, "name", "", "名前 `TEXT`")
 	cmd.Flags().DurationVar(&r.Every, "every", 0, "動かす間隔 `4h`（5m 以上）")
 	cmd.Flags().DurationVar(&r.AfterGap, "after-gap", 0, "これより長く止まっていたら、動き出したあとに 1 回動かす `30m`（5m 以上）")

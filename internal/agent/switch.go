@@ -92,7 +92,7 @@ func (p *pickers) take(key string, n int) (Picker, bool) {
 	return Picker{}, false
 }
 
-func (p *pickers) ifLatest(c Picker, fn func() error) error {
+func (p *pickers) runIfLatest(c Picker, fn func() error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.latest[c.setting].Key != c.Key {
@@ -199,7 +199,7 @@ func (a *Agent) Pick(untilStop context.Context, messageID, key string, n int) er
 func (a *Agent) pick(untilStop context.Context, p Picker, c Choice) string {
 	err := a.tryModel(untilStop, p.setting, c)
 	if err == nil {
-		err = a.pickers.ifLatest(p, func() error { return a.saveSetting(p.setting, c.value) })
+		err = a.pickers.runIfLatest(p, func() error { return a.saveSetting(p.setting, c.value) })
 	}
 	if err != nil {
 		a.log.Warn("switch", "setting", p.setting, "value", c.value, "err", err)

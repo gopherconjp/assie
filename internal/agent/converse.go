@@ -163,10 +163,10 @@ func (a *Agent) converse(ctx context.Context, where Dest, take func(*claude.Live
 	x := a.newExchange(ctx, where, msgs, lost)
 	if live != nil {
 		live.OnTaken = func(id string) {
-			a.queue.joined(id)
-			x.taken(id)
+			a.queue.dropJoined(id)
+			x.onTake(id)
 		}
-		x.live, live.OnResult = live, x.finished
+		x.live, live.OnResult = live, x.onFinish
 	}
 	stop := a.typing(ctx, where)
 	t := a.turns.hear(msgs[len(msgs)-1])
@@ -217,7 +217,7 @@ func (a *Agent) typing(ctx context.Context, where Dest) func() {
 		tick := time.NewTicker(typingEvery)
 		defer tick.Stop()
 		for {
-			if err := a.chat.Typing(ctx, where); err != nil && ctx.Err() == nil {
+			if err := a.chat.ShowTyping(ctx, where); err != nil && ctx.Err() == nil {
 				a.log.Debug("typing", "err", err)
 			}
 			select {
@@ -283,7 +283,7 @@ func (m Msg) ownerRequest() string {
 	return m.request()
 }
 
-func repliedSection(b *strings.Builder, title string, msgs ...Msg) {
+func writeRepliedSection(b *strings.Builder, title string, msgs ...Msg) {
 	var replied []store.Event
 	for _, m := range msgs {
 		if m.ReplyTo != nil {
@@ -291,7 +291,7 @@ func repliedSection(b *strings.Builder, title string, msgs ...Msg) {
 		}
 	}
 	if len(replied) > 0 {
-		prompt.Section(b, title, prompt.FormatEvents(replied))
+		prompt.WriteSection(b, title, prompt.FormatEvents(replied))
 	}
 }
 
@@ -303,36 +303,36 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	switch {
 	case handoff == "":
 	case last.Dest.member != "":
-		prompt.Section(&b, "前の会話からの引き継ぎ（JSON の文字列）", prompt.ToJSON(handoff))
+		prompt.WriteSection(&b, "前の会話からの引き継ぎ（JSON の文字列）", prompt.ToJSON(handoff))
 	default:
-		prompt.Section(&b, "前の会話からの引き継ぎ", handoff)
+		prompt.WriteSection(&b, "前の会話からの引き継ぎ", handoff)
 	}
 	if inChannel {
 		b.WriteString("チャンネルで bot が呼ばれた。返事はそのチャンネルの依頼への返信になり、運営メンバーも読む。\n\n")
 		for _, m := range slices.Backward(msgs) {
 			if len(m.Recent) > 0 {
-				prompt.Section(&b, "このチャンネルの直近の発言（古い順）", prompt.FormatEvents(m.Recent))
+				prompt.WriteSection(&b, "このチャンネルの直近の発言（古い順）", prompt.FormatEvents(m.Recent))
 				break
 			}
 		}
 	}
 	if last.Dest.member != "" {
-		memberRequest(&b, msgs)
+		writeMemberRequest(&b, msgs)
 		return b.String()
 	}
-	repliedSection(&b, ownerReplied, msgs...)
+	writeRepliedSection(&b, ownerReplied, msgs...)
 	if b.Len() == 0 && len(msgs) == 1 {
 		return last.ownerRequest()
 	}
 	if len(msgs) == 1 {
-		prompt.Section(&b, "オーナーからの依頼", last.ownerRequest())
+		prompt.WriteSection(&b, "オーナーからの依頼", last.ownerRequest())
 		return b.String()
 	}
 	var req strings.Builder
 	for i, m := range msgs {
 		fmt.Fprintf(&req, "(%d) %s\n", i+1, m.ownerRequest())
 	}
-	prompt.Section(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
+	prompt.WriteSection(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
 	return b.String()
 }
 

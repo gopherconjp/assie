@@ -92,10 +92,7 @@ func fields(e *discordgo.MessageEmbed) []string {
 
 func Test_itemEmbed(t *testing.T) {
 	t.Run("fields", func(t *testing.T) {
-		e := itemEmbed(store.Item{
-			ID: 3, Kind: store.KindTask, Status: store.StatusFailed, Title: "送る", Detail: "詳細",
-			Action: "Issue を作る", Links: []string{"l1", "l2"}, Result: "失敗した",
-		})
+		e := itemEmbed(store.Item{ID: 3, Kind: store.KindTask, Status: store.StatusFailed, Title: "送る", Detail: "詳細", Action: "Issue を作る", Links: []string{"l1", "l2"}, Result: "失敗した"})
 		if e.Title != "#3 送る" || e.Description != "詳細" || e.Footer.Text != "やること ・ 失敗" || e.Color != statusColor[store.StatusFailed] {
 			t.Errorf("embed=%+v footer=%+v", e, e.Footer)
 		}

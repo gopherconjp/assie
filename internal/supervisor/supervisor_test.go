@@ -354,11 +354,7 @@ func TestSupervisor_Run(t *testing.T) {
 	})
 
 	t.Run("old worker stays when the waiting one dies", func(t *testing.T) {
-		first := script{
-			start: asksDeploy.start,
-			leave: "if [ -e left ]; then exit 0; fi; : > left",
-			stay:  `mv later source; echo '{"type":"deploy"}'`,
-		}
+		first := script{start: asksDeploy.start, leave: "if [ -e left ]; then exit 0; fi; : > left", stay: `mv later source; echo '{"type":"deploy"}'`}
 		f := supervise(t, Limits{}, first, script{begin: ready + "; exit 1"}, script{})
 		f.wait("log", "v3 start")
 		f.finish("v1 begin", "v1 start", "v2 begin", "v1 leave", "v1 stay", "v3 begin", "v1 leave", "v3 start", "v3 stop")

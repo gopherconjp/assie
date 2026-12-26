@@ -1009,10 +1009,7 @@ func TestBot_enqueue(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("enqueued=%+v", got)
 	}
-	want := store.Event{
-		ID: "900", ChannelID: "600", ChannelName: "相談", ParentName: "core", AuthorID: "alice", AuthorName: "alice",
-		Content: "本文900\n[スレッド: 900 続き]", Link: "https://discord.com/channels/g/600/900", Timestamp: at,
-	}
+	want := store.Event{ID: "900", ChannelID: "600", ChannelName: "相談", ParentName: "core", AuthorID: "alice", AuthorName: "alice", Content: "本文900\n[スレッド: 900 続き]", Link: "https://discord.com/channels/g/600/900", Timestamp: at}
 	if got[0] != want {
 		t.Errorf("got  %+v\nwant %+v", got[0], want)
 	}

@@ -66,9 +66,34 @@ var nested = map[string][]spec{
 	},
 }
 
-var single = spec{
+var single = spec{ // want `^テストデータの構造体は 1 行で書く`
 	name: "a",
-	next: &spec{
+	tags: []string{"x"},
+}
+
+var tree = spec{
+	name: "a",
+	next: &spec{ // want `^テストデータの構造体は 1 行で書く`
 		name: "b",
 	},
+}
+
+var table = spec{
+	name: "a",
+	all: []spec{
+		{name: "b"},
+	},
+}
+
+func one() int { return 1 }
+
+var mock = spec{
+	name: "a",
+	run:  one,
+}
+
+var joined = []string{
+	"a",
+	"b" + // want `^テストデータの 1 件は 1 行で書く`
+		"c",
 }

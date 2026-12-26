@@ -6,7 +6,7 @@ plugins:
     import: github.com/gopherconjp/assie/tools/lint/nocomment
     path: ./tools/lint
   - module: github.com/gopherconjp/assie/tools/lint
-    import: github.com/gopherconjp/assie/tools/lint/oneline
+    import: github.com/gopherconjp/assie/tools/lint/onelinetestdata
     path: ./tools/lint
   - module: github.com/gopherconjp/assie/tools/lint
     import: github.com/gopherconjp/assie/tools/lint/onetest

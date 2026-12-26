@@ -5,7 +5,7 @@ linters:
     - gocritic
     - misspell
     - nocomment
-    - oneline
+    - onelinetestdata
     - onetest
     - revive
     - testpair
@@ -15,9 +15,9 @@ linters:
       nocomment:
         type: module
         description: "forbids comments except //go: directives and //nolint (docs/adr/20261222210619-no-code-comments.md)"
-      oneline:
+      onelinetestdata:
         type: module
-        description: "requires each element of a list or map in tests to be on one line (docs/adr/20261226013000-one-line-per-test-case.md)"
+        description: "requires each struct and each element of a list or map in tests to be on one line (docs/adr/20261226013000-one-line-test-data.md)"
       onetest:
         type: module
         description: "requires one test function per function or method, named after it (docs/adr/20261225234500-one-test-per-function.md)"

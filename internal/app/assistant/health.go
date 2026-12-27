@@ -38,7 +38,8 @@ func (a *Assistant) health() health.Health {
 		}
 	})
 	if a.sources.Permissions != nil {
-		h.Unanswered += a.sources.Permissions()
+		h.Permissions = a.sources.Permissions()
+		h.Unanswered += h.Permissions
 	}
 	if a.sources.Failures != nil {
 		h.Errors = a.sources.Failures()

@@ -12,7 +12,8 @@
     },
     "running": 1,
     "waiting": 2,
-    "unanswered": 3
+    "unanswered": 3,
+    "permissions": 1
   },
   "errors": [
     {

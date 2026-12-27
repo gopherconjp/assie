@@ -739,6 +739,7 @@ func Test_talks_typing(t *testing.T) {
 				stop()
 			}
 			show(func(context.Context, talk.Place) error { return nil })
+			show(func(ctx context.Context, _ talk.Place) error { <-ctx.Done(); return nil })
 			show(func(ctx context.Context, _ talk.Place) error { <-ctx.Done(); return ctx.Err() })
 			if log.Len() != 0 {
 				t.Errorf("log=%s", &log)

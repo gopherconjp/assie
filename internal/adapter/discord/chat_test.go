@@ -110,6 +110,22 @@ func TestBot_Send(t *testing.T) {
 		}
 	})
 
+	t.Run("a short reply does not wait for a long one", func(t *testing.T) {
+		t.Parallel()
+		b, _, _ := newBot(t)
+		defer b.conn.sending.lock("500")()
+		sent := make(chan error, 1)
+		go func() { sent <- b.Send(t.Context(), talk.Channel("500"), "9", "やあ") }()
+		select {
+		case err := <-sent:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("the event handler would stop until the long reply ends")
+		}
+	})
+
 	t.Run("notifies nobody", func(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)

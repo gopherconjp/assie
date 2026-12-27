@@ -379,23 +379,56 @@ func Test_exchange_end(t *testing.T) {
 
 func Test_exchange_onFinish(t *testing.T) {
 	t.Parallel()
-	a, _, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
-		if _, err := finish(l, "始めました。"); err != nil {
-			return "", err
+	t.Run("answers each DM it was handed", func(t *testing.T) {
+		t.Parallel()
+		a, _, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
+			if _, err := finish(l, "始めました。"); err != nil {
+				return "", err
+			}
+			return finish(l, "終わりました。")
+		}, func(a *Assistant, l *claude.Live) (string, error) {
+			say(t, a, dm("3", "質問"))
+			l.OnTaken("3")
+			if _, err := finish(l, "答えです。"); err != nil {
+				return "", err
+			}
+			return finish(l, "終わりました。")
+		})
+		converse(t, a, dm("1", "直して"))
+		converse(t, a, dm("2", "直して"))
+		if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "2: 答えです。", "2: 終わりました。", "3: " + leftUnanswered}) {
+			t.Errorf("replied=%q", got)
 		}
-		return finish(l, "終わりました。")
-	}, func(a *Assistant, l *claude.Live) (string, error) {
-		say(t, a, dm("3", "質問"))
-		l.OnTaken("3")
-		if _, err := finish(l, "答えです。"); err != nil {
-			return "", err
-		}
-		return finish(l, "終わりました。")
 	})
-	converse(t, a, dm("1", "直して"))
-	converse(t, a, dm("2", "直して"))
-	if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "2: 答えです。", "2: 終わりました。", "3: " + leftUnanswered}) {
-		t.Errorf("replied=%q", got)
+
+	for _, first := range []string{"1", "3"} {
+		t.Run("answer held for 2 is sent when the work began with "+first, func(t *testing.T) {
+			t.Parallel()
+			var sent []string
+			x := &exchange{
+				save: func(string) {},
+				send: func(to, text string) error {
+					sent = append(sent, to+": "+text)
+					return nil
+				},
+				first: first, origin: "2", held: &outcome{to: "2", text: "答え"},
+			}
+			x.onFinish(claude.Result{Text: "続き"}, nil, false)
+			if !slices.Equal(sent, []string{"2: 答え"}) {
+				t.Errorf("sent=%q", sent)
+			}
+		})
+	}
+}
+
+func Test_arrivals_add(t *testing.T) {
+	t.Parallel()
+	var r arrivals
+	r.answer("1", "先に答えた")
+	r.add("1")
+	r.add("2")
+	if !slices.Equal(r.waiting, []string{"2"}) {
+		t.Errorf("waiting=%q", r.waiting)
 	}
 }
 

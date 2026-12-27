@@ -32,8 +32,6 @@ type Proposal struct {
 	Remove bool
 	Effect string
 	Result string
-
-	used bool
 }
 
 var ErrProposalClosed = errors.New("この提案は、もう答えたか、古くなっています。変えるなら、もう一度頼んでください。")
@@ -58,9 +56,8 @@ func (p *proposals) settle(key string, apply func(Proposal)) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for id, c := range p.latest {
-		if c.Key == key && !c.used {
-			c.used = true
-			p.latest[id] = c
+		if c.Key == key {
+			delete(p.latest, id)
 			apply(c)
 			return true
 		}

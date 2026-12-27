@@ -45,3 +45,13 @@ func (w *workload) run(untilStop, ctx context.Context, queue <-chan func(context
 		}
 	}
 }
+
+func (w *workload) start(fn func()) {
+	if !w.load.enter() {
+		return
+	}
+	go func() {
+		defer w.load.exit()
+		fn()
+	}()
+}

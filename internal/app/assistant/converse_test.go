@@ -1,9 +1,12 @@
 package assistant
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -25,7 +28,7 @@ func session(st *store.Store, where string) (id, handoff string) {
 	return id, handoff
 }
 
-func TestAssistant_answerCommand(t *testing.T) {
+func Test_talks_answerCommand(t *testing.T) {
 	t.Parallel()
 	t.Run("commands answer without model", func(t *testing.T) {
 		t.Parallel()
@@ -102,7 +105,7 @@ func TestAssistant_answerCommand(t *testing.T) {
 	})
 }
 
-func TestAssistant_answerInDM(t *testing.T) {
+func Test_talks_answerInDM(t *testing.T) {
 	t.Parallel()
 	t.Run("channel board answers in DM", func(t *testing.T) {
 		t.Parallel()
@@ -411,8 +414,102 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 }
 
-func TestAssistant_rotate(t *testing.T) {
+func Test_talks_accept(t *testing.T) {
 	t.Parallel()
+	a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+	log := logOf(a)
+	converse(t, a, dm("1", "調べて"))
+	if log.Len() != 0 {
+		t.Errorf("log=%s", log)
+	}
+	chat.AckFunc = func(context.Context, talk.Place, string) error { return errors.New("forbidden") }
+	converse(t, a, dm("2", "調べて"))
+	hasLog(t, log, "level=WARN msg=ack err=forbidden")
+	if got := replied(chat); !slices.Equal(got, []string{"1: ok", "2: ok"}) {
+		t.Errorf("replied=%q", got)
+	}
+}
+
+func Test_talks_converse(t *testing.T) {
+	t.Parallel()
+	t.Run("guest's end leaves the owner's work open", func(t *testing.T) {
+		t.Parallel()
+		a, _, _ := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+		a.talks.queue.talking = &joinable{live: claude.NewLive(time.Minute), left: &batch{}}
+		converse(t, a, fromGuest("1", "調べて"))
+		if a.talks.queue.talking == nil {
+			t.Error("a DM can no longer join the work")
+		}
+	})
+
+	t.Run("broken conversation is dropped even if the new one fails", func(t *testing.T) {
+		t.Parallel()
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			if req.Resume != "" {
+				return claude.Result{}, failure(claude.CauseConversation, false)
+			}
+			return claude.Result{}, failure(claude.CauseElsewhere, false)
+		}}
+		a, st, _ := newAgent(t, llm)
+		log := logOf(a)
+		update(t, st, func(s *store.State) { s.Sessions["c9"] = "old" })
+		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
+		if id, _ := session(st, "c9"); id != "" {
+			t.Errorf("session=%q", id)
+		}
+		hasLog(t, log, `level=WARN msg="asking again in a new conversation" where=c9 err=`, `level=WARN msg="dropped a conversation that cannot continue" where=c9`)
+	})
+}
+
+func Test_talks_updateSession(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	log := logOf(a)
+	a.talks.saveSession(talk.OwnerDM, "s1")
+	if log.Len() != 0 {
+		t.Errorf("log=%s", log)
+	}
+	blockSaves(t, a)
+	a.talks.saveSession(talk.OwnerDM, "s2")
+	hasLog(t, log, `level=ERROR msg="save session" err=`)
+}
+
+func Test_talks_send(t *testing.T) {
+	t.Parallel()
+	a, _, chat := newAgent(t, &RunnerMock{})
+	log := logOf(a)
+	a.talks.send(t.Context(), talk.OwnerDM, "", "x")
+	if log.Len() != 0 || len(sent(chat)) != 1 {
+		t.Errorf("sent=%q log=%s", sent(chat), log)
+	}
+	chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("closed") }
+	a.talks.send(t.Context(), talk.OwnerDM, "", "x")
+	hasLog(t, log, "level=ERROR msg=send err=closed")
+}
+
+func Test_talks_rotate(t *testing.T) {
+	t.Parallel()
+	t.Run("handoff cannot act as the owner's DM", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			where talk.Place
+			key   string
+			named bool
+		}{{talk.OwnerDM, "", false}, {talk.Channel("c9"), "c9", true}} {
+			llm := replies(claude.Result{Text: "引き継ぎ", ContextUsed: 0.625}, nil)
+			a, _, _ := newAgent(t, llm)
+			log := logOf(a)
+			a.talks.rotate(t.Context(), c.where, "s1")
+			if named := !slices.Contains(lastReq(llm).Env, query.TurnEnv+"="); named != c.named {
+				t.Errorf("%q: env=%q", c.key, lastReq(llm).Env)
+			}
+			hasLog(t, log, fmt.Sprintf(`level=INFO msg="rotated conversation" where=%s context_used=0.62`, cmp.Or(c.key, `""`)))
+			llm.RunFunc = replies(claude.Result{}, errors.New("down")).RunFunc
+			a.talks.rotate(t.Context(), c.where, "s1")
+			hasLog(t, log, fmt.Sprintf(`level=WARN msg=handoff where=%s err=down`, cmp.Or(c.key, `""`)))
+		}
+	})
+
 	t.Run("handoff", func(t *testing.T) {
 		t.Parallel()
 		cases := []struct {
@@ -626,8 +723,32 @@ func TestMsg_command(t *testing.T) {
 	})
 }
 
-func TestAssistant_typing(t *testing.T) {
+func Test_talks_typing(t *testing.T) {
 	t.Parallel()
+	t.Run("only a real failure is logged", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, _, chat := newAgent(t, &RunnerMock{})
+			var log bytes.Buffer
+			a.talks.log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			show := func(fn func(context.Context, talk.Place) error) {
+				t.Helper()
+				chat.ShowTypingFunc = fn
+				stop := a.talks.typing(t.Context(), talk.OwnerDM)
+				synctest.Wait()
+				stop()
+			}
+			show(func(context.Context, talk.Place) error { return nil })
+			show(func(ctx context.Context, _ talk.Place) error { <-ctx.Done(); return nil })
+			show(func(ctx context.Context, _ talk.Place) error { <-ctx.Done(); return ctx.Err() })
+			if log.Len() != 0 {
+				t.Errorf("log=%s", &log)
+			}
+			show(func(context.Context, talk.Place) error { return errors.New("down") })
+			hasLog(t, &log, "level=DEBUG msg=typing err=down")
+		})
+	})
+
 	synctest.Test(t, func(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 			time.Sleep(2*typingEvery + time.Second)
@@ -643,18 +764,18 @@ func TestAssistant_typing(t *testing.T) {
 	})
 }
 
-func TestAssistant_submitOrLog(t *testing.T) {
+func Test_talks_submitOrLog(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	log := logOf(a)
 	ctx, stop := context.WithCancel(t.Context())
 	job := func(context.Context) {}
-	a.submitOrLog(ctx, a.work.jobs, job)
+	a.talks.submitOrLog(ctx, a.work.jobs, job)
 	if log.Len() != 0 || len(a.work.jobs) != 1 {
 		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
 	}
 	stop()
-	a.submitOrLog(ctx, a.work.jobs, job)
+	a.talks.submitOrLog(ctx, a.work.jobs, job)
 	if !strings.Contains(log.String(), "dropped a conversation") || len(a.work.jobs) != 1 {
 		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
 	}

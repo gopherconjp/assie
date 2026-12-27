@@ -449,7 +449,23 @@ func Test_exchange_onTake(t *testing.T) {
 	}
 }
 
-func TestAssistant_newExchange(t *testing.T) {
+func Test_talks_newOutlet(t *testing.T) {
+	t.Parallel()
+	a, _, chat := newAgent(t, &RunnerMock{})
+	log := logOf(a)
+	x := a.talks.newOutlet(t.Context(), talk.OwnerDM)
+	if err := x.send("1", "済みました"); err != nil || log.Len() != 0 {
+		t.Errorf("err=%v log=%s", err, log)
+	}
+	closed := errors.New("closed")
+	chat.SendFunc = func(context.Context, talk.Place, string, string) error { return closed }
+	if err := x.send("1", "済みました"); !errors.Is(err, closed) {
+		t.Errorf("err=%v", err)
+	}
+	hasLog(t, log, "level=ERROR msg=send err=closed")
+}
+
+func Test_talks_newExchange(t *testing.T) {
 	t.Parallel()
 	t.Run("DM after the run waits for the next one", func(t *testing.T) {
 		t.Parallel()

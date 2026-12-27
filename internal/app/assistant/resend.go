@@ -86,7 +86,7 @@ func oldestCards(open []store.Item) []int {
 
 func (a *Assistant) showBoard(ctx context.Context, m Msg) error {
 	done, left, _ := a.posts.cards.resendBoard(ctx)
-	return a.answerInDM(ctx, m, boardNotice(len(done), left))
+	return a.talks.answerInDM(ctx, m, boardNotice(len(done), left))
 }
 
 func boardNotice(done int, left []store.Item) string {

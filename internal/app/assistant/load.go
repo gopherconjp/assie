@@ -47,15 +47,7 @@ func (a *Assistant) Accept() bool { return a.work.load.enter() }
 
 func (a *Assistant) Release() { a.work.load.exit() }
 
-func (a *Assistant) Go(fn func()) {
-	if !a.work.load.enter() {
-		return
-	}
-	go func() {
-		defer a.work.load.exit()
-		fn()
-	}()
-}
+func (a *Assistant) Go(fn func()) { a.work.start(fn) }
 
 func (a *Assistant) Stay() { a.work.load.closeWhenIdle(nil) }
 

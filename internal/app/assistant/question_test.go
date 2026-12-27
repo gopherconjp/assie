@@ -68,13 +68,13 @@ func TestAssistant_postQuestion(t *testing.T) {
 				t.Errorf("kind=%v out=%q err=%v", p, out, err)
 			}
 		}
-		dm := a.talks.turns.begin(inDM, "")
+		dm := a.talks.turns.hear(Msg{Place: talk.OwnerDM, ID: "m", From: "オーナー"})
 		chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", errors.New("DM closed") }
 		if _, err := a.answer(t.Context(), in(dm, releaseQuery())); err == nil || !strings.Contains(err.Error(), "DM closed") {
 			t.Errorf("err=%v", err)
 		}
-		if n := len(chat.PostQuestionCalls()); n != 1 {
-			t.Errorf("posts=%d", n)
+		if calls := chat.PostQuestionCalls(); len(calls) != 1 || calls[0].Q.RequestID != "" || calls[0].Q.MemberName != "" {
+			t.Errorf("posts=%+v", calls)
 		}
 		if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "lost", 0); err != nil {
 			t.Errorf("a message whose response was lost must still work: %v", err)
@@ -526,7 +526,7 @@ func TestAssistant_Answer(t *testing.T) {
 	})
 }
 
-func TestAssistant_recoverAnswers(t *testing.T) {
+func Test_talks_recoverAnswers(t *testing.T) {
 	t.Parallel()
 	t.Run("questions survive restart", func(t *testing.T) {
 		t.Parallel()
@@ -757,7 +757,7 @@ func runMonitor(t *testing.T, a *Assistant, llm *RunnerMock, during func(from fu
 	return all[len(all)-1]
 }
 
-func TestAssistant_answerByReply(t *testing.T) {
+func Test_talks_answerByReply(t *testing.T) {
 	t.Parallel()
 	t.Run("reply answers the question", func(t *testing.T) {
 		t.Parallel()

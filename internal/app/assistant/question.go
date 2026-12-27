@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
@@ -124,11 +123,12 @@ func (a *Assistant) waitingQuestions(t *turn) (string, error) {
 
 func (a *Assistant) Answer(untilStop context.Context, userID string, id int, messageID string, choice int) error {
 	var refused error
+	member := a.IsMember(userID)
 	q, ok := a.questions.Settle(messageID, func(q store.Question) bool {
 		if q.ID != id || choice < 0 || choice >= len(q.Options) {
 			return false
 		}
-		refused = a.checkAnswerer(userID, q)
+		refused = a.checkAnswerer(userID, member, q)
 		return refused == nil
 	}, func(q *store.Question) { q.Chosen, q.ByOwner = &choice, userID == a.cfg.Discord.OwnerID })
 	if refused != nil {
@@ -141,7 +141,7 @@ func (a *Assistant) Answer(untilStop context.Context, userID string, id int, mes
 	return nil
 }
 
-func (a *Assistant) checkAnswerer(userID string, q store.Question) error {
+func (a *Assistant) checkAnswerer(userID string, member bool, q store.Question) error {
 	switch {
 	case userID == a.cfg.Discord.OwnerID:
 		return nil
@@ -155,7 +155,7 @@ func (a *Assistant) checkAnswerer(userID string, q store.Question) error {
 			return ErrGuestsBusy
 		}
 		return nil
-	case userID == q.Member && slices.Contains(a.cfg.Discord.MemberIDs, userID):
+	case userID == q.Member && member:
 		return nil
 	}
 	return ErrNotAsked

@@ -35,6 +35,11 @@ var answerers = map[string]answerFunc{
 	query.Withdraw:  withArgs((*Assistant).withdraw),
 	query.Reply:     withArgs((*Assistant).replyMidway),
 
+	query.Members:      withArgs((*Assistant).listMembers),
+	query.FindPeople:   withArgs((*Assistant).findPeople),
+	query.AddMember:    withArgs((*Assistant).proposeAdding),
+	query.RemoveMember: withArgs((*Assistant).proposeRemoving),
+
 	query.Notes:         showFile((*Assistant).showNotes),
 	query.RoutineItems:  showFile((*Assistant).showRoutineItems),
 	query.EditNotes:     editFile((*Assistant).editNotes),

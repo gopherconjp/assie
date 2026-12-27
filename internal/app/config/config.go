@@ -118,6 +118,8 @@ func (r *Routine) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+func IsUserID(id string) bool { return userIDRE.MatchString(id) }
+
 func Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -204,7 +206,7 @@ func (c *Config) validate() error {
 		errs = append(errs, errors.New("discord.owner_id is required"))
 	}
 	for _, id := range c.Discord.MemberIDs {
-		if !userIDRE.MatchString(id) {
+		if !IsUserID(id) {
 			errs = append(errs, fmt.Errorf("discord.member_ids: %q is not a user ID", id))
 		}
 	}

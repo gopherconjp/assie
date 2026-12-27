@@ -150,7 +150,7 @@ func TestAgentSystem(t *testing.T) {
 				t.Errorf("missing %q", want)
 			}
 		}
-		for _, want := range []string{"--help", "<コマンド> --help", "ask", "ask list", "ask withdraw <番号>...", "board resend <番号>...", "notes", "routines file", "routines add --version <版>", "routines change <番号> --version <版> --current '<今の名前>'", "routines remove <番号> --version <版> --current '<今の名前>'"} {
+		for _, want := range []string{"--help", "<コマンド> --help", "ask", "ask list", "ask withdraw <番号>...", "board resend <番号>...", "notes", "members", "members add <user ID>", "members remove <user ID>", "members find '<名前の始まり>'", "routines file", "routines add --version <版>", "routines change <番号> --version <版> --current '<今の名前>'", "routines remove <番号> --version <版> --current '<今の名前>'"} {
 			if !strings.Contains(with, "`/bin/assie "+want+"`") {
 				t.Errorf("missing %q", want)
 			}
@@ -180,6 +180,17 @@ func event(id, content string) store.Event {
 func TestFormatEvents(t *testing.T) {
 	t.Parallel()
 	if got := FormatEvents([]store.Event{{ID: "1", Asked: true}}); !strings.Contains(got, `"asked_bot": true`) {
+		t.Errorf("events=%s", got)
+	}
+}
+
+func TestFormatEventsWithAuthorIDs(t *testing.T) {
+	t.Parallel()
+	events := []store.Event{{ID: "1", AuthorID: "30"}}
+	if got := FormatEventsWithAuthorIDs(events); !strings.Contains(got, `"author_id": "30"`) {
+		t.Errorf("events=%s", got)
+	}
+	if got := FormatEvents(events); strings.Contains(got, "author_id") {
 		t.Errorf("events=%s", got)
 	}
 }

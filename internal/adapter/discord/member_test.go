@@ -11,11 +11,25 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func calling(m *discordgo.Message) *discordgo.Message {
 	m.Mentions = []*discordgo.User{{ID: "bot"}}
 	return m
+}
+
+func chooseMembers(t *testing.T, st *store.Store, ids ...string) {
+	t.Helper()
+	if err := st.Update(func(s *store.State) bool {
+		s.MemberChanges = map[string]bool{"21": false, "22": false}
+		for _, id := range ids {
+			s.MemberChanges[id] = true
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBot_requester(t *testing.T) {
@@ -45,10 +59,11 @@ func TestBot_requester(t *testing.T) {
 			{"ignored channel", []string{"21"}, calling(message("510", "500", "21")), false, []string{"500"}, nil},
 			{"ignored author", []string{"21"}, calling(message("510", "500", "21")), false, nil, []string{"21"}},
 		} {
-			b, api, _ := newBot(t)
+			b, api, st := newBot(t)
+			chooseMembers(t, st, c.members...)
 			api.replies["GET /channels/500"] = coreChannel
 			b.cfg.Guests.Answer = new(false)
-			b.cfg.MemberIDs, b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = c.members, c.ignoreChannels, c.ignoreAuthors
+			b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = c.ignoreChannels, c.ignoreAuthors
 			b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: c.m})
 			if got := slices.Contains(routes(api.take()), "PUT /channels/500/messages/510/reactions/👀/@me"); got != c.answered {
 				t.Errorf("%s: answered=%v", c.name, got)
@@ -64,7 +79,6 @@ func TestBot_requester(t *testing.T) {
 		}
 		for _, guild := range []string{"", "other"} {
 			b, api, _ := newBot(t)
-			b.cfg.MemberIDs = []string{"21"}
 			b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: from(func(m *discordgo.Message) { m.GuildID = guild })})
 			if calls := api.take(); len(calls) != 0 || len(b.ingest.queue) != 0 {
 				t.Errorf("guild %q: calls=%q", guild, calls)
@@ -116,11 +130,28 @@ func TestBot_requester(t *testing.T) {
 		}
 	})
 
+	t.Run("a change takes effect on the next mention", func(t *testing.T) {
+		t.Parallel()
+		b, api, st := newBot(t)
+		api.replies["GET /channels/500"] = coreChannel
+		for _, members := range [][]string{{"99"}, nil, {"21", "99"}} {
+			chooseMembers(t, st, members...)
+			for _, user := range []string{"21", "99"} {
+				want := guest
+				if slices.Contains(members, user) {
+					want = listedMember
+				}
+				if got := b.requester(guestCall("510", user)); got != want {
+					t.Errorf("members=%q %s: %v", members, user, got)
+				}
+			}
+		}
+	})
+
 	t.Run("listed member is not a guest", func(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)
 		api.replies["GET /channels/500"] = coreChannel
-		b.cfg.MemberIDs = []string{"21"}
 		m := guestCall("510", "21")
 		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
 		if ev, _ := b.event(m, &discordgo.Channel{ID: "500", GuildID: "g"}, ""); !ev.Asked || ev.Guest {
@@ -135,7 +166,6 @@ func TestBot_answerMember(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)
 		api.replies["GET /channels/500"] = coreChannel
-		b.cfg.MemberIDs = []string{"21"}
 		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: calling(with(message("510", "500", "21"), "<@bot> !board"))})
 		calls := api.take()
 		if !called(calls, "POST /channels/500/messages", "オーナーだけ", `"message_id":"510"`) || called(calls, postDM) {
@@ -202,7 +232,6 @@ func Test_marks_who(t *testing.T) {
 	t.Run("backfill keeps the mark of an answered mention", func(t *testing.T) {
 		t.Parallel()
 		b, api, st := newBot(t)
-		b.cfg.MemberIDs = []string{"21"}
 		if err := b.inbox.SetCursor("500", "400"); err != nil {
 			t.Fatal(err)
 		}

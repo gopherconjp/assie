@@ -33,6 +33,25 @@ func splitRequests(t *testing.T, p string) (program string, requests []string) {
 
 //nolint:tparallel
 func TestAssistant_limitToMember(t *testing.T) {
+	t.Run("request waiting when its member is removed does not run", func(t *testing.T) {
+		t.Parallel()
+		llm := replies(claude.Result{Text: "ok"}, nil)
+		a, _, chat := newAgent(t, llm)
+		if err := a.Converse(t.Context(), fromMember("m", "調べて")); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.saveMember("21", false); err != nil {
+			t.Fatal(err)
+		}
+		runJobs(a)
+		if n := len(llm.RunCalls()); n != 0 {
+			t.Errorf("ran %d times", n)
+		}
+		if got := sent(chat); len(got) != 1 || got[0] != noLongerMember || sentTo(chat)[0] != "c9/m" {
+			t.Errorf("sent=%q to %q", got, sentTo(chat))
+		}
+	})
+
 	t.Run("member request runs with fewer rights", func(t *testing.T) {
 		config := t.TempDir()
 		t.Setenv("CLAUDE_CONFIG_DIR", config)

@@ -34,6 +34,10 @@ type Chat interface {
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
+	PostProposal(ctx context.Context, p Proposal) error
+	UpdateProposal(ctx context.Context, messageID string, p Proposal) error
+	LookUpPerson(ctx context.Context, userID string) (Person, error)
+	FindPeople(ctx context.Context, name string) ([]Person, error)
 	Send(ctx context.Context, to talk.Place, replyTo, text string) error
 	Ack(ctx context.Context, to talk.Place, messageID string) error
 	ShowTyping(ctx context.Context, to talk.Place) error
@@ -67,6 +71,7 @@ type Assistant struct { //nolint:structsize // 役割ごとに分ける予定
 	trigger        reflectTrigger
 	materials      materialCommands
 	pickers        pickers
+	proposals      proposals
 	permissions    permissionFile
 	load           load
 	link           *handover.Link

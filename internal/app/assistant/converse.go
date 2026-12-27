@@ -137,6 +137,8 @@ func (a *Assistant) answerInDM(ctx context.Context, m Msg, text string) error {
 	return a.chat.Ack(ctx, m.Place, m.ID)
 }
 
+const noLongerMember = "運営メンバーの一覧が変わったので、この依頼は進めませんでした。"
+
 func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*claude.Live) []Msg) {
 	var live *claude.Live
 	if where == talk.OwnerDM && a.self != "" {
@@ -147,6 +149,11 @@ func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*c
 		return
 	}
 	a.markDelivered(msgs)
+	if where.Member() != "" && !where.Guest() && !a.IsMember(where.Member()) {
+		a.log.Info("dropped a request from a removed member", "message", msgs[len(msgs)-1].ID)
+		a.send(ctx, where, msgs[len(msgs)-1].ID, noLongerMember)
+		return
+	}
 	key := where.Key()
 	var session, handoff string
 	var lost bool

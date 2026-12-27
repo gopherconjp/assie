@@ -29,6 +29,8 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 			b.answerPermission(i, c)
 		case pickerID:
 			b.pick(ctx, i, c.key)
+		case proposalID:
+			b.decideMember(ctx, i, c)
 		case menuID:
 			b.pressMenu(ctx, i, c)
 		case itemID:

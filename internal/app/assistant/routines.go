@@ -176,7 +176,7 @@ func (a *Assistant) routines() ([]registered, []error) {
 func (a *Assistant) runRoutine(ctx context.Context, r config.Routine, gaps ...store.Gap) {
 	t := a.talks.turns.begin(notTalking, r.Name)
 	t.learnDone(a.posts.questions.Done())
-	res, err := a.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, question.ViewBefore(a.posts.questions.AskedBy(r.Name))), "")
+	res, err := a.agent.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, question.ViewBefore(a.posts.questions.AskedBy(r.Name))), "")
 	a.talks.turns.end(t)
 	var text, unsent string
 	if err != nil {

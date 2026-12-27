@@ -111,7 +111,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 			"DM のあと": func(t *testing.T, a *Assistant, _ *store.Store) {
 				t.Helper()
 				a.talks.turns.end(a.talks.turns.begin(inDM, ""))
-				_, _ = a.runAgent(t.Context(), "x", "")
+				_, _ = a.agent.run(t.Context(), "x")
 			},
 		} {
 			t.Run(name, func(t *testing.T) {

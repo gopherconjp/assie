@@ -725,7 +725,7 @@ func Test_digest_run(t *testing.T) {
 			t.Fatalf("inbox=%+v", got)
 		}
 		chat := newChat()
-		a = New(a.cfg, reopened, a.llm, chat, "/bin/assie", a.log)
+		a = New(a.cfg, reopened, a.agent.llm, chat, "/bin/assie", a.log)
 		a.digest.makeAllDue()
 		fail()
 		if len(inbox(reopened)) != 0 || len(sent(chat)) != 1 {

@@ -293,7 +293,7 @@ func (c *cards) decide(ctx context.Context, id int, act Action, reason string) (
 }
 
 func (a *Assistant) execute(ctx context.Context, it store.Item) {
-	res, err := a.runAgent(ctx, prompt.Execute(it), "")
+	res, err := a.agent.run(ctx, prompt.Execute(it))
 	status, text := store.StatusDone, strings.TrimSpace(res.Text)
 	if err != nil {
 		status, text = store.StatusFailed, "実行に失敗しました: "+err.Error()

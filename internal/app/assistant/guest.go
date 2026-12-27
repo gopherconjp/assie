@@ -93,15 +93,15 @@ func (a *Assistant) AdmitGuest(untilStop context.Context, m Msg) bool {
 	return false
 }
 
-func (a *Assistant) limitToGuest(req *claude.Request, turnKey string) (cleanUp func(), err error) {
-	if a.process.self == "" {
+func (ag *agent) limitToGuest(req *claude.Request, turnKey string) (cleanUp func(), err error) {
+	if ag.process.self == "" {
 		return nil, errors.New("assie の実行ファイルの場所が分からないので、一覧にない人の依頼を動かしません")
 	}
-	cleanUp, err = a.limitToRequester(req)
+	cleanUp, err = ag.limitToRequester(req)
 	if err != nil {
 		return nil, err
 	}
-	req.Dir = filepath.Join(a.cfg.StateDir, "guest")
+	req.Dir = filepath.Join(ag.cfg.StateDir, "guest")
 	if err := os.MkdirAll(req.Dir, 0o700); err != nil {
 		cleanUp()
 		return nil, fmt.Errorf("一覧にない人の依頼の作業ディレクトリを作れません: %w", err)
@@ -114,17 +114,17 @@ func (a *Assistant) limitToGuest(req *claude.Request, turnKey string) (cleanUp f
 	}
 	req.DisallowedTools = append(req.DisallowedTools, "Read(//**)")
 	req.PermissionMode = "dontAsk"
-	req.MCPConfig = mcp.Config(map[string]mcp.ServerCommand{GuestMCPServer: a.turnServer(GuestMCPCommand, turnKey)})
+	req.MCPConfig = mcp.Config(map[string]mcp.ServerCommand{GuestMCPServer: ag.turnServer(GuestMCPCommand, turnKey)})
 	req.OnlyMCPConfig = true
 	req.Env = append(req.Env, "ENABLE_TOOL_SEARCH=false")
 	return cleanUp, nil
 }
 
-func (a *Assistant) turnServer(command, turnKey string) mcp.ServerCommand {
+func (ag *agent) turnServer(command, turnKey string) mcp.ServerCommand {
 	return mcp.ServerCommand{
-		Command: a.process.binary(),
+		Command: ag.process.binary(),
 		Args:    []string{command},
-		Env:     map[string]string{query.TurnEnv: turnKey, config.StateDirEnv: a.cfg.StateDir},
+		Env:     map[string]string{query.TurnEnv: turnKey, config.StateDirEnv: ag.cfg.StateDir},
 	}
 }
 

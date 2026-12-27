@@ -162,11 +162,11 @@ func Test_turn_knowsDone(t *testing.T) {
 func Test_turn_name(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil))
-	llm := a.llm.(*RunnerMock)
+	llm := a.agent.llm.(*RunnerMock)
 	converse(t, a, Msg{Place: talk.OwnerDM, ID: "1", Text: "x"})
 	converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "x"})
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
-	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
+	if _, err := a.agent.run(t.Context(), "x"); err != nil {
 		t.Fatal(err)
 	}
 	for i, want := range []string{"DM の会話", "チャンネルの会話", "ルーティン「monitor」", "承認した項目の実行"} {

@@ -292,7 +292,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		return a.llm.Run(ctx, req)
 	}
 	if t.member() != "" {
-		cleanUp, err := a.limitToMember(&req, allowed)
+		cleanUp, err := a.limitToMember(&req)
 		if err != nil {
 			return claude.Result{}, err
 		}

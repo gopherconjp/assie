@@ -10,7 +10,6 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -19,14 +18,22 @@ import (
 )
 
 var (
-	memberTools     = []string{"Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Agent"}
-	quietTools      = []string{"WebSearch", "Agent"}
-	readingCommands = []string{
-		"gh issue view", "gh issue list",
-		"gh pr view", "gh pr list", "gh pr diff", "gh pr checks",
-		"gh project view", "gh project list", "gh project item-list", "gh project field-list",
-		"gh release view", "gh release list",
-		"gh run view", "gh run list",
+	memberTools = []string{"Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Agent"}
+
+	personalServers = []string{"claude_ai_*", "thunderbird*", "claude-in-chrome*", "*chrome-devtools*", "*discord*"}
+
+	secretFiles = []string{"~/.ssh/**", "~/.gnupg/**", "~/.aws/**", "~/.config/gh/**", "~/.config/gcloud/**", "~/.netrc", "~/.git-credentials", "~/.claude.json*", "~/Library/**", "//**/.env", "//**/.env.*", "//**/.envrc"}
+
+	dangerousCommands = []string{
+		"gh auth *", "gh secret *", "gh variable *", "gh ssh-key *", "gh gpg-key *", "gh repo deploy-key *",
+		"gh repo delete *", "gh repo archive *", "gh repo edit *", "gh repo rename *",
+		"gh issue delete *", "gh release delete *", "gh release delete-asset *", "gh label delete *", "gh run delete *", "gh cache delete *", "gh gist delete *",
+		"gh project delete *", "gh project field-delete *", "gh project item-delete *",
+		"gh alias *", "gh extension *",
+		"gh api *--method*", "gh api *--field*", "gh api *--raw-field*", "gh api *--input*",
+		"gh api -X*", "gh api * -X*", "gh api -iX*", "gh api * -iX*", "gh api -f*", "gh api * -f*", "gh api -F*", "gh api * -F*",
+		"git push *--force*", "git push *--delete*", "git push *--mirror*", "git push -f*", "git push * -f*", "git push -d *", "git push * -d *", "git push * +*", "git push * :*",
+		"git credential*", "security *", "printenv", "printenv *", "env",
 	}
 )
 
@@ -36,15 +43,14 @@ var harmlessEnv = []string{
 	"CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR", "GH_HOST", config.StateDirEnv,
 }
 
-func (a *Assistant) limitToMember(req *claude.Request, allowed []string) (cleanUp func(), err error) {
+func (a *Assistant) limitToMember(req *claude.Request) (cleanUp func(), err error) {
 	cleanUp, err = a.limitToRequester(req)
 	if err != nil {
 		return nil, err
 	}
 	req.AppendSystem = prompt.MemberSystem(a.self)
-	req.AllowedTools = a.agentTools(slices.DeleteFunc(slices.Clone(allowed), func(rule string) bool { return !onlyReads(rule) && !a.onlyAsks(rule) }))
-	req.PermissionMode = "default"
 	req.Tools = memberTools
+	req.DisallowedTools = append(req.DisallowedTools, a.dangerousRules()...)
 	return cleanUp, nil
 }
 
@@ -73,6 +79,11 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 	for _, private := range []string{a.cfg.StateDir, dir} {
 		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
 	}
+	for _, tmp := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
+		if tmp != "" {
+			req.DisallowedTools = append(req.DisallowedTools, denyDir(filepath.Join(tmp, fmt.Sprintf("claude-%d", os.Getuid())))...)
+		}
+	}
 	req.NoSettings, req.Settings = true, limits
 	req.KeepEnv = harmlessEnv
 	req.Env = append(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_TMPDIR="+tmp)
@@ -84,25 +95,21 @@ func denyDir(dir string) []string {
 	return []string{"Read(" + path + ")", "Edit(" + path + ")"}
 }
 
-func onlyReads(rule string) bool {
-	if slices.Contains(quietTools, rule) {
-		return true
+func (a *Assistant) dangerousRules() []string {
+	var rules []string
+	for _, server := range personalServers {
+		rules = append(rules, "mcp__"+server)
 	}
-	return slices.ContainsFunc(readingCommands, func(reading string) bool { return allowsOnly(rule, reading) })
-}
-
-func (a *Assistant) onlyAsks(rule string) bool {
-	return a.self != "" && allowsOnly(rule, a.self+" "+query.Ask)
-}
-
-func allowsOnly(rule, command string) bool {
-	allowed, isBash := strings.CutPrefix(rule, "Bash(")
-	allowed, closed := strings.CutSuffix(allowed, ")")
-	if !isBash || !closed || strings.ContainsAny(allowed, "()") {
-		return false
+	for _, path := range secretFiles {
+		rules = append(rules, "Read("+path+")", "Edit("+path+")")
 	}
-	rest, ok := strings.CutPrefix(allowed, command)
-	return ok && (rest == "" || rest[0] == ' ' || rest[0] == ':')
+	for _, command := range dangerousCommands {
+		rules = append(rules, "Bash("+command+")")
+	}
+	if a.self != "" {
+		rules = append(rules, "Bash("+a.self+" deploy*)", "Bash("+a.self+" daemon*)")
+	}
+	return rules
 }
 
 func (a *Assistant) Requester(key string) (userID string, running bool) {

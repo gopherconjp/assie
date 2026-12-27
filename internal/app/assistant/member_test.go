@@ -80,7 +80,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 			if !slices.Contains(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1") || !slices.Contains(req.KeepEnv, "PATH") || slices.Contains(req.KeepEnv, "GH_TOKEN") {
 				t.Errorf("env=%q keep=%q", req.Env, req.KeepEnv)
 			}
-			if !strings.Contains(req.MCPConfig, "運営メンバー") || !strings.Contains(req.MCPConfig, "21") || req.PermissionTool == "" {
+			if !strings.Contains(req.MCPConfig, from(req, query.Query{}).Turn) || req.PermissionTool == "" {
 				t.Errorf("the owner must see who asked: %s", req.MCPConfig)
 			}
 			for _, want := range []string{"オーナーではない", "/bin/assie fetch"} {

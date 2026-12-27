@@ -39,18 +39,19 @@ func (p *permissionFile) last() (allowed []string, mode string) {
 	return p.allowed, p.mode
 }
 
-type roomGivingAsker struct {
+type turnAsker struct {
 	a     *Assistant
 	asker permission.Asker
 }
 
-func (r roomGivingAsker) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
+func (r turnAsker) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
 	if t, ok := r.a.turns.find(req.Turn); ok {
+		req.From = t.name()
 		defer r.a.jobs.giveRoomWhileAsking(t.lane)()
 	}
 	return r.asker.AskPermission(ctx, req)
 }
 
-func (a *Assistant) GiveRoomWhileAsking(asker permission.Asker) permission.Asker {
-	return roomGivingAsker{a, asker}
+func (a *Assistant) AskFromTurns(asker permission.Asker) permission.Asker {
+	return turnAsker{a, asker}
 }

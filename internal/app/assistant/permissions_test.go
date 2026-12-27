@@ -53,19 +53,22 @@ func Test_permissionFile_reload(t *testing.T) {
 	})
 }
 
-type askFunc func() permission.Decision
+type askFunc func(permission.Request) permission.Decision
 
-func (f askFunc) AskPermission(context.Context, permission.Request) (permission.Decision, error) {
-	return f(), nil
+func (f askFunc) AskPermission(_ context.Context, req permission.Request) (permission.Decision, error) {
+	return f(req), nil
 }
 
-func TestAssistant_GiveRoomWhileAsking(t *testing.T) {
+func TestAssistant_AskFromTurns(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		llm, press := &RunnerMock{}, make(chan struct{})
 		a, st, _ := newAgent(t, llm)
 		a.jobs.parallel = 1
-		asker := a.GiveRoomWhileAsking(askFunc(func() permission.Decision {
+		asker := a.AskFromTurns(askFunc(func(req permission.Request) permission.Decision {
+			if want := "承認した項目の実行（#1 `${HOME} 'x' **y**`）"; req.From != want {
+				t.Errorf("from=%q", req.From)
+			}
 			<-press
 			return permission.Decision{Allow: true}
 		}))
@@ -76,6 +79,9 @@ func TestAssistant_GiveRoomWhileAsking(t *testing.T) {
 			if !strings.Contains(req.MCPConfig, `"env":{"`+query.TurnEnv+`":"`+from(req, query.Query{}).Turn+`"}`) {
 				t.Errorf("the permission tool must know the turn: %s", req.MCPConfig)
 			}
+			if strings.Contains(req.MCPConfig, "HOME") {
+				t.Errorf("claude expands variables in the arguments: %s", req.MCPConfig)
+			}
 			d, err := asker.AskPermission(ctx, permission.Request{Turn: from(req, query.Query{}).Turn})
 			if !d.Allow {
 				t.Errorf("decision=%+v", d)
@@ -85,7 +91,7 @@ func TestAssistant_GiveRoomWhileAsking(t *testing.T) {
 		defer startAgent(t, a)()
 		var ids []int
 		for _, action := range []string{"尋ねる作業", "ほかの作業"} {
-			ids = append(ids, addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: action}))
+			ids = append(ids, addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "${HOME}\n`x` **y**", Action: action}))
 			if err := a.Decide(t.Context(), ids[len(ids)-1], ActionApprove, ""); err != nil {
 				t.Fatal(err)
 			}

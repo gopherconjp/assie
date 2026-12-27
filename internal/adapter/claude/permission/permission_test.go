@@ -24,7 +24,7 @@ import (
 
 func TestMain(m *testing.M) {
 	if socket := os.Getenv("PERMISSION_TEST_MCP_SOCKET"); socket != "" {
-		if err := ServeMCP(context.Background(), os.Stdin, os.Stdout, socket, "", ""); err != nil {
+		if err := ServeMCP(context.Background(), os.Stdin, os.Stdout, socket, ""); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -77,7 +77,7 @@ func (f askFunc) AskPermission(ctx context.Context, req Request) (Decision, erro
 
 func answer(t *testing.T, socket, arguments string) response {
 	t.Helper()
-	text, _ := mcptest.Call(t, newServer(socket, "DM の会話", ""), ToolName, arguments)
+	text, _ := mcptest.Call(t, newServer(socket, ""), ToolName, arguments)
 	var res response
 	if err := json.Unmarshal([]byte(text), &res); err != nil {
 		t.Fatal(err)
@@ -90,18 +90,18 @@ func Test_newServer(t *testing.T) {
 	t.Run("asks the owner", func(t *testing.T) {
 		t.Parallel()
 		asker := &fakeAsker{d: Decision{Message: "だめ"}}
-		got, _ := mcptest.Call(t, newServer(listen(t, asker), "DM の会話", "k1"), ToolName, `{"tool_name":"Bash","input":{"command":"rm -rf x"}}`)
+		got, _ := mcptest.Call(t, newServer(listen(t, asker), "k1"), ToolName, `{"tool_name":"Bash","input":{"command":"rm -rf x"}}`)
 		if got != `{"behavior":"deny","message":"だめ"}` {
 			t.Errorf("text=%s", got)
 		}
-		if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].From != "DM の会話" || asker.reqs[0].Turn != "k1" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
+		if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].Turn != "k1" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
 			t.Errorf("reqs=%+v", asker.reqs)
 		}
 	})
 
 	t.Run("tool schema matches request", func(t *testing.T) {
 		t.Parallel()
-		list, err := mcptest.Connect(t, newServer("", "", "")).ListTools(t.Context(), nil)
+		list, err := mcptest.Connect(t, newServer("", "")).ListTools(t.Context(), nil)
 		if err != nil || len(list.Tools) != 1 || mcp.ToolName(ServerName, list.Tools[0].Name) != PromptTool {
 			t.Fatalf("list=%+v err=%v", list, err)
 		}
@@ -113,7 +113,7 @@ func Test_newServer(t *testing.T) {
 
 	t.Run("allows with the same input", func(t *testing.T) {
 		t.Parallel()
-		got, _ := mcptest.Call(t, newServer(listen(t, &fakeAsker{d: Decision{Allow: true}}), "", ""), ToolName, `{"tool_name":"x","input":{"n":12345678901234567890},"tool_use_id":"t"}`)
+		got, _ := mcptest.Call(t, newServer(listen(t, &fakeAsker{d: Decision{Allow: true}}), ""), ToolName, `{"tool_name":"x","input":{"n":12345678901234567890},"tool_use_id":"t"}`)
 		if want := `{"behavior":"allow","updatedInput":{"n":12345678901234567890}}`; got != want {
 			t.Errorf("got %s", got)
 		}
@@ -127,7 +127,7 @@ func Test_newServer(t *testing.T) {
 			<-ctx.Done()
 			close(ended)
 			return Decision{}, ctx.Err()
-		})), "", ""))
+		})), ""))
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go func() {
@@ -151,7 +151,7 @@ func Test_newServer(t *testing.T) {
 		if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
 			t.Errorf("socket down: %+v", down)
 		}
-		if text, isError := mcptest.Call(t, newServer("", "", ""), ToolName, `{"tool_name":"Bash","input":"ls"}`); !isError {
+		if text, isError := mcptest.Call(t, newServer("", ""), ToolName, `{"tool_name":"Bash","input":"ls"}`); !isError {
 			t.Errorf("bad params: %s", text)
 		}
 		socket := listen(t, askFunc(func(context.Context, Request) (Decision, error) {
@@ -275,8 +275,8 @@ func Test_handle(t *testing.T) {
 
 func TestMCPServer(t *testing.T) {
 	t.Parallel()
-	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s","--from","DM の会話"],"command":"/bin/assie"}}}`
-	if got := mcp.Config(map[string]mcp.ServerCommand{ServerName: MCPServer("/bin/assie", "/s", "DM の会話")}); got != want {
+	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s"],"command":"/bin/assie"}}}`
+	if got := mcp.Config(map[string]mcp.ServerCommand{ServerName: MCPServer("/bin/assie", "/s")}); got != want {
 		t.Errorf("got %s", got)
 	}
 }

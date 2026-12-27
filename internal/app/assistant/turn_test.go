@@ -8,10 +8,8 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
-	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -161,15 +159,20 @@ func Test_turn_knowsDone(t *testing.T) {
 
 func Test_turn_name(t *testing.T) {
 	t.Parallel()
-	a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil))
-	llm := a.llm.(*RunnerMock)
-	converse(t, a, Msg{Place: talk.OwnerDM, ID: "1", Text: "x"})
-	converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "x"})
-	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
-	runTurn(t, a, "x", "")
-	for i, want := range []string{"DM の会話", "チャンネルの会話（", "ルーティン「monitor」", "承認した項目の実行（#1「x」）"} {
-		if got := reqs(llm)[i].MCPConfig; !strings.Contains(got, `"--from","`+want) {
-			t.Errorf("want %q in %s", want, got)
+	var ts turns
+	for _, c := range []struct {
+		turn *turn
+		want string
+	}{
+		{ts.talk(talk.OwnerDM), "DM の会話"},
+		{ts.talk(talk.Channel("c9")), "チャンネルの会話（<#c9>）"},
+		{ts.talk(talk.Member("c9", "21")), "運営メンバー <@21> が <#c9> で頼んだ作業（オーナーの依頼ではない）"},
+		{ts.begin(notTalking, "monitor"), "ルーティン「monitor」"},
+		{ts.beginItem(store.Item{ID: 1, Title: "x"}), "承認した項目の実行（#1 `x`）"},
+		{ts.beginHandoff(talk.OwnerDM), "DM の会話の引き継ぎ"},
+	} {
+		if got := c.turn.name(); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}
 }

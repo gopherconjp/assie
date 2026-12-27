@@ -4,10 +4,12 @@ import (
 	"crypto/rand"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 type kind int
@@ -58,7 +60,7 @@ func (t *turn) name() string {
 	case routine != "":
 		return "ルーティン「" + routine + "」"
 	case t.member() != "":
-		return t.request.Place.Who() + " がチャンネルで頼んだ作業（オーナーの依頼ではない）"
+		return t.request.Place.Who() + " が <#" + t.request.Place.Channel() + "> で頼んだ作業（オーナーの依頼ではない）"
 	case talking == inDM:
 		return "DM の会話"
 	case talking == inChannel:
@@ -146,7 +148,7 @@ func (ts *turns) hear(m Msg) *turn {
 }
 
 func (ts *turns) beginItem(it store.Item) *turn {
-	return ts.start(&turn{lane: lane{item: it.ID}, label: fmt.Sprintf("承認した項目の実行（#%d「%s」）", it.ID, it.Title)})
+	return ts.start(&turn{lane: lane{item: it.ID}, label: fmt.Sprintf("承認した項目の実行（#%d `%s`）", it.ID, strings.ReplaceAll(chars.OneLine(it.Title), "`", "'"))})
 }
 
 func (ts *turns) beginHandoff(where talk.Place) *turn {

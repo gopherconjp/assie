@@ -181,7 +181,7 @@ func serve(ctx context.Context, cfg *config.Config, opts WorkerOptions, connect 
 	}
 	if cfg.Claude.AsksPermission() {
 		endpoints = append(endpoints, endpoint{"permission", cfg.PermissionSocket(), func(ctx context.Context, ln *socket.Listener) error {
-			return permission.Serve(ctx, ln, a.GiveRoomWhileAsking(bot), log)
+			return permission.Serve(ctx, ln, a.AskFromTurns(bot), log)
 		}})
 	}
 	socks, err := openSockets(ctx, endpoints)

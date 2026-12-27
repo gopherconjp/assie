@@ -163,7 +163,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 		}
 		runJobs(a)
 		req := lastReq(llm)
-		if req.Resume != "asked" || !req.NoSettings || req.PermissionMode != "default" || slices.Contains(req.AllowedTools, "Bash(gh *)") || !strings.Contains(req.MCPConfig, "運営メンバー") {
+		if req.Resume != "asked" || !req.NoSettings || req.PermissionMode != "default" || slices.Contains(req.AllowedTools, "Bash(gh *)") || req.PermissionTool == "" {
 			t.Errorf("an answer must not widen the rights: %+v", req)
 		}
 		for _, want := range []string{"依頼した人がボタンで", "承認にはならない", `"answer": "はい"`, `"name": "alice"`, `"はいなら下書きを書く"`} {

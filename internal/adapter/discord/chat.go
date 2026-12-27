@@ -116,10 +116,7 @@ func (b *Bot) Send(ctx context.Context, to talk.Place, replyTo, text string) err
 	if err != nil {
 		return err
 	}
-	if to == talk.OwnerDM {
-		b.dm.sending.Lock()
-		defer b.dm.sending.Unlock()
-	}
+	defer b.conn.sending.lock(channelID)()
 	var errs []error
 	chunks := SplitMessage(text, 1900)
 	for n, chunk := range chunks {

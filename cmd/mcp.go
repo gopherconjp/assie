@@ -14,17 +14,16 @@ import (
 )
 
 func permissionMCPCommand() *cobra.Command {
-	var socket, from string
+	var socket string
 	cmd := &cobra.Command{
-		Use:   permission.MCPCommand + " --socket PATH --from TEXT",
+		Use:   permission.MCPCommand + " --socket PATH",
 		Short: "道具の許可をオーナーに尋ねる MCP サーバー（daemon が起動した claude が使う）",
 		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket, from, os.Getenv(query.TurnEnv))
+			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket, os.Getenv(query.TurnEnv))
 		},
 	}
 	cmd.Flags().StringVar(&socket, permission.SocketFlag, "", "常駐プロセスの権限の確認の socket の `PATH`")
-	cmd.Flags().StringVar(&from, permission.FromFlag, "", "許可を尋ねる DM に出す、どの作業からかの `TEXT`")
 	return cmd
 }
 

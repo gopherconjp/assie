@@ -87,13 +87,13 @@ func TestBot_Send(t *testing.T) {
 		}
 	})
 
-	t.Run("long results sent at once do not mix in the DM", func(t *testing.T) {
+	t.Run("long results sent at once do not mix in a channel", func(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)
 		var sending sync.WaitGroup
 		for _, text := range []string{"a", "b", "c", "d"} {
 			sending.Go(func() {
-				if err := b.Send(t.Context(), talk.OwnerDM, "", strings.Repeat(text, 1900*3)); err != nil {
+				if err := b.Send(t.Context(), talk.Channel("500"), "", strings.Repeat(text, 1900*3)); err != nil {
 					t.Error(err)
 				}
 			})

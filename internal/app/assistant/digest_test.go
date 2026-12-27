@@ -1,8 +1,10 @@
 package assistant
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,6 +54,21 @@ func contextOf(content ...string) func(context.Context, string, string, int) ([]
 	}
 }
 
+func logOf(a *Assistant) *bytes.Buffer {
+	var out bytes.Buffer
+	a.digest.log = slog.New(slog.NewTextHandler(&out, nil))
+	return &out
+}
+
+func hasLog(t *testing.T, out *bytes.Buffer, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("missing %q in %s", line, out)
+		}
+	}
+}
+
 func Test_digest_request(t *testing.T) {
 	t.Parallel()
 	t.Run("is used once", func(t *testing.T) {
@@ -65,6 +82,21 @@ func Test_digest_request(t *testing.T) {
 		if a.digest.shouldReflect() {
 			t.Error("the request must not carry over")
 		}
+	})
+
+	t.Run("failure to save is logged", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		enqueue(t, a, event("1", "x"))
+		a.digest.request()
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
+		update(t, st, func(s *store.State) { s.Inbox[0].RetryAt = time.Now() })
+		defer blockSaves(t, a)()
+		a.digest.request()
+		hasLog(t, log, `level=ERROR msg="request reflect" err=`)
 	})
 
 	t.Run("request during reflect is kept", func(t *testing.T) {
@@ -197,9 +229,20 @@ func Test_digest_nextBatch(t *testing.T) {
 	if got := pick(); !slices.Equal(got, []string{"1"}) || !a.digest.shouldReflect() {
 		t.Errorf("a due retry must not wait for quiet: %v", got)
 	}
+	enqueue(t, a, event("3", "x"))
+	update(t, st, func(s *store.State) { s.Inbox[2].Attempts = 1 })
+	if got := pick(); !slices.Equal(got, []string{"1"}) {
+		t.Errorf("the oldest due retry comes first: %v", got)
+	}
 	now = now.Add(a.cfg.Reflect.Quiet)
 	if got := pick(); !slices.Equal(got, []string{"2"}) {
 		t.Errorf("picked %v", got)
+	}
+	update(t, st, func(s *store.State) { s.Inbox = s.Inbox[1:2] })
+	now = now.Add(a.cfg.Reflect.MaxWait)
+	enqueue(t, a, event("4", "x"))
+	if _, ready := a.digest.nextBatch(inbox(st), now); !ready {
+		t.Error("a busy channel must not postpone past max wait")
 	}
 }
 
@@ -209,7 +252,9 @@ func Test_digest_reflectIfDue(t *testing.T) {
 	enqueue(t, a, event("1", "x"))
 	a.digest.freshFails = maxFreshFails
 	a.digest.request()
+	log := logOf(a)
 	a.digest.reflectIfDue(t.Context())
+	hasLog(t, log, `level=ERROR msg=reflect err="reader: down`)
 	if now := a.now(); a.digest.trigger.due(now) || !a.digest.trigger.due(now.Add(a.cfg.Reflect.MaxWait)) {
 		t.Error("an outage after repeated failures must wait before the next try")
 	}
@@ -285,6 +330,135 @@ func Test_digest_run(t *testing.T) {
 		evAt := strings.Index(read, "送信済み！")
 		if ctxAt < 0 || evAt < 0 || ctxAt > evAt || !strings.Contains(read, "直前の発言") {
 			t.Fatalf("read=%s", read)
+		}
+	})
+
+	t.Run("logs what it read and decided", func(t *testing.T) {
+		t.Parallel()
+		ops := []prompt.Op{{Op: prompt.OpAdd, ItemID: 7, Kind: "task", Title: "会場", Reason: "依頼"}}
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			if req.Model == "sonnet" {
+				return structured(t, prompt.ReflectorOutput{Ops: ops}), nil
+			}
+			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "要旨"}, {ID: "2", Relevant: true}}}), nil
+		}}
+		a, _, chat := newAgent(t, llm)
+		log := logOf(a)
+		chat.BeforeFunc = func(context.Context, string, string, int) ([]store.Event, error) {
+			return nil, errors.New("no access")
+		}
+		ev := event("1", "x")
+		enqueue(t, a, ev)
+		if err := a.Reflect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		hasLog(t, log, "level=WARN msg=\"reader context\" channel="+ev.ChannelID+" err=\"no access\"", "level=INFO msg=read id=1 where="+prompt.Where(ev)+" relevant=true summary=要旨", "level=INFO msg=reflect op=add item=7 kind=task title=会場 reason=依頼")
+		if strings.Contains(log.String(), "op=none") {
+			t.Errorf("log=%s", log)
+		}
+		ops = nil
+		enqueue(t, a, event("2", "y"))
+		if err := a.Reflect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		hasLog(t, log, "level=INFO msg=reflect op=none events=1")
+	})
+
+	t.Run("fresh events are not suspected as context", func(t *testing.T) {
+		t.Parallel()
+		llm := poisoned(t, "haiku", "壊れた")
+		a, st, chat := newAgent(t, llm)
+		chat.BeforeFunc = contextOf("ふつう")
+		enqueue(t, a, event("1", "壊れた"), event("10", "ふつう"))
+		update(t, st, func(s *store.State) { s.Inbox[0].Attempts = 1 })
+		if err := a.digest.run(t.Context()); !errors.Is(err, errEvents) {
+			t.Fatalf("err=%v", err)
+		}
+		if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "ふつう") || !strings.Contains(got[1], probe.Content) {
+			t.Errorf("prompts=%q", got)
+		}
+	})
+
+	t.Run("second retry reads without any context", func(t *testing.T) {
+		t.Parallel()
+		llm := poisoned(t, "haiku", "壊れた")
+		a, st, chat := newAgent(t, llm)
+		chat.BeforeFunc = contextOf("飛ばした", "ふつう")
+		enqueue(t, a, event("1", "壊れた"))
+		update(t, st, func(s *store.State) { s.Inbox[0].Attempts, s.Skipped = 2, []string{"10"} })
+		if err := a.digest.run(t.Context()); !errors.Is(err, errEvents) {
+			t.Fatalf("err=%v", err)
+		}
+		if got := prompts(llm); len(got) != 3 || strings.Contains(got[1], "飛ばした") || strings.Contains(got[1], "ふつう") {
+			t.Errorf("prompts=%q", got)
+		}
+	})
+
+	t.Run("a pass vouches only for events that failed", func(t *testing.T) {
+		t.Parallel()
+		for _, relevant := range []bool{true, false} {
+			a, st, _ := newAgent(t, replies(structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "3", Relevant: relevant}}}), nil))
+			enqueue(t, a, event("1", "x"), event("2", "x"), event("3", "x"), event("4", "x"))
+			update(t, st, func(s *store.State) {
+				for i, attempts := range []int{1, 2} {
+					s.Inbox[i].Attempts, s.Inbox[i].RetryAt = attempts, time.Now().Add(time.Hour)
+				}
+			})
+			a.digest.limit = 1
+			if err := a.digest.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			got := pluck(inbox(st), func(e store.Event) bool { return e.OthersPassed })
+			if !slices.Equal(got, []bool{relevant, relevant, false}) {
+				t.Errorf("relevant=%v: passed=%v", relevant, got)
+			}
+		}
+	})
+
+	t.Run("failed pair is narrowed", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
+		enqueue(t, a, event("1", "壊れた"), event("2", "x"))
+		err := a.digest.run(t.Context())
+		if !errors.Is(err, errEvents) || !strings.Contains(err.Error(), "発言のせいで") || !strings.Contains(err.Error(), "refused") {
+			t.Errorf("err=%v", err)
+		}
+		if got := inbox(st); a.digest.limit != 1 || got[0].Attempts != 0 || got[1].Attempts != 0 {
+			t.Errorf("limit=%d inbox=%+v", a.digest.limit, got)
+		}
+	})
+
+	t.Run("event is skipped at the fifth blame", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			blamed int
+			passed bool
+			skips  bool
+		}{{3, true, false}, {4, false, false}, {4, true, true}} {
+			a, st, _ := newAgent(t, poisoned(t, "haiku", "壊れた"))
+			log := logOf(a)
+			ev := event("1", "壊れた")
+			ev.Link = "https://example.com/1"
+			enqueue(t, a, event("0", "x"), ev)
+			update(t, st, func(s *store.State) {
+				s.Inbox[0].Attempts, s.Inbox[0].RetryAt = 1, time.Now().Add(time.Hour)
+				s.Inbox[1].Attempts, s.Inbox[1].Blamed, s.Inbox[1].OthersPassed = 6, c.blamed, c.passed
+				s.Skipped = []string{"90"}
+			})
+			if err := a.digest.run(t.Context()); !errors.Is(err, errEvents) {
+				t.Fatalf("err=%v", err)
+			}
+			saved := savedState(t, a)
+			if c.skips {
+				if !slices.Equal(saved.Skipped, []string{"90", "1"}) || !slices.Equal(ids(saved.Inbox), []string{"0"}) {
+					t.Errorf("%+v: skipped=%v inbox=%v", c, saved.Skipped, ids(saved.Inbox))
+				}
+				hasLog(t, log, `level=WARN msg="skipped event" link=https://example.com/1`)
+				continue
+			}
+			if got := saved.Inbox; len(got) != 2 || got[0].Attempts != 1 || got[1].Attempts != 7 {
+				t.Errorf("%+v: inbox=%+v", c, got)
+			}
 		}
 	})
 
@@ -610,7 +784,8 @@ func Test_digest_run(t *testing.T) {
 		update(t, st, func(s *store.State) {
 			s.AddItem(store.Item{Title: titles[0]}, now)
 			s.AddItem(store.Item{Title: titles[1]}, now.Add(-time.Hour)).Status = store.StatusDone
-			s.AddItem(store.Item{Title: titles[2]}, now.Add(-keepClosed-time.Hour)).Status = store.StatusDone
+			s.AddItem(store.Item{Title: titles[2]}, now.Add(-7*24*time.Hour-time.Minute)).Status = store.StatusDone
+			s.AddItem(store.Item{Title: "片付け"}, now.Add(-7*24*time.Hour+time.Minute)).Status = store.StatusDone
 		})
 		enqueue(t, a, event("1", "x"))
 		if err := a.digest.run(t.Context()); err != nil {
@@ -624,7 +799,7 @@ func Test_digest_run(t *testing.T) {
 			}
 		}
 		st.View(func(s store.State) {
-			if len(s.Items) != 2 {
+			if len(s.Items) != 3 {
 				t.Errorf("items=%+v", s.Items)
 			}
 		})
@@ -634,7 +809,7 @@ func Test_digest_run(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, poisoned(t, "haiku"))
 		a.digest.limit, a.digest.freshFails = 12, 2
-		for _, want := range []int{24, 48, maxBatch} {
+		for _, want := range []int{24, 48, 50} {
 			enqueue(t, a, event(strconv.Itoa(want), "x"))
 			if err := a.digest.run(t.Context()); err != nil {
 				t.Fatal(err)
@@ -672,7 +847,7 @@ func Test_digest_run(t *testing.T) {
 		enqueue(t, a, event("1", "壊れた"))
 		update(t, st, func(s *store.State) {
 			s.Inbox[0].Attempts, s.Inbox[0].Blamed, s.Inbox[0].OthersPassed = 6, maxBlamed-1, true
-			for i := range maxSkipped {
+			for i := range 150 {
 				s.Skipped = append(s.Skipped, strconv.Itoa(1000+i))
 			}
 		})
@@ -680,7 +855,7 @@ func Test_digest_run(t *testing.T) {
 			t.Fatalf("err=%v", err)
 		}
 		st.View(func(s store.State) {
-			if n := len(s.Skipped); n != maxSkipped || s.Skipped[0] != "1001" || s.Skipped[n-1] != "1" {
+			if n := len(s.Skipped); n != 100 || s.Skipped[0] != "1051" || s.Skipped[n-1] != "1" {
 				t.Errorf("skipped=%v", s.Skipped)
 			}
 		})
@@ -813,6 +988,22 @@ func Test_digest_run(t *testing.T) {
 
 func Test_digest_contextFor(t *testing.T) {
 	t.Parallel()
+	t.Run("gives up on a stuck channel", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, _, chat := newAgent(t, &RunnerMock{})
+			chat.BeforeFunc = func(ctx context.Context, _, _ string, _ int) ([]store.Event, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			start := time.Now()
+			a.digest.contextFor(t.Context(), []store.Event{event("1", "x")})
+			if took := time.Since(start); took != 30*time.Second {
+				t.Errorf("took %s", took)
+			}
+		})
+	})
+
 	a, _, chat := newAgent(t, &RunnerMock{})
 	chat.BeforeFunc = func(_ context.Context, ch, _ string, _ int) ([]store.Event, error) {
 		if ch == "c1" {
@@ -826,7 +1017,7 @@ func Test_digest_contextFor(t *testing.T) {
 		t.Errorf("context=%+v", got)
 	}
 	calls := chat.BeforeCalls()
-	if len(calls) != 2 || calls[0].MessageID != "1" || calls[1].MessageID != "3" || calls[0].Limit != contextLimit {
+	if len(calls) != 2 || calls[0].MessageID != "1" || calls[1].MessageID != "3" || calls[0].Limit != 5 {
 		t.Errorf("calls=%+v", calls)
 	}
 }
@@ -845,13 +1036,13 @@ func Test_digest_purpose(t *testing.T) {
 func Test_digest_keepsFailing(t *testing.T) {
 	t.Parallel()
 	var d digest
-	for i := range maxFreshFails {
+	for i := range 3 {
 		if d.keepsFailing() {
 			t.Fatalf("gave up after %d failures", i)
 		}
 		d.onFreshFail()
 	}
 	if !d.keepsFailing() {
-		t.Errorf("still trying after %d failures", maxFreshFails)
+		t.Error("still trying after 3 failures")
 	}
 }

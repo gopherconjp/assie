@@ -375,6 +375,16 @@ func TestAssistant_Run(t *testing.T) {
 	})
 }
 
+func TestAssistant_RequestReflect(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	enqueue(t, a, event("1", "x"))
+	a.RequestReflect()
+	if !a.digest.shouldReflect() {
+		t.Error("a request must not wait for quiet")
+	}
+}
+
 func TestAssistant_sweep(t *testing.T) {
 	t.Parallel()
 	t.Run("slow sweeps are spaced apart", func(t *testing.T) {

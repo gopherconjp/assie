@@ -25,7 +25,7 @@ func newPermissionAsker(s *discordgo.Session, log *slog.Logger) *permissionAsker
 }
 
 func (b *Bot) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
-	return b.permissions.ask(ctx, b.dm, req)
+	return b.permissions.ask(ctx, b.dm.id, req)
 }
 
 func (p *permissionAsker) ask(ctx context.Context, dm string, req permission.Request) (permission.Decision, error) {

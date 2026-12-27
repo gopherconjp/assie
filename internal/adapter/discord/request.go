@@ -64,7 +64,7 @@ func (r *requests) finished() []*discordgo.Message {
 }
 
 func (b *Bot) settleRequests() error {
-	if b.unlisted {
+	if b.backlog.unlisted {
 		return nil
 	}
 	var errs []error
@@ -79,7 +79,7 @@ func (b *Bot) settleRequests() error {
 }
 
 func (b *Bot) settleRequest(m *discordgo.Message) error {
-	if err := b.ingestCtx.Err(); err != nil {
+	if err := b.ingest.ctx.Err(); err != nil {
 		return fmt.Errorf("settle request: %w", err)
 	}
 	ch, err := b.channel(m.ChannelID)

@@ -53,7 +53,7 @@ func TestBot_requester(t *testing.T) {
 			if got := slices.Contains(routes(api.take()), "PUT /channels/500/messages/510/reactions/👀/@me"); got != c.answered {
 				t.Errorf("%s: answered=%v", c.name, got)
 			}
-			if len(b.ingest) != 1 || <-b.ingest != (arrived{c.m}) {
+			if len(b.ingest.queue) != 1 || <-b.ingest.queue != (arrived{c.m}) {
 				t.Errorf("%s: must also be read as a notification", c.name)
 			}
 			b.cfg.IgnoreChannels, b.cfg.IgnoreAuthors = nil, nil
@@ -66,7 +66,7 @@ func TestBot_requester(t *testing.T) {
 			b, api, _ := newBot(t)
 			b.cfg.MemberIDs = []string{"21"}
 			b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: from(func(m *discordgo.Message) { m.GuildID = guild })})
-			if calls := api.take(); len(calls) != 0 || len(b.ingest) != 0 {
+			if calls := api.take(); len(calls) != 0 || len(b.ingest.queue) != 0 {
 				t.Errorf("guild %q: calls=%q", guild, calls)
 			}
 		}
@@ -106,7 +106,7 @@ func TestBot_requester(t *testing.T) {
 			if got := slices.Contains(routes(api.take()), ack); got != c.answered {
 				t.Errorf("%s: answered=%v", c.name, got)
 			}
-			if len(b.ingest) != 1 {
+			if len(b.ingest.queue) != 1 {
 				t.Errorf("%s: must also be read as a notification", c.name)
 			}
 			b.cfg.IgnoreAuthors, b.cfg.Channels = nil, nil
@@ -162,8 +162,8 @@ func TestBot_answerMember(t *testing.T) {
 				t.Errorf("%s: an unanswered mention must stay an ordinary notification: %+v", id, ev)
 			}
 		}
-		if !slices.Equal(answered, []string{"510", "511"}) || !slices.Equal(told, []string{"512"}) || len(b.ingest) != 4 {
-			t.Errorf("answered=%q told=%q ingest=%d", answered, told, len(b.ingest))
+		if !slices.Equal(answered, []string{"510", "511"}) || !slices.Equal(told, []string{"512"}) || len(b.ingest.queue) != 4 {
+			t.Errorf("answered=%q told=%q ingest=%d", answered, told, len(b.ingest.queue))
 		}
 	})
 }

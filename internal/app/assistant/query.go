@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"time"
@@ -25,7 +26,7 @@ var answerers = map[string]answerFunc{
 	query.Routines:  withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.routineList()) }),
 	query.Status:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.status()) }),
 	query.Health:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.health()) }),
-	query.Deploy:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return a.process.requestDeploy() }),
+	query.Deploy:    withoutArgs((*Assistant).requestDeploy),
 	query.Board:     withoutArgs((*Assistant).openBoard),
 	query.Questions: withoutArgs((*Assistant).waitingQuestions),
 	query.Resend:    withArgs((*Assistant).resendFromAgent),
@@ -132,6 +133,13 @@ type watchView struct {
 }
 
 const deployAccepted = "入れ替えを受け付けました。新しい版の準備ができて、動いている作業と待っている依頼がなくなったら切り替わります。待たずに続けてかまいません。進み具合と失敗の理由は assie status の deploy に出ます。"
+
+func (a *Assistant) requestDeploy(t *turn) (string, error) {
+	if t.key != "" && t.member() != "" {
+		return "", errors.New("オーナーではない人の依頼からは、常駐プロセスを入れ替えられません")
+	}
+	return a.process.requestDeploy()
+}
 
 func (a *Assistant) status() statusView {
 	allowed, mode := a.settings.permissions.last()

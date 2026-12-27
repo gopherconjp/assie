@@ -18,6 +18,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -205,6 +206,27 @@ func Test_buildVersion(t *testing.T) {
 	for in, want := range map[string]string{"v0.6.0": "v0.6.0", "v0.6.0+dirty": "v0.6.0+dirty", "(devel)": "(devel)", "": "unknown"} {
 		if got := buildVersion(&debug.BuildInfo{Main: debug.Module{Version: in}}); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAssistant_requestDeploy(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	in, parent := io.Pipe()
+	defer func() { _ = parent.Close() }()
+	var out bytes.Buffer
+	link, _ := handover.Connect(t.Context(), in, &out)
+	a.RunUnder(link, "")
+	member := a.talks.turns.talk(talk.Member("c9", "21"))
+	if _, err := a.answer(t.Context(), query.Query{Name: query.Deploy, Turn: member.key}); err == nil || out.Len() != 0 {
+		t.Errorf("a member's request must not replace the daemon: err=%v said=%q", err, out.String())
+	}
+	owner := a.talks.turns.talk(talk.OwnerDM)
+	for _, turn := range []string{"", owner.key} {
+		out.Reset()
+		if got := ask(t, a, query.Query{Name: query.Deploy, Turn: turn}); got != deployAccepted || out.Len() == 0 {
+			t.Errorf("turn %q: answered %q, said %q", turn, got, out.String())
 		}
 	}
 }

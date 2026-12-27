@@ -323,7 +323,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 func (a *Assistant) denyRules() []string {
 	var rules []string
 	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.notes.Path, a.routineFile.Path} {
-		rules = append(rules, "Edit(/"+filepath.ToSlash(path)+"*)")
+		rules = append(rules, denyEdit(path))
 	}
 	if a.cfg.Path == "" {
 		return rules

@@ -22,7 +22,7 @@ var (
 
 	personalServers = []string{"claude_ai_*", "claude-artifacts*", "claude-code-remote*", "claude-in-chrome*", "computer-use*", "thunderbird*", "*chrome-devtools*", "*discord*"}
 
-	secretFiles = []string{"~/.ssh/**", "~/.gnupg/**", "~/.aws/**", "~/.config/gh/**", "~/.config/gcloud/**", "~/.config/git/credentials", "~/.docker/config.json", "~/.kube/**", "~/.npmrc", "~/.netrc", "~/.git-credentials", "~/.claude/**", "~/.claude.json*", "~/Library/**", "//**/.env", "//**/.env.*", "//**/.envrc"}
+	secretFiles = []string{"~/.ssh/**", "~/.gnupg/**", "~/.aws/**", "~/.config/gh/**", "~/.config/gcloud/**", "~/.config/git/credentials", "~/.docker/config.json", "~/.kube/**", "~/.npmrc", "~/.netrc", "~/.git-credentials", "~/.claude/**", "~/.claude.json*", "~/Library/**", "//**/.env*"}
 
 	dangerousCommands = []string{
 		"gh auth *", "gh config *", "gh ssh-key *", "gh gpg-key *", "gh repo deploy-key *",
@@ -34,7 +34,7 @@ var (
 		"gh api *--method*", "gh api *--field*", "gh api *--raw-field*", "gh api *--input*",
 		"gh api -X*", "gh api * -X*", "gh api -iX*", "gh api * -iX*", "gh api -f*", "gh api * -f*", "gh api -F*", "gh api * -F*",
 		"gh api -if*", "gh api * -if*", "gh api -iF*", "gh api * -iF*",
-		"git credential*", "security *", "launchctl *", "printenv", "printenv *", "env",
+		"git credential*", "security *", "launchctl *", "printenv*", "env",
 		"claude", "claude *", "osascript", "osascript *",
 	}
 
@@ -46,7 +46,7 @@ var (
 	dangerousPushes = []string{"*--force*", "*--delete*", "*--mirror*", "*--prune*", "-f*", "* -f*", "-uf*", "* -uf*", "-d *", "* -d *", "* +*"}
 )
 
-const branchInitials = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+const branchInitials = "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 var harmlessEnv = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
@@ -90,9 +90,9 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 	for _, private := range []string{a.cfg.StateDir, dir} {
 		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
 	}
-	for _, tmp := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
-		if tmp != "" {
-			req.DisallowedTools = append(req.DisallowedTools, denyDir(filepath.Join(tmp, fmt.Sprintf("claude-%d", os.Getuid())))...)
+	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
+		if shared != "" {
+			req.DisallowedTools = append(req.DisallowedTools, denyDir(filepath.Join(shared, fmt.Sprintf("claude-%d", os.Getuid())))...)
 		}
 	}
 	req.NoSettings, req.Settings = true, limits
@@ -101,15 +101,23 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 	return cleanUp, nil
 }
 
+func denyEdit(path string) string {
+	return "Edit(/" + filepath.ToSlash(path) + "*)"
+}
+
+func inside(dir string) string {
+	return "/" + filepath.ToSlash(dir) + "/**"
+}
+
 func denyDir(dir string) []string {
-	path := "/" + filepath.ToSlash(dir) + "/**"
+	path := inside(dir)
 	return []string{"Read(" + path + ")", "Edit(" + path + ")"}
 }
 
 func (a *Assistant) dangerousRules(dir string) []string {
 	var rules []string
 	for _, file := range []string{".claude/settings", ".mcp.json"} {
-		rules = append(rules, "Edit(/"+filepath.ToSlash(filepath.Join(dir, file))+"*)")
+		rules = append(rules, denyEdit(filepath.Join(dir, file)))
 	}
 	for _, server := range personalServers {
 		rules = append(rules, "mcp__"+server)
@@ -132,10 +140,10 @@ func (a *Assistant) dangerousRules(dir string) []string {
 func movedSecretFiles() []string {
 	var paths []string
 	if dir := os.Getenv("GH_CONFIG_DIR"); dir != "" {
-		paths = append(paths, "/"+filepath.ToSlash(dir)+"/**")
+		paths = append(paths, inside(dir))
 	}
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-		paths = append(paths, "/"+filepath.ToSlash(dir)+"/gh/**", "/"+filepath.ToSlash(dir)+"/git/credentials")
+		paths = append(paths, inside(filepath.Join(dir, "gh")), "/"+filepath.ToSlash(dir)+"/git/credentials")
 	}
 	return paths
 }

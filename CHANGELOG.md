@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.7](https://github.com/gopherconjp/assie/compare/v0.7.6...v0.7.7) - 2026-12-27
+
+- struct のフィールドを 15 個までにするリンターを足す by @rin2yh in https://github.com/gopherconjp/assie/pull/201
+- Bot のフィールドを役割ごとの型に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/203
+- メンバーの依頼をオーナーと同じ許可で動かし、危険なものだけを断る by @rin2yh in https://github.com/gopherconjp/assie/pull/207
+
 ## [v0.7.6](https://github.com/gopherconjp/assie/compare/v0.7.5...v0.7.6) - 2026-12-26
 
 - コマンド定義を cmd に、常駐と MCP の道具を internal/daemon・internal/turnmcp に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/149

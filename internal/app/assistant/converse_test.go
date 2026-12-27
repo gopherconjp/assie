@@ -25,7 +25,7 @@ func session(st *store.Store, where string) (id, handoff string) {
 	return id, handoff
 }
 
-func TestAssistant_answerCommand(t *testing.T) {
+func Test_talks_answerCommand(t *testing.T) {
 	t.Parallel()
 	t.Run("commands answer without model", func(t *testing.T) {
 		t.Parallel()
@@ -102,7 +102,7 @@ func TestAssistant_answerCommand(t *testing.T) {
 	})
 }
 
-func TestAssistant_answerInDM(t *testing.T) {
+func Test_talks_answerInDM(t *testing.T) {
 	t.Parallel()
 	t.Run("channel board answers in DM", func(t *testing.T) {
 		t.Parallel()
@@ -411,7 +411,7 @@ func TestAssistant_Converse(t *testing.T) {
 	})
 }
 
-func TestAssistant_rotate(t *testing.T) {
+func Test_talks_rotate(t *testing.T) {
 	t.Parallel()
 	t.Run("handoff", func(t *testing.T) {
 		t.Parallel()
@@ -626,7 +626,7 @@ func TestMsg_command(t *testing.T) {
 	})
 }
 
-func TestAssistant_typing(t *testing.T) {
+func Test_talks_typing(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
@@ -643,18 +643,18 @@ func TestAssistant_typing(t *testing.T) {
 	})
 }
 
-func TestAssistant_submitOrLog(t *testing.T) {
+func Test_talks_submitOrLog(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	log := logOf(a)
 	ctx, stop := context.WithCancel(t.Context())
 	job := func(context.Context) {}
-	a.submitOrLog(ctx, a.work.jobs, job)
+	a.talks.submitOrLog(ctx, a.work.jobs, job)
 	if log.Len() != 0 || len(a.work.jobs) != 1 {
 		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
 	}
 	stop()
-	a.submitOrLog(ctx, a.work.jobs, job)
+	a.talks.submitOrLog(ctx, a.work.jobs, job)
 	if !strings.Contains(log.String(), "dropped a conversation") || len(a.work.jobs) != 1 {
 		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
 	}

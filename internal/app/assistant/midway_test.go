@@ -449,7 +449,7 @@ func Test_exchange_onTake(t *testing.T) {
 	}
 }
 
-func TestAssistant_newExchange(t *testing.T) {
+func Test_talks_newExchange(t *testing.T) {
 	t.Parallel()
 	t.Run("DM after the run waits for the next one", func(t *testing.T) {
 		t.Parallel()

@@ -57,11 +57,6 @@ type Assistant struct {
 	caughtUp atomic.Bool
 }
 
-type talks struct {
-	queue msgQueue
-	turns turns
-}
-
 type posts struct {
 	cards     cards
 	questions question.Book
@@ -87,6 +82,33 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		process: process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
 	now := func() time.Time { return a.now() }
+	a.posts.cards = cards{
+		st:    st,
+		chat:  chat,
+		log:   log,
+		now:   now,
+		board: &cfg.Board,
+		notes: &a.files.notes,
+	}
+	a.posts.questions = question.Book{
+		Store:   st,
+		Chat:    chat,
+		Log:     log,
+		Now:     now,
+		Board:   &cfg.Board,
+		Syncing: &a.posts.cards.syncing,
+	}
+	a.talks = talks{
+		cfg:       cfg,
+		st:        st,
+		chat:      chat,
+		log:       log,
+		work:      &a.work,
+		process:   &a.process,
+		questions: &a.posts.questions,
+		syncItems: a.posts.cards.syncItems,
+		runTurn:   a.runTurn,
+	}
 	a.settings = settings{
 		cfg:         cfg,
 		st:          st,
@@ -95,14 +117,6 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:         log,
 		onSwitch:    a.talks.queue.stopJoining,
 		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
-	}
-	a.posts.cards = cards{
-		st:    st,
-		chat:  chat,
-		log:   log,
-		now:   now,
-		board: &cfg.Board,
-		notes: &a.files.notes,
 	}
 	a.digest = digest{
 		cfg:       cfg,
@@ -116,14 +130,6 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		limit:     maxBatch,
 		materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 	}
-	a.posts.questions = question.Book{
-		Store:   st,
-		Chat:    chat,
-		Log:     log,
-		Now:     now,
-		Board:   &cfg.Board,
-		Syncing: &a.posts.cards.syncing,
-	}
 	a.process.startedAt = a.now()
 	return a
 }
@@ -136,7 +142,7 @@ func (a *Assistant) Recover(untilStop context.Context) error {
 	if err := a.posts.cards.recoverRunning(); err != nil {
 		return err
 	}
-	a.recoverAnswers(untilStop)
+	a.talks.recoverAnswers(untilStop)
 	return nil
 }
 

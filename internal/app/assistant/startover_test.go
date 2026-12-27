@@ -33,7 +33,7 @@ func resumed(llm *RunnerMock) []string {
 	return pluck(reqs(llm), func(r claude.Request) string { return r.Resume })
 }
 
-func TestAssistant_dropIfBroken(t *testing.T) {
+func Test_talks_dropIfBroken(t *testing.T) {
 	t.Parallel()
 	t.Run("broken conversation is asked again in a new one", func(t *testing.T) {
 		t.Parallel()
@@ -230,7 +230,7 @@ func TestAssistant_dropIfBroken(t *testing.T) {
 	})
 }
 
-func TestAssistant_forgetLost(t *testing.T) {
+func Test_talks_forgetLost(t *testing.T) {
 	t.Parallel()
 	t.Run("answer says once that the conversation is new", func(t *testing.T) {
 		t.Parallel()

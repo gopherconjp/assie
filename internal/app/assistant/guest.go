@@ -88,7 +88,7 @@ func (a *Assistant) AdmitGuest(untilStop context.Context, m Msg) bool {
 	}
 	a.log.Info("a guest is over the limit", "message", m.ID)
 	if a.guests.tellOnce(user, now) {
-		a.send(context.WithoutCancel(untilStop), m.Place, m.ID, guestsBusy)
+		a.talks.send(context.WithoutCancel(untilStop), m.Place, m.ID, guestsBusy)
 	}
 	return false
 }
@@ -132,13 +132,13 @@ var anyEmail = regexp.MustCompile(`[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
 
 const hiddenEmail = "（メールアドレスは伏せました）"
 
-func (a *Assistant) accountHider(where talk.Place) func(string) string {
+func (tk *talks) accountHider(where talk.Place) func(string) string {
 	if where == talk.OwnerDM {
 		return func(text string) string { return text }
 	}
-	email, err := a.process.accountEmail()
+	email, err := tk.process.accountEmail()
 	if err != nil {
-		a.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
+		tk.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
 	}
 	written := anyEmail
 	if email != "" {

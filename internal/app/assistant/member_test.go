@@ -230,7 +230,7 @@ func Test_writeMemberRequest(t *testing.T) {
 	})
 }
 
-func TestAssistant_tellOwnerUnanswered(t *testing.T) {
+func Test_talks_tellOwnerUnanswered(t *testing.T) {
 	t.Parallel()
 	t.Run("owner hears only about unanswered members", func(t *testing.T) {
 		t.Parallel()

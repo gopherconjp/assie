@@ -118,7 +118,7 @@ func Test_guestLimit_take(t *testing.T) {
 	}
 }
 
-func TestAssistant_accountHider(t *testing.T) {
+func Test_talks_accountHider(t *testing.T) {
 	t.Parallel()
 	const reply = "連絡先は Owner@Example.com です"
 	for _, c := range []struct {

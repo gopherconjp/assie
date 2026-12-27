@@ -526,7 +526,7 @@ func TestAssistant_Answer(t *testing.T) {
 	})
 }
 
-func TestAssistant_recoverAnswers(t *testing.T) {
+func Test_talks_recoverAnswers(t *testing.T) {
 	t.Parallel()
 	t.Run("questions survive restart", func(t *testing.T) {
 		t.Parallel()
@@ -757,7 +757,7 @@ func runMonitor(t *testing.T, a *Assistant, llm *RunnerMock, during func(from fu
 	return all[len(all)-1]
 }
 
-func TestAssistant_answerByReply(t *testing.T) {
+func Test_talks_answerByReply(t *testing.T) {
 	t.Parallel()
 	t.Run("reply answers the question", func(t *testing.T) {
 		t.Parallel()

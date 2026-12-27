@@ -29,6 +29,7 @@ type Request struct {
 	ToolName string          `json:"tool_name"`
 	Input    json.RawMessage `json:"input"`
 	From     string          `json:"from,omitempty"`
+	Turn     string          `json:"turn,omitempty"`
 }
 
 type Decision struct {
@@ -87,18 +88,18 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 	return nil
 }
 
-func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from string) error {
-	return mcp.Serve(ctx, in, out, newServer(path, from))
+func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from, turn string) error {
+	return mcp.Serve(ctx, in, out, newServer(path, from, turn))
 }
 
-func newServer(path, from string) *sdk.Server {
+func newServer(path, from, turn string) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: ServerName, Version: "1"}, nil)
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        ToolName,
 		Description: "道具を使う許可をオーナーに尋ねる",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name","input"]}`),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, req Request) (*sdk.CallToolResult, any, error) {
-		req.From = from
+		req.From, req.Turn = from, turn
 		text, err := json.Marshal(askOwner(ctx, path, req))
 		if err != nil {
 			return nil, nil, fmt.Errorf("encode the decision: %w", err)

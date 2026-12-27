@@ -185,7 +185,7 @@ func TestAssistant_Decide(t *testing.T) {
 			if !strings.Contains(notes, c.note) || (c.note == "") != (notes == "") {
 				t.Errorf("%s: notes=%q", c.name, notes)
 			}
-			if queued := len(a.jobs) == 1; queued != (c.status == store.StatusRunning) {
+			if queued := waitingJobs(a) == 1; queued != (c.status == store.StatusRunning) {
 				t.Errorf("%s: queued=%v", c.name, queued)
 			}
 		}

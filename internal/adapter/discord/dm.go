@@ -8,10 +8,11 @@ import (
 )
 
 type ownerDM struct {
-	id     string
-	opened *discordgo.Channel
-	taking sync.Mutex
-	behind bool
+	id      string
+	opened  *discordgo.Channel
+	taking  sync.Mutex
+	sending sync.Mutex
+	behind  bool
 }
 
 func (d *ownerDM) open(s *discordgo.Session, ownerID string) (*discordgo.Channel, error) {

@@ -166,10 +166,8 @@ func Test_turn_name(t *testing.T) {
 	converse(t, a, Msg{Place: talk.OwnerDM, ID: "1", Text: "x"})
 	converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "x"})
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
-	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
-		t.Fatal(err)
-	}
-	for i, want := range []string{"DM の会話", "チャンネルの会話", "ルーティン「monitor」", "承認した項目の実行"} {
+	runTurn(t, a, "x", "")
+	for i, want := range []string{"DM の会話", "チャンネルの会話（", "ルーティン「monitor」", "承認した項目の実行（#1「x」）"} {
 		if got := reqs(llm)[i].MCPConfig; !strings.Contains(got, `"--from","`+want) {
 			t.Errorf("want %q in %s", want, got)
 		}

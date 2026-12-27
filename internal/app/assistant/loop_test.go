@@ -346,8 +346,8 @@ func TestAssistant_Run(t *testing.T) {
 					if got := replied(chat); !slices.Equal(got, []string{c.want}) {
 						t.Errorf("replied=%q", got)
 					}
-					if n := len(llm.RunCalls()); n != 1 || len(a.jobs) != 0 {
-						t.Errorf("runs=%d jobs=%d", n, len(a.jobs))
+					if n := len(llm.RunCalls()); n != 1 || waitingJobs(a) != 0 {
+						t.Errorf("runs=%d jobs=%d", n, waitingJobs(a))
 					}
 					if it := itemOf(st, 2); it.Status != store.StatusOpen {
 						t.Errorf("item=%+v", it)

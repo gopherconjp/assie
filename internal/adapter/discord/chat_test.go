@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -83,6 +84,29 @@ func TestBot_Send(t *testing.T) {
 		api.refused["POST /channels/500/messages"] = true
 		if err := b.Send(t.Context(), talk.Channel("500"), "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 || errors.Is(err, assistant.ErrPartlySent) {
 			t.Errorf("err=%v", err)
+		}
+	})
+
+	t.Run("long results sent at once do not mix in the DM", func(t *testing.T) {
+		t.Parallel()
+		b, api, _ := newBot(t)
+		var sending sync.WaitGroup
+		for _, text := range []string{"a", "b", "c", "d"} {
+			sending.Go(func() {
+				if err := b.Send(t.Context(), talk.OwnerDM, "", strings.Repeat(text, 1900*3)); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		sending.Wait()
+		calls := api.take()
+		if len(calls) != 12 {
+			t.Fatalf("calls=%d", len(calls))
+		}
+		for i := range calls {
+			if first := calls[i-i%3]; calls[i].body != first.body {
+				t.Errorf("part %d belongs to another text", i)
+			}
 		}
 	})
 

@@ -289,7 +289,16 @@ func TestAssistant_Requester(t *testing.T) {
 				}
 			}
 		}
-		a.turns.end(member)
+		again := a.turns.talk(talk.Member("c8", "21"))
+		check("", "21", true)
+		other := a.turns.talk(talk.Member("c9", "22"))
+		check("", "", false)
+		check("unknown", "", false)
+		check(other.key, "22", true)
+		for _, ended := range []*turn{again, other, member} {
+			a.turns.end(ended)
+		}
+		check("", "", true)
 		owner := a.turns.talk(talk.Channel("c9"))
 		check(member.key, "", false)
 		check(owner.key, "", true)

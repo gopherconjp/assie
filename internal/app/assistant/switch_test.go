@@ -67,9 +67,7 @@ func current(p Picker) []string {
 
 func lastRun(t *testing.T, a *Assistant, llm *RunnerMock) claude.Request {
 	t.Helper()
-	if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
-		t.Fatal(err)
-	}
+	runTurn(t, a, "x", "")
 	return lastReq(llm)
 }
 

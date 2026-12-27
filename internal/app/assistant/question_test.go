@@ -581,7 +581,7 @@ func TestAssistant_recoverAnswers(t *testing.T) {
 		if err := b.Recover(stopped); err != nil {
 			t.Fatal(err)
 		}
-		if n := len(b.jobs); n != 0 {
+		if n := waitingJobs(b); n != 0 {
 			t.Errorf("queued %d jobs after the stop", n)
 		}
 		c, _ := restart(t, a, chat)

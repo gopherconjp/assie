@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"crypto/rand"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -29,6 +30,8 @@ func kindOf(where talk.Place) kind {
 
 type turn struct {
 	key     string
+	lane    lane
+	label   string
 	request Msg
 	midway  *exchange
 	mu      sync.Mutex
@@ -59,9 +62,9 @@ func (t *turn) name() string {
 	case talking == inDM:
 		return "DM の会話"
 	case talking == inChannel:
-		return "チャンネルの会話"
+		return "チャンネルの会話（<#" + t.request.Place.Channel() + ">）"
 	}
-	return "承認した項目の実行か、会話の引き継ぎ"
+	return t.label
 }
 
 func (t *turn) withOwner() (routine string, ok bool) {
@@ -139,7 +142,18 @@ func (ts *turns) talk(where talk.Place) *turn {
 }
 
 func (ts *turns) hear(m Msg) *turn {
-	return ts.start(&turn{kind: kindOf(m.Place), request: m})
+	return ts.start(&turn{lane: lane{place: m.Place}, kind: kindOf(m.Place), request: m})
+}
+
+func (ts *turns) beginItem(it store.Item) *turn {
+	return ts.start(&turn{lane: lane{item: it.ID}, label: fmt.Sprintf("承認した項目の実行（#%d「%s」）", it.ID, it.Title)})
+}
+
+func (ts *turns) beginHandoff(where talk.Place) *turn {
+	if where == talk.OwnerDM {
+		return ts.start(&turn{lane: lane{place: where}, label: "DM の会話の引き継ぎ"})
+	}
+	return ts.talk(where)
 }
 
 func (ts *turns) start(t *turn) *turn {
@@ -160,12 +174,31 @@ func (ts *turns) end(t *turn) []store.Item {
 	return t.end()
 }
 
-func (ts *turns) of(key string) *turn {
+func (ts *turns) find(key string) (*turn, bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	if t, ok := ts.running[key]; ok {
+	t, ok := ts.running[key]
+	return t, ok
+}
+
+func (ts *turns) members() []string {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	var ids []string
+	for _, t := range ts.running {
+		if id := t.member(); id != "" && !t.request.Place.Guest() && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func (ts *turns) of(key string) *turn {
+	if t, ok := ts.find(key); ok {
 		return t
 	}
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
 	for _, t := range ts.running {
 		if t.readByOthers() && !t.request.Place.Guest() {
 			return &turn{kind: inChannel, request: Msg{Place: t.request.Place}}

@@ -117,11 +117,9 @@ func (a *Assistant) accept(untilStop, ctx context.Context, m Msg) {
 func (a *Assistant) enqueueMsg(untilStop context.Context, m Msg) {
 	take, first := a.queue.add(untilStop, m)
 	if first {
-		queue := a.jobs
-		if m.Place.Guest() {
-			queue = a.guestJobs
+		if !a.submit(untilStop, lane{place: m.Place}, func(ctx context.Context) { a.converse(ctx, m.Place, take) }) {
+			a.log.Warn("shutting down; dropped a conversation")
 		}
-		a.submitOrLog(untilStop, queue, func(ctx context.Context) { a.converse(ctx, m.Place, take) })
 	}
 }
 
@@ -249,11 +247,8 @@ func (a *Assistant) rotate(ctx context.Context, where talk.Place, session string
 		})
 		return
 	}
-	t := &turn{}
-	if where != talk.OwnerDM {
-		t = a.turns.talk(where)
-		defer a.turns.end(t)
-	}
+	t := a.turns.beginHandoff(where)
+	defer a.turns.end(t)
 	res, err := a.runTurn(ctx, t, nil, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
 	if err != nil || text == "" {
@@ -335,12 +330,6 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	}
 	prompt.WriteSection(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
 	return b.String()
-}
-
-func (a *Assistant) submitOrLog(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) {
-	if !a.submit(untilStop, queue, job) {
-		a.log.Warn("shutting down; dropped a conversation")
-	}
 }
 
 func (a *Assistant) updateSession(fn func(*store.State) bool) {

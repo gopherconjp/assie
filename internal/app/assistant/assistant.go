@@ -51,9 +51,8 @@ type Assistant struct { //nolint:structsize // 役割ごとに分ける予定
 	notes          sharedfile.Notes
 	routineFile    sharedfile.File
 	principlesPath string
-	jobs           chan func(context.Context)
+	jobs           *jobs
 	queue          msgQueue
-	guestJobs      chan func(context.Context)
 	guests         guestLimit
 	accountEmail   func() (string, error)
 	self           string
@@ -72,8 +71,7 @@ type Assistant struct { //nolint:structsize // 役割ごとに分ける予定
 	link           *handover.Link
 	copied         string
 	keepCheckouts  func(ctx context.Context, dir string) ([]string, error)
-	waiting        atomic.Int64
-	running        atomic.Int64
+	inRoutine      atomic.Bool
 	sources        HealthSources
 }
 
@@ -88,8 +86,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		notes:          sharedfile.Notes{File: sharedfile.File{Path: filepath.Join(cfg.StateDir, "notes.md")}},
 		routineFile:    sharedfile.File{Path: cfg.RoutinesPath()},
 		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
-		jobs:           make(chan func(context.Context), 100),
-		guestJobs:      make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
+		jobs:           newJobs(cfg.Claude.Parallel),
 		accountEmail:   claude.AccountEmail,
 		self:           self,
 		limit:          maxBatch,
@@ -117,39 +114,6 @@ func (a *Assistant) Recover(untilStop context.Context) error {
 	}
 	a.recoverAnswers(untilStop)
 	return nil
-}
-
-func (a *Assistant) submit(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) bool {
-	if untilStop.Err() != nil || !a.load.enter() {
-		return false
-	}
-	a.waiting.Add(1)
-	counted := func(ctx context.Context) {
-		defer a.load.exit()
-		a.waiting.Add(-1)
-		a.running.Add(1)
-		defer a.running.Add(-1)
-		job(ctx)
-	}
-	select {
-	case queue <- counted:
-		return true
-	case <-untilStop.Done():
-		a.waiting.Add(-1)
-		a.load.exit()
-		return false
-	}
-}
-
-func (a *Assistant) work(untilStop, ctx context.Context, queue <-chan func(context.Context)) {
-	for {
-		select {
-		case <-untilStop.Done():
-			return
-		case job := <-queue:
-			job(ctx)
-		}
-	}
 }
 
 func (a *Assistant) Cursor(channelID string) string {
@@ -253,10 +217,6 @@ func (a *Assistant) purpose() string {
 	return prompt.DefaultPurpose
 }
 
-func (a *Assistant) runAgent(ctx context.Context, text, resume string) (claude.Result, error) {
-	return a.runTurn(ctx, &turn{}, nil, text, resume)
-}
-
 func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc
@@ -304,16 +264,18 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
-		servers[permission.ServerName] = permission.MCPServer(cmp.Or(a.copied, a.self), a.cfg.PermissionSocket(), t.name())
+		asker := permission.MCPServer(cmp.Or(a.copied, a.self), a.cfg.PermissionSocket(), t.name())
+		asker.Env = map[string]string{query.TurnEnv: t.key}
+		servers[permission.ServerName] = asker
 		req.PermissionTool = permission.PromptTool
 	}
 	if len(servers) > 0 {
 		req.MCPConfig = mcp.Config(servers)
 	}
-	if _, routine := t.now(); routine != "" {
+	if t.lane.place != talk.OwnerDM {
 		wrap, err := a.keepCheckouts(ctx, req.Dir)
 		if err != nil {
-			a.log.Warn("shared checkouts are not protected from routine", "name", routine, "err", err)
+			a.log.Warn("shared checkouts are not protected", "from", t.name(), "err", err)
 		}
 		req.Wrap = wrap
 	}

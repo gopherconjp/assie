@@ -275,14 +275,16 @@ func (a *Assistant) Decide(untilStop context.Context, id int, act Action, reason
 			a.log.Error("note", "err", err)
 		}
 	}
-	if it.Status == store.StatusRunning && !a.submit(untilStop, a.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
+	if it.Status == store.StatusRunning && !a.submit(untilStop, lane{item: it.ID}, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
 	return nil
 }
 
 func (a *Assistant) execute(ctx context.Context, it store.Item) {
-	res, err := a.runAgent(ctx, prompt.Execute(it), "")
+	t := a.turns.beginItem(it)
+	res, err := a.runTurn(ctx, t, nil, prompt.Execute(it), "")
+	a.turns.end(t)
 	status, text := store.StatusDone, strings.TrimSpace(res.Text)
 	if err != nil {
 		status, text = store.StatusFailed, "実行に失敗しました: "+err.Error()

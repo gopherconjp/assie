@@ -339,19 +339,6 @@ func TestAssistant_Converse(t *testing.T) {
 		}
 	})
 
-	t.Run("owner does not wait for guests", func(t *testing.T) {
-		t.Parallel()
-		a, _, _ := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
-		for _, m := range []Msg{fromGuest("1", "A"), fromMember("2", "B"), {Place: talk.OwnerDM, ID: "3", Text: "C"}} {
-			if err := a.Converse(t.Context(), m); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if len(a.guestJobs) != 1 || len(a.jobs) != 2 {
-			t.Errorf("guests=%d others=%d", len(a.guestJobs), len(a.jobs))
-		}
-	})
-
 	t.Run("conversation error stays out of channels", func(t *testing.T) {
 		t.Parallel()
 		for where, shown := range map[talk.Place]bool{talk.OwnerDM: true, talk.Channel("c1"): false} {

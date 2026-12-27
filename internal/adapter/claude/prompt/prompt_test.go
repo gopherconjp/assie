@@ -160,6 +160,15 @@ func TestAgentSystem(t *testing.T) {
 		}
 	})
 
+	t.Run("prompts say how to work beside others", func(t *testing.T) {
+		t.Parallel()
+		for name, p := range map[string]string{"member": MemberSystem(""), "owner": AgentSystem("", "", "", "")} {
+			if !strings.Contains(p, "worktree") || !strings.Contains(p, "Operation not permitted") || !strings.Contains(p, "書く直前に読み直") {
+				t.Errorf("%s: %s", name, p)
+			}
+		}
+	})
+
 	t.Run("prompts say a button is no approval", func(t *testing.T) {
 		t.Parallel()
 		for name, p := range map[string]string{"member": MemberSystem("/bin/assie"), "owner": AgentSystem("", "", "", "/bin/assie")} {

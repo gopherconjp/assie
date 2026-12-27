@@ -106,8 +106,16 @@ func allowsOnly(rule, command string) bool {
 }
 
 func (a *Assistant) Requester(key string) (userID string, running bool) {
-	t := a.turns.of(key)
-	return t.member(), t.key == key
+	if t, ok := a.turns.find(key); ok {
+		return t.member(), true
+	}
+	switch members := a.turns.members(); len(members) {
+	case 0:
+		return "", key == ""
+	case 1:
+		return members[0], key == ""
+	}
+	return "", false
 }
 
 func (a *Assistant) tellOwnerUnanswered(ctx context.Context, to talk.Place, messageID string, reason error) {

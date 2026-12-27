@@ -2,11 +2,18 @@ package assistant
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+
+	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func Test_permissionFile_reload(t *testing.T) {
@@ -42,6 +49,58 @@ func Test_permissionFile_reload(t *testing.T) {
 		p := permissionFile{log: slog.New(slog.NewTextHandler(&log, nil)), allowed: []string{"Read"}, mode: "plan"}
 		if allowed, mode := p.reload(); !slices.Equal(allowed, []string{"Read"}) || mode != "plan" || log.Len() != 0 {
 			t.Errorf("%q %q log=%s", allowed, mode, log.String())
+		}
+	})
+}
+
+type askFunc func() permission.Decision
+
+func (f askFunc) AskPermission(context.Context, permission.Request) (permission.Decision, error) {
+	return f(), nil
+}
+
+func TestAssistant_GiveRoomWhileAsking(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		llm, press := &RunnerMock{}, make(chan struct{})
+		a, st, _ := newAgent(t, llm)
+		a.jobs.parallel = 1
+		asker := a.GiveRoomWhileAsking(askFunc(func() permission.Decision {
+			<-press
+			return permission.Decision{Allow: true}
+		}))
+		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+			if !strings.Contains(req.Prompt, "尋ねる作業") {
+				return claude.Result{Text: "済みました"}, nil
+			}
+			if !strings.Contains(req.MCPConfig, `"env":{"`+query.TurnEnv+`":"`+from(req, query.Query{}).Turn+`"}`) {
+				t.Errorf("the permission tool must know the turn: %s", req.MCPConfig)
+			}
+			d, err := asker.AskPermission(ctx, permission.Request{Turn: from(req, query.Query{}).Turn})
+			if !d.Allow {
+				t.Errorf("decision=%+v", d)
+			}
+			return claude.Result{Text: "許可をもらいました"}, err
+		}
+		defer startAgent(t, a)()
+		var ids []int
+		for _, action := range []string{"尋ねる作業", "ほかの作業"} {
+			ids = append(ids, addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: action}))
+			if err := a.Decide(t.Context(), ids[len(ids)-1], ActionApprove, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		synctest.Wait()
+		if asking, other := itemOf(st, ids[0]).Status, itemOf(st, ids[1]).Status; asking != store.StatusRunning || other != store.StatusDone {
+			t.Errorf("asking=%s other=%s", asking, other)
+		}
+		if h := a.health(); h.Running != 1 || h.Waiting != 0 {
+			t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
+		}
+		close(press)
+		synctest.Wait()
+		if got := itemOf(st, ids[0]).Status; got != store.StatusDone {
+			t.Errorf("status=%s", got)
 		}
 	})
 }

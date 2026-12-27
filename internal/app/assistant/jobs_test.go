@@ -13,17 +13,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-func startAgent(t *testing.T, a *Assistant) (stop func()) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { a.Run(ctx); close(done) }()
-	return func() {
-		cancel()
-		<-done
-	}
-}
-
 func Test_jobs_take(t *testing.T) {
 	t.Parallel()
 	channel := func(id string) lane { return lane{place: talk.Channel(id)} }
@@ -111,7 +100,7 @@ func TestAssistant_work(t *testing.T) {
 				}
 				return claude.Result{Text: "答え", SessionID: "s" + strconv.Itoa(len(llm.RunCalls()))}, nil
 			}
-			defer startAgent(t, a)()
+			defer running(t.Context(), a)()
 			say(t, a, long)
 			synctest.Wait()
 			id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: "y"})
@@ -150,7 +139,7 @@ func TestAssistant_work(t *testing.T) {
 					ended <- i
 				})
 			}
-			stop := startAgent(t, a)
+			stop := running(t.Context(), a)
 			synctest.Wait()
 			stop()
 			if len(ended) != 3 || waitingJobs(a) != 2 {
@@ -163,7 +152,7 @@ func TestAssistant_work(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, _ := newAgent(t, &RunnerMock{})
-			defer startAgent(t, a)()
+			defer running(t.Context(), a)()
 			for i := range 5 {
 				a.submit(t.Context(), lane{item: i + 1}, func(context.Context) { time.Sleep(time.Duration(i+1) * time.Second) })
 			}

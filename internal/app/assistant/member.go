@@ -109,11 +109,14 @@ func (a *Assistant) Requester(key string) (userID string, running bool) {
 	if t, ok := a.turns.find(key); ok {
 		return t.member(), true
 	}
+	if key != "" {
+		return "", false
+	}
 	switch members := a.turns.members(); len(members) {
 	case 0:
-		return "", key == ""
+		return "", true
 	case 1:
-		return members[0], key == ""
+		return members[0], true
 	}
 	return "", false
 }

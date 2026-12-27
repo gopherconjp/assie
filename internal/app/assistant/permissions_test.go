@@ -76,7 +76,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 			if !strings.Contains(req.Prompt, "尋ねる作業") {
 				return claude.Result{Text: "済みました"}, nil
 			}
-			if !strings.Contains(req.MCPConfig, `"env":{"`+query.TurnEnv+`":"`+from(req, query.Query{}).Turn+`"}`) {
+			if !strings.Contains(req.MCPConfig, `"`+query.TurnEnv+`":"`+from(req, query.Query{}).Turn+`"`) {
 				t.Errorf("the permission tool must know the turn: %s", req.MCPConfig)
 			}
 			if strings.Contains(req.MCPConfig, "HOME") {
@@ -88,7 +88,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 			}
 			return claude.Result{Text: "許可をもらいました"}, err
 		}
-		defer startAgent(t, a)()
+		defer running(t.Context(), a)()
 		var ids []int
 		for _, action := range []string{"尋ねる作業", "ほかの作業"} {
 			ids = append(ids, addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "${HOME}\n`x` **y**", Action: action}))

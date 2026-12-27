@@ -1,7 +1,6 @@
 package assistant
 
 import (
-	"cmp"
 	"context"
 	"log/slog"
 	"os"
@@ -264,8 +263,8 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
-		asker := permission.MCPServer(cmp.Or(a.copied, a.self), a.cfg.PermissionSocket())
-		asker.Env = map[string]string{query.TurnEnv: t.key}
+		asker := a.turnServer(permission.MCPCommand, t.key)
+		asker.Args = append(asker.Args, "--"+permission.SocketFlag, a.cfg.PermissionSocket())
 		servers[permission.ServerName] = asker
 		req.PermissionTool = permission.PromptTool
 	}
@@ -275,7 +274,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 	if t.lane.place != talk.OwnerDM {
 		wrap, err := a.keepCheckouts(ctx, req.Dir)
 		if err != nil {
-			a.log.Warn("shared checkouts are not protected", "from", t.name(), "err", err)
+			a.log.Warn("shared checkouts are not protected", "from", t.name, "err", err)
 		}
 		req.Wrap = wrap
 	}

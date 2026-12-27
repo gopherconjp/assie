@@ -272,11 +272,3 @@ func Test_handle(t *testing.T) {
 		_ = client.Close()
 	}
 }
-
-func TestMCPServer(t *testing.T) {
-	t.Parallel()
-	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s"],"command":"/bin/assie"}}}`
-	if got := mcp.Config(map[string]mcp.ServerCommand{ServerName: MCPServer("/bin/assie", "/s")}); got != want {
-		t.Errorf("got %s", got)
-	}
-}

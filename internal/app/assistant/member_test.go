@@ -278,7 +278,7 @@ func TestAssistant_Requester(t *testing.T) {
 		}
 		check(member.key, "21", true)
 		check(routine.key, "", true)
-		check("unknown", "21", false)
+		check("unknown", "", false)
 		if got, _ := a.Requester(""); got != "21" {
 			t.Errorf("a missing key must not widen what a member reads: %q", got)
 		}

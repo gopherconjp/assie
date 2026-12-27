@@ -157,7 +157,7 @@ func Test_turn_knowsDone(t *testing.T) {
 	})
 }
 
-func Test_turn_name(t *testing.T) {
+func Test_nameOf(t *testing.T) {
 	t.Parallel()
 	var ts turns
 	for _, c := range []struct {
@@ -171,7 +171,7 @@ func Test_turn_name(t *testing.T) {
 		{ts.beginItem(store.Item{ID: 1, Title: "x"}), "承認した項目の実行（#1 `x`）"},
 		{ts.beginHandoff(talk.OwnerDM), "DM の会話の引き継ぎ"},
 	} {
-		if got := c.turn.name(); got != c.want {
+		if got := c.turn.name; got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}

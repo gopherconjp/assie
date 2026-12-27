@@ -209,7 +209,7 @@ func Test_editFile(t *testing.T) {
 			ask(t, a, in(turn, query.Query{Name: query.Board}))
 			for _, q := range []query.Query{releaseQuery(), queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "x"}), queryOf(query.Resend, query.ResendArgs{All: true})} {
 				if _, err := a.answer(t.Context(), in(turn, q)); err == nil {
-					t.Errorf("%s could use %s", turn.name(), q.Name)
+					t.Errorf("%s could use %s", turn.name, q.Name)
 				}
 			}
 		}

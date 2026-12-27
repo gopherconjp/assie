@@ -57,10 +57,6 @@ func responseFor(req Request, d Decision) response {
 	return response{Behavior: "deny", Message: msg}
 }
 
-func MCPServer(bin, path string) mcp.ServerCommand {
-	return mcp.ServerCommand{Command: bin, Args: []string{MCPCommand, "--" + SocketFlag, path}}
-}
-
 func Serve(ctx context.Context, l *socket.Listener, asker Asker, log *slog.Logger) error {
 	return socket.Serve(ctx, l, func(conn net.Conn) error { return handle(ctx, conn, asker) }, log)
 }

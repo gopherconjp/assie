@@ -36,11 +36,14 @@ func TestAssistant_limitToMember(t *testing.T) {
 	t.Run("member request runs with the owner's rights except for what is too dangerous", func(t *testing.T) {
 		config := t.TempDir()
 		t.Setenv("CLAUDE_CONFIG_DIR", config)
+		t.Setenv("GH_CONFIG_DIR", "/moved/gh")
+		t.Setenv("XDG_CONFIG_HOME", "/moved/config")
 		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"allow":["Bash"],"deny":["Read(~/keys/**)"]}}`)
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 			return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 		}}
 		a, st, _ := newAgent(t, llm)
+		a.cfg.Claude.Workdir, a.cfg.Claude.Bin = "/w", "/opt/claude"
 		a.permissions.mode = "bypassPermissions"
 		a.permissions.allowed = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
 		writeFile(t, a.principlesPath, "オーナーの好み")
@@ -56,10 +59,13 @@ func TestAssistant_limitToMember(t *testing.T) {
 			if want := []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(req.AllowedTools, want) {
 				t.Errorf("allowed=%q", req.AllowedTools)
 			}
-			for _, rule := range []string{"Read(" + dir + ")", "Edit(" + dir + ")", "Read(/" + config + "/**)", "Edit(/" + config + "/**)", "Edit(/" + a.notes.Path + "*)", fmt.Sprintf("Read(//private/tmp/claude-%d/**)", os.Getuid()), "mcp__claude_ai_*", "mcp__*discord*", "Read(~/.ssh/**)", "Bash(gh auth *)", "Bash(gh api * -X*)", "Bash(gh repo delete *)", "Bash(/bin/assie deploy*)"} {
+			for _, rule := range []string{"Read(" + dir + ")", "Edit(" + dir + ")", "Read(/" + config + "/**)", "Edit(/" + config + "/**)", "Edit(/" + a.notes.Path + "*)", fmt.Sprintf("Read(//private/tmp/claude-%d/**)", os.Getuid()), "mcp__claude_ai_*", "mcp__*discord*", "Read(~/.ssh/**)", "Read(~/.claude/**)", "Bash(gh auth *)", "Bash(gh api * -X*)", "Bash(gh repo delete *)", "Bash(/bin/assie deploy*)", "Bash(/bin/assie watch*)", "Edit(//w/.claude/settings*)", "Edit(//w/.mcp.json*)", "mcp__claude-artifacts*", "Read(//moved/gh/**)", "Read(//moved/config/gh/**)", "Read(//moved/config/git/credentials)", "Bash(gh config *)", "Bash(gh issue delete *)", "Bash(gh -* issue delete *)", "Bash(gh issue -* delete *)", "Bash(git push *--force*)", "Bash(git -* push *--force*)", "Bash(git push * :f*)", "Bash(git -* push * :f*)", "Bash(claude *)", "Bash(/opt/claude *)", "Bash(osascript *)"} {
 				if !slices.Contains(req.DisallowedTools, rule) {
 					t.Errorf("missing %s in %q", rule, req.DisallowedTools)
 				}
+			}
+			if i := slices.IndexFunc(req.DisallowedTools, func(rule string) bool { return strings.Contains(rule, ":*") }); i >= 0 {
+				t.Errorf("claude reads :* as an old prefix rule, so the other * match nothing: %s", req.DisallowedTools[i])
 			}
 			if req.PermissionMode != "auto" || !req.NoSettings || !slices.Contains(req.Tools, "Read") || slices.Contains(req.Tools, "SendMessage") {
 				t.Errorf("mode=%q no settings=%v tools=%q", req.PermissionMode, req.NoSettings, req.Tools)

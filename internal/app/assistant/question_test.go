@@ -847,17 +847,6 @@ func TestAssistant_answerByReply(t *testing.T) {
 			}
 		})
 	})
-
-	t.Run("member inherits only the ask command", func(t *testing.T) {
-		t.Parallel()
-		llm := replies(claude.Result{Text: "ok"}, nil)
-		a, _, _ := newAgent(t, llm)
-		a.permissions.allowed = []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie *)", "Bash(/bin/assie asks *)", "Bash(/bin/assie board resend *)", "Bash(/other/assie ask *)"}
-		converse(t, a, fromMember("m", "調べて"))
-		if got, want := lastReq(llm).AllowedTools, []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(got, want) {
-			t.Errorf("allowed=%q", got)
-		}
-	})
 }
 
 func numberPosts(chat *ChatMock) {

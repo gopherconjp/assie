@@ -18,6 +18,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -221,6 +222,10 @@ func TestAssistant_requestDeploy(t *testing.T) {
 	a.RunUnder(link, "/copy/assie")
 	if got := ask(t, a, query.Query{Name: query.Deploy}); got != deployAccepted || out.String() != "{\"type\":\"deploy\"}\n" {
 		t.Errorf("answered %q, said %q", got, out.String())
+	}
+	member := a.turns.talk(talk.Member("c9", "21"))
+	if _, err := a.answer(t.Context(), query.Query{Name: query.Deploy, Turn: member.key}); err == nil {
+		t.Error("a member's request must not replace the daemon")
 	}
 	if got := ask(t, a, query.Query{Name: query.Status}); strings.Contains(got, `"deploy"`) {
 		t.Errorf("status=%s", got)

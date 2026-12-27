@@ -20,22 +20,33 @@ import (
 var (
 	memberTools = []string{"Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Agent"}
 
-	personalServers = []string{"claude_ai_*", "thunderbird*", "claude-in-chrome*", "*chrome-devtools*", "*discord*"}
+	personalServers = []string{"claude_ai_*", "claude-artifacts*", "claude-code-remote*", "claude-in-chrome*", "computer-use*", "thunderbird*", "*chrome-devtools*", "*discord*"}
 
-	secretFiles = []string{"~/.ssh/**", "~/.gnupg/**", "~/.aws/**", "~/.config/gh/**", "~/.config/gcloud/**", "~/.netrc", "~/.git-credentials", "~/.claude.json*", "~/Library/**", "//**/.env", "//**/.env.*", "//**/.envrc"}
+	secretFiles = []string{"~/.ssh/**", "~/.gnupg/**", "~/.aws/**", "~/.config/gh/**", "~/.config/gcloud/**", "~/.config/git/credentials", "~/.docker/config.json", "~/.kube/**", "~/.npmrc", "~/.netrc", "~/.git-credentials", "~/.claude/**", "~/.claude.json*", "~/Library/**", "//**/.env", "//**/.env.*", "//**/.envrc"}
 
 	dangerousCommands = []string{
-		"gh auth *", "gh secret *", "gh variable *", "gh ssh-key *", "gh gpg-key *", "gh repo deploy-key *",
-		"gh repo delete *", "gh repo archive *", "gh repo edit *", "gh repo rename *",
-		"gh issue delete *", "gh release delete *", "gh release delete-asset *", "gh label delete *", "gh run delete *", "gh cache delete *", "gh gist delete *",
-		"gh project delete *", "gh project field-delete *", "gh project item-delete *",
+		"gh auth *", "gh config *", "gh ssh-key *", "gh gpg-key *", "gh repo deploy-key *",
+		"gh repo delete *", "gh repo archive *", "gh repo edit *", "gh repo rename *", "gh repo autolink delete *", "gh repo sync *--force*",
+		"gh gist delete *", "gh codespace delete *",
+		"gh project delete *", "gh project field-delete *", "gh project item-delete *", "gh project edit *--visibility*",
+		"gh issue comment *--delete-last*", "gh pr comment *--delete-last*", "gh discussion comment *--delete*",
 		"gh alias *", "gh extension *",
 		"gh api *--method*", "gh api *--field*", "gh api *--raw-field*", "gh api *--input*",
 		"gh api -X*", "gh api * -X*", "gh api -iX*", "gh api * -iX*", "gh api -f*", "gh api * -f*", "gh api -F*", "gh api * -F*",
-		"git push *--force*", "git push *--delete*", "git push *--mirror*", "git push -f*", "git push * -f*", "git push -d *", "git push * -d *", "git push * +*", "git push * :*",
-		"git credential*", "security *", "printenv", "printenv *", "env",
+		"gh api -if*", "gh api * -if*", "gh api -iF*", "gh api * -iF*",
+		"git credential*", "security *", "launchctl *", "printenv", "printenv *", "env",
+		"claude", "claude *", "osascript", "osascript *",
 	}
+
+	dangerousInRepo = []string{
+		"gh secret", "gh variable",
+		"gh issue delete", "gh issue artifact delete", "gh release delete", "gh release delete-asset", "gh label delete", "gh run delete", "gh cache delete",
+	}
+
+	dangerousPushes = []string{"*--force*", "*--delete*", "*--mirror*", "*--prune*", "-f*", "* -f*", "-uf*", "* -uf*", "-d *", "* -d *", "* +*"}
 )
+
+const branchInitials = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 var harmlessEnv = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
@@ -50,7 +61,7 @@ func (a *Assistant) limitToMember(req *claude.Request) (cleanUp func(), err erro
 	}
 	req.AppendSystem = prompt.MemberSystem(a.self)
 	req.Tools = memberTools
-	req.DisallowedTools = append(req.DisallowedTools, a.dangerousRules()...)
+	req.DisallowedTools = append(req.DisallowedTools, a.dangerousRules(req.Dir)...)
 	return cleanUp, nil
 }
 
@@ -95,19 +106,55 @@ func denyDir(dir string) []string {
 	return []string{"Read(" + path + ")", "Edit(" + path + ")"}
 }
 
-func (a *Assistant) dangerousRules() []string {
+func (a *Assistant) dangerousRules(dir string) []string {
 	var rules []string
+	for _, file := range []string{".claude/settings", ".mcp.json"} {
+		rules = append(rules, "Edit(/"+filepath.ToSlash(filepath.Join(dir, file))+"*)")
+	}
 	for _, server := range personalServers {
 		rules = append(rules, "mcp__"+server)
 	}
-	for _, path := range secretFiles {
+	for _, path := range slices.Concat(secretFiles, movedSecretFiles()) {
 		rules = append(rules, "Read("+path+")", "Edit("+path+")")
 	}
-	for _, command := range dangerousCommands {
+	for _, command := range slices.Concat(dangerousCommands, optionsFirst()) {
 		rules = append(rules, "Bash("+command+")")
 	}
+	if bin := a.cfg.Claude.Bin; bin != "" {
+		rules = append(rules, "Bash("+bin+" *)")
+	}
 	if a.self != "" {
-		rules = append(rules, "Bash("+a.self+" deploy*)", "Bash("+a.self+" daemon*)")
+		rules = append(rules, "Bash("+a.self+" deploy*)", "Bash("+a.self+" daemon*)", "Bash("+a.self+" watch*)")
+	}
+	return rules
+}
+
+func movedSecretFiles() []string {
+	var paths []string
+	if dir := os.Getenv("GH_CONFIG_DIR"); dir != "" {
+		paths = append(paths, "/"+filepath.ToSlash(dir)+"/**")
+	}
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		paths = append(paths, "/"+filepath.ToSlash(dir)+"/gh/**", "/"+filepath.ToSlash(dir)+"/git/credentials")
+	}
+	return paths
+}
+
+func optionsFirst() []string {
+	var rules []string
+	for _, command := range dangerousInRepo {
+		rules = append(rules, command+" *")
+		words := strings.Fields(command)
+		for i := 1; i < len(words); i++ {
+			rules = append(rules, strings.Join(slices.Insert(slices.Clone(words), i, "-*"), " ")+" *")
+		}
+	}
+	pushes := slices.Clone(dangerousPushes)
+	for _, initial := range branchInitials {
+		pushes = append(pushes, "* :"+string(initial)+"*")
+	}
+	for _, args := range pushes {
+		rules = append(rules, "git push "+args, "git -* push "+args)
 	}
 	return rules
 }

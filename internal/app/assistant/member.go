@@ -59,7 +59,7 @@ func (a *Assistant) limitToMember(req *claude.Request) (cleanUp func(), err erro
 	if err != nil {
 		return nil, err
 	}
-	req.AppendSystem = prompt.MemberSystem(a.self)
+	req.AppendSystem = prompt.MemberSystem(a.process.self)
 	req.Tools = memberTools
 	req.DisallowedTools = append(req.DisallowedTools, a.dangerousRules(req.Dir)...)
 	return cleanUp, nil
@@ -131,8 +131,8 @@ func (a *Assistant) dangerousRules(dir string) []string {
 	if bin := a.cfg.Claude.Bin; bin != "" {
 		rules = append(rules, "Bash("+bin+" *)")
 	}
-	if a.self != "" {
-		rules = append(rules, "Bash("+a.self+" deploy*)", "Bash("+a.self+" daemon*)", "Bash("+a.self+" watch*)")
+	if a.process.self != "" {
+		rules = append(rules, "Bash("+a.process.self+" deploy*)", "Bash("+a.process.self+" daemon*)", "Bash("+a.process.self+" watch*)")
 	}
 	return rules
 }
@@ -168,7 +168,7 @@ func optionsFirst() []string {
 }
 
 func (a *Assistant) Requester(key string) (userID string, running bool) {
-	t := a.turns.of(key)
+	t := a.talks.turns.of(key)
 	return t.member(), t.key == key
 }
 

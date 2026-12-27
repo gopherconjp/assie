@@ -167,7 +167,7 @@ func TestAssistant_Pick(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newAgent(t, llm)
-			a.permissions.mode = "bypassPermissions"
+			a.settings.permissions.mode = "bypassPermissions"
 			p := shown(t, a, chat, "!mode")
 			values := pluck(p.Choices, func(c Choice) string { return c.value })
 			if !slices.Equal(values, []string{"default", "acceptEdits", "auto", ""}) || !slices.Equal(current(p), []string{""}) || !strings.Contains(p.Text, "bypassPermissions（設定ファイルの値）") {
@@ -330,12 +330,12 @@ func TestAssistant_newPicker(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, withModels())
-			a.permissions.path = filepath.Join(t.TempDir(), "config.yaml")
-			writeFile(t, a.permissions.path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  permission_mode: auto\n")
+			a.settings.permissions.path = filepath.Join(t.TempDir(), "config.yaml")
+			writeFile(t, a.settings.permissions.path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  permission_mode: auto\n")
 			if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) {
 				t.Errorf("picker=%+v", p)
 			}
-			writeFile(t, a.permissions.path, "discord: [broken")
+			writeFile(t, a.settings.permissions.path, "discord: [broken")
 			if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) {
 				t.Errorf("a broken file keeps the last value: %+v", p)
 			}
@@ -350,7 +350,7 @@ func TestAssistant_effective(t *testing.T) {
 		for _, bad := range []string{"bypassPermissions", "dontAsk", "plan", "x"} {
 			llm := withModels()
 			a, st, _ := newAgent(t, llm)
-			a.permissions.mode = "plan"
+			a.settings.permissions.mode = "plan"
 			update(t, st, func(s *store.State) { s.PermissionMode = bad })
 			if got := lastRun(t, a, llm); got.PermissionMode != "plan" {
 				t.Errorf("%s: mode=%q", bad, got.PermissionMode)
@@ -358,7 +358,7 @@ func TestAssistant_effective(t *testing.T) {
 		}
 		llm := withModels()
 		a, _, _ := newAgent(t, llm)
-		a.permissions.mode = "bypassPermissions"
+		a.settings.permissions.mode = "bypassPermissions"
 		if got := lastRun(t, a, llm); got.PermissionMode != "bypassPermissions" {
 			t.Errorf("the config file is trusted as before: %q", got.PermissionMode)
 		}
@@ -367,7 +367,7 @@ func TestAssistant_effective(t *testing.T) {
 	t.Run("status tells switched values", func(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
-		a.permissions.mode = "default"
+		a.settings.permissions.mode = "default"
 		status := func() string {
 			var got map[string]any
 			if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Status})), &got); err != nil {

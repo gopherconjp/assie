@@ -16,8 +16,8 @@ import (
 const maxResend = 10
 
 func (a *Assistant) resendItem(ctx context.Context, id int) error {
-	a.cards.syncing.Lock()
-	defer a.cards.syncing.Unlock()
+	a.posts.cards.syncing.Lock()
+	defer a.posts.cards.syncing.Unlock()
 	it := a.item(id)
 	if !it.Actionable() {
 		return errors.New("開いている項目か失敗した項目の番号ではありません")
@@ -65,8 +65,8 @@ func (a *Assistant) resend(ctx context.Context, ids []int) ([]int, error) {
 }
 
 func (a *Assistant) resendBoard(ctx context.Context) (done []int, left []store.Item, err error) {
-	a.cards.resending.Lock()
-	defer a.cards.resending.Unlock()
+	a.posts.cards.resending.Lock()
+	defer a.posts.cards.resending.Unlock()
 	done, err = a.resend(ctx, oldestCards(a.openItems()))
 	left = slices.DeleteFunc(a.openItems(), func(it store.Item) bool { return slices.Contains(done, it.ID) })
 	return done, left, err

@@ -109,17 +109,17 @@ func (a *Assistant) accept(untilStop, ctx context.Context, m Msg) {
 	}
 	if q, ok := a.answerByReply(m); ok {
 		m.ReplyTo, m.answered = nil, q
-		a.Go(func() { a.questions.Sync(ctx) })
+		a.Go(func() { a.posts.questions.Sync(ctx) })
 	}
 	a.enqueueMsg(untilStop, m)
 }
 
 func (a *Assistant) enqueueMsg(untilStop context.Context, m Msg) {
-	take, first := a.queue.add(untilStop, m)
+	take, first := a.talks.queue.add(untilStop, m)
 	if first {
-		queue := a.jobs
+		queue := a.work.jobs
 		if m.Place.Guest() {
-			queue = a.guestJobs
+			queue = a.work.guestJobs
 		}
 		a.submitOrLog(untilStop, queue, func(ctx context.Context) { a.converse(ctx, m.Place, take) })
 	}
@@ -139,7 +139,7 @@ func (a *Assistant) answerInDM(ctx context.Context, m Msg, text string) error {
 
 func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*claude.Live) []Msg) {
 	var live *claude.Live
-	if where == talk.OwnerDM && a.self != "" {
+	if where == talk.OwnerDM && a.process.self != "" {
 		live = claude.NewLive(a.cfg.Claude.Timeout)
 	}
 	msgs := take(live)
@@ -164,13 +164,13 @@ func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*c
 	x := a.newExchange(ctx, where, msgs, lost)
 	if live != nil {
 		live.OnTaken = func(id string) {
-			a.queue.dropJoined(id)
+			a.talks.queue.dropJoined(id)
 			x.onTake(id)
 		}
 		x.live, live.OnResult = live, x.onFinish
 	}
 	stop := a.typing(ctx, where)
-	t := a.turns.hear(msgs[len(msgs)-1])
+	t := a.talks.turns.hear(msgs[len(msgs)-1])
 	t.midway = x
 	res, err := a.runTurn(ctx, t, live, text, session)
 	if session != "" && brokeBeforeActing(err) {
@@ -180,11 +180,11 @@ func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*c
 		res, err = a.runTurn(ctx, t, nil, ask(lostConversation(handoff)), "")
 	}
 	if live != nil {
-		a.queue.endTalk()
+		a.talks.queue.endTalk()
 	}
-	closed := a.turns.end(t)
+	closed := a.talks.turns.end(t)
 	stop()
-	a.questions.Sync(ctx)
+	a.posts.questions.Sync(ctx)
 	if len(closed) > 0 {
 		a.syncItems(ctx)
 	}
@@ -251,8 +251,8 @@ func (a *Assistant) rotate(ctx context.Context, where talk.Place, session string
 	}
 	t := &turn{}
 	if where != talk.OwnerDM {
-		t = a.turns.talk(where)
-		defer a.turns.end(t)
+		t = a.talks.turns.talk(where)
+		defer a.talks.turns.end(t)
 	}
 	res, err := a.runTurn(ctx, t, nil, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
@@ -338,7 +338,7 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 }
 
 func (a *Assistant) submitOrLog(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) {
-	if !a.submit(untilStop, queue, job) {
+	if !a.work.submit(untilStop, queue, job) {
 		a.log.Warn("shutting down; dropped a conversation")
 	}
 }

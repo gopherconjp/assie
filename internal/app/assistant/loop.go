@@ -31,7 +31,7 @@ const (
 )
 
 func (a *Assistant) RequestReflect() {
-	a.trigger.request()
+	a.digest.trigger.request()
 	a.makeAllDue()
 }
 
@@ -66,25 +66,25 @@ func (a *Assistant) nextBatch(inbox []store.Event, now time.Time) (batch []store
 	if !ready && retry != nil {
 		return retry, true
 	}
-	return fresh[:min(len(fresh), a.limit)], ready
+	return fresh[:min(len(fresh), a.digest.limit)], ready
 }
 
 func (a *Assistant) shouldReflect() bool {
-	if a.trigger.takeRequest() {
+	if a.digest.trigger.takeRequest() {
 		a.makeAllDue()
 	}
 	now := a.now()
 	var ready bool
 	a.st.View(func(s store.State) { _, ready = a.nextBatch(s.Inbox, now) })
-	return ready && a.trigger.due(now)
+	return ready && a.digest.trigger.due(now)
 }
 
 func (a *Assistant) Run(untilStop context.Context) {
 	ctx := context.WithoutCancel(untilStop)
 	defer a.keepAlive(ctx)()
 	var wg sync.WaitGroup
-	wg.Go(func() { a.work(untilStop, ctx, a.jobs) })
-	wg.Go(func() { a.work(untilStop, ctx, a.guestJobs) })
+	wg.Go(func() { a.work.run(untilStop, ctx, a.work.jobs) })
+	wg.Go(func() { a.work.run(untilStop, ctx, a.work.guestJobs) })
 	wg.Go(func() { a.workRoutines(untilStop, ctx) })
 	defer wg.Wait()
 	tick := time.NewTicker(reflectCheckEvery)
@@ -96,10 +96,10 @@ func (a *Assistant) Run(untilStop context.Context) {
 		case <-untilStop.Done():
 			return
 		case <-sweepTimer.C:
-			a.load.runWithin(func() { a.sweep(ctx) })
+			a.work.load.runWithin(func() { a.sweep(ctx) })
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			a.load.runWithin(func() { a.reflectIfDue(untilStop) })
+			a.work.load.runWithin(func() { a.reflectIfDue(untilStop) })
 		}
 	}
 }
@@ -110,8 +110,8 @@ func (a *Assistant) reflectIfDue(untilStop context.Context) {
 	}
 	if err := a.Reflect(untilStop); err != nil {
 		a.log.Error("reflect", "err", err)
-		if !errors.Is(err, errEvents) || a.freshFails >= maxFreshFails {
-			a.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
+		if !errors.Is(err, errEvents) || a.digest.keepsFailing() {
+			a.digest.trigger.waitUntil(a.now().Add(a.cfg.Reflect.MaxWait))
 		}
 	}
 }
@@ -121,8 +121,8 @@ func (a *Assistant) sweep(ctx context.Context) {
 		a.log.Error("save state", "err", err)
 	}
 	a.expireOpen()
-	a.questions.Expire()
-	a.questions.Sync(ctx)
+	a.posts.questions.Expire()
+	a.posts.questions.Sync(ctx)
 	a.syncItems(ctx)
 	a.notifyRecovery(ctx)
 }
@@ -151,7 +151,7 @@ func (a *Assistant) Reflect(untilStop context.Context) error {
 	if len(batch) == 0 {
 		return nil
 	}
-	notes := a.notes.Read()
+	notes := a.files.notes.Read()
 	read, err := a.readInContext(untilStop, notes, open, bad, batch)
 	if err != nil {
 		return a.handleFailure(untilStop, ctx, err, batch, false, func() error {
@@ -177,7 +177,7 @@ func (a *Assistant) Reflect(untilStop context.Context) error {
 		a.apply(ctx, ops)
 		a.syncItems(ctx)
 	}
-	a.limit, a.freshFails = min(a.limit*2, maxBatch), 0
+	a.digest.onPass()
 	if err := a.resolve(batch, func(s *store.State) {
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.Attempts > 0 && len(sums) > 0 {
@@ -263,7 +263,7 @@ func (a *Assistant) reflect(untilStop context.Context, notes string, board []sto
 	res, err := a.llm.Run(untilStop, claude.Request{
 		Model:   a.cfg.Claude.ReflectorModel,
 		System:  prompt.ReflectorSystem,
-		Prompt:  prompt.Reflector(a.purpose(), notes, board, a.materials.run(untilStop), sums),
+		Prompt:  prompt.Reflector(a.purpose(), notes, board, a.digest.materials.run(untilStop), sums),
 		Schema:  prompt.ReflectorSchema(),
 		NoTools: true,
 		Dir:     a.cfg.StateDir,
@@ -293,12 +293,12 @@ func (a *Assistant) handleFailure(untilStop, ctx context.Context, err error, bat
 	}
 	err = errors.Join(errEvents, err)
 	if len(batch) > 1 {
-		a.limit = len(batch) / 2
+		a.digest.onBatchFail(len(batch))
 		return err
 	}
 	ev := batch[0]
 	if ev.Attempts == 0 {
-		a.freshFails++
+		a.digest.onFreshFail()
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)

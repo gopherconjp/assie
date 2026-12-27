@@ -513,15 +513,16 @@ func TestAssistant_newExchange(t *testing.T) {
 
 	t.Run("reply is allowed only where DMs join", func(t *testing.T) {
 		t.Parallel()
-		a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"))
+		a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"), answers("d"))
 		converse(t, a, dm("1", "直して"))
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "直して"})
 		a.process.self = ""
 		converse(t, a, dm("3", "直して"))
+		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "4", Text: "直して"})
 		got := pluck(reqs(llm), func(r claude.Request) []bool {
 			return []bool{r.Live != nil, slices.Contains(r.AllowedTools, "mcp__assie-dm__reply"), strings.Contains(r.MCPConfig, `"dm-mcp"`)}
 		})
-		if !slices.EqualFunc(got, [][]bool{{true, true, true}, {false, false, false}, {false, false, false}}, slices.Equal) {
+		if !slices.EqualFunc(got, [][]bool{{true, true, true}, {false, false, false}, {false, false, false}, {false, false, false}}, slices.Equal) {
 			t.Errorf("live, allowed=%v", got)
 		}
 	})

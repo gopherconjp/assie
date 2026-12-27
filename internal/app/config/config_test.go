@@ -173,7 +173,7 @@ state_dir: state
 	})
 
 	t.Run("remembers absolute path", func(t *testing.T) {
-		p := write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w}\n")
+		p := write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w, parallel: 5}\n")
 		t.Chdir(filepath.Dir(p))
 		c, err := Load(filepath.Base(p))
 		if err != nil {
@@ -181,6 +181,9 @@ state_dir: state
 		}
 		if !filepath.IsAbs(c.Path) || filepath.Base(c.Path) != filepath.Base(p) {
 			t.Errorf("path=%q", c.Path)
+		}
+		if c.Claude.Parallel != 5 {
+			t.Errorf("parallel=%d", c.Claude.Parallel)
 		}
 	})
 

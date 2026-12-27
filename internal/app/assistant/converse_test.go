@@ -431,8 +431,8 @@ func TestAssistant_rotate(t *testing.T) {
 			if id, handoff := session(st, ""); id != c.wantSession || handoff != c.wantHandoff {
 				t.Errorf("%s: session=%q handoff=%q", c.name, id, handoff)
 			}
-			if n := len(llm.RunCalls()); n != c.wantRuns {
-				t.Errorf("%s: runs=%d", c.name, n)
+			if n, keys := len(llm.RunCalls()), len(a.turns.running); n != c.wantRuns || keys != 0 {
+				t.Errorf("%s: runs=%d keys left=%d", c.name, n, keys)
 			}
 		}
 	})

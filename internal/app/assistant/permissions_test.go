@@ -82,6 +82,9 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 			if strings.Contains(req.MCPConfig, "HOME") {
 				t.Errorf("claude expands variables in the arguments: %s", req.MCPConfig)
 			}
+			if !strings.Contains(req.MCPConfig, `"--socket","`+a.cfg.PermissionSocket()+`"`) {
+				t.Errorf("the permission tool must reach the daemon: %s", req.MCPConfig)
+			}
 			d, err := asker.AskPermission(ctx, permission.Request{Turn: from(req, query.Query{}).Turn})
 			if !d.Allow {
 				t.Errorf("decision=%+v", d)
@@ -107,6 +110,9 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 		synctest.Wait()
 		if got := itemOf(st, ids[0]).Status; got != store.StatusDone {
 			t.Errorf("status=%s", got)
+		}
+		if len(a.turns.running) != 0 {
+			t.Error("a finished execution must lose its key")
 		}
 	})
 }

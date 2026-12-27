@@ -90,6 +90,8 @@ func TestBot_Send(t *testing.T) {
 	t.Run("long results sent at once do not mix in a channel", func(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)
+		allStarted := make(chan struct{})
+		api.stalled = map[string]chan struct{}{"POST /channels/500/messages": allStarted}
 		var sending sync.WaitGroup
 		for _, text := range []string{"a", "b", "c", "d"} {
 			sending.Go(func() {
@@ -98,6 +100,8 @@ func TestBot_Send(t *testing.T) {
 				}
 			})
 		}
+		time.Sleep(100 * time.Millisecond)
+		close(allStarted)
 		sending.Wait()
 		calls := api.take()
 		if len(calls) != 12 {

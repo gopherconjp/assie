@@ -151,8 +151,10 @@ func TestAssistant_Pick(t *testing.T) {
 			a, st, chat := newAgent(t, llm)
 			update(t, st, func(s *store.State) { s.AgentModel = "gone" })
 			llm.ModelsFunc = func(context.Context, string) ([]claude.Model, error) { return nil, errors.New("no list") }
+			log := logOf(a)
 			p := shown(t, a, chat, "!model")
-			if len(p.Choices) != 1 || current(p) != nil || !strings.Contains(p.Text, "no list") {
+			hasLog(t, log, `level=ERROR msg="list models" err="no list"`)
+			if len(p.Choices) != 1 || p.Title != "本体のモデル" || current(p) != nil || !strings.Contains(p.Text, "no list") {
 				t.Fatalf("picker=%+v", p)
 			}
 			choose(t, a, chat, p, "")
@@ -309,6 +311,71 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 }
 
+func Test_settings_applyChoice(t *testing.T) {
+	t.Parallel()
+	mode, model := Picker{Key: "k", setting: settingMode}, Picker{Key: "k", setting: settingModel}
+	haiku := Choice{Label: "Haiku", value: "haiku"}
+	for _, c := range []struct {
+		name   string
+		picker Picker
+		choice Choice
+		shown  int
+	}{
+		{"model is tried first", model, haiku, 2},
+		{"mode is not tried", mode, Choice{value: "auto"}, 1},
+		{"reset model is not tried", model, Choice{}, 1},
+		{"reset mode is not tried", mode, Choice{}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			a, _, chat := newAgent(t, withModels())
+			log := logOf(a)
+			a.settings.pickers.open(c.picker)
+			a.settings.applyChoice(t.Context(), "card", c.picker, c.choice)
+			if n := len(chat.UpdatePickerCalls()); n != c.shown || len(sent(chat)) != 0 || strings.Contains(log.String(), "level=ERROR") {
+				t.Errorf("shown=%d sent=%q log=%s", n, sent(chat), log)
+			}
+		})
+	}
+
+	t.Run("result falls back to a new message", func(t *testing.T) {
+		t.Parallel()
+		a, _, chat := newAgent(t, withModels())
+		a.settings.pickers.open(mode)
+		chat.UpdatePickerFunc = func(context.Context, string, Picker) error { return errors.New("gone") }
+		log := logOf(a)
+		a.settings.applyChoice(t.Context(), "card", mode, Choice{value: "auto"})
+		if got := chat.SendCalls(); len(got) != 1 || got[0].To != talk.OwnerDM || got[0].ReplyTo != "" || strings.Contains(log.String(), "msg=send") {
+			t.Errorf("sent=%+v log=%s", got, log)
+		}
+		hasLog(t, log, `level=ERROR msg="update picker" err=gone`)
+		log = logOf(a)
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("closed") }
+		a.settings.applyChoice(t.Context(), "card", model, haiku)
+		hasLog(t, log, "level=ERROR msg=send err=closed")
+		if n := strings.Count(log.String(), `level=ERROR msg="update picker" err=gone`); n != 2 {
+			t.Errorf("the trial notice and the result both failed: %s", log)
+		}
+	})
+}
+
+func Test_settings_pick(t *testing.T) {
+	t.Parallel()
+	llm := withModels()
+	a, _, _ := newAgent(t, llm)
+	log := logOf(a)
+	p := Picker{Key: "k", setting: settingModel}
+	a.settings.pickers.open(p)
+	a.settings.pick(t.Context(), p, Choice{Label: "Haiku", value: "haiku"})
+	hasLog(t, log, "level=INFO msg=switch setting=agent_model value=haiku")
+	if got := lastReq(llm); got.System != "短く答える。" || got.Prompt != "OK とだけ返す。" {
+		t.Errorf("trial=%+v", got)
+	}
+	llm.RunFunc = replies(claude.Result{}, errors.New("down")).RunFunc
+	a.settings.pick(t.Context(), p, Choice{Label: "Opus", value: "opus"})
+	hasLog(t, log, "level=WARN msg=switch setting=agent_model value=opus err=")
+}
+
 func Test_settings_newPicker(t *testing.T) {
 	t.Parallel()
 	t.Run("picker fits in one select", func(t *testing.T) {
@@ -340,6 +407,21 @@ func Test_settings_newPicker(t *testing.T) {
 				t.Errorf("a broken file keeps the last value: %+v", p)
 			}
 		})
+	})
+}
+
+func Test_settings_offer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		a, _, chat := newAgent(t, withModels())
+		log := logOf(a)
+		shown(t, a, chat, "!mode")
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
+		chat.PostPickerFunc = func(context.Context, Picker) error { return errors.New("closed") }
+		shown(t, a, chat, "!mode")
+		hasLog(t, log, "level=ERROR msg=offer setting=permission_mode err=closed")
 	})
 }
 

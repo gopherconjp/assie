@@ -31,6 +31,18 @@ func splitRequests(t *testing.T, p string) (program string, requests []string) {
 	return program, requests
 }
 
+func TestAssistant_dangerousRules(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
+	own := []string{"Bash(/bin/assie deploy*)", "Bash(/bin/assie daemon*)", "Bash(/bin/assie watch*)"}
+	with := a.dangerousRules("/w")
+	a.process.self = ""
+	without := a.dangerousRules("/w")
+	if len(without) == 0 || !slices.Equal(with, slices.Concat(without, own)) {
+		t.Errorf("with the binary: %q\nwithout: %q", with, without)
+	}
+}
+
 //nolint:tparallel
 func TestAssistant_limitToMember(t *testing.T) {
 	t.Run("member request runs with the owner's rights except for what is too dangerous", func(t *testing.T) {

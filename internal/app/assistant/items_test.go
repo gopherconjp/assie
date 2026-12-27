@@ -78,7 +78,7 @@ func Test_cards_apply(t *testing.T) {
 		out := logOf(a)
 		id := addOpenItem(t, st, store.Item{Title: "旧"})
 		a.posts.cards.apply(t.Context(), []prompt.Op{{Op: "merge", ItemID: id, Title: "新"}})
-		if log := out.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "op=merge") || !strings.Contains(log, fmt.Sprintf("item=%d", id)) {
+		if log := out.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, `msg="unknown op"`) || !strings.Contains(log, "op=merge") || !strings.Contains(log, fmt.Sprintf("item=%d", id)) {
 			t.Errorf("log=%q", log)
 		}
 		if it := itemOf(st, id); it.Title != "旧" || it.Status != store.StatusOpen || len(updated(chat)) != 0 {
@@ -192,7 +192,7 @@ func TestAssistant_Decide(t *testing.T) {
 		t.Parallel()
 		ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask})
-		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || itemOf(st, id).Status != store.StatusRunning || len(a.work.jobs) != 0 {
+		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || err.Error() != "shutting down" || itemOf(st, id).Status != store.StatusRunning || len(a.work.jobs) != 0 {
 			t.Errorf("err=%v status=%s queued=%d", err, itemOf(st, id).Status, len(a.work.jobs))
 		}
 	})
@@ -201,7 +201,7 @@ func TestAssistant_Decide(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{})
-		if err := a.Decide(t.Context(), id, "other", ""); err == nil || itemOf(st, id).Status != store.StatusOpen {
+		if err := a.Decide(t.Context(), id, "other", ""); err == nil || err.Error() != "item 1 is not open" || itemOf(st, id).Status != store.StatusOpen {
 			t.Errorf("unknown action: %v", err)
 		}
 		if err := a.Decide(t.Context(), 99, ActionAck, ""); err == nil {
@@ -375,6 +375,24 @@ func TestAssistant_Decide(t *testing.T) {
 
 func Test_cards_syncItems(t *testing.T) {
 	t.Parallel()
+	t.Run("failure is logged", func(t *testing.T) {
+		t.Parallel()
+		a, st, _, dm := boardOf(t, &RunnerMock{}, 1)
+		log := logOf(a)
+		change := func() {
+			t.Helper()
+			update(t, st, func(s *store.State) { s.Item(1).UpdatedAt = time.Now() })
+			a.posts.cards.syncItems(t.Context())
+		}
+		change()
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
+		dm.fail = func(string, int) error { return errors.New("down") }
+		change()
+		hasLog(t, log, `level=ERROR msg="sync item message" id=1 err=down`)
+	})
+
 	t.Run("posts only what changed", func(t *testing.T) {
 		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
@@ -444,6 +462,21 @@ func Test_cards_syncItems(t *testing.T) {
 
 func Test_cards_expireOpen(t *testing.T) {
 	t.Parallel()
+	t.Run("failure to save is logged", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "候補"})
+		a.posts.cards.expireOpen()
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
+		a.now = func() time.Time { return time.Now().Add(73 * time.Hour) }
+		blockSaves(t, a)
+		a.posts.cards.expireOpen()
+		hasLog(t, log, `level=ERROR msg="expire items" err=`)
+	})
+
 	t.Run("open items", func(t *testing.T) {
 		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
@@ -558,6 +591,20 @@ func Test_boardSummary(t *testing.T) {
 
 func Test_cards_changeItem(t *testing.T) {
 	t.Parallel()
+	t.Run("only a change is synced", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		update(t, st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, time.Now()) })
+		keep := func(*store.Item) bool { return false }
+		if _, changed := a.posts.cards.changeItem(t.Context(), 1, keep); changed || len(posted(chat)) != 0 || log.Len() != 0 {
+			t.Errorf("changed=%v posted=%v log=%s", changed, posted(chat), log)
+		}
+		blockSaves(t, a)
+		a.posts.cards.changeItem(t.Context(), 1, func(it *store.Item) bool { it.Title = "y"; return true })
+		hasLog(t, log, `level=ERROR msg="update item" id=1 err=`)
+	})
+
 	t.Run("card is updated after the clock moved back", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t)
@@ -585,6 +632,39 @@ func Test_cards_changeItem(t *testing.T) {
 func Test_cards_addItem(t *testing.T) {
 	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
+	log := logOf(a)
 	a.posts.cards.addItem(prompt.Op{Kind: store.KindTask, Title: "t"})
 	st.View(func(s store.State) { wallClock(t, s.Item(1).CreatedAt) })
+	if log.Len() != 0 {
+		t.Errorf("log=%s", log)
+	}
+	blockSaves(t, a)
+	a.posts.cards.addItem(prompt.Op{Kind: store.KindTask, Title: "t"})
+	hasLog(t, log, `level=ERROR msg="add item" err=`)
+}
+
+func Test_cards_recordVerdict(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	log := logOf(a)
+	it := store.Item{Kind: store.KindTask, Title: "会場"}
+	a.posts.cards.recordVerdict(it, "する")
+	if notes := readNotes(t, a); !strings.Contains(notes, "「会場」→ する") || log.Len() != 0 {
+		t.Errorf("notes=%q log=%s", notes, log)
+	}
+	a.files.notes.Path = filepath.Join(a.files.notes.Path, "x")
+	a.posts.cards.recordVerdict(it, "する")
+	hasLog(t, log, "level=ERROR msg=note err=")
+}
+
+func Test_cards_syncItem(t *testing.T) {
+	t.Parallel()
+	a, st, chat, dm := boardOf(t, &RunnerMock{}, 1)
+	log := logOf(a)
+	update(t, st, func(s *store.State) { s.Item(1).OldMessageID = "9" })
+	dm.fail = func(string, int) error { return errors.New("down") }
+	if it, err := a.posts.cards.syncItem(t.Context(), itemOf(st, 1)); err != nil || it.OldMessageID != "9" || len(updated(chat)) != 0 {
+		t.Errorf("item=%+v err=%v updated=%v", it, err, updated(chat))
+	}
+	hasLog(t, log, `level=ERROR msg="delete old item message" id=1 err=down`)
 }

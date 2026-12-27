@@ -112,6 +112,24 @@ func pressable(a *Assistant, dm *fakeDM, id int) []string {
 
 func Test_cards_resendItem(t *testing.T) {
 	t.Parallel()
+	t.Run("stops when the card cannot be brought up to date", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat, dm := boardOf(t, &RunnerMock{}, 1)
+		update(t, st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, time.Now()) })
+		down := errors.New("down")
+		dm.fail = func(string, int) error { return down }
+		if err := a.posts.cards.resendItem(t.Context(), 2); !errors.Is(err, down) {
+			t.Errorf("an item never shown: %v", err)
+		}
+		update(t, st, func(s *store.State) { s.Item(1).OldMessageID, s.Item(1).UpdatedAt = "9", time.Now() })
+		if err := a.posts.cards.resendItem(t.Context(), 1); !errors.Is(err, down) {
+			t.Errorf("an item with an old message: %v", err)
+		}
+		if n := len(chat.PostPlaceholderCalls()); n != 0 {
+			t.Errorf("posted %d times", n)
+		}
+	})
+
 	t.Run("moves the card and keeps the item", func(t *testing.T) {
 		t.Parallel()
 		a, st, _, dm := boardOf(t, &RunnerMock{}, 2)
@@ -333,6 +351,22 @@ func Test_cards_resendItem(t *testing.T) {
 			t.Errorf("buttons=%v item=%+v", got, itemOf(st, 1))
 		}
 	})
+}
+
+func Test_cards_resend(t *testing.T) {
+	t.Parallel()
+	a, _, _, dm := boardOf(t, &RunnerMock{}, 2)
+	log := logOf(a)
+	dm.fail = func(_ string, id int) error {
+		if id == 1 {
+			return errors.New("down")
+		}
+		return nil
+	}
+	if done, err := a.posts.cards.resend(t.Context(), []int{1, 2}); err == nil || err.Error() != "#1: down" || !slices.Equal(done, []int{2}) {
+		t.Errorf("done=%v err=%v", done, err)
+	}
+	hasLog(t, log, `level=ERROR msg="resend item" id=1 err=down`)
 }
 
 func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Store) {

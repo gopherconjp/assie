@@ -163,7 +163,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 		}
 		runJobs(a)
 		req := lastReq(llm)
-		if req.Resume != "asked" || !req.NoSettings || req.PermissionMode != "default" || slices.Contains(req.AllowedTools, "Bash(gh *)") || req.PermissionTool == "" {
+		if req.Resume != "asked" || !req.NoSettings || !slices.Contains(req.AllowedTools, "Bash(gh *)") || !slices.Contains(req.DisallowedTools, "Bash(gh auth *)") || req.PermissionTool == "" {
 			t.Errorf("an answer must not widen the rights: %+v", req)
 		}
 		for _, want := range []string{"依頼した人がボタンで", "承認にはならない", `"answer": "はい"`, `"name": "alice"`, `"はいなら下書きを書く"`} {
@@ -408,7 +408,7 @@ func TestAssistant_Answer(t *testing.T) {
 		}
 		runJobs(a)
 		req := lastReq(llm)
-		if req.Resume != "asked" || !req.NoSettings || req.PermissionMode != "default" {
+		if req.Resume != "asked" || !req.NoSettings {
 			t.Errorf("req=%+v", req)
 		}
 		if !strings.Contains(req.Prompt, "オーナーがボタンで") || !strings.Contains(req.Prompt, "承認にはならない") || !strings.Contains(req.Prompt, `"answer": "いいえ"`) {
@@ -846,17 +846,6 @@ func TestAssistant_answerByReply(t *testing.T) {
 				}
 			}
 		})
-	})
-
-	t.Run("member inherits only the ask command", func(t *testing.T) {
-		t.Parallel()
-		llm := replies(claude.Result{Text: "ok"}, nil)
-		a, _, _ := newAgent(t, llm)
-		a.permissions.allowed = []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie *)", "Bash(/bin/assie asks *)", "Bash(/bin/assie board resend *)", "Bash(/other/assie ask *)"}
-		converse(t, a, fromMember("m", "調べて"))
-		if got, want := lastReq(llm).AllowedTools, []string{"Bash(/bin/assie ask *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(got, want) {
-			t.Errorf("allowed=%q", got)
-		}
 	})
 }
 

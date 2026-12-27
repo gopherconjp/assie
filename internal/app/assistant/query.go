@@ -144,8 +144,8 @@ func (a *Assistant) requestDeploy(t *turn) (string, error) {
 func (a *Assistant) status() statusView {
 	allowed, mode := a.settings.permissions.last()
 	d := a.cfg.Discord
-	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
-	mode, modeSwitched := a.effective(settingMode, mode)
+	model, modelSwitched := a.settings.effective(settingModel, a.cfg.Claude.AgentModel)
+	mode, modeSwitched := a.settings.effective(settingMode, mode)
 	return statusView{
 		Version:           Version(),
 		SupervisorVersion: a.process.supervisorVersion(),

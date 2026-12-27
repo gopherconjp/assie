@@ -84,7 +84,7 @@ func (a *Assistant) Converse(untilStop context.Context, m Msg) error {
 			k = settingMode
 		}
 		a.Go(func() {
-			if err := a.offer(untilStop, ctx, k); err != nil {
+			if err := a.settings.offer(untilStop, ctx, k); err != nil {
 				a.log.Error("offer", "setting", k, "err", err)
 			}
 		})

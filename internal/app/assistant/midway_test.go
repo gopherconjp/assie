@@ -577,7 +577,7 @@ func TestAssistant_newExchange(t *testing.T) {
 	t.Run("DM after a switch waits for the next run", func(t *testing.T) {
 		t.Parallel()
 		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			if err := a.saveSetting(settingMode, "default"); err != nil {
+			if err := a.settings.saveSetting(settingMode, "default"); err != nil {
 				t.Error(err)
 			}
 			say(t, a, dm("2", "次"))

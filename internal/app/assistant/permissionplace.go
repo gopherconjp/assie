@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -116,11 +117,7 @@ func texts(v any) []string {
 		}
 		return out
 	case map[string]any:
-		var out []string
-		for _, e := range v {
-			out = append(out, texts(e)...)
-		}
-		return out
+		return texts(slices.Collect(maps.Values(v)))
 	}
 	return nil
 }

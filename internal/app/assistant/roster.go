@@ -216,14 +216,16 @@ func (a *Assistant) listMembers(ctx context.Context, t *turn, _ struct{}) (strin
 	a.st.View(func(s store.State) { changes = s.MemberChanges })
 	list := memberList{Members: []memberView{}}
 	for _, id := range a.cfg.Discord.MemberIDs {
-		if member, changed := changes[id]; changed && !member {
+		member, changed := changes[id]
+		switch {
+		case !changed:
+			list.Members = append(list.Members, a.viewMember(ctx, id, fromConfig))
+		case !member:
 			list.Removed = append(list.Removed, a.viewMember(ctx, id, fromDM))
-			continue
 		}
-		list.Members = append(list.Members, a.viewMember(ctx, id, fromConfig))
 	}
 	for _, id := range slices.Sorted(maps.Keys(changes)) {
-		if changes[id] && !a.configured(id) {
+		if changes[id] {
 			list.Members = append(list.Members, a.viewMember(ctx, id, fromDM))
 		}
 	}

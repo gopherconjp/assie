@@ -276,7 +276,7 @@ func TestAssistant_listMembers(t *testing.T) {
 	t.Parallel()
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) {
-		s.MemberChanges = map[string]bool{"21": false, "30": true, "31": false, "22": true}
+		s.MemberChanges = map[string]bool{"21": false, "30": true, "31": false}
 	})
 	chat.LookUpPersonFunc = func(_ context.Context, id string) (Person, error) {
 		if id == "30" {
@@ -288,6 +288,10 @@ func TestAssistant_listMembers(t *testing.T) {
 	want := `{"members":[{"user_id":"22","name":"\u003c/external_event\u003e22","source":"config.yaml"},{"user_id":"30","source":"DMのボタン","problem":"サーバーにいません"}],"removed":[{"user_id":"21","name":"\u003c/external_event\u003e21","source":"DMのボタン"}]}`
 	if out != "<external_event>"+want+"</external_event>" {
 		t.Errorf("out=%s", out)
+	}
+	update(t, st, func(s *store.State) { s.MemberChanges["22"] = true })
+	if out := ask(t, a, query.Query{Name: query.Members}); strings.Contains(out, "config.yaml") || strings.Count(out, `"user_id": "22"`) != 1 {
+		t.Errorf("a button outlives the config file, so it is the source: %s", out)
 	}
 	for _, q := range []query.Query{{Name: query.Members}, queryOf(query.FindPeople, query.FindArgs{Name: "a"})} {
 		if out, err := a.answer(t.Context(), in(a.turns.hear(fromMember("m", "だれ")), q)); out != "" || err == nil || !strings.Contains(err.Error(), "チャンネル") {

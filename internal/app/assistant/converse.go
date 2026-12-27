@@ -137,7 +137,7 @@ func (a *Assistant) answerInDM(ctx context.Context, m Msg, text string) error {
 	return a.chat.Ack(ctx, m.Place, m.ID)
 }
 
-const noLongerMember = "運営メンバーの一覧が変わったので、この依頼は進めませんでした。"
+const noLongerMember = "運営メンバーの一覧が変わったので、この依頼は進めませんでした。必要なら、もう一度メンションして頼んでください。"
 
 func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*claude.Live) []Msg) {
 	var live *claude.Live

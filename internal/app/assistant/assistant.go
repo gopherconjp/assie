@@ -62,11 +62,6 @@ type talks struct {
 	turns turns
 }
 
-type settings struct {
-	permissions permissionFile
-	pickers     pickers
-}
-
 type posts struct {
 	cards     cards
 	questions question.Book
@@ -89,10 +84,18 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			jobs:      make(chan func(context.Context), 100),
 			guestJobs: make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
 		},
-		process:  process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
-		settings: settings{permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode}},
+		process: process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
 	now := func() time.Time { return a.now() }
+	a.settings = settings{
+		cfg:         cfg,
+		st:          st,
+		llm:         llm,
+		chat:        chat,
+		log:         log,
+		onSwitch:    a.talks.queue.stopJoining,
+		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
+	}
 	a.posts.cards = cards{
 		st:    st,
 		chat:  chat,
@@ -235,8 +238,8 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		defer cancel()
 	}
 	allowed, mode := a.settings.permissions.reload()
-	model, _ := a.effective(settingModel, a.cfg.Claude.AgentModel)
-	mode, _ = a.effective(settingMode, mode)
+	model, _ := a.settings.effective(settingModel, a.cfg.Claude.AgentModel)
+	mode, _ = a.settings.effective(settingMode, mode)
 	req := claude.Request{
 		Model:           model,
 		AppendSystem:    prompt.AgentSystem(a.files.principles(), a.files.notes.Path, a.cfg.RoutinesPath(), a.process.self),

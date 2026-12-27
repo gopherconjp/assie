@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -64,6 +66,18 @@ var modes = []Choice{
 
 var ErrPickerClosed = errors.New("この選択肢は、もう選んだか、古くなっています。結果が出たあとに変えるなら、`!menu` から出し直してください。")
 
+type settings struct {
+	cfg      *config.Config
+	st       *store.Store
+	llm      claude.Runner
+	chat     Chat
+	log      *slog.Logger
+	onSwitch func()
+
+	permissions permissionFile
+	pickers     pickers
+}
+
 type pickers struct {
 	offering sync.Mutex
 
@@ -102,42 +116,42 @@ func (p *pickers) runIfLatest(c Picker, fn func() error) error {
 	return fn()
 }
 
-func (a *Assistant) switched(k setting) string {
+func (s *settings) switched(k setting) string {
 	var v string
-	a.st.View(func(s store.State) { v = *k.in(&s) })
+	s.st.View(func(state store.State) { v = *k.in(&state) })
 	if k == settingMode && !slices.ContainsFunc(modes, func(c Choice) bool { return c.value == v }) {
 		return ""
 	}
 	return v
 }
 
-func (a *Assistant) effective(k setting, configured string) (value string, switched bool) {
-	v := a.switched(k)
+func (s *settings) effective(k setting, configured string) (value string, switched bool) {
+	v := s.switched(k)
 	return cmp.Or(v, configured), v != ""
 }
 
-func (a *Assistant) offer(untilStop, ctx context.Context, k setting) error {
-	a.settings.pickers.offering.Lock()
-	defer a.settings.pickers.offering.Unlock()
-	p := a.newPicker(untilStop, k)
-	a.settings.pickers.open(p)
-	return a.chat.PostPicker(ctx, p)
+func (s *settings) offer(untilStop, ctx context.Context, k setting) error {
+	s.pickers.offering.Lock()
+	defer s.pickers.offering.Unlock()
+	p := s.newPicker(untilStop, k)
+	s.pickers.open(p)
+	return s.chat.PostPicker(ctx, p)
 }
 
-func (a *Assistant) newPicker(untilStop context.Context, k setting) Picker {
+func (s *settings) newPicker(untilStop context.Context, k setting) Picker {
 	p := Picker{Key: rand.Text(), Title: "本体の権限モード", setting: k}
 	reset := Choice{Label: "設定ファイルの値に戻す", Description: "config.yaml の claude.permission_mode を使う"}
 	var configured string
 	var listErr error
 	if k == settingModel {
-		p.Title, configured = "本体のモデル", a.cfg.Claude.AgentModel
+		p.Title, configured = "本体のモデル", s.cfg.Claude.AgentModel
 		reset.Description = "起動時に config.yaml から読んだ " + configured + " を使う"
-		p.Choices, listErr = a.modelChoices(untilStop)
+		p.Choices, listErr = s.modelChoices(untilStop)
 	} else {
-		_, configured = a.settings.permissions.reload()
+		_, configured = s.permissions.reload()
 		p.Choices = slices.Clone(modes)
 	}
-	current, switched := a.effective(k, configured)
+	current, switched := s.effective(k, configured)
 	source := "設定ファイルの値"
 	if switched {
 		source = "DM で切り替えた値"
@@ -157,12 +171,12 @@ func (a *Assistant) newPicker(untilStop context.Context, k setting) Picker {
 	return p
 }
 
-func (a *Assistant) modelChoices(untilStop context.Context) ([]Choice, error) {
+func (s *settings) modelChoices(untilStop context.Context) ([]Choice, error) {
 	untilStop, cancel := context.WithTimeout(untilStop, listTimeout)
 	defer cancel()
-	models, err := a.llm.Models(untilStop, a.cfg.StateDir)
+	models, err := s.llm.Models(untilStop, s.cfg.StateDir)
 	if err != nil {
-		a.log.Error("list models", "err", err)
+		s.log.Error("list models", "err", err)
 		return nil, err
 	}
 	var out []Choice
@@ -175,51 +189,56 @@ func (a *Assistant) modelChoices(untilStop context.Context) ([]Choice, error) {
 }
 
 func (a *Assistant) Pick(untilStop context.Context, messageID, key string, n int) error {
-	ctx := context.WithoutCancel(untilStop)
 	p, ok := a.settings.pickers.take(key, n)
 	if !ok {
 		return ErrPickerClosed
 	}
-	c := p.Choices[n]
-	a.Go(func() {
-		if p.setting == settingModel && c.value != "" {
-			p.Result = c.Label + " を動かせるか確かめています。終わるまで元の値のままです。"
-			if err := a.chat.UpdatePicker(ctx, messageID, p); err != nil {
-				a.log.Error("update picker", "err", err)
-			}
-		}
-		p.Result = a.pick(untilStop, p, c)
-		if err := a.chat.UpdatePicker(ctx, messageID, p); err != nil {
-			a.log.Error("update picker", "err", err)
-			a.send(ctx, talk.OwnerDM, "", p.Result)
-		}
-	})
+	a.Go(func() { a.settings.applyChoice(untilStop, messageID, p, p.Choices[n]) })
 	return nil
 }
 
-func (a *Assistant) pick(untilStop context.Context, p Picker, c Choice) string {
-	err := a.tryModel(untilStop, p.setting, c)
+func (s *settings) applyChoice(untilStop context.Context, messageID string, p Picker, c Choice) {
+	ctx := context.WithoutCancel(untilStop)
+	if p.setting == settingModel && c.value != "" {
+		p.Result = c.Label + " を動かせるか確かめています。終わるまで元の値のままです。"
+		if err := s.chat.UpdatePicker(ctx, messageID, p); err != nil {
+			s.log.Error("update picker", "err", err)
+		}
+	}
+	p.Result = s.pick(untilStop, p, c)
+	err := s.chat.UpdatePicker(ctx, messageID, p)
 	if err == nil {
-		err = a.settings.pickers.runIfLatest(p, func() error { return a.saveSetting(p.setting, c.value) })
+		return
+	}
+	s.log.Error("update picker", "err", err)
+	if err := s.chat.Send(ctx, talk.OwnerDM, "", p.Result); err != nil {
+		s.log.Error("send", "err", err)
+	}
+}
+
+func (s *settings) pick(untilStop context.Context, p Picker, c Choice) string {
+	err := s.tryModel(untilStop, p.setting, c)
+	if err == nil {
+		err = s.pickers.runIfLatest(p, func() error { return s.saveSetting(p.setting, c.value) })
 	}
 	if err != nil {
-		a.log.Warn("switch", "setting", p.setting, "value", c.value, "err", err)
+		s.log.Warn("switch", "setting", p.setting, "value", c.value, "err", err)
 		return "切り替えませんでした。元の値のままです。\n" + err.Error()
 	}
-	a.log.Info("switch", "setting", p.setting, "value", c.value)
+	s.log.Info("switch", "setting", p.setting, "value", c.value)
 	if c.value == "" {
 		return "設定ファイルの値に戻しました。次の作業から効きます。"
 	}
 	return c.Label + " に切り替えました。次の作業から効きます。"
 }
 
-func (a *Assistant) tryModel(untilStop context.Context, k setting, c Choice) error {
+func (s *settings) tryModel(untilStop context.Context, k setting, c Choice) error {
 	if k != settingModel || c.value == "" {
 		return nil
 	}
 	untilStop, cancel := context.WithTimeout(untilStop, tryTimeout)
 	defer cancel()
-	res, err := a.llm.Run(untilStop, claude.Request{Model: c.value, System: "短く答える。", Prompt: "OK とだけ返す。", NoTools: true, Dir: a.cfg.StateDir})
+	res, err := s.llm.Run(untilStop, claude.Request{Model: c.value, System: "短く答える。", Prompt: "OK とだけ返す。", NoTools: true, Dir: s.cfg.StateDir})
 	if err != nil {
 		return fmt.Errorf("%s を動かせませんでした: %w", c.Label, err)
 	}
@@ -229,11 +248,11 @@ func (a *Assistant) tryModel(untilStop context.Context, k setting, c Choice) err
 	return nil
 }
 
-func (a *Assistant) saveSetting(k setting, value string) error {
+func (s *settings) saveSetting(k setting, value string) error {
 	var old string
 	set := func(v string) error {
-		return a.st.Update(func(s *store.State) bool {
-			p := k.in(s)
+		return s.st.Update(func(state *store.State) bool {
+			p := k.in(state)
 			old, *p = *p, v
 			return old != v
 		})
@@ -242,6 +261,6 @@ func (a *Assistant) saveSetting(k setting, value string) error {
 		_ = set(old)
 		return fmt.Errorf("保存できませんでした: %w", err)
 	}
-	a.talks.queue.stopJoining()
+	s.onSwitch()
 	return nil
 }

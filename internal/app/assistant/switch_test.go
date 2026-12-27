@@ -136,8 +136,8 @@ func TestAssistant_Pick(t *testing.T) {
 					update(t, st, func(s *store.State) { s.AgentModel = "opus" })
 					llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) { return c.res, c.err }
 					got := choose(t, a, chat, shown(t, a, chat, "!model"), "haiku")
-					if !strings.Contains(got, "切り替えませんでした") || !strings.Contains(got, c.want) || a.switched(settingModel) != "opus" {
-						t.Errorf("result=%q model=%q", got, a.switched(settingModel))
+					if !strings.Contains(got, "切り替えませんでした") || !strings.Contains(got, c.want) || a.settings.switched(settingModel) != "opus" {
+						t.Errorf("result=%q model=%q", got, a.settings.switched(settingModel))
 					}
 				})
 			})
@@ -156,8 +156,8 @@ func TestAssistant_Pick(t *testing.T) {
 				t.Fatalf("picker=%+v", p)
 			}
 			choose(t, a, chat, p, "")
-			if a.switched(settingModel) != "" || len(llm.RunCalls()) != 0 {
-				t.Errorf("model=%q", a.switched(settingModel))
+			if a.settings.switched(settingModel) != "" || len(llm.RunCalls()) != 0 {
+				t.Errorf("model=%q", a.settings.switched(settingModel))
 			}
 		})
 	})
@@ -215,11 +215,11 @@ func TestAssistant_Pick(t *testing.T) {
 				t.Errorf("second pick: %v", err)
 			}
 			synctest.Wait()
-			if got := a.switched(settingMode); got != "acceptEdits" {
+			if got := a.settings.switched(settingMode); got != "acceptEdits" {
 				t.Errorf("mode=%q", got)
 			}
 			choose(t, a, chat, model, "haiku")
-			if got := a.switched(settingModel); got != "haiku" {
+			if got := a.settings.switched(settingModel); got != "haiku" {
 				t.Errorf("the other setting has its own picker: %q", got)
 			}
 		})
@@ -241,8 +241,8 @@ func TestAssistant_Pick(t *testing.T) {
 			shown(t, a, chat, "!model")
 			time.Sleep(11 * time.Second)
 			synctest.Wait()
-			if calls := chat.UpdatePickerCalls(); len(calls) != 2 || !strings.Contains(calls[0].P.Result, "確かめています") || !strings.Contains(calls[1].P.Result, "新しい選択肢") || a.switched(settingModel) != "" {
-				t.Errorf("calls=%+v model=%q", calls, a.switched(settingModel))
+			if calls := chat.UpdatePickerCalls(); len(calls) != 2 || !strings.Contains(calls[0].P.Result, "確かめています") || !strings.Contains(calls[1].P.Result, "新しい選択肢") || a.settings.switched(settingModel) != "" {
+				t.Errorf("calls=%+v model=%q", calls, a.settings.switched(settingModel))
 			}
 		})
 	})
@@ -257,8 +257,8 @@ func TestAssistant_Pick(t *testing.T) {
 				t.Fatal(err)
 			}
 			chat.UpdatePickerFunc = func(context.Context, string, Picker) error { return errors.New("gone") }
-			if got := choose(t, a, chat, p, "auto"); !strings.Contains(got, "保存できませんでした") || a.switched(settingMode) != "acceptEdits" {
-				t.Errorf("result=%q mode=%q", got, a.switched(settingMode))
+			if got := choose(t, a, chat, p, "auto"); !strings.Contains(got, "保存できませんでした") || a.settings.switched(settingMode) != "acceptEdits" {
+				t.Errorf("result=%q mode=%q", got, a.settings.switched(settingMode))
 			}
 			if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "切り替えませんでした") {
 				t.Errorf("the result must reach the owner: %q", got)
@@ -299,7 +299,7 @@ func TestAssistant_Pick(t *testing.T) {
 			if got := chat.PostPickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Text, "取れませんでした") {
 				t.Errorf("posted=%+v", got)
 			}
-			if got := a.switched(settingModel); got != "" {
+			if got := a.settings.switched(settingModel); got != "" {
 				t.Errorf("model=%q", got)
 			}
 			if got := sent(chat); len(got) != 0 {
@@ -309,7 +309,7 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 }
 
-func TestAssistant_newPicker(t *testing.T) {
+func Test_settings_newPicker(t *testing.T) {
 	t.Parallel()
 	t.Run("picker fits in one select", func(t *testing.T) {
 		t.Parallel()
@@ -343,7 +343,7 @@ func TestAssistant_newPicker(t *testing.T) {
 	})
 }
 
-func TestAssistant_effective(t *testing.T) {
+func Test_settings_effective(t *testing.T) {
 	t.Parallel()
 	t.Run("saved mode outside the choices is ignored", func(t *testing.T) {
 		t.Parallel()

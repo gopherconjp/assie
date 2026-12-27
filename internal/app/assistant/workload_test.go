@@ -26,8 +26,14 @@ func Test_workload_submit(t *testing.T) {
 			t.Errorf("waiting=%d", h.Waiting)
 		}
 		runJobs(a)
+		cancel()
 		if !leaving(a)() {
 			t.Error("a refused job must not keep the agent")
+		}
+		for range 20 {
+			if a.work.submit(ctx, a.work.jobs, job) {
+				t.Fatal("accepted after both the stop and the leave")
+			}
 		}
 	})
 }

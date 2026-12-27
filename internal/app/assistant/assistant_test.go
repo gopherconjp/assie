@@ -349,6 +349,13 @@ func TestAssistant_runAgent(t *testing.T) {
 		if req := reqs(llm)[1]; req.PermissionTool != "" || req.AllowedTools != nil {
 			t.Errorf("cannot ask without the binary: %+v", req)
 		}
+		a.cfg.Claude.AskPermission = new(false)
+		if _, err := a.runAgent(t.Context(), "依頼", ""); err != nil {
+			t.Fatal(err)
+		}
+		if req := reqs(llm)[2]; req.PermissionTool != "" {
+			t.Errorf("neither wants to ask nor can: %+v", req)
+		}
 	})
 
 	t.Run("adds fetch and permission tool", func(t *testing.T) {

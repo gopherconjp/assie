@@ -424,6 +424,10 @@ func TestAssistant_shouldReflect(t *testing.T) {
 		if a.shouldReflect() {
 			t.Fatal("reflected with empty inbox")
 		}
+		a.digest.trigger.waitUntil(now.Add(time.Second))
+		if a.shouldReflect() {
+			t.Fatal("reflected with empty inbox before retryAt")
+		}
 		if err := a.Enqueue(event("1", "x")); err != nil {
 			t.Fatal(err)
 		}
@@ -474,6 +478,18 @@ func TestAssistant_shouldReflect(t *testing.T) {
 			t.Error("reflected before max wait")
 		}
 	})
+}
+
+func TestAssistant_reflectIfDue(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, replies(claude.Result{}, errors.New("down")))
+	enqueue(t, a, event("1", "x"))
+	a.digest.freshFails = maxFreshFails
+	a.RequestReflect()
+	a.reflectIfDue(t.Context())
+	if now := a.now(); a.digest.trigger.due(now) || !a.digest.trigger.due(now.Add(a.cfg.Reflect.MaxWait)) {
+		t.Error("an outage after repeated failures must wait before the next try")
+	}
 }
 
 func TestAssistant_RequestReflect(t *testing.T) {

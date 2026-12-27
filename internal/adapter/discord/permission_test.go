@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
 func TestBot_AskPermission(t *testing.T) {
@@ -23,7 +24,7 @@ func TestBot_AskPermission(t *testing.T) {
 			want                permission.Decision
 		}{
 			{"allow", "allow", "許可しました", permission.Decision{Allow: true}},
-			{"deny", "deny", "断りました", permission.Decision{}},
+			{"deny", "deny", "断りました", permission.Decision{Message: "オーナーが許可しませんでした"}},
 			{"no answer", "", "時間切れ（断りました）", timedOut},
 		}
 		for _, c := range cases {
@@ -76,6 +77,52 @@ func TestBot_AskPermission(t *testing.T) {
 		}
 	})
 
+	t.Run("asks the member where they called", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			user, press string
+			want        permission.Decision
+		}{
+			{"21", "allow", permission.Decision{Allow: true}},
+			{"owner", "deny", permission.Decision{Message: "依頼した人かオーナーが許可しませんでした"}},
+		} {
+			synctest.Test(t, func(t *testing.T) {
+				b, api, _ := newBot(t)
+				b.owner = memberAsks{b.owner}
+				got := make(chan permission.Decision, 1)
+				go func() {
+					d, err := b.AskPermission(t.Context(), permission.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
+					if err != nil {
+						t.Error(err)
+					}
+					got <- d
+				}()
+				synctest.Wait()
+				asked := only(t, api, "POST /channels/c9/messages", `"message_id":"m1"`)
+				_, rest, _ := strings.Cut(asked.body, `"custom_id":"perm:`)
+				key, _, _ := strings.Cut(rest, ":")
+				api.take()
+				b.onInteraction(t.Context(), nil, press("22", "perm:"+key+":allow"))
+				only(t, api, respond, `"type":4`, "頼んだ本人とオーナーだけ")
+				if b.WaitingPermissions() != 1 {
+					t.Error("someone else must not answer")
+				}
+				b.onInteraction(t.Context(), nil, press(c.user, "perm:"+key+":"+c.press))
+				if d := <-got; d != c.want {
+					t.Errorf("decision=%+v", d)
+				}
+			})
+		}
+	})
+
+	t.Run("nobody but the owner answers in the DM", func(t *testing.T) {
+		t.Parallel()
+		b, api, _ := newBot(t)
+		b.permissions.waiting["k"] = pendingPermission{answer: make(chan permission.Decision, 1)}
+		b.onInteraction(t.Context(), nil, press("21", "perm:k:allow"))
+		only(t, api, respond, `"type":4`, "オーナーだけができます")
+	})
+
 	t.Run("tells apart questions asked at the same time", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -106,14 +153,18 @@ func TestBot_AskPermission(t *testing.T) {
 	})
 }
 
-func Test_permissionAsker_answer(t *testing.T) {
+type memberAsks struct{ OwnerActions }
+
+func (memberAsks) PermissionPlace(string, string, []byte) (to talk.Place, requestID string) {
+	return talk.Member("c9", "21"), "m1"
+}
+
+func Test_pendingPermission_settle(t *testing.T) {
 	t.Parallel()
-	b, _, _ := newBot(t)
-	b.permissions.waiting["k"] = make(chan permission.Decision, 1)
-	if !b.permissions.answer("k", true) || !b.permissions.answer("k", false) {
-		t.Error("the question is still open")
-	}
-	if d := <-b.permissions.waiting["k"]; !d.Allow {
+	pending := pendingPermission{answer: make(chan permission.Decision, 1)}
+	pending.settle(true)
+	pending.settle(false)
+	if d := <-pending.answer; !d.Allow {
 		t.Error("the first answer must win")
 	}
 }

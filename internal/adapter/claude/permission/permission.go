@@ -21,6 +21,7 @@ const (
 	MCPCommand = "permission-mcp"
 	SocketFlag = "socket"
 	FromFlag   = "from"
+	TurnFlag   = "turn"
 )
 
 const PromptTool = "mcp__" + ServerName + "__" + ToolName
@@ -29,6 +30,7 @@ type Request struct {
 	ToolName string          `json:"tool_name"`
 	Input    json.RawMessage `json:"input"`
 	From     string          `json:"from,omitempty"`
+	Turn     string          `json:"turn,omitempty"`
 }
 
 type Decision struct {
@@ -57,8 +59,8 @@ func responseFor(req Request, d Decision) response {
 	return response{Behavior: "deny", Message: msg}
 }
 
-func MCPServer(bin, path, from string) mcp.ServerCommand {
-	return mcp.ServerCommand{Command: bin, Args: []string{MCPCommand, "--" + SocketFlag, path, "--" + FromFlag, from}}
+func MCPServer(bin, path, from, turn string) mcp.ServerCommand {
+	return mcp.ServerCommand{Command: bin, Args: []string{MCPCommand, "--" + SocketFlag, path, "--" + FromFlag, from, "--" + TurnFlag, turn}}
 }
 
 func Serve(ctx context.Context, l *socket.Listener, asker Asker, log *slog.Logger) error {
@@ -87,19 +89,19 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 	return nil
 }
 
-func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from string) error {
-	return mcp.Serve(ctx, in, out, newServer(path, from))
+func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, from, turn string) error {
+	return mcp.Serve(ctx, in, out, newServer(path, from, turn))
 }
 
-func newServer(path, from string) *sdk.Server {
+func newServer(path, from, turn string) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: ServerName, Version: "1"}, nil)
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        ToolName,
-		Description: "道具を使う許可をオーナーに尋ねる",
+		Description: "道具を使う許可を、オーナーか依頼した人に尋ねる",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name","input"]}`),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, req Request) (*sdk.CallToolResult, any, error) {
-		req.From = from
-		text, err := json.Marshal(askOwner(ctx, path, req))
+		req.From, req.Turn = from, turn
+		text, err := json.Marshal(ask(ctx, path, req))
 		if err != nil {
 			return nil, nil, fmt.Errorf("encode the decision: %w", err)
 		}
@@ -108,10 +110,10 @@ func newServer(path, from string) *sdk.Server {
 	return server
 }
 
-func askOwner(ctx context.Context, path string, req Request) response {
+func ask(ctx context.Context, path string, req Request) response {
 	res, err := socket.Call[Request, response](ctx, path, req)
 	if err != nil {
-		return response{Behavior: "deny", Message: "オーナーに確認できませんでした: " + err.Error()}
+		return response{Behavior: "deny", Message: "許可を確認できませんでした: " + err.Error()}
 	}
 	return res
 }

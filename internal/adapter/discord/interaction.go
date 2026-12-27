@@ -14,19 +14,21 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 	if i.Member != nil {
 		user = i.Member.User
 	}
-	if q, ok := pressedQuestion(i); ok && user != nil {
+	if q, ok := pressedAs[questionID](i); ok && user != nil {
 		b.answerQuestion(ctx, i, user.ID, q)
 		return
 	}
+	if c, ok := pressedAs[permissionID](i); ok && user != nil {
+		b.answerPermission(i, user.ID, c)
+		return
+	}
 	if user == nil || user.ID != b.cfg.OwnerID {
-		b.respondEphemeral(i, "この操作はオーナーだけができます。")
+		b.respondEphemeral(i, onlyOwner)
 		return
 	}
 	switch i.Type {
 	case discordgo.InteractionMessageComponent:
 		switch c := parseCustomID(i.MessageComponentData().CustomID).(type) {
-		case permissionID:
-			b.answerPermission(i, c)
 		case pickerID:
 			b.pick(ctx, i, c.key)
 		case menuID:
@@ -55,11 +57,23 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 	}
 }
 
-func (b *Bot) answerPermission(i *discordgo.InteractionCreate, c permissionID) {
-	if !b.permissions.answer(c.key, c.allow) {
+const onlyOwner = "この操作はオーナーだけができます。"
+
+func (b *Bot) answerPermission(i *discordgo.InteractionCreate, userID string, c permissionID) {
+	pending, ok := b.permissions.find(c.key)
+	if !ok {
 		b.respondEphemeral(i, "この確認はもう終わっています。")
 		return
 	}
+	if !pending.answerableBy(userID, b.cfg.OwnerID) {
+		refusal := onlyOwner
+		if pending.member != "" {
+			refusal = "この許可に答えられるのは、頼んだ本人とオーナーだけです。"
+		}
+		b.respondEphemeral(i, refusal)
+		return
+	}
+	pending.settle(c.allow)
 	b.deferUpdate(i)
 }
 
@@ -113,12 +127,12 @@ func modalValue(data discordgo.ModalSubmitInteractionData) string {
 	return ""
 }
 
-func pressedQuestion(i *discordgo.InteractionCreate) (questionID, bool) {
+func pressedAs[ID any](i *discordgo.InteractionCreate) (id ID, ok bool) {
 	if i.Type != discordgo.InteractionMessageComponent {
-		return questionID{}, false
+		return id, false
 	}
-	q, ok := parseCustomID(i.MessageComponentData().CustomID).(questionID)
-	return q, ok
+	id, ok = parseCustomID(i.MessageComponentData().CustomID).(ID)
+	return id, ok
 }
 
 func (b *Bot) answerQuestion(ctx context.Context, i *discordgo.InteractionCreate, userID string, q questionID) {

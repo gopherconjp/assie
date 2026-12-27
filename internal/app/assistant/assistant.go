@@ -304,7 +304,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
 	if a.cfg.Claude.AsksPermission() && a.self != "" {
-		servers[permission.ServerName] = permission.MCPServer(cmp.Or(a.copied, a.self), a.cfg.PermissionSocket(), t.name())
+		servers[permission.ServerName] = permission.MCPServer(cmp.Or(a.copied, a.self), a.cfg.PermissionSocket(), t.name(), t.key)
 		req.PermissionTool = permission.PromptTool
 	}
 	if len(servers) > 0 {

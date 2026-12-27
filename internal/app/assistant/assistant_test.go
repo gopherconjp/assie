@@ -528,17 +528,6 @@ func TestAssistant_Take(t *testing.T) {
 	}
 }
 
-func TestAssistant_purpose(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	for _, c := range []struct{ given, want string }{{"", prompt.DefaultPurpose}, {" \n", prompt.DefaultPurpose}, {"目的", "目的"}} {
-		a.cfg.Purpose = c.given
-		if got := a.purpose(); got != c.want {
-			t.Errorf("%q: purpose=%q", c.given, got)
-		}
-	}
-}
-
 func TestAssistant_runTurn(t *testing.T) {
 	t.Parallel()
 	llm := replies(claude.Result{Text: prompt.NoReport}, nil)

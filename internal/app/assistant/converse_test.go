@@ -281,7 +281,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("state is written only when changed", func(t *testing.T) {
 		t.Parallel()
-		makeAllDue := func(_ *testing.T, a *Assistant) { a.makeAllDue() }
+		makeAllDue := func(_ *testing.T, a *Assistant) { a.digest.makeAllDue() }
 		say := func(text string) func(*testing.T, *Assistant) {
 			return func(t *testing.T, a *Assistant) {
 				t.Helper()
@@ -623,7 +623,7 @@ func TestMsg_command(t *testing.T) {
 		for _, text := range []string{"!help", "!reset", "!reflect"} {
 			converse(t, a, dm("m", text))
 		}
-		if got := resumed(llm); !slices.Equal(got, []string{"s", "s", "s"}) || a.shouldReflect() {
+		if got := resumed(llm); !slices.Equal(got, []string{"s", "s", "s"}) || a.digest.shouldReflect() {
 			t.Errorf("resumed=%q", got)
 		}
 	})

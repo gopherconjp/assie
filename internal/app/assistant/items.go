@@ -106,6 +106,7 @@ func (a *Assistant) apply(ctx context.Context, ops []prompt.Op) {
 			a.log.Warn("unknown op", "op", o.Op, "item", o.ItemID)
 		}
 	}
+	a.syncItems(ctx)
 }
 
 func actionOf(kind store.Kind, action, title string) string {

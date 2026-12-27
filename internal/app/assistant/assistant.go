@@ -90,8 +90,19 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			guestJobs: make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
 		},
 		process:  process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
-		digest:   digest{limit: maxBatch, materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir}},
 		settings: settings{permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode}},
+	}
+	a.digest = digest{
+		cfg:       cfg,
+		st:        st,
+		llm:       llm,
+		chat:      chat,
+		log:       log,
+		now:       func() time.Time { return a.now() },
+		notes:     &a.files.notes,
+		apply:     a.apply,
+		limit:     maxBatch,
+		materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 	}
 	a.posts.questions = question.Book{
 		Store:   st,
@@ -202,13 +213,6 @@ func (a *Assistant) Enqueue(evs ...store.Event) error {
 
 func (a *Assistant) AppendNote(line string) error {
 	return a.files.notes.Append(line, a.now())
-}
-
-func (a *Assistant) purpose() string {
-	if strings.TrimSpace(a.cfg.Purpose) != "" {
-		return a.cfg.Purpose
-	}
-	return prompt.DefaultPurpose
 }
 
 func (a *Assistant) runAgent(ctx context.Context, text, resume string) (claude.Result, error) {

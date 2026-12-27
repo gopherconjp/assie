@@ -165,7 +165,7 @@ func messageIDs(st *store.Store) []string {
 func logOf(a *Assistant) *bytes.Buffer {
 	var out bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&out, nil))
-	a.digest.log = a.log
+	a.digest.log, a.posts.cards.log = a.log, a.log
 	return &out
 }
 
@@ -248,8 +248,8 @@ func TestAssistant_Recover(t *testing.T) {
 				t.Errorf("status=%s", s.Item(id).Status)
 			}
 		})
-		b.syncItems(context.Background())
-		b.syncItems(context.Background())
+		b.posts.cards.syncItems(context.Background())
+		b.posts.cards.syncItems(context.Background())
 		if got := updated(chat); len(got) != 1 || got[0].Status != store.StatusFailed {
 			t.Errorf("updated=%v", got)
 		}

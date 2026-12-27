@@ -102,7 +102,7 @@ func boardOf(t *testing.T, llm *RunnerMock, n int) (*Assistant, *store.Store, *C
 			s.AddItem(store.Item{Kind: store.KindTask, Title: fmt.Sprintf("t%d", i+1), Action: "a"}, time.Now())
 		}
 	})
-	a.syncItems(t.Context())
+	a.posts.cards.syncItems(t.Context())
 	return a, st, chat, dm
 }
 
@@ -110,16 +110,34 @@ func pressable(a *Assistant, dm *fakeDM, id int) []string {
 	return slices.DeleteFunc(dm.buttons(id), func(messageID string) bool { return a.Superseded(id, messageID) })
 }
 
-func TestAssistant_resendItem(t *testing.T) {
+func Test_cards_resendItem(t *testing.T) {
 	t.Parallel()
+	t.Run("stops when the card cannot be brought up to date", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat, dm := boardOf(t, &RunnerMock{}, 1)
+		update(t, st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, time.Now()) })
+		down := errors.New("down")
+		dm.fail = func(string, int) error { return down }
+		if err := a.posts.cards.resendItem(t.Context(), 2); !errors.Is(err, down) {
+			t.Errorf("an item never shown: %v", err)
+		}
+		update(t, st, func(s *store.State) { s.Item(1).OldMessageID, s.Item(1).UpdatedAt = "9", time.Now() })
+		if err := a.posts.cards.resendItem(t.Context(), 1); !errors.Is(err, down) {
+			t.Errorf("an item with an old message: %v", err)
+		}
+		if n := len(chat.PostPlaceholderCalls()); n != 0 {
+			t.Errorf("posted %d times", n)
+		}
+	})
+
 	t.Run("moves the card and keeps the item", func(t *testing.T) {
 		t.Parallel()
 		a, st, _, dm := boardOf(t, &RunnerMock{}, 2)
 		setStatus(t, st, 1, store.StatusFailed)
-		a.syncItems(t.Context())
+		a.posts.cards.syncItems(t.Context())
 		before := itemOf(st, 1)
 		a.now = func() time.Time { return before.CreatedAt.Add(time.Hour) }
-		if err := a.resendItem(t.Context(), 1); err != nil {
+		if err := a.posts.cards.resendItem(t.Context(), 1); err != nil {
 			t.Fatal(err)
 		}
 		after := itemOf(st, 1)
@@ -137,10 +155,10 @@ func TestAssistant_resendItem(t *testing.T) {
 			t.Errorf("resending must not change the item:\n%+v\n%+v", before, after)
 		}
 		a.now = func() time.Time { return itemOf(st, 2).CreatedAt.Add(a.cfg.Board.ExpireAfter) }
-		if err := a.resendItem(t.Context(), 2); err != nil {
+		if err := a.posts.cards.resendItem(t.Context(), 2); err != nil {
 			t.Fatal(err)
 		}
-		a.expireOpen()
+		a.posts.cards.expireOpen()
 		if it := itemOf(st, 2); it.Result != "反応なし" {
 			t.Errorf("resending must not extend the deadline: %+v", it)
 		}
@@ -153,7 +171,7 @@ func TestAssistant_resendItem(t *testing.T) {
 			setStatus(t, st, i+1, s)
 		}
 		for id := range 5 {
-			if err := a.resendItem(t.Context(), id); err == nil {
+			if err := a.posts.cards.resendItem(t.Context(), id); err == nil {
 				t.Errorf("#%d must be refused", id)
 			}
 		}
@@ -166,7 +184,7 @@ func TestAssistant_resendItem(t *testing.T) {
 		t.Parallel()
 		a, st, chat, dm := boardOf(t, &RunnerMock{}, 0)
 		update(t, st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, time.Now()) })
-		if err := a.resendItem(t.Context(), 1); err != nil {
+		if err := a.posts.cards.resendItem(t.Context(), 1); err != nil {
 			t.Fatal(err)
 		}
 		if got := dm.order(); !slices.Equal(got, []int{1}) || len(chat.PostPlaceholderCalls()) != 0 {
@@ -193,7 +211,7 @@ func TestAssistant_resendItem(t *testing.T) {
 					}
 					func() {
 						defer func() { _ = recover() }()
-						_ = a.resendItem(t.Context(), 1)
+						_ = a.posts.cards.resendItem(t.Context(), 1)
 					}()
 					if crashes {
 						a, st = restart(t, a, chat)
@@ -202,7 +220,7 @@ func TestAssistant_resendItem(t *testing.T) {
 						t.Errorf("exactly one message must work after the failure: %v", got)
 					}
 					dm.fail = func(string, int) error { return nil }
-					a.syncItems(t.Context())
+					a.posts.cards.syncItems(t.Context())
 					if got := dm.buttons(1); !slices.Equal(got, []string{itemOf(st, 1).MessageID}) {
 						t.Errorf("buttons=%v item=%+v", got, itemOf(st, 1))
 					}
@@ -243,14 +261,14 @@ func TestAssistant_resendItem(t *testing.T) {
 				}
 				func() {
 					defer func() { _ = recover() }()
-					_ = a.resendItem(t.Context(), 1)
+					_ = a.posts.cards.resendItem(t.Context(), 1)
 				}()
 				chat.PostPlaceholderFunc, chat.UpdateItemFunc, chat.DeleteMessageFunc = post, edit, remove
 				a, st := restart(t, a, chat)
 				if got := pressable(a, dm, 1); len(got) == 0 {
 					t.Error("one message must work right after the restart")
 				}
-				a.syncItems(t.Context())
+				a.posts.cards.syncItems(t.Context())
 				if got := dm.buttons(1); !slices.Equal(got, []string{itemOf(st, 1).MessageID}) {
 					t.Errorf("buttons=%v item=%+v", got, itemOf(st, 1))
 				}
@@ -267,10 +285,10 @@ func TestAssistant_resendItem(t *testing.T) {
 			}
 			return nil
 		}
-		if err := a.resendItem(t.Context(), 1); err != nil {
+		if err := a.posts.cards.resendItem(t.Context(), 1); err != nil {
 			t.Errorf("the new message already works: %v", err)
 		}
-		if err := a.resendItem(t.Context(), 1); err == nil {
+		if err := a.posts.cards.resendItem(t.Context(), 1); err == nil {
 			t.Error("the message that could not be deleted must not be forgotten")
 		}
 		if n := len(chat.PostPlaceholderCalls()); n != 1 {
@@ -286,11 +304,11 @@ func TestAssistant_resendItem(t *testing.T) {
 		errs := make([]error, 8)
 		for i := range errs {
 			wg.Go(func() { errs[i] = a.Decide(t.Context(), 1, ActionApprove, "") })
-			wg.Go(func() { _ = a.resendItem(t.Context(), 1) })
+			wg.Go(func() { _ = a.posts.cards.resendItem(t.Context(), 1) })
 		}
 		wg.Wait()
 		runJobs(a)
-		a.syncItems(t.Context())
+		a.posts.cards.syncItems(t.Context())
 		if n := len(slices.DeleteFunc(errs, func(err error) bool { return err != nil })); n != 1 {
 			t.Errorf("approved %d times", n)
 		}
@@ -306,7 +324,7 @@ func TestAssistant_resendItem(t *testing.T) {
 			s.Item(1).Status, s.Item(1).UpdatedAt = store.StatusFailed, time.Now()
 		})
 		dm.cards = map[string]store.Item{}
-		if err := a.resendItem(t.Context(), 1); err != nil {
+		if err := a.posts.cards.resendItem(t.Context(), 1); err != nil {
 			t.Fatal(err)
 		}
 		if got := pressable(a, dm, 1); !slices.Equal(got, []string{itemOf(st, 1).MessageID}) {
@@ -318,21 +336,37 @@ func TestAssistant_resendItem(t *testing.T) {
 		t.Parallel()
 		a, _, chat, dm := boardOf(t, &RunnerMock{}, 1)
 		unblock := blockSaves(t, a)
-		if err := a.resendItem(t.Context(), 1); err == nil {
+		if err := a.posts.cards.resendItem(t.Context(), 1); err == nil {
 			t.Error("want the save error")
 		}
-		a.syncItems(t.Context())
-		a.syncItems(t.Context())
+		a.posts.cards.syncItems(t.Context())
+		a.posts.cards.syncItems(t.Context())
 		if got := dm.buttons(1); len(chat.DeleteMessageCalls()) != 0 || !slices.Equal(got, []string{"1001"}) {
 			t.Errorf("only the saved message may have buttons: %v", got)
 		}
 		unblock()
-		a.syncItems(t.Context())
+		a.posts.cards.syncItems(t.Context())
 		_, st := restart(t, a, chat)
 		if got := dm.buttons(1); !slices.Equal(got, []string{itemOf(st, 1).MessageID}) {
 			t.Errorf("buttons=%v item=%+v", got, itemOf(st, 1))
 		}
 	})
+}
+
+func Test_cards_resend(t *testing.T) {
+	t.Parallel()
+	a, _, _, dm := boardOf(t, &RunnerMock{}, 2)
+	log := logOf(a)
+	dm.fail = func(_ string, id int) error {
+		if id == 1 {
+			return errors.New("down")
+		}
+		return nil
+	}
+	if done, err := a.posts.cards.resend(t.Context(), []int{1, 2}); err == nil || err.Error() != "#1: down" || !slices.Equal(done, []int{2}) {
+		t.Errorf("done=%v err=%v", done, err)
+	}
+	hasLog(t, log, `level=ERROR msg="resend item" id=1 err=down`)
 }
 
 func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Store) {
@@ -348,11 +382,11 @@ func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Sto
 	return b, st
 }
 
-func TestAssistant_resendBoard(t *testing.T) {
+func Test_cards_resendBoard(t *testing.T) {
 	t.Parallel()
 	llm := &RunnerMock{}
 	a, st, _, _ := boardOf(t, llm, 2)
-	if _, _, err := a.resendBoard(t.Context()); err != nil {
+	if _, _, err := a.posts.cards.resendBoard(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	runJobs(a)

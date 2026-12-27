@@ -92,7 +92,7 @@ func Test_editFile(t *testing.T) {
 		added := config.Routine{Name: "追加", Every: time.Hour, Prompt: "p"}
 		notes := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
 		file := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
-		if err := a.AppendNote("判定"); err != nil {
+		if err := a.files.notes.Append("判定", a.now()); err != nil {
 			t.Fatal(err)
 		}
 		writeFile(t, a.cfg.RoutinesPath(), routines)
@@ -138,7 +138,7 @@ func Test_editFile(t *testing.T) {
 		for i := range n {
 			id := fmt.Sprintf("番号%02d", i)
 			wg.Go(func() {
-				if err := a.AppendNote("判定" + id); err != nil {
+				if err := a.files.notes.Append("判定"+id, a.now()); err != nil {
 					t.Error(err)
 				}
 			})

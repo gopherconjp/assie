@@ -15,47 +15,51 @@ import (
 
 const maxResend = 10
 
-func (a *Assistant) resendItem(ctx context.Context, id int) error {
-	a.posts.cards.syncing.Lock()
-	defer a.posts.cards.syncing.Unlock()
-	it := a.item(id)
+func (c *cards) resendItem(ctx context.Context, id int) error {
+	c.syncing.Lock()
+	defer c.syncing.Unlock()
+	it := c.item(id)
 	if !it.Actionable() {
 		return errors.New("開いている項目か失敗した項目の番号ではありません")
 	}
 	if unposted := it.MessageID == ""; unposted || it.OldMessageID != "" {
 		var err error
-		if it, err = a.syncItem(ctx, it); err != nil || unposted {
+		if it, err = c.syncItem(ctx, it); err != nil || unposted {
 			return err
 		}
 		if it.OldMessageID != "" {
 			return errors.New("前に出し直したときの古いメッセージを、まだ消せていません")
 		}
 	}
-	messageID, err := a.chat.PostPlaceholder(ctx, it)
+	messageID, err := c.chat.PostPlaceholder(ctx, it)
 	if err != nil {
 		return err
 	}
-	it, err = a.saveMessage(id, func(p *store.Item) {
+	it, err = c.saveMessage(id, func(p *store.Item) {
 		p.OldMessageID, p.MessageID, p.SyncedAt = p.MessageID, messageID, time.Time{}
 	})
 	if err != nil {
 		return err
 	}
-	_, err = a.syncItem(ctx, it)
+	_, err = c.syncItem(ctx, it)
 	return err
 }
 
 func (a *Assistant) Superseded(id int, messageID string) bool {
-	it := a.item(id)
+	return a.posts.cards.superseded(id, messageID)
+}
+
+func (c *cards) superseded(id int, messageID string) bool {
+	it := c.item(id)
 	return !it.SyncedAt.IsZero() && store.CompareMessageIDs(messageID, it.MessageID) < 0
 }
 
-func (a *Assistant) resend(ctx context.Context, ids []int) ([]int, error) {
+func (c *cards) resend(ctx context.Context, ids []int) ([]int, error) {
 	var done []int
 	var errs []error
 	for _, id := range ids {
-		if err := a.resendItem(ctx, id); err != nil {
-			a.log.Error("resend item", "id", id, "err", err)
+		if err := c.resendItem(ctx, id); err != nil {
+			c.log.Error("resend item", "id", id, "err", err)
 			errs = append(errs, fmt.Errorf("#%d: %w", id, err))
 			continue
 		}
@@ -64,11 +68,11 @@ func (a *Assistant) resend(ctx context.Context, ids []int) ([]int, error) {
 	return done, errors.Join(errs...)
 }
 
-func (a *Assistant) resendBoard(ctx context.Context) (done []int, left []store.Item, err error) {
-	a.posts.cards.resending.Lock()
-	defer a.posts.cards.resending.Unlock()
-	done, err = a.resend(ctx, oldestCards(a.openItems()))
-	left = slices.DeleteFunc(a.openItems(), func(it store.Item) bool { return slices.Contains(done, it.ID) })
+func (c *cards) resendBoard(ctx context.Context) (done []int, left []store.Item, err error) {
+	c.resending.Lock()
+	defer c.resending.Unlock()
+	done, err = c.resend(ctx, oldestCards(c.openItems()))
+	left = slices.DeleteFunc(c.openItems(), func(it store.Item) bool { return slices.Contains(done, it.ID) })
 	return done, left, err
 }
 
@@ -81,7 +85,7 @@ func oldestCards(open []store.Item) []int {
 }
 
 func (a *Assistant) showBoard(ctx context.Context, m Msg) error {
-	done, left, _ := a.resendBoard(ctx)
+	done, left, _ := a.posts.cards.resendBoard(ctx)
 	return a.answerInDM(ctx, m, boardNotice(len(done), left))
 }
 
@@ -113,14 +117,14 @@ func (a *Assistant) resendFromAgent(ctx context.Context, t *turn, args query.Res
 	var left []store.Item
 	var err error
 	if args.All {
-		done, left, err = a.resendBoard(ctx)
+		done, left, err = a.posts.cards.resendBoard(ctx)
 	} else {
 		slices.Sort(args.ItemIDs)
 		ids := slices.Compact(args.ItemIDs)
 		if len(ids) > maxResend {
 			return "", fmt.Errorf("一度に出し直せるのは %d 件までです（%d 件ありました）", maxResend, len(ids))
 		}
-		done, err = a.resend(ctx, ids)
+		done, err = a.posts.cards.resend(ctx, ids)
 	}
 	var b strings.Builder
 	if len(done) > 0 {

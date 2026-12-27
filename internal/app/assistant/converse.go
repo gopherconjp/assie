@@ -186,7 +186,7 @@ func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*c
 	stop()
 	a.posts.questions.Sync(ctx)
 	if len(closed) > 0 {
-		a.syncItems(ctx)
+		a.posts.cards.syncItems(ctx)
 	}
 	answered := x.end(res, err, closedNotice(closed))
 	for _, m := range msgs {

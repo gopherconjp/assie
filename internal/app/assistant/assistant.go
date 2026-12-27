@@ -93,6 +93,14 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		settings: settings{permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode}},
 	}
 	now := func() time.Time { return a.now() }
+	a.posts.cards = cards{
+		st:    st,
+		chat:  chat,
+		log:   log,
+		now:   now,
+		board: &cfg.Board,
+		notes: &a.files.notes,
+	}
 	a.digest = digest{
 		cfg:       cfg,
 		st:        st,
@@ -101,7 +109,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:       log,
 		now:       now,
 		notes:     &a.files.notes,
-		apply:     a.apply,
+		apply:     a.posts.cards.apply,
 		limit:     maxBatch,
 		materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 	}
@@ -122,7 +130,7 @@ func (a *Assistant) RunUnder(link *handover.Link, copied string) {
 }
 
 func (a *Assistant) Recover(untilStop context.Context) error {
-	if err := a.recoverRunning(); err != nil {
+	if err := a.posts.cards.recoverRunning(); err != nil {
 		return err
 	}
 	a.recoverAnswers(untilStop)
@@ -210,10 +218,6 @@ func (a *Assistant) Enqueue(evs ...store.Event) error {
 		}
 		return changed
 	})
-}
-
-func (a *Assistant) AppendNote(line string) error {
-	return a.files.notes.Append(line, a.now())
 }
 
 func (a *Assistant) runAgent(ctx context.Context, text, resume string) (claude.Result, error) {

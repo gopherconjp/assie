@@ -1,11 +1,9 @@
 package assistant
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,8 +75,7 @@ func TestAssistant_apply(t *testing.T) {
 	t.Run("logs unknown op", func(t *testing.T) {
 		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
-		var out bytes.Buffer
-		a.log = slog.New(slog.NewTextHandler(&out, nil))
+		out := logOf(a)
 		id := addOpenItem(t, st, store.Item{Title: "旧"})
 		a.apply(t.Context(), []prompt.Op{{Op: "merge", ItemID: id, Title: "新"}})
 		if log := out.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "op=merge") || !strings.Contains(log, fmt.Sprintf("item=%d", id)) {

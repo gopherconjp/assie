@@ -1,11 +1,9 @@
 package assistant
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -241,8 +239,7 @@ func TestAssistant_Converse(t *testing.T) {
 	t.Run("reply that cannot be sent is logged", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
-		var log bytes.Buffer
-		a.log = slog.New(slog.NewTextHandler(&log, nil))
+		log := logOf(a)
 		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("refused") }
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
 		if got := log.String(); !strings.Contains(got, "level=ERROR msg=send") || !strings.Contains(got, "refused") {
@@ -281,7 +278,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("state is written only when changed", func(t *testing.T) {
 		t.Parallel()
-		makeAllDue := func(_ *testing.T, a *Assistant) { a.makeAllDue() }
+		makeAllDue := func(_ *testing.T, a *Assistant) { a.digest.makeAllDue() }
 		say := func(text string) func(*testing.T, *Assistant) {
 			return func(t *testing.T, a *Assistant) {
 				t.Helper()
@@ -623,7 +620,7 @@ func TestMsg_command(t *testing.T) {
 		for _, text := range []string{"!help", "!reset", "!reflect"} {
 			converse(t, a, dm("m", text))
 		}
-		if got := resumed(llm); !slices.Equal(got, []string{"s", "s", "s"}) || a.shouldReflect() {
+		if got := resumed(llm); !slices.Equal(got, []string{"s", "s", "s"}) || a.digest.shouldReflect() {
 			t.Errorf("resumed=%q", got)
 		}
 	})
@@ -649,8 +646,7 @@ func TestAssistant_typing(t *testing.T) {
 func TestAssistant_submitOrLog(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
-	var log bytes.Buffer
-	a.log = slog.New(slog.NewTextHandler(&log, nil))
+	log := logOf(a)
 	ctx, stop := context.WithCancel(t.Context())
 	job := func(context.Context) {}
 	a.submitOrLog(ctx, a.work.jobs, job)

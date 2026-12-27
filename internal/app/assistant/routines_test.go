@@ -1,10 +1,8 @@
 package assistant
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -277,8 +275,7 @@ func TestAssistant_runRoutine(t *testing.T) {
 			prompt.NoReport: "",
 		} {
 			a, _, _ := newAgent(t, replies(claude.Result{Text: text}, nil))
-			var log bytes.Buffer
-			a.log = slog.New(slog.NewTextHandler(&log, nil))
+			log := logOf(a)
 			a.runRoutine(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"})
 			if got := log.String(); !strings.Contains(got, want) || strings.Contains(got, "routine not reported") != (want != "") {
 				t.Errorf("%q: log=%q", text, got)

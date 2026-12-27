@@ -4,6 +4,7 @@ package assistant
 //go:generate go tool mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/adapter/claude Runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -159,6 +160,13 @@ func messageIDs(st *store.Store) []string {
 		}
 	})
 	return out
+}
+
+func logOf(a *Assistant) *bytes.Buffer {
+	var out bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&out, nil))
+	a.digest.log = a.log
+	return &out
 }
 
 func blockSaves(t *testing.T, a *Assistant) (unblock func()) {
@@ -349,6 +357,13 @@ func TestAssistant_runAgent(t *testing.T) {
 		if req := reqs(llm)[1]; req.PermissionTool != "" || req.AllowedTools != nil {
 			t.Errorf("cannot ask without the binary: %+v", req)
 		}
+		a.cfg.Claude.AskPermission = new(false)
+		if _, err := a.runAgent(t.Context(), "依頼", ""); err != nil {
+			t.Fatal(err)
+		}
+		if req := reqs(llm)[2]; req.PermissionTool != "" {
+			t.Errorf("neither wants to ask nor can: %+v", req)
+		}
 	})
 
 	t.Run("adds fetch and permission tool", func(t *testing.T) {
@@ -518,17 +533,6 @@ func TestAssistant_Take(t *testing.T) {
 	next := open()
 	if next.Take(strconv.Itoa(keepTaken)) || next.Take("1") || !next.Take("0") {
 		t.Error("the next version must know the latest ones")
-	}
-}
-
-func TestAssistant_purpose(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	for _, c := range []struct{ given, want string }{{"", prompt.DefaultPurpose}, {" \n", prompt.DefaultPurpose}, {"目的", "目的"}} {
-		a.cfg.Purpose = c.given
-		if got := a.purpose(); got != c.want {
-			t.Errorf("%q: purpose=%q", c.given, got)
-		}
 	}
 }
 

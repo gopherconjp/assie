@@ -773,6 +773,7 @@ func TestAssistant_answerByReply(t *testing.T) {
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: "来週まで待って"}, false},
 				{Msg{Place: talk.OwnerDM, ID: "m", Text: " ", ReplyTo: &reply}, false},
 				{Msg{Place: talk.Channel("c9"), ID: "m", Text: "来週まで待って", ReplyTo: &reply}, false},
+				{Msg{Place: talk.Channel("c9"), ID: "m", Text: "来週まで待って", ReplyTo: &other}, false},
 			} {
 				llm := replies(claude.Result{Text: "ok"}, nil)
 				a, st, chat := newAgent(t, llm)

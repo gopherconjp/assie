@@ -92,13 +92,14 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		process:  process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 		settings: settings{permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode}},
 	}
+	now := func() time.Time { return a.now() }
 	a.digest = digest{
 		cfg:       cfg,
 		st:        st,
 		llm:       llm,
 		chat:      chat,
 		log:       log,
-		now:       func() time.Time { return a.now() },
+		now:       now,
 		notes:     &a.files.notes,
 		apply:     a.apply,
 		limit:     maxBatch,
@@ -108,7 +109,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		Store:   st,
 		Chat:    chat,
 		Log:     log,
-		Now:     func() time.Time { return a.now() },
+		Now:     now,
 		Board:   &cfg.Board,
 		Syncing: &a.posts.cards.syncing,
 	}

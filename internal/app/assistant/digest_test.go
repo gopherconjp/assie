@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,12 +51,6 @@ func contextOf(content ...string) func(context.Context, string, string, int) ([]
 		}
 		return out, nil
 	}
-}
-
-func logOf(a *Assistant) *bytes.Buffer {
-	var out bytes.Buffer
-	a.digest.log = slog.New(slog.NewTextHandler(&out, nil))
-	return &out
 }
 
 func hasLog(t *testing.T, out *bytes.Buffer, lines ...string) {
@@ -349,7 +342,7 @@ func Test_digest_run(t *testing.T) {
 		}
 		ev := event("1", "x")
 		enqueue(t, a, ev)
-		if err := a.Reflect(t.Context()); err != nil {
+		if err := a.digest.run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		hasLog(t, log, "level=WARN msg=\"reader context\" channel="+ev.ChannelID+" err=\"no access\"", "level=INFO msg=read id=1 where="+prompt.Where(ev)+" relevant=true summary=要旨", "level=INFO msg=reflect op=add item=7 kind=task title=会場 reason=依頼")
@@ -358,7 +351,7 @@ func Test_digest_run(t *testing.T) {
 		}
 		ops = nil
 		enqueue(t, a, event("2", "y"))
-		if err := a.Reflect(t.Context()); err != nil {
+		if err := a.digest.run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		hasLog(t, log, "level=INFO msg=reflect op=none events=1")
@@ -1040,7 +1033,7 @@ func Test_digest_keepsFailing(t *testing.T) {
 		if d.keepsFailing() {
 			t.Fatalf("gave up after %d failures", i)
 		}
-		d.onFreshFail()
+		d.freshFails++
 	}
 	if !d.keepsFailing() {
 		t.Error("still trying after 3 failures")

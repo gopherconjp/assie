@@ -272,12 +272,12 @@ func (d *digest) handleFailure(untilStop, ctx context.Context, err error, batch 
 	}
 	err = errors.Join(errEvents, err)
 	if len(batch) > 1 {
-		d.onBatchFail(len(batch))
+		d.limit = len(batch) / 2
 		return err
 	}
 	ev := batch[0]
 	if ev.Attempts == 0 {
-		d.onFreshFail()
+		d.freshFails++
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
@@ -326,10 +326,6 @@ func (d *digest) purpose() string {
 	}
 	return prompt.DefaultPurpose
 }
-
-func (d *digest) onBatchFail(size int) { d.limit = size / 2 }
-
-func (d *digest) onFreshFail() { d.freshFails++ }
 
 func (d *digest) keepsFailing() bool { return d.freshFails >= maxFreshFails }
 

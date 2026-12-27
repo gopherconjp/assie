@@ -1,11 +1,9 @@
 package assistant
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -241,8 +239,7 @@ func TestAssistant_Converse(t *testing.T) {
 	t.Run("reply that cannot be sent is logged", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
-		var log bytes.Buffer
-		a.log = slog.New(slog.NewTextHandler(&log, nil))
+		log := logOf(a)
 		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("refused") }
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
 		if got := log.String(); !strings.Contains(got, "level=ERROR msg=send") || !strings.Contains(got, "refused") {
@@ -649,8 +646,7 @@ func TestAssistant_typing(t *testing.T) {
 func TestAssistant_submitOrLog(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
-	var log bytes.Buffer
-	a.log = slog.New(slog.NewTextHandler(&log, nil))
+	log := logOf(a)
 	ctx, stop := context.WithCancel(t.Context())
 	job := func(context.Context) {}
 	a.submitOrLog(ctx, a.work.jobs, job)

@@ -4,6 +4,7 @@ package assistant
 //go:generate go tool mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/adapter/claude Runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -159,6 +160,13 @@ func messageIDs(st *store.Store) []string {
 		}
 	})
 	return out
+}
+
+func logOf(a *Assistant) *bytes.Buffer {
+	var out bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&out, nil))
+	a.digest.log = a.log
+	return &out
 }
 
 func blockSaves(t *testing.T, a *Assistant) (unblock func()) {

@@ -28,19 +28,19 @@ func (a *Assistant) health() health.Health {
 	a.st.View(func(s store.State) {
 		for _, it := range s.Items {
 			if it.Status == store.StatusOpen && it.Kind != store.KindInfo {
-				h.Unanswered++
+				h.Items++
 			}
 		}
 		for _, q := range s.Questions {
 			if !q.Closed() && question.PlaceOf(q) == talk.OwnerDM {
-				h.Unanswered++
+				h.Questions++
 			}
 		}
 	})
 	if a.sources.Permissions != nil {
 		h.Permissions = a.sources.Permissions()
-		h.Unanswered += h.Permissions
 	}
+	h.Unanswered = h.Permissions + h.Questions + h.Items
 	if a.sources.Failures != nil {
 		h.Errors = a.sources.Failures()
 	}

@@ -17,6 +17,8 @@ type Health struct {
 	Waiting           int       `json:"waiting"`
 	Unanswered        int       `json:"unanswered"`
 	Permissions       int       `json:"permissions"`
+	Questions         int       `json:"questions"`
+	Items             int       `json:"items"`
 	Errors            []Failure `json:"errors,omitempty"`
 }
 

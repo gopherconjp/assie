@@ -13,7 +13,9 @@
     "running": 1,
     "waiting": 2,
     "unanswered": 3,
-    "permissions": 1
+    "permissions": 1,
+    "questions": 1,
+    "items": 1
   },
   "errors": [
     {

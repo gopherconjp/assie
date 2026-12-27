@@ -68,13 +68,13 @@ func TestAssistant_postQuestion(t *testing.T) {
 				t.Errorf("kind=%v out=%q err=%v", p, out, err)
 			}
 		}
-		dm := a.talks.turns.begin(inDM, "")
+		dm := a.talks.turns.hear(Msg{Place: talk.OwnerDM, ID: "m", From: "オーナー"})
 		chat.PostQuestionFunc = func(context.Context, store.Question) (string, error) { return "", errors.New("DM closed") }
 		if _, err := a.answer(t.Context(), in(dm, releaseQuery())); err == nil || !strings.Contains(err.Error(), "DM closed") {
 			t.Errorf("err=%v", err)
 		}
-		if n := len(chat.PostQuestionCalls()); n != 1 {
-			t.Errorf("posts=%d", n)
+		if calls := chat.PostQuestionCalls(); len(calls) != 1 || calls[0].Q.RequestID != "" || calls[0].Q.MemberName != "" {
+			t.Errorf("posts=%+v", calls)
 		}
 		if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "lost", 0); err != nil {
 			t.Errorf("a message whose response was lost must still work: %v", err)

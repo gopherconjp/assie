@@ -132,14 +132,20 @@ func Test_talks_accountHider(t *testing.T) {
 	} {
 		a, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
 		a.process.accountEmail = func() (string, error) { return "owner@example.com", nil }
+		log := logOf(a)
 		converse(t, a, c.m)
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
 		if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") == c.hidden {
 			t.Errorf("%+v: sent=%q", c.m.Place, got)
 		}
 	}
 	unknown, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
 	unknown.process.accountEmail = func() (string, error) { return "", errors.New("moved") }
+	log := logOf(unknown)
 	converse(t, unknown, fromGuest("m", "だれ？"))
+	hasLog(t, log, `level=WARN msg="the account's email address is unknown, so every address in replies is hidden" err=moved`)
 	if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") {
 		t.Errorf("an unknown address must not be let through: %q", got)
 	}
@@ -196,8 +202,10 @@ func TestAssistant_AdmitGuest(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	if a.AdmitGuest(ctx, fromGuest("1", "調べて")) {
-		t.Error("admitted over the limit")
+	for _, id := range []string{"1", "3"} {
+		if a.AdmitGuest(ctx, fromGuest(id, "調べて")) {
+			t.Errorf("%s: admitted over the limit", id)
+		}
 	}
 	if err := a.Converse(ctx, fromMember("2", "!board")); err != nil {
 		t.Error(err)

@@ -16,6 +16,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 func fromMember(id, text string) Msg {
@@ -232,6 +233,18 @@ func Test_writeMemberRequest(t *testing.T) {
 
 func Test_talks_tellOwnerUnanswered(t *testing.T) {
 	t.Parallel()
+	t.Run("long reason is cut", func(t *testing.T) {
+		t.Parallel()
+		a, _, chat := newAgent(t, &RunnerMock{})
+		a.cfg.Discord.GuildID = "g"
+		where := fromMember("1", "x").Place
+		a.talks.tellOwnerUnanswered(t.Context(), where, "1", errors.New(strings.Repeat("あ", 600)))
+		head := where.Who() + " の依頼に返事ができませんでした。\nhttps://discord.com/channels/g/c9/1\n"
+		if got := sent(chat); len(got) != 1 || got[0] != head+chars.CutAndMark(strings.Repeat("あ", 600), 500, "…") {
+			t.Errorf("sent=%q", got)
+		}
+	})
+
 	t.Run("owner hears only about unanswered members", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "調べました", SessionID: "s"}, nil))

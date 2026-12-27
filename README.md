@@ -44,7 +44,7 @@ flowchart LR
 
 1. [Developer Portal](https://discord.com/developers/applications) でアプリを作り、Bot のトークンを控える。
 2. **Bot → Privileged Gateway Intents → Message Content Intent を ON**（OFF だと本文が空で届く）。
-3. OAuth2 → URL Generator で scope `bot` を選び、サーバーに招待する。権限は `View Channels`・`Read Message History`・`Send Messages`・`Send Messages in Threads`・`Embed Links`・`Add Reactions`。チャンネルに書くのは、メンションした人への返信と、その依頼についての質問だけ。
+3. OAuth2 → URL Generator で scope `bot` を選び、サーバーに招待する。権限は `View Channels`・`Read Message History`・`Send Messages`・`Send Messages in Threads`・`Embed Links`・`Attach Files`・`Add Reactions`。チャンネルに書くのは、メンションした人への返信と、その依頼についての質問と許可の確認だけ。
 4. 読ませたいチャンネル（非公開チャンネル含む）で、bot のロールに閲覧権限を付ける。
 5. オーナーが bot と同じサーバーにいて、サーバーのメンバーからの DM を受け取れる設定にする。
 
@@ -235,7 +235,7 @@ ASSIE_WATCH_CLIENT_SECRET=<Client Secret>
   - `state_dir`・設定ファイル・Claude Code の設定と会話の記録・ほかの実行の一時ファイル・鍵や認証情報のファイル・`~/Library` の読み書きと、`claude.workdir` の `.claude/settings*.json`・`.mcp.json` の書き換え
   - `gh` の認証と設定・シークレット・リポジトリの削除や設定・Issue などの削除・`gh api` での書き込みと、force push、`launchctl`・`claude`・`osascript`、`assie deploy`
 - 規則は、コマンドとファイルの場所の文字を見て断るので、スクリプトの中や別の書き方までは止められません。運営の外への送信、お金・契約・採否の約束、権限の付与、設定・ルーティン・知見メモの変更なども、頼まれてもしないよう本体に伝えます。発言は通知としても読むので、あなたの判断か作業が要ることだけがボードに載ります。
-- 許していない道具を使うときは、依頼への返信として、そのチャンネルのボタンで頼んだ本人に許可を尋ねます（[ADR](docs/adr/20261227231313-ask-requester-for-permission.md)）。押せるのは本人とあなただけで、中身はチャンネルの全員に見えます。設定・認証情報・マージなどに関わるものと MCP は、だれの依頼かを添えて、あなたの DM で尋ねます。bot には `Embed Links` と `Attach Files` の権限が要ります。`!mode` で `auto` にすると、尋ねることはほとんどなくなります。
+- 許していない道具を使うときは、依頼への返信として、そのチャンネルのボタンで頼んだ本人に許可を尋ねます（[ADR](docs/adr/20261227231313-ask-requester-for-permission.md)）。押せるのは本人とあなただけで、中身はチャンネルの全員に見えます。設定・認証情報・マージなどに関わるものと MCP は、だれの依頼かを添えて、あなたの DM で尋ねます。Claude Code の設定の `ask` に当たるものも、あなたに尋ねます。bot には `Embed Links` と `Attach Files` の権限が要るので、前に招待した bot にも足してください。`!mode` で `auto` にすると、尋ねることはほとんどなくなります。
 - 返事はそのチャンネルにだけ届きます。あなたの DM に届くのは、許可の確認・ボードの項目と、失敗して返事ができなかったときの知らせだけです。
 - 環境変数は渡しません。Claude Code と `gh` は、ログインして使っている必要があります。設定ファイルの `deny` と `ask` の規則は効きますが、フックとサンドボックスの設定は効きません。フックで止めている操作は、`deny` にも書いてください。
 - 会話は人ごと・チャンネルごとに分け、あなたの会話とは混ざりません。

@@ -59,7 +59,7 @@ func (p *permissionAsker) ask(ctx context.Context, channelID, requestID, member 
 		Embeds:          []*discordgo.MessageEmbed{embed},
 		Components:      permissionComponents(key),
 		Files:           files,
-		AllowedMentions: noMentions,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: noMentions.Parse, RepliedUser: member != ""},
 	})
 	if err != nil {
 		return permission.Decision{}, fmt.Errorf("post permission request: %w", err)

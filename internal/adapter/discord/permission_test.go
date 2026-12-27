@@ -98,7 +98,7 @@ func TestBot_AskPermission(t *testing.T) {
 					got <- d
 				}()
 				synctest.Wait()
-				asked := only(t, api, "POST /channels/c9/messages", `"message_id":"m1"`)
+				asked := only(t, api, "POST /channels/c9/messages", `"message_id":"m1"`, `"replied_user":true`)
 				_, rest, _ := strings.Cut(asked.body, `"custom_id":"perm:`)
 				key, _, _ := strings.Cut(rest, ":")
 				api.take()

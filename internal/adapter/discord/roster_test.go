@@ -65,10 +65,19 @@ func TestBot_PostProposal(t *testing.T) {
 	if err := b.PostProposal(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
-	only(t, api, postDM, "運営メンバーから外しますか", `"label":"外す"`)
+	if call := only(t, api, postDM, "運営メンバーから外しますか", `"label":"外す"`, `"label":"外さない"`, `"name":"user ID"`); strings.Contains(call.body, "結果") {
+		t.Errorf("nothing is decided yet: %s", call.body)
+	}
 	api.refused[postDM] = true
 	if err := b.PostProposal(t.Context(), p); err == nil {
 		t.Error("want an error")
+	}
+}
+
+func Test_plainName(t *testing.T) {
+	t.Parallel()
+	if got := plainName("a\n*_~`|[]()<>#@:\\\u200b"); got != "a \\*\\_\\~\\`\\|\\[\\]\\(\\)\\<\\>\\#\\@\\:\\\\\\\\u200b" {
+		t.Errorf("got %q", got)
 	}
 }
 
@@ -98,7 +107,7 @@ func TestBot_LookUpPerson(t *testing.T) {
 			t.Errorf("got=%+v err=%v", got, err)
 		}
 	}
-	for _, reply := range []string{`{}`, `{"user":{"id":"31"}}`} {
+	for _, reply := range []string{`{}`, `{"user":{"id":"29"}}`, `{"user":{"id":"31"}}`} {
 		api.replies[getPerson] = reply
 		if got, err := b.LookUpPerson(t.Context(), "30"); err == nil || got != (assistant.Person{}) {
 			t.Errorf("%s: got=%+v err=%v", reply, got, err)

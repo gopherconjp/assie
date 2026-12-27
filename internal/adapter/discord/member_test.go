@@ -321,6 +321,11 @@ func TestBot_visibleTo(t *testing.T) {
 		}
 	}
 	check("member", "依頼した人", map[string]bool{"500": true, "501": false, "502": false, "600": true, "601": false, "602": false, "603": true, "700": false, "701": true, "702": false})
+	for turn, shown := range map[string]bool{"member": false, "owner": true} {
+		if out, err := b.fetch(t.Context(), fetchRequest{Target: "500", Limit: 5, Turn: turn}); err != nil || strings.Contains(out, "author_id") != shown {
+			t.Errorf("only the owner's requests see user IDs: %s: %s err=%v", turn, out, err)
+		}
+	}
 	check("owner", "", map[string]bool{"500": true, "501": true, "601": true, "602": true, "700": true})
 	check("ended", "終わった作業", map[string]bool{"500": false})
 

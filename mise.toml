@@ -134,7 +134,7 @@ description = "Regenerate mocks with mimic"
 run = "go generate ./..."
 
 [tasks.graph]
-description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg, those inside internal/app/assistant to docs/packages-assistant.svg, and those of internal/pkg and tools to docs/packages-pkg-tools.svg, without those that other paths imply"
+description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg, those inside internal/app/assistant to docs/packages-assistant.svg, and those of internal/pkg and tools to docs/packages-pkg-tools.svg, without those that other paths imply and those of test helpers"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail

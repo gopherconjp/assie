@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -76,7 +77,7 @@ type settings struct {
 
 	permissions permissionFile
 	pickers     pickers
-	roster      roster
+	roster      member.Roster
 }
 
 type pickers struct {

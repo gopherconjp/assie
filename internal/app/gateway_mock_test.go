@@ -10,6 +10,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
@@ -24,13 +25,13 @@ type gatewayMock struct {
 	ChannelNameFunc     func(channelID string) string
 	CloseFunc           func() error
 	DeleteMessageFunc   func(ctx context.Context, to talk.Place, messageID string) error
-	FindPeopleFunc      func(ctx context.Context, name string) ([]assistant.Person, error)
-	LookUpPersonFunc    func(ctx context.Context, userID string) (assistant.Person, error)
+	FindPeopleFunc      func(ctx context.Context, name string) ([]member.Person, error)
+	LookUpPersonFunc    func(ctx context.Context, userID string) (member.Person, error)
 	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
 	PostMenuFunc        func(ctx context.Context, text string) error
 	PostPickerFunc      func(ctx context.Context, p assistant.Picker) error
 	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
-	PostProposalFunc    func(ctx context.Context, p assistant.Proposal) error
+	PostProposalFunc    func(ctx context.Context, p member.Proposal) error
 	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
 	SendFunc            func(ctx context.Context, to talk.Place, replyTo string, text string) error
 	ServeFetchFunc      func(ctx context.Context, l *socket.Listener) error
@@ -39,7 +40,7 @@ type gatewayMock struct {
 	StartFunc           func(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
 	UpdateItemFunc      func(ctx context.Context, it store.Item) error
 	UpdatePickerFunc    func(ctx context.Context, messageID string, p assistant.Picker) error
-	UpdateProposalFunc  func(ctx context.Context, messageID string, p assistant.Proposal) error
+	UpdateProposalFunc  func(ctx context.Context, messageID string, p member.Proposal) error
 	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
 
 	mu                   sync.Mutex
@@ -257,7 +258,7 @@ type gatewayMockFindPeopleCall = struct {
 	Name string
 }
 
-func (mock *gatewayMock) FindPeople(ctx context.Context, name string) ([]assistant.Person, error) {
+func (mock *gatewayMock) FindPeople(ctx context.Context, name string) ([]member.Person, error) {
 	if mock.FindPeopleFunc == nil {
 		panic("mimic: gatewayMock.FindPeople called, but FindPeopleFunc is nil")
 	}
@@ -283,7 +284,7 @@ type gatewayMockLookUpPersonCall = struct {
 	UserID string
 }
 
-func (mock *gatewayMock) LookUpPerson(ctx context.Context, userID string) (assistant.Person, error) {
+func (mock *gatewayMock) LookUpPerson(ctx context.Context, userID string) (member.Person, error) {
 	if mock.LookUpPersonFunc == nil {
 		panic("mimic: gatewayMock.LookUpPerson called, but LookUpPersonFunc is nil")
 	}
@@ -410,10 +411,10 @@ func (mock *gatewayMock) PostPlaceholderCalls() []gatewayMockPostPlaceholderCall
 // gatewayMockPostProposalCall is one call of gateway.PostProposal.
 type gatewayMockPostProposalCall = struct {
 	Ctx context.Context
-	P   assistant.Proposal
+	P   member.Proposal
 }
 
-func (mock *gatewayMock) PostProposal(ctx context.Context, p assistant.Proposal) error {
+func (mock *gatewayMock) PostProposal(ctx context.Context, p member.Proposal) error {
 	if mock.PostProposalFunc == nil {
 		panic("mimic: gatewayMock.PostProposal called, but PostProposalFunc is nil")
 	}
@@ -648,10 +649,10 @@ func (mock *gatewayMock) UpdatePickerCalls() []gatewayMockUpdatePickerCall {
 type gatewayMockUpdateProposalCall = struct {
 	Ctx       context.Context
 	MessageID string
-	P         assistant.Proposal
+	P         member.Proposal
 }
 
-func (mock *gatewayMock) UpdateProposal(ctx context.Context, messageID string, p assistant.Proposal) error {
+func (mock *gatewayMock) UpdateProposal(ctx context.Context, messageID string, p member.Proposal) error {
 	if mock.UpdateProposalFunc == nil {
 		panic("mimic: gatewayMock.UpdateProposal called, but UpdateProposalFunc is nil")
 	}

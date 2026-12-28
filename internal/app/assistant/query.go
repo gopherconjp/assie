@@ -36,10 +36,10 @@ func (a *Assistant) answerers() map[string]answerFunc {
 		query.Withdraw:  withArgs(a.questions.withdrawFromAgent),
 		query.Reply:     withArgs(replyMidway),
 
-		query.Members:      privately(membersInChannel, withArgs(a.settings.roster.list)),
-		query.FindPeople:   privately(membersInChannel, withArgs(a.settings.roster.findPeople)),
-		query.AddMember:    withArgs(a.settings.roster.proposeAdding),
-		query.RemoveMember: withArgs(a.settings.roster.proposeRemoving),
+		query.Members:      privately(membersInChannel, withArgs(a.settings.listMembers)),
+		query.FindPeople:   privately(membersInChannel, withArgs(a.settings.findPeople)),
+		query.AddMember:    withArgs(a.settings.proposeAdding),
+		query.RemoveMember: withArgs(a.settings.proposeRemoving),
 
 		query.Notes:         showFile(a.files.showNotes),
 		query.RoutineItems:  showFile(a.routines.showItems),

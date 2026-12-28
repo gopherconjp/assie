@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -50,14 +52,16 @@ func newChat() *ChatMock {
 		PostMenuFunc:        func(context.Context, string) error { return nil },
 		PostPickerFunc:      func(context.Context, Picker) error { return nil },
 		UpdatePickerFunc:    func(context.Context, string, Picker) error { return nil },
-		PostProposalFunc:    func(context.Context, Proposal) error { return nil },
-		UpdateProposalFunc:  func(context.Context, string, Proposal) error { return nil },
-		LookUpPersonFunc:    func(_ context.Context, id string) (Person, error) { return Person{ID: id, Name: "name" + id}, nil },
-		FindPeopleFunc:      func(context.Context, string) ([]Person, error) { return nil, nil },
-		SendFunc:            func(context.Context, talk.Place, string, string) error { return nil },
-		AckFunc:             func(context.Context, talk.Place, string) error { return nil },
-		ShowTypingFunc:      func(context.Context, talk.Place) error { return nil },
-		BeforeFunc:          func(context.Context, string, string, int) ([]store.Event, error) { return nil, nil },
+		PostProposalFunc:    func(context.Context, member.Proposal) error { return nil },
+		UpdateProposalFunc:  func(context.Context, string, member.Proposal) error { return nil },
+		LookUpPersonFunc: func(_ context.Context, id string) (member.Person, error) {
+			return member.Person{ID: id, Name: "name" + id}, nil
+		},
+		FindPeopleFunc: func(context.Context, string) ([]member.Person, error) { return nil, nil },
+		SendFunc:       func(context.Context, talk.Place, string, string) error { return nil },
+		AckFunc:        func(context.Context, talk.Place, string) error { return nil },
+		ShowTypingFunc: func(context.Context, talk.Place) error { return nil },
+		BeforeFunc:     func(context.Context, string, string, int) ([]store.Event, error) { return nil, nil },
 	}
 }
 
@@ -148,6 +152,17 @@ func runTurn(t *testing.T, a *Assistant, text, resume string) {
 	}
 }
 
+func changeMember(t *testing.T, a *Assistant, userID string, isMember bool) {
+	t.Helper()
+	update(t, a.st, func(s *store.State) {
+		s.MemberChanges = maps.Clone(s.MemberChanges)
+		if s.MemberChanges == nil {
+			s.MemberChanges = map[string]bool{}
+		}
+		s.MemberChanges[userID] = isMember
+	})
+}
+
 func event(id, content string) store.Event {
 	return store.Event{ID: id, ChannelID: "c1", ChannelName: "core", AuthorName: "alice", Content: content, Link: "https://discord.com/channels/g/c1/" + id}
 }
@@ -177,7 +192,7 @@ func messageIDs(st *store.Store) []string {
 func logOf(a *Assistant) *bytes.Buffer {
 	var out bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&out, nil))
-	a.process.log, a.agent.log, a.digest.log, a.cards.log, a.routines.log, a.settings.log, a.settings.roster.log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
+	a.process.log, a.agent.log, a.digest.log, a.cards.log, a.routines.log, a.settings.log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
 	return &out
 }
 

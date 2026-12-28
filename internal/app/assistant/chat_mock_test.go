@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -16,19 +17,19 @@ type ChatMock struct {
 	AckFunc             func(ctx context.Context, to talk.Place, messageID string) error
 	BeforeFunc          func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
 	DeleteMessageFunc   func(ctx context.Context, to talk.Place, messageID string) error
-	FindPeopleFunc      func(ctx context.Context, name string) ([]Person, error)
-	LookUpPersonFunc    func(ctx context.Context, userID string) (Person, error)
+	FindPeopleFunc      func(ctx context.Context, name string) ([]member.Person, error)
+	LookUpPersonFunc    func(ctx context.Context, userID string) (member.Person, error)
 	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
 	PostMenuFunc        func(ctx context.Context, text string) error
 	PostPickerFunc      func(ctx context.Context, p Picker) error
 	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
-	PostProposalFunc    func(ctx context.Context, p Proposal) error
+	PostProposalFunc    func(ctx context.Context, p member.Proposal) error
 	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
 	SendFunc            func(ctx context.Context, to talk.Place, replyTo string, text string) error
 	ShowTypingFunc      func(ctx context.Context, to talk.Place) error
 	UpdateItemFunc      func(ctx context.Context, it store.Item) error
 	UpdatePickerFunc    func(ctx context.Context, messageID string, p Picker) error
-	UpdateProposalFunc  func(ctx context.Context, messageID string, p Proposal) error
+	UpdateProposalFunc  func(ctx context.Context, messageID string, p member.Proposal) error
 	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
 
 	mu                   sync.Mutex
@@ -139,7 +140,7 @@ type ChatMockFindPeopleCall = struct {
 	Name string
 }
 
-func (mock *ChatMock) FindPeople(ctx context.Context, name string) ([]Person, error) {
+func (mock *ChatMock) FindPeople(ctx context.Context, name string) ([]member.Person, error) {
 	if mock.FindPeopleFunc == nil {
 		panic("mimic: ChatMock.FindPeople called, but FindPeopleFunc is nil")
 	}
@@ -165,7 +166,7 @@ type ChatMockLookUpPersonCall = struct {
 	UserID string
 }
 
-func (mock *ChatMock) LookUpPerson(ctx context.Context, userID string) (Person, error) {
+func (mock *ChatMock) LookUpPerson(ctx context.Context, userID string) (member.Person, error) {
 	if mock.LookUpPersonFunc == nil {
 		panic("mimic: ChatMock.LookUpPerson called, but LookUpPersonFunc is nil")
 	}
@@ -292,10 +293,10 @@ func (mock *ChatMock) PostPlaceholderCalls() []ChatMockPostPlaceholderCall {
 // ChatMockPostProposalCall is one call of Chat.PostProposal.
 type ChatMockPostProposalCall = struct {
 	Ctx context.Context
-	P   Proposal
+	P   member.Proposal
 }
 
-func (mock *ChatMock) PostProposal(ctx context.Context, p Proposal) error {
+func (mock *ChatMock) PostProposal(ctx context.Context, p member.Proposal) error {
 	if mock.PostProposalFunc == nil {
 		panic("mimic: ChatMock.PostProposal called, but PostProposalFunc is nil")
 	}
@@ -452,10 +453,10 @@ func (mock *ChatMock) UpdatePickerCalls() []ChatMockUpdatePickerCall {
 type ChatMockUpdateProposalCall = struct {
 	Ctx       context.Context
 	MessageID string
-	P         Proposal
+	P         member.Proposal
 }
 
-func (mock *ChatMock) UpdateProposal(ctx context.Context, messageID string, p Proposal) error {
+func (mock *ChatMock) UpdateProposal(ctx context.Context, messageID string, p member.Proposal) error {
 	if mock.UpdateProposalFunc == nil {
 		panic("mimic: ChatMock.UpdateProposal called, but UpdateProposalFunc is nil")
 	}

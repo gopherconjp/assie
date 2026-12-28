@@ -20,6 +20,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -300,24 +301,24 @@ type chat struct {
 	served []store.Event
 }
 
-func (*chat) PostItem(context.Context, store.Item) (string, error)             { return "board", nil }
-func (*chat) UpdateItem(context.Context, store.Item) error                     { return nil }
-func (*chat) PostPlaceholder(context.Context, store.Item) (string, error)      { return "board", nil }
-func (*chat) DeleteMessage(context.Context, talk.Place, string) error          { return nil }
-func (*chat) PostQuestion(context.Context, store.Question) (string, error)     { return "question", nil }
-func (*chat) UpdateQuestion(context.Context, store.Question) error             { return nil }
-func (*chat) PostMenu(context.Context, string) error                           { return nil }
-func (*chat) PostPicker(context.Context, assistant.Picker) error               { return nil }
-func (*chat) UpdatePicker(context.Context, string, assistant.Picker) error     { return nil }
-func (*chat) PostProposal(context.Context, assistant.Proposal) error           { return nil }
-func (*chat) UpdateProposal(context.Context, string, assistant.Proposal) error { return nil }
-func (*chat) LookUpPerson(context.Context, string) (assistant.Person, error) {
-	return assistant.Person{}, nil
+func (*chat) PostItem(context.Context, store.Item) (string, error)          { return "board", nil }
+func (*chat) UpdateItem(context.Context, store.Item) error                  { return nil }
+func (*chat) PostPlaceholder(context.Context, store.Item) (string, error)   { return "board", nil }
+func (*chat) DeleteMessage(context.Context, talk.Place, string) error       { return nil }
+func (*chat) PostQuestion(context.Context, store.Question) (string, error)  { return "question", nil }
+func (*chat) UpdateQuestion(context.Context, store.Question) error          { return nil }
+func (*chat) PostMenu(context.Context, string) error                        { return nil }
+func (*chat) PostPicker(context.Context, assistant.Picker) error            { return nil }
+func (*chat) UpdatePicker(context.Context, string, assistant.Picker) error  { return nil }
+func (*chat) PostProposal(context.Context, member.Proposal) error           { return nil }
+func (*chat) UpdateProposal(context.Context, string, member.Proposal) error { return nil }
+func (*chat) LookUpPerson(context.Context, string) (member.Person, error) {
+	return member.Person{}, nil
 }
-func (*chat) FindPeople(context.Context, string) ([]assistant.Person, error) { return nil, nil }
-func (*chat) Send(context.Context, talk.Place, string, string) error         { return nil }
-func (*chat) Ack(context.Context, talk.Place, string) error                  { return nil }
-func (*chat) ShowTyping(context.Context, talk.Place) error                   { return nil }
+func (*chat) FindPeople(context.Context, string) ([]member.Person, error) { return nil, nil }
+func (*chat) Send(context.Context, talk.Place, string, string) error      { return nil }
+func (*chat) Ack(context.Context, talk.Place, string) error               { return nil }
+func (*chat) ShowTyping(context.Context, talk.Place) error                { return nil }
 func (c *chat) Before(_ context.Context, _, _ string, limit int) ([]store.Event, error) {
 	c.served = c.before[max(len(c.before)-limit, 0):]
 	return c.served, nil

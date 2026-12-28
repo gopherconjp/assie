@@ -753,7 +753,7 @@ func runMonitor(t *testing.T, a *Assistant, llm *RunnerMock, during func(from fu
 		during(func(q query.Query) query.Query { return from(req, q) })
 		return claude.Result{Text: prompt.NoReport}, nil
 	}
-	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "PR を見る"})
+	a.routines.run(t.Context(), config.Routine{Name: "monitor", Prompt: "PR を見る"})
 	llm.RunFunc = before
 	all := prompts(llm)
 	return all[len(all)-1]

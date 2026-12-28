@@ -122,7 +122,7 @@ func TestAssistant_Run(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: "ok"}, nil)
 			a, _, chat := newAgent(t, llm)
-			a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
+			a.routines.fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
 			defer stop()
 			if err := a.Converse(t.Context(), Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"}); err != nil {

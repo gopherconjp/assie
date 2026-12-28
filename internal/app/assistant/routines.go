@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
+	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -22,7 +25,22 @@ const (
 	routineSettle     = time.Minute
 )
 
-func (a *Assistant) workRoutines(untilStop, ctx context.Context) {
+type routines struct {
+	fixed []config.Routine
+	file  *sharedfile.File
+	st    *store.Store
+	chat  Chat
+	log   *slog.Logger
+	now   func() time.Time
+
+	workload  *workload
+	turns     *turns
+	questions *question.Book
+	runTurn   turnRunner
+	caughtUp  atomic.Bool
+}
+
+func (rt *routines) work(untilStop, ctx context.Context) {
 	tick := time.NewTicker(routineCheckEvery)
 	defer tick.Stop()
 	for {
@@ -30,50 +48,50 @@ func (a *Assistant) workRoutines(untilStop, ctx context.Context) {
 		case <-untilStop.Done():
 			return
 		case <-tick.C:
-			if !a.routinesChanging() {
-				a.work.load.runWithin(func() { a.runRoutines(untilStop, ctx) })
+			if !rt.changing() {
+				rt.workload.load.runWithin(func() { rt.runDue(untilStop, ctx) })
 			}
 		}
 	}
 }
 
-func (a *Assistant) runRoutines(untilStop, ctx context.Context) {
-	rs, skipped := a.routines()
-	a.reportSkipped(ctx, skipped)
+func (rt *routines) runDue(untilStop, ctx context.Context) {
+	rs, skipped := rt.load()
+	rt.reportSkipped(ctx, skipped)
 	if !slices.ContainsFunc(skipped, func(err error) bool { _, ok := errors.AsType[unreadable](err); return ok }) {
-		a.shareGaps(rs)
+		rt.shareGaps(rs)
 	}
 	due, ran := map[string]bool{}, map[string]bool{}
 	for untilStop.Err() == nil {
-		now := a.now()
-		r, ok := a.nextDue(rs, due, ran, now)
+		now := rt.now()
+		r, ok := rt.nextDue(rs, due, ran, now)
 		if !ok {
 			return
 		}
 		var gaps []store.Gap
-		if err := a.st.Update(func(s *store.State) bool {
+		if err := rt.st.Update(func(s *store.State) bool {
 			s.RoutineLast[r.Key()] = now
 			gaps = s.OwedGaps[r.Key()]
 			delete(s.OwedGaps, r.Key())
 			return true
 		}); err != nil {
-			a.log.Error("routine", "name", r.Name, "err", err)
+			rt.log.Error("routine", "name", r.Name, "err", err)
 		}
 		ran[r.Key()] = true
 		l := lane{routine: r.Name}
-		a.work.jobs.start(l)
-		a.runRoutine(ctx, r.Routine, gaps...)
-		a.work.jobs.finish(l)
-		if a.routinesChanging() {
+		rt.workload.jobs.start(l)
+		rt.run(ctx, r.Routine, gaps...)
+		rt.workload.jobs.finish(l)
+		if rt.changing() {
 			return
 		}
-		rs, _ = a.routines()
+		rs, _ = rt.load()
 	}
 }
 
-func (a *Assistant) nextDue(rs []registered, due, ran map[string]bool, now time.Time) (registered, bool) {
+func (rt *routines) nextDue(rs []registered, due, ran map[string]bool, now time.Time) (registered, bool) {
 	var state store.State
-	a.st.View(func(s store.State) { state = s })
+	rt.st.View(func(s store.State) { state = s })
 	for _, r := range rs {
 		if len(state.OwedGaps[r.Key()]) > 0 || schedule.Due(r.spec, state.RoutineLast[r.Key()], now) {
 			due[r.Key()] = true
@@ -86,22 +104,22 @@ func (a *Assistant) nextDue(rs []registered, due, ran map[string]bool, now time.
 	return rs[i], true
 }
 
-func (a *Assistant) routinesChanging() bool {
-	info, err := os.Stat(a.cfg.RoutinesPath())
+func (rt *routines) changing() bool {
+	info, err := os.Stat(rt.file.Path)
 	if err != nil {
 		return false
 	}
-	age := a.now().Sub(info.ModTime())
+	age := rt.now().Sub(info.ModTime())
 	return age >= 0 && age < routineSettle
 }
 
-func (a *Assistant) reportSkipped(ctx context.Context, skipped []error) {
+func (rt *routines) reportSkipped(ctx context.Context, skipped []error) {
 	reasons := make([]string, len(skipped))
 	for i, err := range skipped {
 		reasons[i] = err.Error()
 	}
 	var known []string
-	a.st.View(func(s store.State) { known = s.RoutineSkip })
+	rt.st.View(func(s store.State) { known = s.RoutineSkip })
 	if slices.Equal(reasons, known) {
 		return
 	}
@@ -111,17 +129,17 @@ func (a *Assistant) reportSkipped(ctx context.Context, skipped []error) {
 			known = slices.Delete(known, i, i+1)
 			continue
 		}
-		a.log.Warn("skipped routine", "reason", reason)
+		rt.log.Warn("skipped routine", "reason", reason)
 		fmt.Fprintf(&b, "\n- %s", reason)
 	}
 	if b.Len() > 0 {
-		if err := a.chat.Send(ctx, talk.OwnerDM, "", skippedNotice+b.String()); err != nil {
-			a.log.Error("send skipped routines", "err", err)
+		if err := rt.chat.Send(ctx, talk.OwnerDM, "", skippedNotice+b.String()); err != nil {
+			rt.log.Error("send skipped routines", "err", err)
 			return
 		}
 	}
-	if err := a.st.Update(func(s *store.State) bool { s.RoutineSkip = reasons; return true }); err != nil {
-		a.log.Error("save skipped routines", "err", err)
+	if err := rt.st.Update(func(s *store.State) bool { s.RoutineSkip = reasons; return true }); err != nil {
+		rt.log.Error("save skipped routines", "err", err)
 	}
 }
 
@@ -151,7 +169,7 @@ func register(rs []registered, r config.Routine) (registered, error) {
 
 type unreadable struct{ error }
 
-func (a *Assistant) routines() ([]registered, []error) {
+func (rt *routines) load() ([]registered, []error) {
 	rs := []registered{}
 	var skipped []error
 	add := func(list []config.Routine, source string) {
@@ -165,8 +183,8 @@ func (a *Assistant) routines() ([]registered, []error) {
 			rs = append(rs, added)
 		}
 	}
-	add(a.cfg.Routines, "config.yaml")
-	extra, err := config.LoadRoutines(a.cfg.RoutinesPath())
+	add(rt.fixed, "config.yaml")
+	extra, err := config.LoadRoutines(rt.file.Path)
 	if err != nil {
 		skipped = append(skipped, unreadable{err})
 	}
@@ -174,11 +192,11 @@ func (a *Assistant) routines() ([]registered, []error) {
 	return rs, skipped
 }
 
-func (a *Assistant) runRoutine(ctx context.Context, r config.Routine, gaps ...store.Gap) {
-	t := a.talks.turns.begin(notTalking, r.Name)
-	t.learnDone(a.posts.questions.Done())
-	res, err := a.agent.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, question.ViewBefore(a.posts.questions.AskedBy(r.Name))), "")
-	a.talks.turns.end(t)
+func (rt *routines) run(ctx context.Context, r config.Routine, gaps ...store.Gap) {
+	t := rt.turns.begin(notTalking, r.Name)
+	t.learnDone(rt.questions.Done())
+	res, err := rt.runTurn(ctx, t, nil, prompt.Routine(r.Name, r.Prompt, gaps, question.ViewBefore(rt.questions.AskedBy(r.Name))), "")
+	rt.turns.end(t)
 	var text, unsent string
 	if err != nil {
 		text = "実行に失敗しました: " + err.Error()
@@ -186,13 +204,13 @@ func (a *Assistant) runRoutine(ctx context.Context, r config.Routine, gaps ...st
 		text, unsent = splitReport(res.Text)
 	}
 	if unsent != "" {
-		a.log.Info("routine not reported", "name", r.Name, "text", unsent)
+		rt.log.Info("routine not reported", "name", r.Name, "text", unsent)
 	}
 	if text == "" {
 		return
 	}
-	if err := a.chat.Send(ctx, talk.OwnerDM, "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
-		a.log.Error("routine send", "name", r.Name, "err", err)
+	if err := rt.chat.Send(ctx, talk.OwnerDM, "", fmt.Sprintf("【%s】\n%s", r.Name, text)); err != nil {
+		rt.log.Error("routine send", "name", r.Name, "err", err)
 	}
 }
 

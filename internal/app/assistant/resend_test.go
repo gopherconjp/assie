@@ -376,6 +376,7 @@ func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Sto
 		t.Fatal(err)
 	}
 	b := New(a.cfg, st, a.agent.llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
+	b.routines.fixed = a.routines.fixed
 	b.process.keepCheckouts = a.process.keepCheckouts
 	if err := b.Recover(t.Context()); err != nil {
 		t.Fatal(err)
@@ -509,7 +510,7 @@ func TestAssistant_resendFromAgent(t *testing.T) {
 			return claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil
 		}
 		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "出して"})
-		a.runRoutine(t.Context(), config.Routine{Name: "board", Prompt: "知らせて"})
+		a.routines.run(t.Context(), config.Routine{Name: "board", Prompt: "知らせて"})
 		allowed := len(chat.PostPlaceholderCalls())
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "出して"})
 		if err := a.Decide(t.Context(), 2, ActionApprove, ""); err != nil {

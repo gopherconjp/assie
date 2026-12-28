@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const scriptHead = `echo "$@" > "$(dirname "$0")/args"
+const fakeClaude = `echo "$@" > "$(dirname "$0")/args"
 uuid() { printf %s "$1" | sed 's/.*"uuid":"\([^"]*\)".*/\1/'; }
 taken() { echo "{\"type\":\"user\",\"isReplay\":true,\"uuid\":\"$(uuid "$1")\"}"; }
 result() { echo "{\"type\":\"result\",\"result\":\"$1\",\"session_id\":\"s\"}"; }
@@ -32,7 +32,7 @@ func record(l *Live) *[]string {
 
 func runLive(t *testing.T, script string, l *Live) (Result, CLI, error) {
 	t.Helper()
-	cli := stub(t, scriptHead+script)
+	cli := stub(t, fakeClaude+script)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	res, err := cli.Run(ctx, Request{Prompt: "お願い", Dir: t.TempDir(), Live: l})
@@ -153,7 +153,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 		defer cancel()
 		l := NewLive(20 * time.Second)
 		got := record(l)
-		res, err := stub(t, scriptHead+`result 始めた; exec sleep 30`).Run(ctx, Request{Prompt: "x", Dir: t.TempDir(), Live: l})
+		res, err := stub(t, fakeClaude+`result 始めた; exec sleep 30`).Run(ctx, Request{Prompt: "x", Dir: t.TempDir(), Live: l})
 		if err == nil || res.Text != "" || !slices.Equal(*got, []string{"result 始めた <nil> false"}) {
 			t.Errorf("res=%+v err=%v got=%q", res, err, *got)
 		}

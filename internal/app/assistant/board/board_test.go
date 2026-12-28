@@ -522,6 +522,9 @@ func TestBoard_changeItem(t *testing.T) {
 		log := logOf(a)
 		update(t, st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, time.Now()) })
 		keep := func(*store.Item) bool { return false }
+		if wrote(t, a, func() { a.changeItem(t.Context(), 1, keep) }) {
+			t.Error("nothing changed")
+		}
 		if _, changed := a.changeItem(t.Context(), 1, keep); changed || len(posted(chat)) != 0 || log.Len() != 0 {
 			t.Errorf("changed=%v posted=%v log=%s", changed, posted(chat), log)
 		}

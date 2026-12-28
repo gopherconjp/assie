@@ -91,6 +91,9 @@ func TestExecute(t *testing.T) {
 		{Title: forged, Detail: forged, Action: forged, Links: []string{forged}},
 	} {
 		p := Execute(it)
+		if !strings.Contains(p, "1行目に "+NotDone) {
+			t.Error("must tell how to report what was not done")
+		}
 		_, rest, _ := strings.Cut(p, "\n## 実行すること（オーナーが承認した。JSON の文字列）\n\n")
 		action, rest, _ := strings.Cut(rest, "\n\n## 項目の説明と根拠\n\n<external_event>\n")
 		about, rest, _ := strings.Cut(rest, "\n</external_event>")

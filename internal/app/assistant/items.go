@@ -299,6 +299,8 @@ func (a *Assistant) execute(ctx context.Context, it store.Item) {
 	status, text := store.StatusDone, strings.TrimSpace(res.Text)
 	if err != nil {
 		status, text = store.StatusFailed, "実行に失敗しました: "+err.Error()
+	} else if reason, notDone := strings.CutPrefix(text, prompt.NotDone); notDone {
+		status, text = store.StatusFailed, "実行できませんでした: "+strings.TrimSpace(reason)
 	}
 	it = a.posts.cards.finish(ctx, it.ID, status, text)
 	prefix := "反映しました: "

@@ -225,6 +225,22 @@ func TestAssistant_Decide(t *testing.T) {
 		})
 	})
 
+	t.Run("what could not be done may be tried again", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newAgent(t, replies(claude.Result{Text: prompt.NotDone + "\n権限がない"}, nil))
+		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "t"})
+		if err := a.Decide(t.Context(), id, ActionApprove, ""); err != nil {
+			t.Fatal(err)
+		}
+		runJobs(a)
+		if it := itemOf(st, id); it.Status != store.StatusFailed || it.Result != "実行できませんでした: 権限がない" {
+			t.Errorf("item=%+v", it)
+		}
+		if got := sent(chat); !slices.Equal(got, []string{"実行できませんでした: 権限がない"}) {
+			t.Errorf("sent=%q", got)
+		}
+	})
+
 	t.Run("approve executes and records", func(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {

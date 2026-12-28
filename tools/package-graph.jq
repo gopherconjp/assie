@@ -1,11 +1,11 @@
 [inputs | select(. != "") | split(" -> ")
   | select(all(.[]; test("^(pkg|tools)\\.|test$") | not))
   | map(sub("^app\\.assistant\\..*"; "app.assistant"))
-  | {from: .[0], to: .[1]} | select(.from != .to)]
-| unique | group_by(.from) | map({(.[0].from): map(.to)}) | add
+  | select(.[0] != .[1])]
+| unique
 | {
     version: 3,
     workdir: ".",
-    components: ([keys[], .[][]] | unique | map({(.): {in: "."}}) | add),
-    deps: map_values({mayDependOn: .})
+    components: (flatten | unique | map({(.): {in: "."}}) | add),
+    deps: (group_by(.[0]) | map({(.[0][0]): {mayDependOn: map(.[1])}}) | add)
   }

@@ -15,7 +15,7 @@
 
 - 図は `docs/packages.svg` の 1 枚だけにする。`main`・`cmd`・`app`・`adapter` の間の依存を描く。
 - `internal/app/assistant` とその中のパッケージは、1 つの箱にまとめる。
-- どちらかの端が `internal/pkg` か `tools` の依存は描かない。
+- どちらかの端が、`internal/pkg`・`tools` か、名前が `test` で終わるテスト用のパッケージの依存は描かない。同じ箱の中の依存も描かない。
 - `go-arch-lint check` は、これまでどおりすべての依存を検査する。
 
 ## 結果

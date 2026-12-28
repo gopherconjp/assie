@@ -110,6 +110,7 @@ func Test_run(t *testing.T) {
 				}
 			}, fails: "watch.lock"},
 			{name: "no bot token", fails: "DISCORD_TOKEN"},
+			{name: "no id and no secret", more: page, token: "dummy", fails: config.WatchClientIDEnv},
 			{name: "no secret", more: page, token: "dummy", id: "id", fails: config.WatchClientSecretEnv},
 			{name: "no id", more: page, token: "dummy", secret: "secret", fails: config.WatchClientIDEnv},
 		} {

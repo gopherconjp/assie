@@ -48,3 +48,12 @@ func Test_newMessenger(t *testing.T) {
 		t.Errorf("messenger=%v err=%v", m, err)
 	}
 }
+
+func Test_newLogger(t *testing.T) {
+	t.Parallel()
+	for _, debug := range []bool{false, true} {
+		if log := newLogger(debug); log.Enabled(t.Context(), slog.LevelDebug) != debug || !log.Enabled(t.Context(), slog.LevelInfo) {
+			t.Errorf("debug=%v: wrong level", debug)
+		}
+	}
+}

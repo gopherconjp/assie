@@ -24,7 +24,7 @@ func Run(ctx context.Context, path string, log *slog.Logger) error {
 		return err
 	}
 	if err = store.LockUntilExit(cfg.StateDir, store.SupervisorLock); errors.Is(err, store.ErrLocked) {
-		return worker.RejectDuplicate(cfg.StateDir)
+		return store.RejectDuplicate(cfg.StateDir)
 	} else if err != nil {
 		return err
 	}

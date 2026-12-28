@@ -377,6 +377,7 @@ func TestRoutines_reportSkipped(t *testing.T) {
 			t.Error("nothing changed")
 		}
 		m.reportSkipped(t.Context(), []error{a, b, c})
+		m.reportSkipped(t.Context(), []error{c})
 		if got := sent(m.chat); len(got) != 2 || !strings.HasSuffix(got[0], "\n- typo a\n- typo b") || !strings.HasSuffix(got[1], "\n- typo c") || strings.Contains(got[1], "typo b") {
 			t.Errorf("sent=%q", got)
 		}

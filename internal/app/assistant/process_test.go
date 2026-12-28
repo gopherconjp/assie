@@ -111,6 +111,12 @@ func Test_process_accountHider(t *testing.T) {
 			t.Errorf("%+v: sent=%q", c.m.Place, got)
 		}
 	}
+	known, _, _ := newAgent(t, &RunnerMock{})
+	known.process.accountEmail = func() (string, error) { return "owner@example.com", nil }
+	const other = "窓口は info@example.org です"
+	if got := known.process.accountHider(talk.Channel("c9"))(other); got != other {
+		t.Errorf("only the account's address is hidden: %q", got)
+	}
 	unknown, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
 	unknown.process.accountEmail = func() (string, error) { return "", errors.New("moved") }
 	log := logOf(unknown)

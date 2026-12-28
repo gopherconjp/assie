@@ -59,18 +59,15 @@ func (ag *agent) onlyOwnerAllows(tool string, input []byte) bool {
 		ag.log.Warn("what only the owner may allow is unknown, so the owner is asked", "err", err)
 		return true
 	}
+	account := ag.process.accountPattern()
 	raw := strings.Join(texts(decoded), "\n")
 	return slices.ContainsFunc(slices.Compact([]string{raw, unquote.Replace(raw)}), func(written string) bool {
 		in := g.read(tool, spaces.ReplaceAllString(written, " "))
-		return ag.showsAccount(written) || g.touchesOwnerOnly(in) || g.runsOwnerOnly(in) || g.ownerLimits(in)
+		return account.MatchString(written) || g.touchesOwnerOnly(in) || g.runsOwnerOnly(in) || g.ownerLimits(in)
 	})
 }
 
 var unquote = strings.NewReplacer("\\\n", " ", `"`, "", "'", "", `\`, "")
-
-func (ag *agent) showsAccount(text string) bool {
-	return ag.process.accountHider(talk.Place{})(text) != text
-}
 
 var spaces = regexp.MustCompile(`(?:\\\n|\s)+`)
 

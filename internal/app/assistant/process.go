@@ -74,13 +74,17 @@ func (p *process) accountHider(where talk.Place) func(string) string {
 	if where == talk.OwnerDM {
 		return func(text string) string { return text }
 	}
+	account := p.accountPattern()
+	return func(text string) string { return account.ReplaceAllLiteralString(text, hiddenEmail) }
+}
+
+func (p *process) accountPattern() *regexp.Regexp {
 	email, err := p.accountEmail()
 	if err != nil {
 		p.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
 	}
-	written := anyEmail
-	if email != "" {
-		written = regexp.MustCompile("(?i)" + regexp.QuoteMeta(email))
+	if email == "" {
+		return anyEmail
 	}
-	return func(text string) string { return written.ReplaceAllLiteralString(text, hiddenEmail) }
+	return regexp.MustCompile("(?i)" + regexp.QuoteMeta(email))
 }

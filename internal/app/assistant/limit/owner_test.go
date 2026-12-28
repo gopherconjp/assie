@@ -39,10 +39,7 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 		l.Config.Bin, l.Config.Workdir = "/opt/claude-cli", filepath.Join(home, "work/w")
 		l.Config.Path = filepath.Join(home, ".config/assie/config.yaml")
 		bash := func(command string) string {
-			b, err := json.Marshal(map[string]string{"command": command})
-			if err != nil {
-				t.Fatal(err)
-			}
+			b, _ := json.Marshal(map[string]string{"command": command})
 			return string(b)
 		}
 		for _, c := range []struct {

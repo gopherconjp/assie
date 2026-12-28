@@ -91,9 +91,13 @@ func askHealth(ctx context.Context, path string) (*health.Health, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseHealth(out.Bytes()), nil
+}
+
+func parseHealth(reply []byte) *health.Health {
 	var h health.Health
-	if err := json.Unmarshal(out.Bytes(), &h); err != nil {
-		return nil, nil //nolint:nilerr
+	if json.Unmarshal(reply, &h) != nil {
+		return nil
 	}
-	return &h, nil
+	return &h
 }

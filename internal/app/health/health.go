@@ -60,13 +60,20 @@ func NewFailureLog(next slog.Handler) *FailureLog {
 	return &FailureLog{Handler: next, failures: &failures{}}
 }
 
+func (l *FailureLog) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= slog.LevelError || l.Handler.Enabled(ctx, level)
+}
+
 func (l *FailureLog) Handle(ctx context.Context, r slog.Record) error {
 	if r.Level >= slog.LevelError {
 		l.failures.mu.Lock()
 		l.failures.kept = latest(append(l.failures.kept, Failure{At: r.Time.Round(0), Kind: r.Message}))
 		l.failures.mu.Unlock()
 	}
-	return l.Handler.Handle(ctx, r) //nolint:wrapcheck
+	if !l.Handler.Enabled(ctx, r.Level) {
+		return nil
+	}
+	return l.Handler.Handle(ctx, r)
 }
 
 func (l *FailureLog) WithAttrs(attrs []slog.Attr) slog.Handler {

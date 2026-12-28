@@ -172,7 +172,7 @@ func (e *daemonEnv) serve(t *testing.T, bot *gatewayMock, check bool) *served {
 		}
 	}()
 	link, ctx := handover.Connect(t.Context(), in, out)
-	failures := health.NewFailureLog(slog.NewTextHandler(io.Discard, nil)) //nolint:sloglint
+	failures := health.NewFailureLog(slog.DiscardHandler)
 	opts := WorkerOptions{Config: e.config, StateDir: e.state, Self: e.bin, Check: check}
 	go func() {
 		err := serve(ctx, cfg, opts, func() (gateway, error) { return bot, nil }, link, slog.New(failures), failures)

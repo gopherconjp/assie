@@ -1564,6 +1564,32 @@ func TestBot_channel(t *testing.T) {
 	}
 }
 
+func TestBot_ChannelName(t *testing.T) {
+	t.Parallel()
+	b, api, _ := newBot(t)
+	if err := b.s.State.GuildAdd(&discordgo.Guild{ID: "g", Channels: []*discordgo.Channel{{ID: "500", GuildID: "g", Name: "core"}}, Threads: []*discordgo.Channel{{ID: "600", GuildID: "g", ParentID: "500", Name: "公開の題名", Type: discordgo.ChannelTypeGuildPublicThread}, {ID: "601", GuildID: "g", ParentID: "500", Name: "秘密の題名", Type: discordgo.ChannelTypeGuildPrivateThread}, {ID: "602", GuildID: "g", ParentID: "none", Name: "秘密の題名", Type: discordgo.ChannelTypeGuildPrivateThread}}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"500": "core", "600": "core", "601": "core", "602": "", "none": ""} {
+		if got := b.ChannelName(id); got != want {
+			t.Errorf("%s: name=%q, want %q", id, got, want)
+		}
+	}
+	if calls := api.take(); len(calls) != 0 {
+		t.Errorf("health must not wait for Discord: %q", calls)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 100 {
+			_ = b.s.State.ChannelAdd(&discordgo.Channel{ID: "500", GuildID: "g", Name: "core"})
+		}
+	})
+	for range 100 {
+		b.ChannelName("601")
+	}
+	wg.Wait()
+}
+
 func press(user, customID string) *discordgo.InteractionCreate {
 	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "i", Token: "t", Type: discordgo.InteractionMessageComponent, User: &discordgo.User{ID: user}, Data: discordgo.MessageComponentInteractionData{CustomID: customID}, Message: &discordgo.Message{ID: "board", ChannelID: "dm"}}}
 }

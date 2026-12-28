@@ -26,7 +26,7 @@ func (a *Assistant) answerers() map[string]answerFunc {
 	return map[string]answerFunc{
 		query.Routines:  withoutArgs(func(*turn) (string, error) { return indented(a.routines.list()) }),
 		query.Status:    withoutArgs(func(*turn) (string, error) { return indented(a.status()) }),
-		query.Health:    withoutArgs(func(*turn) (string, error) { return indented(a.health()) }),
+		query.Health:    a.showHealth,
 		query.Deploy:    withoutArgs(a.process.deployFor),
 		query.Board:     withoutArgs(a.posts.cards.openBoard),
 		query.Questions: withoutArgs(a.waitingQuestions),
@@ -60,7 +60,7 @@ func (a *Assistant) answer(ctx context.Context, q query.Query) (string, error) {
 
 func privately(refusal string, answer answerFunc) answerFunc {
 	return func(ctx context.Context, t *turn, q query.Query) (string, error) {
-		if t.readByOthers() || t.key != q.Turn {
+		if t.mayReachOthers(q.Turn) {
 			return "", errors.New(refusal)
 		}
 		return answer(ctx, t, q)
@@ -79,6 +79,16 @@ func withArgs[T any](answer func(context.Context, *turn, T) (string, error)) ans
 
 func withoutArgs(answer func(*turn) (string, error)) answerFunc {
 	return withArgs(func(_ context.Context, t *turn, _ struct{}) (string, error) { return answer(t) })
+}
+
+func (a *Assistant) showHealth(ctx context.Context, t *turn, q query.Query) (string, error) {
+	return withoutArgs(func(t *turn) (string, error) {
+		h := a.health()
+		if q.Turn != "" && t.mayReachOthers(q.Turn) {
+			h.Works = nil
+		}
+		return indented(h)
+	})(ctx, t, q)
 }
 
 func indented(v any) (string, error) {

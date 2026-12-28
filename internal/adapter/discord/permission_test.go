@@ -14,6 +14,12 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
+func waitingPermissions(b *Bot) int {
+	b.permissions.mu.Lock()
+	defer b.permissions.mu.Unlock()
+	return len(b.permissions.waiting)
+}
+
 func TestBot_AskPermission(t *testing.T) {
 	t.Parallel()
 	t.Run("waits for the owner", func(t *testing.T) {
@@ -45,7 +51,7 @@ func TestBot_AskPermission(t *testing.T) {
 						got <- d
 					}()
 					synctest.Wait()
-					if n := b.WaitingPermissions(); n != 1 {
+					if n := waitingPermissions(b); n != 1 {
 						t.Errorf("waiting=%d", n)
 					}
 					asked := only(t, api, post, "道具を使う許可: Bash", `"allowed_mentions":{"parse":[]`)
@@ -61,7 +67,7 @@ func TestBot_AskPermission(t *testing.T) {
 					if d := <-got; d != c.want {
 						t.Errorf("decision=%+v", d)
 					}
-					if n := b.WaitingPermissions(); n != 0 {
+					if n := waitingPermissions(b); n != 0 {
 						t.Errorf("waiting=%d after the answer", n)
 					}
 					calls := api.take()
@@ -107,9 +113,6 @@ func TestBot_AskPermission(t *testing.T) {
 				only(t, api, respond, `"type":4`, "頼んだ本人と、オーナーだけ")
 				if len(b.permissions.waiting) != 1 {
 					t.Error("someone else must not answer")
-				}
-				if n := b.WaitingPermissions(); n != 0 {
-					t.Errorf("%d wait for the owner", n)
 				}
 				b.onInteraction(t.Context(), nil, press(c.user, "perm:"+key+":"+c.press))
 				if d := <-got; d != c.want {
@@ -158,7 +161,7 @@ func TestBot_AskPermission(t *testing.T) {
 				go func() { _, _ = b.AskPermission(ctx, permission.Request{ToolName: "Bash"}) }()
 			}
 			synctest.Wait()
-			if n := b.WaitingPermissions(); n != 2 {
+			if n := waitingPermissions(b); n != 2 {
 				t.Errorf("waiting=%d", n)
 			}
 			cancel()

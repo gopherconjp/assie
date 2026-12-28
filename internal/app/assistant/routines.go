@@ -78,9 +78,10 @@ func (rt *routines) runDue(untilStop, ctx context.Context) {
 			rt.log.Error("routine", "name", r.Name, "err", err)
 		}
 		ran[r.Key()] = true
-		rt.workload.inRoutine.Store(true)
+		l := lane{routine: r.Name}
+		rt.workload.jobs.start(l)
 		rt.run(ctx, r.Routine, gaps...)
-		rt.workload.inRoutine.Store(false)
+		rt.workload.jobs.finish(l)
 		if rt.changing() {
 			return
 		}

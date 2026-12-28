@@ -51,7 +51,7 @@ type gateway interface {
 	Start(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
 	CatchUp(ctx context.Context)
 	ServeFetch(ctx context.Context, l *socket.Listener) error
-	WaitingPermissions() int
+	ChannelName(channelID string) string
 	Close() error
 }
 
@@ -171,7 +171,7 @@ func serve(ctx context.Context, cfg *config.Config, opts WorkerOptions, connect 
 	}
 	a := assistant.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.Self, log)
 	a.RunUnder(link, copied)
-	a.ShowHealth(assistant.HealthSources{Failures: failures.Failures, Permissions: bot.WaitingPermissions})
+	a.ShowHealth(assistant.HealthSources{Failures: failures.Failures, ChannelName: bot.ChannelName})
 	if err = a.Recover(ctx); err != nil {
 		return fmt.Errorf("前回の途中で止まった作業を復旧できませんでした: %w", err)
 	}

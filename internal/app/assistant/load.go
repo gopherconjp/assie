@@ -43,24 +43,24 @@ func (l *load) change(fn func()) {
 	}
 }
 
-func (a *Assistant) Accept() bool { return a.load.enter() }
+func (a *Assistant) Accept() bool { return a.work.load.enter() }
 
-func (a *Assistant) Release() { a.load.exit() }
+func (a *Assistant) Release() { a.work.load.exit() }
 
 func (a *Assistant) Go(fn func()) {
-	if !a.load.enter() {
+	if !a.work.load.enter() {
 		return
 	}
 	go func() {
-		defer a.load.exit()
+		defer a.work.load.exit()
 		fn()
 	}()
 }
 
-func (a *Assistant) Stay() { a.load.closeWhenIdle(nil) }
+func (a *Assistant) Stay() { a.work.load.closeWhenIdle(nil) }
 
 func (a *Assistant) LeaveWhenIdle(leave func()) {
-	a.load.closeWhenIdle(func() bool {
+	a.work.load.closeWhenIdle(func() bool {
 		if err := a.st.Flush(); err != nil {
 			a.log.Error("stay until the state is saved", "err", err)
 			return false

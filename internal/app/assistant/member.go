@@ -10,7 +10,6 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -19,16 +18,35 @@ import (
 )
 
 var (
-	memberTools     = []string{"Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Agent"}
-	quietTools      = []string{"WebSearch", "Agent"}
-	readingCommands = []string{
-		"gh issue view", "gh issue list",
-		"gh pr view", "gh pr list", "gh pr diff", "gh pr checks",
-		"gh project view", "gh project list", "gh project item-list", "gh project field-list",
-		"gh release view", "gh release list",
-		"gh run view", "gh run list",
+	memberTools = []string{"Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Agent"}
+
+	personalServers = []string{"claude_ai_*", "claude-artifacts*", "claude-code-remote*", "claude-in-chrome*", "computer-use*", "thunderbird*", "*chrome-devtools*", "*discord*"}
+
+	secretFiles = []string{"~/.ssh/**", "~/.gnupg/**", "~/.aws/**", "~/.config/gh/**", "~/.config/gcloud/**", "~/.config/git/credentials", "~/.docker/config.json", "~/.kube/**", "~/.npmrc", "~/.netrc", "~/.git-credentials", "~/.claude/**", "~/.claude.json*", "~/Library/**", "//**/.env*"}
+
+	dangerousCommands = []string{
+		"gh auth *", "gh config *", "gh ssh-key *", "gh gpg-key *", "gh repo deploy-key *",
+		"gh repo delete *", "gh repo archive *", "gh repo edit *", "gh repo rename *", "gh repo autolink delete *", "gh repo sync *--force*",
+		"gh gist delete *", "gh codespace delete *",
+		"gh project delete *", "gh project field-delete *", "gh project item-delete *", "gh project edit *--visibility*",
+		"gh issue comment *--delete-last*", "gh pr comment *--delete-last*", "gh discussion comment *--delete*",
+		"gh alias *", "gh extension *",
+		"gh api *--method*", "gh api *--field*", "gh api *--raw-field*", "gh api *--input*",
+		"gh api -X*", "gh api * -X*", "gh api -iX*", "gh api * -iX*", "gh api -f*", "gh api * -f*", "gh api -F*", "gh api * -F*",
+		"gh api -if*", "gh api * -if*", "gh api -iF*", "gh api * -iF*",
+		"git credential*", "security *", "launchctl *", "printenv*", "env",
+		"claude", "claude *", "osascript", "osascript *",
 	}
+
+	dangerousInRepo = []string{
+		"gh secret", "gh variable",
+		"gh issue delete", "gh issue artifact delete", "gh release delete", "gh release delete-asset", "gh label delete", "gh run delete", "gh cache delete",
+	}
+
+	dangerousPushes = []string{"*--force*", "*--delete*", "*--mirror*", "*--prune*", "-f*", "* -f*", "-uf*", "* -uf*", "-d *", "* -d *", "* +*"}
 )
+
+const branchInitials = "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 var harmlessEnv = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
@@ -36,15 +54,14 @@ var harmlessEnv = []string{
 	"CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR", "GH_HOST", config.StateDirEnv,
 }
 
-func (a *Assistant) limitToMember(req *claude.Request, allowed []string) (cleanUp func(), err error) {
+func (a *Assistant) limitToMember(req *claude.Request) (cleanUp func(), err error) {
 	cleanUp, err = a.limitToRequester(req)
 	if err != nil {
 		return nil, err
 	}
-	req.AppendSystem = prompt.MemberSystem(a.self)
-	req.AllowedTools = a.agentTools(slices.DeleteFunc(slices.Clone(allowed), func(rule string) bool { return !onlyReads(rule) && !a.onlyAsks(rule) }))
-	req.PermissionMode = "default"
+	req.AppendSystem = prompt.MemberSystem(a.process.self)
 	req.Tools = memberTools
+	req.DisallowedTools = append(req.DisallowedTools, a.dangerousRules(req.Dir)...)
 	return cleanUp, nil
 }
 
@@ -73,40 +90,85 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 	for _, private := range []string{a.cfg.StateDir, dir} {
 		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
 	}
+	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
+		if shared != "" {
+			req.DisallowedTools = append(req.DisallowedTools, denyDir(filepath.Join(shared, fmt.Sprintf("claude-%d", os.Getuid())))...)
+		}
+	}
 	req.NoSettings, req.Settings = true, limits
 	req.KeepEnv = harmlessEnv
 	req.Env = append(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_TMPDIR="+tmp)
 	return cleanUp, nil
 }
 
+func denyEdit(path string) string {
+	return "Edit(/" + filepath.ToSlash(path) + "*)"
+}
+
+func inside(dir string) string {
+	return "/" + filepath.ToSlash(dir) + "/**"
+}
+
 func denyDir(dir string) []string {
-	path := "/" + filepath.ToSlash(dir) + "/**"
+	path := inside(dir)
 	return []string{"Read(" + path + ")", "Edit(" + path + ")"}
 }
 
-func onlyReads(rule string) bool {
-	if slices.Contains(quietTools, rule) {
-		return true
+func (a *Assistant) dangerousRules(dir string) []string {
+	var rules []string
+	for _, file := range []string{".claude/settings", ".mcp.json"} {
+		rules = append(rules, denyEdit(filepath.Join(dir, file)))
 	}
-	return slices.ContainsFunc(readingCommands, func(reading string) bool { return allowsOnly(rule, reading) })
+	for _, server := range personalServers {
+		rules = append(rules, "mcp__"+server)
+	}
+	for _, path := range slices.Concat(secretFiles, movedSecretFiles()) {
+		rules = append(rules, "Read("+path+")", "Edit("+path+")")
+	}
+	for _, command := range slices.Concat(dangerousCommands, optionsFirst()) {
+		rules = append(rules, "Bash("+command+")")
+	}
+	if bin := a.cfg.Claude.Bin; bin != "" {
+		rules = append(rules, "Bash("+bin+" *)")
+	}
+	if a.process.self != "" {
+		rules = append(rules, "Bash("+a.process.self+" deploy*)", "Bash("+a.process.self+" daemon*)", "Bash("+a.process.self+" watch*)")
+	}
+	return rules
 }
 
-func (a *Assistant) onlyAsks(rule string) bool {
-	return a.self != "" && allowsOnly(rule, a.self+" "+query.Ask)
+func movedSecretFiles() []string {
+	var paths []string
+	if dir := os.Getenv("GH_CONFIG_DIR"); dir != "" {
+		paths = append(paths, inside(dir))
+	}
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		paths = append(paths, inside(filepath.Join(dir, "gh")), "/"+filepath.ToSlash(dir)+"/git/credentials")
+	}
+	return paths
 }
 
-func allowsOnly(rule, command string) bool {
-	allowed, isBash := strings.CutPrefix(rule, "Bash(")
-	allowed, closed := strings.CutSuffix(allowed, ")")
-	if !isBash || !closed || strings.ContainsAny(allowed, "()") {
-		return false
+func optionsFirst() []string {
+	var rules []string
+	for _, command := range dangerousInRepo {
+		rules = append(rules, command+" *")
+		words := strings.Fields(command)
+		for i := 1; i < len(words); i++ {
+			rules = append(rules, strings.Join(slices.Insert(slices.Clone(words), i, "-*"), " ")+" *")
+		}
 	}
-	rest, ok := strings.CutPrefix(allowed, command)
-	return ok && (rest == "" || rest[0] == ' ' || rest[0] == ':')
+	pushes := slices.Clone(dangerousPushes)
+	for _, initial := range branchInitials {
+		pushes = append(pushes, "* :"+string(initial)+"*")
+	}
+	for _, args := range pushes {
+		rules = append(rules, "git push "+args, "git -* push "+args)
+	}
+	return rules
 }
 
 func (a *Assistant) Requester(key string) (userID string, running bool) {
-	t := a.turns.of(key)
+	t := a.talks.turns.of(key)
 	return t.member(), t.key == key
 }
 

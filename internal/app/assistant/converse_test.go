@@ -1,11 +1,9 @@
 package assistant
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -49,7 +47,7 @@ func TestAssistant_answerCommand(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, st, chat := newAgent(t, llm)
-			a.permissions.mode = "default"
+			a.settings.permissions.mode = "default"
 			llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 				if req.Prompt == "聞いて" {
 					q := queryOf(query.Ask, query.AskArgs{Text: "どれ", Options: []store.Option{{Label: "!mode", Description: "auto"}, {Label: "!model", Description: "haiku"}}})
@@ -241,8 +239,7 @@ func TestAssistant_Converse(t *testing.T) {
 	t.Run("reply that cannot be sent is logged", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
-		var log bytes.Buffer
-		a.log = slog.New(slog.NewTextHandler(&log, nil))
+		log := logOf(a)
 		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("refused") }
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
 		if got := log.String(); !strings.Contains(got, "level=ERROR msg=send") || !strings.Contains(got, "refused") {
@@ -281,7 +278,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("state is written only when changed", func(t *testing.T) {
 		t.Parallel()
-		makeAllDue := func(_ *testing.T, a *Assistant) { a.makeAllDue() }
+		makeAllDue := func(_ *testing.T, a *Assistant) { a.digest.makeAllDue() }
 		say := func(text string) func(*testing.T, *Assistant) {
 			return func(t *testing.T, a *Assistant) {
 				t.Helper()
@@ -347,8 +344,8 @@ func TestAssistant_Converse(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if len(a.guestJobs) != 1 || len(a.jobs) != 2 {
-			t.Errorf("guests=%d others=%d", len(a.guestJobs), len(a.jobs))
+		if len(a.work.guestJobs) != 1 || len(a.work.jobs) != 2 {
+			t.Errorf("guests=%d others=%d", len(a.work.guestJobs), len(a.work.jobs))
 		}
 	})
 
@@ -623,7 +620,7 @@ func TestMsg_command(t *testing.T) {
 		for _, text := range []string{"!help", "!reset", "!reflect"} {
 			converse(t, a, dm("m", text))
 		}
-		if got := resumed(llm); !slices.Equal(got, []string{"s", "s", "s"}) || a.shouldReflect() {
+		if got := resumed(llm); !slices.Equal(got, []string{"s", "s", "s"}) || a.digest.shouldReflect() {
 			t.Errorf("resumed=%q", got)
 		}
 	})
@@ -644,4 +641,21 @@ func TestAssistant_typing(t *testing.T) {
 			t.Errorf("typing=%d", len(got))
 		}
 	})
+}
+
+func TestAssistant_submitOrLog(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	log := logOf(a)
+	ctx, stop := context.WithCancel(t.Context())
+	job := func(context.Context) {}
+	a.submitOrLog(ctx, a.work.jobs, job)
+	if log.Len() != 0 || len(a.work.jobs) != 1 {
+		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
+	}
+	stop()
+	a.submitOrLog(ctx, a.work.jobs, job)
+	if !strings.Contains(log.String(), "dropped a conversation") || len(a.work.jobs) != 1 {
+		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
+	}
 }

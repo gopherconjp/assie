@@ -48,21 +48,21 @@ func TestAssistant_editNotes(t *testing.T) {
 			{"- 好み: 普通\n", "", "# 知見\n"},
 		} {
 			v = versionIn(t, ask(t, a, queryOf(query.EditNotes, query.EditNotesArgs{Version: v, Old: c.old, New: c.new})))
-			if got := readBack(t, a.notes.Path); got != c.want {
+			if got := readBack(t, a.files.notes.Path); got != c.want {
 				t.Errorf("notes=%q want %q", got, c.want)
 			}
 		}
 		if out := ask(t, a, query.Query{Name: query.Notes}); versionIn(t, out) != v || !strings.HasSuffix(out, "# 知見\n") {
 			t.Errorf("out=%q", out)
 		}
-		writeFile(t, a.notes.Path, "同じ\n同じ\n")
+		writeFile(t, a.files.notes.Path, "同じ\n同じ\n")
 		v = versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
 		for _, c := range []struct{ old, new string }{{"同じ", "x"}, {"ない", "x"}, {"", ""}} {
 			if _, err := a.answer(t.Context(), queryOf(query.EditNotes, query.EditNotesArgs{Version: v, Old: c.old, New: c.new})); err == nil {
 				t.Errorf("%q must be refused", c.old)
 			}
 		}
-		if got := readBack(t, a.notes.Path); got != "同じ\n同じ\n" {
+		if got := readBack(t, a.files.notes.Path); got != "同じ\n同じ\n" {
 			t.Errorf("notes=%q", got)
 		}
 	})
@@ -72,7 +72,7 @@ func TestAssistant_editNotes(t *testing.T) {
 		a, _, _ := newAgent(t, &RunnerMock{})
 		target := filepath.Join(t.TempDir(), "real.md")
 		writeFile(t, target, "前\n")
-		if err := os.Symlink(target, a.notes.Path); err != nil {
+		if err := os.Symlink(target, a.files.notes.Path); err != nil {
 			t.Fatal(err)
 		}
 		v := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
@@ -107,7 +107,7 @@ func Test_editFile(t *testing.T) {
 				t.Errorf("%s: err=%v", q.Name, err)
 			}
 		}
-		if got := readBack(t, a.notes.Path); !strings.Contains(got, "判定") || strings.Contains(got, "x") {
+		if got := readBack(t, a.files.notes.Path); !strings.Contains(got, "判定") || strings.Contains(got, "x") {
 			t.Errorf("notes=%q", got)
 		}
 		if got := readBack(t, a.cfg.RoutinesPath()); got != routines {
@@ -154,7 +154,7 @@ func Test_editFile(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		notes, routines := readBack(t, a.notes.Path), readBack(t, a.cfg.RoutinesPath())
+		notes, routines := readBack(t, a.files.notes.Path), readBack(t, a.cfg.RoutinesPath())
 		for i := range n {
 			id := fmt.Sprintf("番号%02d", i)
 			if !strings.Contains(notes, "判定"+id) || !strings.Contains(notes, "好み"+id) || !strings.Contains(routines, id) {
@@ -184,14 +184,14 @@ func Test_editFile(t *testing.T) {
 				}
 			}
 		}
-		channel := a.turns.begin(inChannel, "")
+		channel := a.talks.turns.begin(inChannel, "")
 		refused("channel", channel.key)
 		refused("channel without the key", "")
-		routine := a.turns.begin(notTalking, "監視")
+		routine := a.talks.turns.begin(notTalking, "監視")
 		ask(t, a, in(routine, query.Query{Name: query.Notes}))
-		a.turns.end(channel)
+		a.talks.turns.end(channel)
 		refused("ended channel", channel.key)
-		dm := a.turns.begin(inDM, "")
+		dm := a.talks.turns.begin(inDM, "")
 		for _, turn := range []*turn{routine, dm, {}} {
 			v = versionIn(t, ask(t, a, in(turn, query.Query{Name: query.Notes})))
 			ask(t, a, in(turn, queryOf(query.EditNotes, query.EditNotesArgs{Version: v, New: "x"})))
@@ -250,7 +250,7 @@ func TestAssistant_checkRoutine(t *testing.T) {
 func Test_showFile(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
-	a.notes.Path = t.TempDir()
+	a.files.notes.Path = t.TempDir()
 	writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
 	for _, name := range []string{query.Notes, query.RoutineItems} {
 		if out, err := a.answer(t.Context(), query.Query{Name: name}); err == nil {

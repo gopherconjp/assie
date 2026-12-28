@@ -171,6 +171,15 @@ func TestAgentSystem(t *testing.T) {
 			t.Error("the CLI is unknown")
 		}
 	})
+
+	t.Run("prompts keep shared checkouts as they are", func(t *testing.T) {
+		t.Parallel()
+		for name, p := range map[string]string{"member": MemberSystem(""), "owner": AgentSystem("", "", "", "")} {
+			if !strings.Contains(p, "共有のチェックアウトで") || !strings.Contains(p, "worktree を作って") {
+				t.Errorf("%s: %s", name, p)
+			}
+		}
+	})
 }
 
 func event(id, content string) store.Event {

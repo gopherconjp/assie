@@ -235,6 +235,10 @@ func message(id, channelID, authorID string) *discordgo.Message {
 	return &discordgo.Message{ID: id, ChannelID: channelID, GuildID: "g", Content: "本文" + id, Author: &discordgo.User{ID: authorID, Username: authorID}}
 }
 
+func created(m *discordgo.Message) *discordgo.Event {
+	return &discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: m}}
+}
+
 func messagesJSON(ids ...string) string { return messagesIn("500", ids...) }
 
 func messagesIn(channelID string, ids ...string) string {
@@ -294,7 +298,7 @@ func newGatewayLine(t *testing.T, cursor string) *gatewayLine {
 func (l *gatewayLine) deliver(m *discordgo.Message) {
 	l.api.setHistory(m.ChannelID, slices.Insert(l.api.history[m.ChannelID], 0, m.ID)...)
 	if l.up {
-		l.b.receive(&discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: m}})
+		l.b.receive(created(m))
 	}
 }
 
@@ -394,6 +398,29 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func logged(b *Bot) *bytes.Buffer {
+	var out bytes.Buffer
+	b.log = slog.New(slog.NewTextHandler(&out, nil))
+	b.conn.log = b.log
+	return &out
+}
+
+func TestBot_StandBy(t *testing.T) {
+	t.Parallel()
+	b, api := newBareBot(t)
+	opened := 0
+	b.conn.open = func() error { opened++; return nil }
+	b.conn.sawReady()
+	api.refused["POST /users/@me/channels"] = true
+	if err := b.StandBy(t.Context()); err == nil || opened != 0 {
+		t.Errorf("without the DM: err=%v opened=%d", err, opened)
+	}
+	api.refused = nil
+	if err := b.StandBy(t.Context()); err != nil || opened != 1 {
+		t.Errorf("err=%v opened=%d", err, opened)
+	}
+}
+
 func TestBot_Start(t *testing.T) {
 	t.Parallel()
 	t.Run("start opens DM first", func(t *testing.T) {
@@ -453,6 +480,32 @@ func TestBot_Start(t *testing.T) {
 			synctest.Wait()
 			if n := count(api, ackNew); n != 1 || cursorOf(st) != "30" {
 				t.Errorf("taken %d times, cursor=%s", n, cursorOf(st))
+			}
+			b.ingest.stop()
+			b.ingest.running.Wait()
+		})
+	})
+
+	t.Run("start replaces a quiet connection and takes in messages", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			b, api, in := newInboxBot(t, "", nil)
+			b.conn.open = func() error { return nil }
+			api.replies["POST /users/@me/channels"] = `{"id":"dm"}`
+			api.replies[dmHistory] = `[]`
+			api.setHistory("500")
+			b.receive(readyEvent())
+			b.s.LastHeartbeatAck = time.Now().Add(-2 * quietFor)
+			if err := b.Start(t.Context(), in, b.owner); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(in.MarkBehindCalls()); n != 1 {
+				t.Errorf("closed the quiet connection %d times", n)
+			}
+			b.receive(created(message("1", "500", "alice")))
+			synctest.Wait()
+			if got := eventIDs(enqueued(in)); got != "1" {
+				t.Errorf("took in %q", got)
 			}
 			b.ingest.stop()
 			b.ingest.running.Wait()
@@ -534,10 +587,10 @@ func TestBot_Close(t *testing.T) {
 			defer close(stuck)
 			b.conn.close = func() error { return <-stuck }
 			start := time.Now()
-			if err := b.Close(); err == nil {
-				t.Error("the stuck connection must be reported")
+			if err := b.Close(); err == nil || !strings.Contains(err.Error(), "did not close in time") {
+				t.Errorf("the stuck connection must be reported: %v", err)
 			}
-			if took := time.Since(start); took != closeWithin {
+			if took := time.Since(start); took != 3*time.Second {
 				t.Errorf("took %s", took)
 			}
 		})
@@ -610,6 +663,18 @@ func TestBot_ingestLoop(t *testing.T) {
 			b.ingest.stop()
 			<-done
 		})
+	})
+
+	t.Run("nothing queued is taken in after the stop", func(t *testing.T) {
+		t.Parallel()
+		b, api, in := newInboxBot(t, "", nil)
+		api.replies["GET /channels/500"] = coreChannel
+		b.ingest.queue <- arrived{message("1", "500", "alice")}
+		b.ingest.stop()
+		b.ingestLoop()
+		if got := eventIDs(enqueued(in)); got != "" {
+			t.Errorf("took in %s", got)
+		}
 	})
 
 	t.Run("trying again while disconnected does not catch up", func(t *testing.T) {
@@ -873,6 +938,17 @@ func TestBot_backfill(t *testing.T) {
 		}
 	})
 
+	t.Run("backfill logs what it read", func(t *testing.T) {
+		t.Parallel()
+		b, api, _ := newInboxBot(t, "", nil)
+		api.setHistory("500")
+		log := logged(b)
+		b.backfill()
+		if !strings.Contains(log.String(), `msg="backfill done" channels=1 behind=false`) {
+			t.Errorf("log=%s", log)
+		}
+	})
+
 	t.Run("backfill continues past forbidden channel", func(t *testing.T) {
 		t.Parallel()
 		b, api, in := newInboxBot(t, "700", nil)
@@ -1110,6 +1186,20 @@ func TestBot_backfill(t *testing.T) {
 	})
 }
 
+func TestBot_enqueueWaiting(t *testing.T) {
+	t.Parallel()
+	b, api, in := newInboxBot(t, "", nil)
+	api.replies["GET /channels/500"] = coreChannel
+	b.backlog.keep(message("1", "500", "alice"))
+	b.enqueueWaiting()
+	b.backlog.keep(message("2", "500", "alice"))
+	b.ingest.stop()
+	b.enqueueWaiting()
+	if got := eventIDs(enqueued(in)); got != "1" {
+		t.Errorf("enqueued %q, want only what came before the stop", got)
+	}
+}
+
 func Test_snowflakeAt(t *testing.T) {
 	t.Parallel()
 	if got := snowflakeAt(time.UnixMilli(1420070400001)); got != "4194304" {
@@ -1164,8 +1254,7 @@ func TestBot_onMessage(t *testing.T) {
 	t.Run("call without channel is logged and not answered in DM", func(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)
-		var log bytes.Buffer
-		b.log = slog.New(slog.NewTextHandler(&log, nil))
+		log := logged(b)
 		m := with(message("900", "", "owner"), "<@bot> !menu")
 		m.Mentions = []*discordgo.User{{ID: "bot"}}
 		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: m})
@@ -1415,9 +1504,12 @@ func TestBot_replied(t *testing.T) {
 	}
 	api.replies["GET /channels/600"] = `{"id":"600","name":"相談","parent_id":"500","type":11}`
 	api.replies["GET /channels/500"] = coreChannel
-	th := b.replied(&discordgo.Message{ReferencedMessage: message("1", "600", "alice")})
-	if th.ChannelName != "相談" || th.ParentName != "core" || th.Link != "https://discord.com/channels/g/600/1" {
-		t.Errorf("thread=%+v", th)
+	for _, dmID := range []string{"400", "700"} {
+		b.dm.id = dmID
+		th := b.replied(&discordgo.Message{ReferencedMessage: message("1", "600", "alice")})
+		if th.ChannelName != "相談" || th.ParentName != "core" || th.Link != "https://discord.com/channels/g/600/1" {
+			t.Errorf("thread=%+v", th)
+		}
 	}
 }
 
@@ -1445,6 +1537,16 @@ func TestBot_enqueue(t *testing.T) {
 	}
 	if err := b.enqueue(message("901", "none", "alice")); err == nil || !strings.Contains(err.Error(), "channel none") {
 		t.Errorf("err=%v", err)
+	}
+	api.fail("GET /channels/700")
+	if err := b.enqueue(message("902", "700", "alice")); err == nil {
+		t.Error("the channel cannot be read")
+	}
+	api.repair()
+	api.setHistory("700")
+	b.backfill()
+	if got := eventIDs(enqueued(in)); got != "900,902" {
+		t.Errorf("a message must wait until its channel can be read: enqueued %q", got)
 	}
 }
 
@@ -1543,8 +1645,9 @@ func TestBot_catchUpDMs(t *testing.T) {
 		}
 		api.replies[dmHistory] = `[{"id":"32","content":"","author":{"id":"owner"}},{"id":"31","content":"b","author":{"id":"owner"}},{"id":"30","content":"a","author":{"id":"owner"}},{"id":"25","content":"x","author":{"id":"bot"}},{"id":"20","content":"old","author":{"id":"owner"}}]`
 		b.catchUpDMs(t.Context())
-		if got := routes(api.take()); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) {
-			t.Errorf("calls=%q", got)
+		calls := api.take()
+		if got := routes(calls); !slices.Equal(got, []string{dmHistory, ackNew, ackNewer}) || strings.Contains(calls[0].query, "before") {
+			t.Errorf("calls=%q", calls)
 		}
 		b.catchUpDMs(t.Context())
 		again := dmFrom("owner", "b")
@@ -1587,6 +1690,22 @@ func TestBot_catchUpDMs(t *testing.T) {
 		if got := routes(api.take()); slices.Contains(got, ackNew) || slices.Contains(got, ackNewer) || cursorOf(st) != "" {
 			t.Errorf("calls=%q cursor=%s", got, cursorOf(st))
 		}
+	})
+
+	t.Run("catch up is not retried after the stop", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			b, api, _ := newBot(t)
+			api.refused[dmHistory] = true
+			log := logged(b)
+			b.catchUpDMs(t.Context())
+			b.ingest.stop()
+			time.Sleep(catchUpEvery + time.Second)
+			synctest.Wait()
+			if n := strings.Count(log.String(), "catch up on DMs"); n != 1 {
+				t.Errorf("tried %d times: %s", n, log)
+			}
+		})
 	})
 
 	t.Run("DMs wait until the history is read", func(t *testing.T) {

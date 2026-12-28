@@ -162,15 +162,15 @@ func TestAssistant_replyMidway(t *testing.T) {
 			q := queryOf(query.Reply, query.ReplyArgs{MessageID: "2", Text: "ほかの作業から"})
 			for name, other := range map[string]*turn{
 				"no key":  {},
-				"channel": a.turns.talk(talk.Channel("c9")),
-				"member":  a.turns.talk(talk.Member("c9", "21")),
-				"guest":   a.turns.talk(talk.Guest("c9", "99")),
-				"routine": a.turns.begin(notTalking, "朝"),
+				"channel": a.talks.turns.talk(talk.Channel("c9")),
+				"member":  a.talks.turns.talk(talk.Member("c9", "21")),
+				"guest":   a.talks.turns.talk(talk.Guest("c9", "99")),
+				"routine": a.talks.turns.begin(notTalking, "朝"),
 			} {
 				if _, err := a.answer(t.Context(), in(other, q)); err == nil {
 					t.Errorf("%s: replied from another work", name)
 				}
-				a.turns.end(other)
+				a.talks.turns.end(other)
 			}
 			mustReply(t, a, "2", "半分です。")
 			return finish(l, "直しました。")
@@ -379,23 +379,56 @@ func Test_exchange_end(t *testing.T) {
 
 func Test_exchange_onFinish(t *testing.T) {
 	t.Parallel()
-	a, _, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
-		if _, err := finish(l, "始めました。"); err != nil {
-			return "", err
+	t.Run("answers each DM it was handed", func(t *testing.T) {
+		t.Parallel()
+		a, _, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
+			if _, err := finish(l, "始めました。"); err != nil {
+				return "", err
+			}
+			return finish(l, "終わりました。")
+		}, func(a *Assistant, l *claude.Live) (string, error) {
+			say(t, a, dm("3", "質問"))
+			l.OnTaken("3")
+			if _, err := finish(l, "答えです。"); err != nil {
+				return "", err
+			}
+			return finish(l, "終わりました。")
+		})
+		converse(t, a, dm("1", "直して"))
+		converse(t, a, dm("2", "直して"))
+		if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "2: 答えです。", "2: 終わりました。", "3: " + leftUnanswered}) {
+			t.Errorf("replied=%q", got)
 		}
-		return finish(l, "終わりました。")
-	}, func(a *Assistant, l *claude.Live) (string, error) {
-		say(t, a, dm("3", "質問"))
-		l.OnTaken("3")
-		if _, err := finish(l, "答えです。"); err != nil {
-			return "", err
-		}
-		return finish(l, "終わりました。")
 	})
-	converse(t, a, dm("1", "直して"))
-	converse(t, a, dm("2", "直して"))
-	if got := replied(chat); !slices.Equal(got, []string{"1: 終わりました。", "2: 答えです。", "2: 終わりました。", "3: " + leftUnanswered}) {
-		t.Errorf("replied=%q", got)
+
+	for _, first := range []string{"1", "3"} {
+		t.Run("answer held for 2 is sent when the work began with "+first, func(t *testing.T) {
+			t.Parallel()
+			var sent []string
+			x := &exchange{
+				save: func(string) {},
+				send: func(to, text string) error {
+					sent = append(sent, to+": "+text)
+					return nil
+				},
+				first: first, origin: "2", held: &outcome{to: "2", text: "答え"},
+			}
+			x.onFinish(claude.Result{Text: "続き"}, nil, false)
+			if !slices.Equal(sent, []string{"2: 答え"}) {
+				t.Errorf("sent=%q", sent)
+			}
+		})
+	}
+}
+
+func Test_arrivals_add(t *testing.T) {
+	t.Parallel()
+	var r arrivals
+	r.answer("1", "先に答えた")
+	r.add("1")
+	r.add("2")
+	if !slices.Equal(r.waiting, []string{"2"}) {
+		t.Errorf("waiting=%q", r.waiting)
 	}
 }
 
@@ -513,15 +546,16 @@ func TestAssistant_newExchange(t *testing.T) {
 
 	t.Run("reply is allowed only where DMs join", func(t *testing.T) {
 		t.Parallel()
-		a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"))
+		a, _, _, llm := working(t, answers("a"), answers("b"), answers("c"), answers("d"))
 		converse(t, a, dm("1", "直して"))
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "直して"})
-		a.self = ""
+		a.process.self = ""
 		converse(t, a, dm("3", "直して"))
+		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "4", Text: "直して"})
 		got := pluck(reqs(llm), func(r claude.Request) []bool {
 			return []bool{r.Live != nil, slices.Contains(r.AllowedTools, "mcp__assie-dm__reply"), strings.Contains(r.MCPConfig, `"dm-mcp"`)}
 		})
-		if !slices.EqualFunc(got, [][]bool{{true, true, true}, {false, false, false}, {false, false, false}}, slices.Equal) {
+		if !slices.EqualFunc(got, [][]bool{{true, true, true}, {false, false, false}, {false, false, false}, {false, false, false}}, slices.Equal) {
 			t.Errorf("live, allowed=%v", got)
 		}
 	})
@@ -603,10 +637,10 @@ func answerDuringRealWork(t *testing.T, model string) {
 		t.Fatal(err)
 	}
 	a, _, chat := newAgent(t, claude.CLI{Bin: bin})
-	a.self, a.cfg.StateDir = self, dir
+	a.process.self, a.cfg.StateDir = self, dir
 	a.cfg.Claude.AskPermission = new(false)
 	a.cfg.Claude.AgentModel, a.cfg.Claude.AllowedTools = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
-	a.permissions.allowed = a.cfg.Claude.AllowedTools
+	a.settings.permissions.allowed = a.cfg.Claude.AllowedTools
 	ln, err := socket.Listen(t.Context(), a.cfg.QuerySocket())
 	if err != nil {
 		t.Fatal(err)

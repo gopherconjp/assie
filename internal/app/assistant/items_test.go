@@ -1,11 +1,9 @@
 package assistant
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +18,7 @@ import (
 
 func readNotes(t *testing.T, a *Assistant) string {
 	t.Helper()
-	b, err := os.ReadFile(a.notes.Path)
+	b, err := os.ReadFile(a.files.notes.Path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
@@ -77,8 +75,7 @@ func TestAssistant_apply(t *testing.T) {
 	t.Run("logs unknown op", func(t *testing.T) {
 		t.Parallel()
 		a, st, chat := newAgent(t, &RunnerMock{})
-		var out bytes.Buffer
-		a.log = slog.New(slog.NewTextHandler(&out, nil))
+		out := logOf(a)
 		id := addOpenItem(t, st, store.Item{Title: "旧"})
 		a.apply(t.Context(), []prompt.Op{{Op: "merge", ItemID: id, Title: "新"}})
 		if log := out.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "op=merge") || !strings.Contains(log, fmt.Sprintf("item=%d", id)) {
@@ -185,9 +182,18 @@ func TestAssistant_Decide(t *testing.T) {
 			if !strings.Contains(notes, c.note) || (c.note == "") != (notes == "") {
 				t.Errorf("%s: notes=%q", c.name, notes)
 			}
-			if queued := len(a.jobs) == 1; queued != (c.status == store.StatusRunning) {
+			if queued := len(a.work.jobs) == 1; queued != (c.status == store.StatusRunning) {
 				t.Errorf("%s: queued=%v", c.name, queued)
 			}
+		}
+	})
+
+	t.Run("tells that the approved work will not run when stopped meanwhile", func(t *testing.T) {
+		t.Parallel()
+		ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
+		id := addOpenItem(t, st, store.Item{Kind: store.KindTask})
+		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || itemOf(st, id).Status != store.StatusRunning || len(a.work.jobs) != 0 {
+			t.Errorf("err=%v status=%s queued=%d", err, itemOf(st, id).Status, len(a.work.jobs))
 		}
 	})
 

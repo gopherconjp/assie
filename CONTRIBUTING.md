@@ -23,12 +23,10 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 
 ## パッケージの依存
 
-名前が `test` で終わるテスト用のパッケージは、図から省いている。テスト用も含めた依存は [.go-arch-lint.yml](.go-arch-lint.yml) にある（[ADR 20261228211227](docs/adr/20261228211227-draw-every-dependency.md)）。
+`internal/pkg`・`tools` と、名前が `test` で終わるテスト用のパッケージは、図から省いている。すべての依存は [.go-arch-lint.yml](.go-arch-lint.yml) にある（[ADR 20261228211900](docs/adr/20261228211900-drop-pkg-tools-graph.md)）。
 
 ![パッケージの依存の向き](docs/packages.svg)
 
-`internal/app/assistant` の中の依存と、`internal/pkg`・`tools` の依存は、別の図に分けている（[ADR 20261228193439](docs/adr/20261228193439-split-package-graph.md)）。
+`internal/app/assistant` の中の依存は、別の図に分けている（[ADR 20261228193439](docs/adr/20261228193439-split-package-graph.md)）。
 
 ![internal/app/assistant の中の依存の向き](docs/packages-assistant.svg)
-
-![internal/pkg と tools の依存の向き](docs/packages-pkg-tools.svg)

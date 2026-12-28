@@ -1,5 +1,5 @@
 def graph:
-  if any(.[]; test("^(pkg|tools)\\.")) then "packages-pkg-tools"
+  if any(.[]; test("^(pkg|tools)\\.")) then null
   elif all(.[]; startswith("app.assistant.")) then "packages-assistant"
   else "packages" end;
 

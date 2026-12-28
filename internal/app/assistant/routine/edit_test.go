@@ -87,6 +87,10 @@ func TestRoutines_Change(t *testing.T) {
 	if rs, skipped := m.load(); len(rs) != 3 || rs[2].Every != 2*time.Hour || len(skipped) != 0 {
 		t.Errorf("routines=%+v skipped=%v", rs, skipped)
 	}
+	m.write(t, "-\n"+m.saved(t), m.now)
+	if _, err = m.Change(query.ChangeRoutineArgs{Version: m.version(t), Number: 2, Current: "b", Routine: config.Routine{Every: 3 * time.Hour}}); err != nil {
+		t.Errorf("an empty item must not shift the numbers: %v", err)
+	}
 	before := m.saved(t)
 	for _, c := range []struct {
 		number  int
@@ -95,7 +99,7 @@ func TestRoutines_Change(t *testing.T) {
 		want    string
 	}{
 		{1, "a", config.Routine{Name: "mail", Every: 4 * time.Hour}, "duplicate"},
-		{1, "a", config.Routine{Name: "b", Every: 2 * time.Hour}, "duplicate"},
+		{1, "a", config.Routine{Name: "b", Every: 3 * time.Hour}, "duplicate"},
 		{1, "a", config.Routine{Every: time.Minute}, "at least 5m"},
 		{1, "a", config.Routine{At: "25:00"}, "HH:MM"},
 		{1, "a", config.Routine{AfterGap: time.Hour, At: "09:00"}, "exactly one"},

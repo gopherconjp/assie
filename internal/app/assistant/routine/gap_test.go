@@ -98,11 +98,11 @@ func TestRoutines_beat(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t)
 		m.beat()
-		m.asleep(stoppedAfter)
+		m.asleep(2 * time.Minute)
 		if got := m.gaps(); len(got) != 0 {
 			t.Errorf("gaps=%v", got)
 		}
-		m.asleep(stoppedAfter + 1)
+		m.asleep(2*time.Minute + 1)
 		if got := m.gaps(); len(got) != 1 {
 			t.Errorf("gaps=%v", got)
 		}
@@ -173,6 +173,9 @@ func TestRoutines_beat(t *testing.T) {
 			{"waiting for a retry", func(until time.Time) store.Event {
 				return store.Event{Timestamp: until, Attempts: 1, RetryAt: until.Add(time.Hour)}
 			}, 1},
+			{"posted later and waiting for a retry", func(until time.Time) store.Event {
+				return store.Event{Timestamp: until.Add(1), Attempts: 1, RetryAt: until.Add(time.Hour)}
+			}, 1},
 		} {
 			m := newMachine(t, afterGap("復帰", 30*time.Minute))
 			m.beat()
@@ -224,7 +227,7 @@ func TestRoutines_beat(t *testing.T) {
 
 	t.Run("after gap keeps running others", func(t *testing.T) {
 		t.Parallel()
-		m := newMachine(t, afterGap("復帰", 30*time.Minute), config.Routine{Name: "mail", Every: time.Hour, Prompt: "p"})
+		m := newMachine(t, config.Routine{Name: "mail", Every: time.Hour, Prompt: "p"}, afterGap("復帰", 30*time.Minute))
 		m.beat()
 		m.asleep(8 * time.Hour)
 		m.awake(t, 10*time.Minute)
@@ -288,6 +291,29 @@ func TestRoutines_beat(t *testing.T) {
 		}
 	})
 
+	t.Run("joins gaps less than five minutes apart", func(t *testing.T) {
+		t.Parallel()
+		at := time.Date(2026, 12, 23, 20, 0, 0, 0, time.UTC)
+		old := store.Gap{From: at.Add(-time.Hour), Until: at}
+		for _, c := range []struct {
+			alive, now time.Duration
+			want       []store.Gap
+		}{
+			{5*time.Minute - 1, time.Hour, []store.Gap{{From: old.From, Until: at.Add(time.Hour)}}},
+			{5 * time.Minute, time.Hour, []store.Gap{old, {From: at.Add(5 * time.Minute), Until: at.Add(time.Hour)}}},
+			{time.Minute, -30 * time.Minute, []store.Gap{{From: old.From, Until: at.Add(-30 * time.Minute)}}},
+			{time.Minute, -2 * time.Hour, nil},
+		} {
+			m := newMachine(t)
+			update(t, m.Store, func(s *store.State) { s.AliveAt, s.Gaps = at.Add(c.alive), []store.Gap{old} })
+			m.now = at.Add(c.now)
+			m.beat()
+			if s := savedState(t, m); !s.AliveAt.Equal(m.now) || !sameGaps(s.Gaps, c.want...) {
+				t.Errorf("alive=%v now=%v gaps=%v", c.alive, c.now, s.Gaps)
+			}
+		}
+	})
+
 	t.Run("logs a time it could not save", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t)
@@ -300,6 +326,16 @@ func TestRoutines_beat(t *testing.T) {
 		m.beat()
 		hasLog(t, log, `level=ERROR msg="save alive time" err=`)
 	})
+}
+
+func TestRoutines_settled(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	for awake, want := range map[time.Duration]bool{5*time.Minute - 1: false, 5 * time.Minute: true} {
+		if got := m.settled(&store.State{AliveAt: m.now.Add(awake), Gaps: []store.Gap{{From: m.now.Add(-time.Hour), Until: m.now}}}); got != want {
+			t.Errorf("awake=%v got=%v", awake, got)
+		}
+	}
 }
 
 func TestRoutines_KeepAlive(t *testing.T) {
@@ -351,6 +387,9 @@ func TestRoutines_shareGaps(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t)
 	log := logOf(m)
+	if m.saves(t, func() { m.shareGaps(nil) }) {
+		t.Error("there was no gap to share")
+	}
 	stopped := func(s *store.State) {
 		until := time.Now().Add(-settleAfter)
 		s.AliveAt, s.Gaps = time.Now(), []store.Gap{{From: until.Add(-time.Hour), Until: until}}

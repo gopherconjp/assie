@@ -104,6 +104,18 @@ func sent(c *ChatMock) []string {
 	return out
 }
 
+func (m *machine) saves(t *testing.T, act func()) bool {
+	t.Helper()
+	path := filepath.Join(filepath.Dir(m.File.Path), "state.json")
+	update(t, m.Store, func(*store.State) {})
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	act()
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func logOf(m *machine) *bytes.Buffer {
 	var out bytes.Buffer
 	m.Log = slog.New(slog.NewTextHandler(&out, nil))

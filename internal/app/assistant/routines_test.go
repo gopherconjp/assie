@@ -70,6 +70,23 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 		})
 	})
 
+	t.Run("routine that outlasts the stop is not a gap", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, st, _ := newAgent(t, slowRoutine(time.Hour+30*time.Second))
+			a.agent.cfg.Timeout = 2 * time.Hour
+			a.routines.Fixed = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}}
+			stop := running(t.Context(), a)
+			time.Sleep(time.Minute + time.Second)
+			stop()
+			st.View(func(s store.State) {
+				if !s.AliveAt.Equal(time.Now()) || len(s.Gaps) != 0 {
+					t.Errorf("alive=%v now=%v gaps=%v", s.AliveAt, time.Now(), s.Gaps)
+				}
+			})
+		})
+	})
+
 	t.Run("after gap runs after a restart", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

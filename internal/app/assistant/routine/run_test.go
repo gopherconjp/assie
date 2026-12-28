@@ -216,7 +216,7 @@ func TestRoutines_runDue(t *testing.T) {
 			t.Errorf("ran %q", got)
 		}
 		got := sent(m.chat)
-		if len(got) != 1 || !strings.HasPrefix(got[0], skippedNotice) {
+		if len(got) != 1 || !strings.HasPrefix(got[0], "書き方に誤りがあって動かしていないルーティンがあります。") {
 			t.Fatalf("sent=%q", got)
 		}
 		for _, want := range []string{`config.yaml: routine "too often": every must be at least 5m`, `config.yaml: routine "Sunday as 7": days must be`} {
@@ -365,6 +365,20 @@ func TestRoutines_reportSkipped(t *testing.T) {
 		got := sent(m.chat)
 		if len(got) != 2 || strings.Count(got[1], "\n- ") != 1 || !strings.Contains(got[1], "got 7") {
 			t.Errorf("the second routine is told once, without the first: %q", got)
+		}
+	})
+
+	t.Run("tells and saves only what is new", func(t *testing.T) {
+		t.Parallel()
+		m := newMachine(t)
+		a, b, c := errors.New("typo a"), errors.New("typo b"), errors.New("typo c")
+		m.reportSkipped(t.Context(), []error{a, b})
+		if m.saves(t, func() { m.reportSkipped(t.Context(), []error{a, b}) }) {
+			t.Error("nothing changed")
+		}
+		m.reportSkipped(t.Context(), []error{a, b, c})
+		if got := sent(m.chat); len(got) != 2 || !strings.HasSuffix(got[0], "\n- typo a\n- typo b") || !strings.HasSuffix(got[1], "\n- typo c") || strings.Contains(got[1], "typo b") {
+			t.Errorf("sent=%q", got)
 		}
 	})
 

@@ -1,5 +1,7 @@
 package cmd
 
+//go:generate go tool mimic gen -o asker_mock_test.go -pkg cmd github.com/gopherconjp/assie/internal/app/assistant/approval Asker
+
 import (
 	"bufio"
 	"context"
@@ -14,13 +16,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant"
 	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 )
-
-type turnAsker chan string
-
-func (a turnAsker) AskPermission(_ context.Context, req approval.Request) (approval.Decision, error) {
-	a <- req.Turn
-	return approval.Decision{Allow: true}, nil
-}
 
 func talkMCP(t *testing.T, request string, args ...string) string {
 	t.Helper()
@@ -59,16 +54,13 @@ func Test_permissionMCPCommand(t *testing.T) {
 	t.Setenv("ASSIE_TURN", "k1")
 	path := filepath.Join(shortDir(t), "p.sock")
 	ln := listen(t, path)
-	asked := make(turnAsker, 1)
-	go func() { _ = permission.Serve(t.Context(), ln, asked, slog.New(slog.DiscardHandler)) }()
+	asker := &AskerMock{AskPermissionFunc: func(context.Context, approval.Request) (approval.Decision, error) {
+		return approval.Decision{Allow: true}, nil
+	}}
+	go func() { _ = permission.Serve(t.Context(), ln, asker, slog.New(slog.DiscardHandler)) }()
 	talkMCP(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"turn":"偽の鍵"}}}`, approval.MCPCommand, "--socket", path)
-	select {
-	case turn := <-asked:
-		if turn != "k1" {
-			t.Errorf("turn=%q", turn)
-		}
-	default:
-		t.Error("the owner was not asked")
+	if got := asker.AskPermissionCalls(); len(got) != 1 || got[0].Req.Turn != "k1" {
+		t.Errorf("asked=%+v", got)
 	}
 }
 

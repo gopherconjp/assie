@@ -267,18 +267,6 @@ func Test_marks_who(t *testing.T) {
 	})
 }
 
-type memberTurn struct {
-	OwnerActions
-	who string
-}
-
-func (m memberTurn) Requester(turn string) (string, bool) {
-	if turn == "member" {
-		return m.who, true
-	}
-	return "", turn != "ended"
-}
-
 const canReadCore = discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory
 
 func letRead(api *fakeDiscord, permissions int64) {
@@ -289,7 +277,12 @@ func letRead(api *fakeDiscord, permissions int64) {
 func TestBot_visibleTo(t *testing.T) {
 	t.Parallel()
 	b, api, _ := newBot(t)
-	b.owner = memberTurn{b.owner, "21"}
+	mockOwner(b).RequesterFunc = func(turn string) (string, bool) {
+		if turn == "member" {
+			return "21", true
+		}
+		return "", turn != "ended"
+	}
 	letRead(api, canReadCore)
 	hidden := func(deny int64) string {
 		return fmt.Sprintf(`"permission_overwrites":[{"id":"g","type":0,"deny":"%d","allow":"0"},{"id":"staff","type":0,"deny":"0","allow":"%d"}]`, deny, deny)

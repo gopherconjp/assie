@@ -15,7 +15,6 @@ var ls = []byte(`{"command":"ls"}`)
 func TestLimits_OnlyOwnerAllows(t *testing.T) {
 	t.Run("what only the owner may allow", func(t *testing.T) {
 		config, home := t.TempDir(), t.TempDir()
-		t.Setenv("CLAUDE_CONFIG_DIR", config)
 		t.Setenv("HOME", home)
 		t.Setenv("GH_CONFIG_DIR", "/x/gh")
 		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "work/config"))
@@ -32,8 +31,11 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 		if err := errors.Join(os.Mkdir(filepath.Join(home, "work"), 0o700), os.Symlink(filepath.Join(linked, "aws"), filepath.Join(home, "work/link")), os.Mkdir(filepath.Join(home, ".ssh"), 0o700), os.Symlink(filepath.Join(home, ".ssh"), filepath.Join(linked, "back"))); err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"deny":["Bash(curl:*)","Read(~/private/**)"],"ask":["Bash(git commit --amend *)","Bash(make:*)","WebFetch(domain:x.example)","Write","Bash(rm *)"]}}`)
-		l := newLimits(t)
+		deny := []string{"Bash(curl:*)", "Read(~/private/**)"}
+		ask := []string{"Bash(git commit --amend *)", "Bash(make:*)", "WebFetch(domain:x.example)", "Write", "Bash(rm *)"}
+		m := newMachine(config)
+		m.LimitRulesFunc = func(string) ([]string, []string, error) { return ask, deny, nil }
+		l := newLimits(t, m)
 		l.Account = func() *regexp.Regexp { return regexp.MustCompile(`me@example\.com`) }
 		l.Self = "/opt/assie"
 		l.Config.Bin, l.Config.Workdir = "/opt/claude-cli", filepath.Join(home, "work/w")
@@ -138,8 +140,8 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 	})
 
 	t.Run("what cannot be checked goes to the owner", func(t *testing.T) {
-		t.Setenv("CLAUDE_CONFIG_DIR", "")
-		l := newLimits(t)
+		m := newMachine("/claude")
+		l := newLimits(t, m)
 		l.Config.Workdir = "/w"
 		if l.OnlyOwnerAllows("Bash", ls) {
 			t.Error("nothing private is named")
@@ -151,11 +153,12 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 			}
 		}
 		log := logOf(l)
-		t.Setenv("CLAUDE_CONFIG_DIR", "relative")
+		known := m.ConfigDirFunc
+		m.ConfigDirFunc = func() (string, error) { return "", errors.New("unknown") }
 		if !l.OnlyOwnerAllows("Bash", ls) {
 			t.Error("an unknown place must go to the owner")
 		}
-		t.Setenv("CLAUDE_CONFIG_DIR", "/x")
+		m.ConfigDirFunc = known
 		t.Setenv("HOME", "")
 		if !l.OnlyOwnerAllows("Bash", ls) {
 			t.Error("an unknown home must go to the owner")
@@ -165,9 +168,9 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 }
 
 func Test_guard_ownerLimits(t *testing.T) {
-	config := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", config)
-	l := newLimits(t)
+	t.Parallel()
+	m := newMachine("/claude")
+	l := newLimits(t, m)
 	l.Config.Workdir = "/w"
 	for _, c := range []struct {
 		rule, tool, text string
@@ -203,7 +206,7 @@ func Test_guard_ownerLimits(t *testing.T) {
 		{"Bash(rm *)", "Bash", "rmdir a", false},
 		{"Bash(npm run *:prod)", "Bash", "npm run x:prod", true},
 	} {
-		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"ask":["`+c.rule+`"]}}`)
+		m.LimitRulesFunc = func(string) ([]string, []string, error) { return []string{c.rule}, nil, nil }
 		g, err := l.newGuard()
 		if err != nil {
 			t.Fatal(err)
@@ -212,7 +215,7 @@ func Test_guard_ownerLimits(t *testing.T) {
 			t.Errorf("%s for %s %q: got %v", c.rule, c.tool, c.text, got)
 		}
 	}
-	writeFile(t, filepath.Join(config, "settings.json"), `{`)
+	m.LimitRulesFunc = func(string) ([]string, []string, error) { return nil, nil, errors.New("broken") }
 	if !l.OnlyOwnerAllows("Bash", ls) {
 		t.Error("unreadable rules must go to the owner")
 	}

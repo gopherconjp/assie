@@ -2,6 +2,7 @@ package assistant
 
 //go:generate go tool mimic gen -o chat_mock_test.go -pkg assistant -skip-ensure . Chat
 //go:generate go tool mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/app/assistant/ai Runner
+//go:generate go tool mimic gen -o machine_mock_test.go -pkg assistant -skip-ensure . Machine
 
 import (
 	"bytes"
@@ -103,6 +104,20 @@ func structured(t *testing.T, v any) ai.Result {
 	return ai.Result{Structured: b}
 }
 
+func newMachine() *MachineMock {
+	return &MachineMock{
+		ConfigDirFunc:  func() (string, error) { return "/claude", nil },
+		LimitsOnlyFunc: func(string) (string, error) { return "", nil },
+		LimitRulesFunc: func(string) ([]string, []string, error) { return nil, nil, nil },
+		WriteHideAccountFunc: func(dir string) (string, error) {
+			plugin := filepath.Join(dir, "hide")
+			return plugin, os.Mkdir(plugin, 0o700)
+		},
+		AccountEmailFunc:  func() (string, error) { return "", nil },
+		KeepCheckoutsFunc: func(context.Context, string) ([]string, error) { return nil, nil },
+	}
+}
+
 func newAgent(t *testing.T, llm ai.Runner) (*Assistant, *store.Store, *ChatMock) {
 	t.Helper()
 	dir := t.TempDir()
@@ -112,9 +127,7 @@ func newAgent(t *testing.T, llm ai.Runner) (*Assistant, *store.Store, *ChatMock)
 		t.Fatal(err)
 	}
 	chat := newChat()
-	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
-	a.process.accountEmail = func() (string, error) { return "", nil }
-	a.process.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
+	a := New(cfg, st, llm, newMachine(), chat, "/bin/assie", slog.New(slog.DiscardHandler))
 	return a, st, chat
 }
 
@@ -335,7 +348,7 @@ func TestNew(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, st, a.agent.llm, chat, "/bin/assie", a.log)
+	b := New(a.cfg, st, a.agent.llm, newMachine(), chat, "/bin/assie", a.log)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("state.json was written: %v", err)
 	}
@@ -433,7 +446,7 @@ func TestAssistant_Take(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return New(&config.Config{StateDir: dir}, st, nil, nil, "", slog.New(slog.DiscardHandler))
+		return New(&config.Config{StateDir: dir}, st, nil, newMachine(), nil, "", slog.New(slog.DiscardHandler))
 	}
 	a := open()
 	for i := range keepTaken + 1 {
@@ -453,7 +466,7 @@ func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, st, a.agent.llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
+	b := New(a.cfg, st, a.agent.llm, newMachine(), chat, "/bin/assie", slog.New(slog.DiscardHandler))
 	b.routines.Fixed = a.routines.Fixed
 	b.process.keepCheckouts, b.process.accountEmail = a.process.keepCheckouts, a.process.accountEmail
 	if err := b.Recover(t.Context()); err != nil {

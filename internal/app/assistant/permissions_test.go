@@ -1,5 +1,7 @@
 package assistant
 
+//go:generate go tool mimic gen -o asker_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/app/assistant/approval Asker
+
 import (
 	"context"
 	"path/filepath"
@@ -16,10 +18,8 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-type askFunc func(approval.Request) approval.Decision
-
-func (f askFunc) AskPermission(_ context.Context, req approval.Request) (approval.Decision, error) {
-	return f(req), nil
+func askWith(answer func(approval.Request) approval.Decision) *AskerMock {
+	return &AskerMock{AskPermissionFunc: func(_ context.Context, req approval.Request) (approval.Decision, error) { return answer(req), nil }}
 }
 
 func TestAssistant_AskFromTurns(t *testing.T) {
@@ -29,7 +29,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 		a, _, chat := newAgent(t, llm)
 		a.cfg.Claude.Parallel = 1
 		a, st := restart(t, a, chat)
-		asker := a.AskFromTurns(askFunc(func(req approval.Request) approval.Decision {
+		asker := a.AskFromTurns(askWith(func(req approval.Request) approval.Decision {
 			if want := "承認した項目の実行（#1 `${HOME} 'x' **y**`）"; req.From != want {
 				t.Errorf("from=%q", req.From)
 			}
@@ -83,7 +83,6 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 
 func Test_turnAsker_AskPermission(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("HOME", home)
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
@@ -101,16 +100,14 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 		{"the owner answers for the member", turn, "mcp__x__y", true, 1},
 		{"unknown work", "unknown", "Bash", false, 1},
 	} {
-		asked := false
-		asker := a.AskFromTurns(askFunc(func(approval.Request) approval.Decision {
-			asked = true
+		owner := askWith(func(approval.Request) approval.Decision {
 			if h := a.health(); h.Permissions != c.permissions || h.Works[0].Asking != c.asking {
 				t.Errorf("%s: health=%+v", c.name, h)
 			}
 			return approval.Decision{}
-		}))
-		if _, err := asker.AskPermission(t.Context(), approval.Request{Turn: c.turn, ToolName: c.tool, Input: ls}); err != nil || !asked {
-			t.Errorf("%s: asked=%v err=%v", c.name, asked, err)
+		})
+		if _, err := a.AskFromTurns(owner).AskPermission(t.Context(), approval.Request{Turn: c.turn, ToolName: c.tool, Input: ls}); err != nil || len(owner.AskPermissionCalls()) != 1 {
+			t.Errorf("%s: asked=%v err=%v", c.name, owner.AskPermissionCalls(), err)
 		}
 		if h := a.health(); h.Permissions != 0 || h.Works[0].Asking {
 			t.Errorf("%s: health=%+v after the answer", c.name, h)
@@ -121,7 +118,6 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 var ls = []byte(`{"command":"ls"}`)
 
 func TestAssistant_PermissionPlace(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }

@@ -12,7 +12,7 @@ import (
 //go:embed all:hideaccount
 var hideAccount embed.FS
 
-func WriteHideAccount(dir string) (string, error) {
+func (Machine) WriteHideAccount(dir string) (string, error) {
 	files, err := fs.Sub(hideAccount, "hideaccount")
 	if err != nil {
 		return "", err
@@ -24,7 +24,7 @@ func WriteHideAccount(dir string) (string, error) {
 	return plugin, nil
 }
 
-func AccountEmail() (string, error) {
+func (Machine) AccountEmail() (string, error) {
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
 	if dir == "" {
 		home, err := os.UserHomeDir()

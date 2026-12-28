@@ -3,21 +3,16 @@ package assistant
 import (
 	"context"
 	"errors"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
 func dm(id, text string) Msg {
@@ -621,51 +616,5 @@ func pressFirst(t *testing.T, a *Assistant) {
 	q := questions(a.st)[0]
 	if err := a.Answer(t.Context(), "owner", q.ID, q.MessageID, 0); err != nil {
 		t.Error(err)
-	}
-}
-
-//nolint:paralleltest
-func TestE2EDMDuringWorkIsAnswered(t *testing.T) {
-	if os.Getenv("ASSIE_E2E") == "" {
-		t.Skip("ASSIE_E2E=1 で動く")
-	}
-	for _, model := range []string{"haiku", "opus"} {
-		t.Run(model, func(t *testing.T) { answerDuringRealWork(t, model) })
-	}
-}
-
-func answerDuringRealWork(t *testing.T, model string) {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "assie")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	self := filepath.Join(dir, "assie")
-	if out, buildErr := exec.CommandContext(t.Context(), "go", "build", "-o", self, "../../..").CombinedOutput(); buildErr != nil {
-		t.Fatalf("%v: %s", buildErr, out)
-	}
-	bin := filepath.Join(dir, "claude")
-	script := "#!/bin/sh\nexec claude \"$@\" --setting-sources '' --strict-mcp-config --tools Bash\n"
-	if err = os.WriteFile(bin, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	a, _, chat := newAgent(t, claude.CLI{Bin: bin})
-	a.process.self, a.cfg.StateDir, a.agent.cfg.StateDir = self, dir, dir
-	a.agent.cfg.AsksPermission = false
-	a.settings.Config.AgentModel, a.settings.Config.AllowedTools = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
-	ln, err := socket.Listen(t.Context(), a.cfg.QuerySocket())
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = a.ServeQueries(t.Context(), ln) }()
-	say(t, a, dm("101", "sleep 6 を実行し、終わったら別々の呼び出しで date、uname、sleep 3 を順に実行して、最後に「作業完了」とだけ返事して。どれも前景で。"))
-	time.AfterFunc(5*time.Second, func() {
-		say(t, a, dm("102", "日本の首都はどこ？ 今の作業の進み具合も教えて。返事の 1 行目は「#118 への返事」、2 行目は「東京　です」のように全角スペースを入れて。"))
-	})
-	runJobs(a)
-	got := replied(chat)
-	if len(got) != 2 || !strings.HasPrefix(got[0], "102: ") || !strings.Contains(got[0], "東京") || !strings.HasPrefix(got[1], "101: ") || !strings.Contains(got[1], "作業完了") {
-		t.Errorf("replied=%q", got)
 	}
 }

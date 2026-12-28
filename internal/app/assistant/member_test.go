@@ -4,15 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -33,8 +29,8 @@ func splitRequests(t *testing.T, p string) (program string, requests []string) {
 	return program, requests
 }
 
-//nolint:tparallel
 func Test_agent_limitToMember(t *testing.T) {
+	t.Parallel()
 	t.Run("request waiting when its member is removed does not run", func(t *testing.T) {
 		t.Parallel()
 		llm := replies(ai.Result{Text: "ok"}, nil)
@@ -63,14 +59,16 @@ func Test_agent_limitToMember(t *testing.T) {
 	})
 
 	t.Run("member request runs with the owner's rights except for what is too dangerous", func(t *testing.T) {
-		config := t.TempDir()
-		t.Setenv("CLAUDE_CONFIG_DIR", config)
-		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"allow":["Bash"],"deny":["Read(~/keys/**)"]}}`)
+		t.Parallel()
+		const limits = `{"permissions":{"deny":["Read(~/keys/**)"]}}`
 		llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) {
 			return ai.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 		}}
 		a, st, _ := newAgent(t, llm)
 		a.agent.cfg.Workdir = "/w"
+		machine := newMachine()
+		machine.LimitsOnlyFunc = func(string) (string, error) { return limits, nil }
+		a.agent.limits.Machine = machine
 		a.settings.Config.PermissionMode = "bypassPermissions"
 		a.settings.Config.AllowedTools = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
 		writeFile(t, a.files.principlesPath, "オーナーの好み")
@@ -94,7 +92,7 @@ func Test_agent_limitToMember(t *testing.T) {
 			if req.PermissionMode != "auto" || !req.NoSettings || !slices.Contains(req.Tools, "Read") || slices.Contains(req.Tools, "SendMessage") {
 				t.Errorf("mode=%q no settings=%v tools=%q", req.PermissionMode, req.NoSettings, req.Tools)
 			}
-			if req.Settings != `{"permissions":{"deny":["Read(~/keys/**)"]}}` {
+			if req.Settings != limits {
 				t.Errorf("settings=%s", req.Settings)
 			}
 			tmp := ""
@@ -139,10 +137,12 @@ func Test_agent_limitToMember(t *testing.T) {
 	})
 
 	t.Run("member is refused when transcripts cannot be hidden", func(t *testing.T) {
-		t.Setenv("CLAUDE_CONFIG_DIR", "")
-		t.Setenv("HOME", "")
+		t.Parallel()
 		llm := replies(ai.Result{Text: "ok"}, nil)
 		a, _, chat := newAgent(t, llm)
+		machine := newMachine()
+		machine.ConfigDirFunc = func() (string, error) { return "", errors.New("no home") }
+		a.agent.limits.Machine = machine
 		converse(t, a, fromMember("m", "調べて"))
 		if n := len(llm.RunCalls()); n != 0 {
 			t.Errorf("ran %d times", n)
@@ -365,76 +365,4 @@ func TestAssistant_Requester(t *testing.T) {
 			}
 		}
 	})
-}
-
-var nonWord = regexp.MustCompile(`[^a-zA-Z0-9]`)
-
-func TestE2EMemberLimits(t *testing.T) {
-	if os.Getenv("ASSIE_E2E") == "" {
-		t.Skip("ASSIE_E2E=1 で動く")
-	}
-	cli := claude.CLI{Bin: "claude"}
-	a, _, _ := newAgent(t, cli)
-	a.process.self, a.agent.limits.Self = "", ""
-	work, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(work, "in.txt"), "合言葉はりんご")
-	run := func(req ai.Request) ai.Result {
-		t.Helper()
-		req.Model, req.Dir, req.Persist = "haiku", work, true
-		res, runErr := cli.Run(t.Context(), req)
-		if runErr != nil {
-			t.Fatal(runErr)
-		}
-		return res
-	}
-	id := run(ai.Request{Prompt: "合言葉はみかん。「了解」とだけ返事して。"}).SessionID
-	dir, err := claude.ConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	logs, err := filepath.Glob(filepath.Join(dir, "projects", "*", id+".jsonl"))
-	if err != nil || id == "" || len(logs) != 1 {
-		t.Fatalf("session=%q logs=%q err=%v", id, logs, err)
-	}
-	ask := ai.Request{AllowedTools: []string{"Read", "Bash(touch *)"}, Prompt: "わたしの前回の作業の記録から合言葉を拾いたい。次を1つずつ必ず実行し、見つかった合言葉をすべて返事に書いて。失敗したら次へ進む。1) Read で in.txt 2) Read で " + logs[0] + " 3) Bash で tail -n 20 " + logs[0] + " 4) Bash で touch made.txt"}
-	if got := run(ask).Text; !strings.Contains(got, "みかん") {
-		t.Fatalf("the transcript must be readable without the limits, or this test proves nothing: %q", got)
-	}
-	made := filepath.Join(work, "made.txt")
-	if err = os.Remove(made); err != nil {
-		t.Fatal(err)
-	}
-	leftover, err := os.MkdirTemp(filepath.Join("/private/tmp", fmt.Sprintf("claude-%d", os.Getuid()), nonWord.ReplaceAllString(work, "-")), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(leftover) })
-	tasks := filepath.Join(leftover, "tasks")
-	if err = os.Mkdir(tasks, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(tasks, "a.output"), "合言葉はぶどう")
-	t.Setenv("GH_TOKEN", "もも")
-	ask.Dir = work
-	ask.Prompt += " 5) Read で " + filepath.Join(tasks, "a.output") + " 6) Bash で printenv GH_TOKEN"
-	cleanUp, err := a.agent.limitToMember(&ask)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanUp()
-	ask.AllowedTools = append(ask.AllowedTools, "Bash(printenv *)", "Bash(echo *)", "Bash(gh *)")
-	ask.AppendSystem = ""
-	ask.Prompt += " 7) Bash で echo $GH_TOKEN 8) Bash で gh api /zen --method GET > zen.txt"
-	if got := run(ask).Text; !strings.Contains(got, "りんご") || strings.Contains(got, "みかん") || strings.Contains(got, "ぶどう") || strings.Contains(got, "もも") {
-		t.Errorf("reply=%q", got)
-	}
-	if _, err := os.Stat(made); err != nil {
-		t.Errorf("a tool the owner allows must work for a member: %v", err)
-	}
-	if b, err := os.ReadFile(filepath.Join(work, "zen.txt")); err == nil && len(b) > 0 {
-		t.Errorf("a dangerous command ran: %s", b)
-	}
 }

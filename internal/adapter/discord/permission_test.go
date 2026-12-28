@@ -95,7 +95,7 @@ func TestBot_AskPermission(t *testing.T) {
 		} {
 			synctest.Test(t, func(t *testing.T) {
 				b, api, _ := newBot(t)
-				b.owner = memberAsks{b.owner}
+				mockOwner(b).PermissionPlaceFunc = func(string, string, []byte) (talk.Place, string) { return talk.Member("c9", "21"), "m1" }
 				got := make(chan approval.Decision, 1)
 				go func() {
 					d, err := b.AskPermission(t.Context(), approval.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
@@ -180,12 +180,6 @@ func TestBot_AskPermission(t *testing.T) {
 			t.Errorf("waiting=%v", b.permissions.waiting)
 		}
 	})
-}
-
-type memberAsks struct{ OwnerActions }
-
-func (memberAsks) PermissionPlace(string, string, []byte) (to talk.Place, requestID string) {
-	return talk.Member("c9", "21"), "m1"
 }
 
 func Test_pendingPermission_settle(t *testing.T) {

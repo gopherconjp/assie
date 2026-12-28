@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/digest"
@@ -60,7 +59,13 @@ type Assistant struct {
 	routines  routines
 }
 
-func New(cfg *config.Config, st *store.Store, llm ai.Runner, chat Chat, self string, log *slog.Logger) *Assistant {
+type Machine interface {
+	limit.Machine
+	AccountEmail() (string, error)
+	KeepCheckouts(ctx context.Context, dir string) ([]string, error)
+}
+
+func New(cfg *config.Config, st *store.Store, llm ai.Runner, machine Machine, chat Chat, self string, log *slog.Logger) *Assistant {
 	a := &Assistant{
 		cfg:  cfg,
 		st:   st,
@@ -73,7 +78,7 @@ func New(cfg *config.Config, st *store.Store, llm ai.Runner, chat Chat, self str
 			principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		},
 		work:    workload.New(cfg.Claude.Parallel),
-		process: process{log: log, self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
+		process: process{log: log, self: self, accountEmail: machine.AccountEmail, keepCheckouts: machine.KeepCheckouts},
 	}
 	a.process.troubles = troubles{st: st, log: log, record: filepath.Join(cfg.StateDir, health.RecordName)}
 	now := func() time.Time { return a.now() }
@@ -105,7 +110,7 @@ func New(cfg *config.Config, st *store.Store, llm ai.Runner, chat Chat, self str
 		files:    &a.files,
 		process:  &a.process,
 		settings: &a.settings.Settings,
-		limits:   limit.Limits{Config: cfg.Limits(), Self: self, Log: log, Account: a.process.accountPattern},
+		limits:   limit.Limits{Config: cfg.Limits(), Machine: machine, Self: self, Log: log, Account: a.process.accountPattern},
 	}
 	a.talks = talks{
 		cfg:       cfg.Talks(),

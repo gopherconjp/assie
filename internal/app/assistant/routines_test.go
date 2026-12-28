@@ -225,7 +225,7 @@ func Test_routines_runDue(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
 		a.routines.fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
-		a.beat()
+		a.routines.beat()
 		a.routines.runDue(t.Context(), t.Context())
 		st.View(func(s store.State) { wallClock(t, s.RoutineLast["every=4h0m0s mail"]) })
 	})

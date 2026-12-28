@@ -23,9 +23,9 @@ func (a *Assistant) MarkCaughtUp() {
 	a.routines.caughtUp.Store(true)
 }
 
-func (a *Assistant) keepAlive(ctx context.Context) (stop func()) {
+func (rt *routines) keepAlive(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
-	a.beat()
+	rt.beat()
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		tick := time.NewTicker(aliveEvery)
@@ -35,20 +35,20 @@ func (a *Assistant) keepAlive(ctx context.Context) (stop func()) {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				a.beat()
+				rt.beat()
 			}
 		}
 	})
 	return func() {
 		cancel()
 		wg.Wait()
-		a.beat()
+		rt.beat()
 	}
 }
 
-func (a *Assistant) beat() {
-	now := a.now()
-	if err := a.st.Update(func(s *store.State) bool {
+func (rt *routines) beat() {
+	now := rt.now()
+	if err := rt.st.Update(func(s *store.State) bool {
 		last := s.AliveAt
 		s.AliveAt = now
 		s.Gaps = slices.DeleteFunc(s.Gaps, func(g store.Gap) bool { return g.From.After(now) })
@@ -65,7 +65,7 @@ func (a *Assistant) beat() {
 		}
 		return true
 	}); err != nil {
-		a.log.Error("save alive time", "err", err)
+		rt.log.Error("save alive time", "err", err)
 	}
 }
 

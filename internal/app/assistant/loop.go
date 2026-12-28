@@ -17,7 +17,7 @@ func (a *Assistant) Reflect(untilStop context.Context) error { return a.digest.r
 
 func (a *Assistant) Run(untilStop context.Context) {
 	ctx := context.WithoutCancel(untilStop)
-	defer a.keepAlive(ctx)()
+	defer a.routines.keepAlive(ctx)()
 	var wg sync.WaitGroup
 	wg.Go(func() { a.work.run(untilStop, ctx) })
 	wg.Go(func() { a.routines.work(untilStop, ctx) })

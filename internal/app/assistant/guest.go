@@ -40,6 +40,9 @@ type guestUse struct {
 }
 
 type guestLimit struct {
+	limits config.Guests
+	now    func() time.Time
+
 	mu   sync.Mutex
 	used []guestUse
 	told []guestUse
@@ -49,7 +52,8 @@ func recentUses(uses []guestUse, now time.Time) []guestUse {
 	return slices.DeleteFunc(uses, func(u guestUse) bool { return now.Sub(u.at) >= guestWindow })
 }
 
-func (l *guestLimit) take(user string, now time.Time, limits config.Guests) bool {
+func (l *guestLimit) take(user string) bool {
+	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.used = recentUses(l.used, now)
@@ -59,14 +63,15 @@ func (l *guestLimit) take(user string, now time.Time, limits config.Guests) bool
 			mine++
 		}
 	}
-	if mine >= limits.PerPerson || len(l.used) >= limits.Total {
+	if mine >= l.limits.PerPerson || len(l.used) >= l.limits.Total {
 		return false
 	}
 	l.used = append(l.used, guestUse{user, now})
 	return true
 }
 
-func (l *guestLimit) tellOnce(user string, now time.Time) bool {
+func (l *guestLimit) tellOnce(user string) bool {
+	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.told = recentUses(l.told, now)
@@ -82,13 +87,17 @@ const guestsBusy = "いまは依頼が多く、この依頼には返事ができ
 var ErrGuestsBusy = errors.New("いまは依頼が多く、答えを受け取れません。1 時間ほどたってから、もう一度押してください。")
 
 func (a *Assistant) AdmitGuest(untilStop context.Context, m Msg) bool {
-	user, now := m.Place.Member(), a.now()
-	if a.guests.take(user, now, a.cfg.Discord.Guests) {
+	return a.talks.admitGuest(untilStop, m)
+}
+
+func (tk *talks) admitGuest(untilStop context.Context, m Msg) bool {
+	user := m.Place.Member()
+	if tk.guests.take(user) {
 		return true
 	}
-	a.log.Info("a guest is over the limit", "message", m.ID)
-	if a.guests.tellOnce(user, now) {
-		a.talks.send(context.WithoutCancel(untilStop), m.Place, m.ID, guestsBusy)
+	tk.log.Info("a guest is over the limit", "message", m.ID)
+	if tk.guests.tellOnce(user) {
+		tk.send(context.WithoutCancel(untilStop), m.Place, m.ID, guestsBusy)
 	}
 	return false
 }

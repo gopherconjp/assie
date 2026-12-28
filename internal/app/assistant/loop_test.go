@@ -97,7 +97,7 @@ func TestAssistant_Run(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, &RunnerMock{})
 			a.cfg.Board.ExpireAfter = 90 * time.Second
-			a.posts.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
+			a.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
 			stop := running(t.Context(), a)
 			defer stop()
 			time.Sleep(3 * time.Second)
@@ -122,7 +122,7 @@ func TestAssistant_Run(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: "ok"}, nil)
 			a, _, chat := newAgent(t, llm)
-			a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
+			a.routines.fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
 			defer stop()
 			if err := a.Converse(t.Context(), Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"}); err != nil {
@@ -399,7 +399,7 @@ func TestAssistant_sweep(t *testing.T) {
 				time.Sleep(slow)
 				return "", errors.New("timeout")
 			}
-			a.posts.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
+			a.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
 			stop := running(t.Context(), a)
 			time.Sleep(2*(slow+sweepEvery) + time.Second)
 			stop()

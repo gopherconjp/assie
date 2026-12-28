@@ -25,7 +25,7 @@ func newMachine(t *testing.T, rs ...config.Routine) *machine {
 	t.Helper()
 	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, st, _ := newAgent(t, llm)
-	a.cfg.Routines = rs
+	a.routines.fixed = rs
 	m := &machine{Assistant: a, st: st, llm: llm, now: time.Date(2026, 12, 23, 23, 0, 0, 0, time.Local)}
 	a.now = func() time.Time { return m.now }
 	a.MarkCaughtUp()
@@ -36,14 +36,14 @@ func (m *machine) awake(t *testing.T, d time.Duration) {
 	t.Helper()
 	for end := m.now.Add(d); m.now.Before(end); {
 		m.now = m.now.Add(aliveEvery)
-		m.beat()
-		m.runRoutines(t.Context(), t.Context())
+		m.routines.beat()
+		m.routines.runDue(t.Context(), t.Context())
 	}
 }
 
 func (m *machine) asleep(d time.Duration) {
 	m.now = m.now.Add(d)
-	m.beat()
+	m.routines.beat()
 }
 
 func (m *machine) gaps() []store.Gap {
@@ -60,7 +60,7 @@ func afterGap(name string, d time.Duration) config.Routine {
 	return config.Routine{Name: name, AfterGap: d, Prompt: "続きを確かめる"}
 }
 
-func TestAssistant_beat(t *testing.T) {
+func Test_routines_beat(t *testing.T) {
 	t.Parallel()
 	t.Run("after gap runs once per gap", func(t *testing.T) {
 		t.Parallel()
@@ -72,7 +72,7 @@ func TestAssistant_beat(t *testing.T) {
 		from := m.now
 		m.asleep(8 * time.Hour)
 		until := m.now
-		m.runRoutines(t.Context(), t.Context())
+		m.routines.runDue(t.Context(), t.Context())
 		m.awake(t, settleAfter-aliveEvery)
 		if n := len(m.llm.RunCalls()); n != 0 {
 			t.Fatalf("ran %d times before the machine settled", n)
@@ -96,7 +96,7 @@ func TestAssistant_beat(t *testing.T) {
 			runs int
 		}{{30 * time.Minute, 0}, {30*time.Minute + time.Second, 1}} {
 			m := newMachine(t, afterGap("復帰", 30*time.Minute))
-			m.beat()
+			m.routines.beat()
 			m.asleep(c.gap)
 			m.awake(t, 10*time.Minute)
 			if n := len(m.llm.RunCalls()); n != c.runs {
@@ -111,7 +111,7 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("short delay is not a gap", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t)
-		m.beat()
+		m.routines.beat()
 		m.asleep(stoppedAfter)
 		if got := m.gaps(); len(got) != 0 {
 			t.Errorf("gaps=%v", got)
@@ -125,7 +125,7 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("clock moved back is not a gap", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("復帰", 5*time.Minute))
-		m.beat()
+		m.routines.beat()
 		m.asleep(-time.Hour)
 		m.awake(t, 10*time.Minute)
 		if n := len(m.llm.RunCalls()); n != 0 || len(m.gaps()) != 0 {
@@ -136,7 +136,7 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("brief wakes are one gap", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("復帰", time.Hour))
-		m.beat()
+		m.routines.beat()
 		from := m.now
 		for range 6 {
 			m.asleep(15 * time.Minute)
@@ -157,7 +157,7 @@ func TestAssistant_beat(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("短い", 5*time.Minute), afterGap("長い", time.Hour))
 		enqueue(t, m.Assistant, store.Event{ID: "1", ChannelID: "c", Content: "x", Timestamp: m.now})
-		m.beat()
+		m.routines.beat()
 		var want []string
 		for _, d := range []time.Duration{50 * time.Minute, 2 * time.Hour} {
 			from := m.now
@@ -196,7 +196,7 @@ func TestAssistant_beat(t *testing.T) {
 			}, 1},
 		} {
 			m := newMachine(t, afterGap("復帰", 30*time.Minute))
-			m.beat()
+			m.routines.beat()
 			m.asleep(time.Hour)
 			ev := c.ev(m.now)
 			update(t, m.st, func(s *store.State) { s.Inbox = []store.Event{ev} })
@@ -210,10 +210,10 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("routine added later does not run for an old gap", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t)
-		m.beat()
+		m.routines.beat()
 		m.asleep(8 * time.Hour)
 		m.awake(t, 10*time.Minute)
-		m.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
+		m.routines.fixed = []config.Routine{afterGap("復帰", 30*time.Minute)}
 		m.awake(t, 10*time.Minute)
 		if n := len(m.llm.RunCalls()); n != 0 {
 			t.Errorf("ran %d times", n)
@@ -223,7 +223,7 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("gap survives a restart before it runs", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("a", 30*time.Minute), afterGap("b", 30*time.Minute))
-		m.beat()
+		m.routines.beat()
 		m.asleep(8 * time.Hour)
 		m.awake(t, time.Minute)
 		settled := false
@@ -251,7 +251,7 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("after gap keeps running others", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("復帰", 30*time.Minute), config.Routine{Name: "mail", Every: time.Hour, Prompt: "p"})
-		m.beat()
+		m.routines.beat()
 		m.asleep(8 * time.Hour)
 		m.awake(t, 10*time.Minute)
 		names := make([]string, 0, 2)
@@ -271,10 +271,10 @@ func TestAssistant_beat(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("復帰", 30*time.Minute))
 		m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
-			m.cfg.Routines = []config.Routine{afterGap("復帰", time.Hour)}
+			m.routines.fixed = []config.Routine{afterGap("復帰", time.Hour)}
 			return claude.Result{Text: prompt.NoReport}, nil
 		}
-		m.beat()
+		m.routines.beat()
 		m.asleep(8 * time.Hour)
 		m.awake(t, 20*time.Minute)
 		if n := len(m.llm.RunCalls()); n != 1 {
@@ -287,7 +287,7 @@ func TestAssistant_beat(t *testing.T) {
 		m := newMachine(t)
 		old := m.now.Add(-time.Hour)
 		writeRoutines(t, m.Assistant, "- {name: 復帰, after_gap: 30m, prompt: p}\n- [\n", old)
-		m.beat()
+		m.routines.beat()
 		m.asleep(8 * time.Hour)
 		m.awake(t, 20*time.Minute)
 		writeRoutines(t, m.Assistant, "- {name: 復帰, after_gap: 30m, prompt: p}\n", old)
@@ -300,7 +300,7 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("clock that jumped and came back is not a gap", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("復帰", 30*time.Minute))
-		m.beat()
+		m.routines.beat()
 		m.asleep(240 * time.Hour)
 		m.asleep(-240 * time.Hour)
 		m.awake(t, time.Hour)
@@ -314,7 +314,7 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("small clock correction keeps the gap", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("復帰", 30*time.Minute))
-		m.beat()
+		m.routines.beat()
 		m.asleep(8 * time.Hour)
 		m.asleep(-time.Second)
 		m.awake(t, 20*time.Minute)
@@ -326,8 +326,21 @@ func TestAssistant_beat(t *testing.T) {
 	t.Run("saves the wall clock", func(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
-		a.beat()
+		a.routines.beat()
 		st.View(func(s store.State) { wallClock(t, s.AliveAt) })
+	})
+
+	t.Run("logs a time it could not save", func(t *testing.T) {
+		t.Parallel()
+		a, _, _ := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		a.routines.beat()
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
+		defer blockSaves(t, a)()
+		a.routines.beat()
+		hasLog(t, log, `level=ERROR msg="save alive time" err=`)
 	})
 }
 
@@ -349,7 +362,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 			a, st, _ := newAgent(t, llm)
 			a.MarkCaughtUp()
 			a.agent.cfg.Timeout = 2 * time.Hour
-			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}, afterGap("復帰", 5*time.Minute)}
+			a.routines.fixed = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}, afterGap("復帰", 5*time.Minute)}
 			stop := running(t.Context(), a)
 			time.Sleep(90 * time.Minute)
 			stop()
@@ -369,7 +382,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 			a, _, chat := newAgent(t, llm)
-			a.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
+			a.routines.fixed = []config.Routine{afterGap("復帰", 30*time.Minute)}
 			running(t.Context(), a)()
 			from := time.Now()
 			time.Sleep(8 * time.Hour)
@@ -391,7 +404,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 			a, _, chat := newAgent(t, llm)
-			a.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
+			a.routines.fixed = []config.Routine{afterGap("復帰", 30*time.Minute)}
 			running(t.Context(), a)()
 			from := time.Now()
 			time.Sleep(8 * time.Hour)
@@ -427,12 +440,12 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 	})
 }
 
-func TestAssistant_keepAlive(t *testing.T) {
+func Test_routines_keepAlive(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a, st, _ := newAgent(t, slowRoutine(time.Hour+30*time.Second))
 		a.agent.cfg.Timeout = 2 * time.Hour
-		a.cfg.Routines = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}}
+		a.routines.fixed = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}}
 		stop := running(t.Context(), a)
 		time.Sleep(routineCheckEvery + time.Second)
 		stop()
@@ -447,7 +460,7 @@ func TestAssistant_keepAlive(t *testing.T) {
 func TestAssistant_MarkBehind(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t, afterGap("復帰", 30*time.Minute))
-	m.beat()
+	m.routines.beat()
 	m.asleep(8 * time.Hour)
 	m.MarkBehind()
 	m.awake(t, 20*time.Minute)
@@ -459,4 +472,24 @@ func TestAssistant_MarkBehind(t *testing.T) {
 	if n := len(m.llm.RunCalls()); n != 1 {
 		t.Errorf("ran %d times", n)
 	}
+}
+
+func Test_routines_shareGaps(t *testing.T) {
+	t.Parallel()
+	a, st, _ := newAgent(t, &RunnerMock{})
+	log := logOf(a)
+	a.MarkCaughtUp()
+	stopped := func(s *store.State) {
+		until := time.Now().Add(-settleAfter)
+		s.AliveAt, s.Gaps = time.Now(), []store.Gap{{From: until.Add(-time.Hour), Until: until}}
+	}
+	update(t, st, stopped)
+	a.routines.shareGaps(nil)
+	if gaps := savedState(t, a).Gaps; len(gaps) != 0 || log.Len() != 0 {
+		t.Errorf("gaps=%v log=%s", gaps, log)
+	}
+	update(t, st, stopped)
+	defer blockSaves(t, a)()
+	a.routines.shareGaps(nil)
+	hasLog(t, log, `level=ERROR msg="share gaps" err=`)
 }

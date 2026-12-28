@@ -27,7 +27,7 @@ func listed(t *testing.T, a *Assistant) []errorView {
 	return views
 }
 
-func TestAssistant_listErrors(t *testing.T) {
+func Test_troubles_list(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	if out := ask(t, a, query.Query{Name: query.Errors}); out != "[]" {
@@ -47,7 +47,7 @@ func TestAssistant_listErrors(t *testing.T) {
 	}
 }
 
-func TestAssistant_markErrors(t *testing.T) {
+func Test_troubles_mark(t *testing.T) {
 	t.Parallel()
 	t.Run("keeps the status after the daemon is replaced", func(t *testing.T) {
 		t.Parallel()

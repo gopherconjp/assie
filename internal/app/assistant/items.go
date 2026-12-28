@@ -238,7 +238,7 @@ func (a *Assistant) Decide(untilStop context.Context, id int, act Action, reason
 	if untilStop.Err() != nil {
 		return errors.New("shutting down")
 	}
-	it, err := a.posts.cards.decide(context.WithoutCancel(untilStop), id, act, reason)
+	it, err := a.cards.decide(context.WithoutCancel(untilStop), id, act, reason)
 	if err != nil {
 		return err
 	}
@@ -302,7 +302,7 @@ func (a *Assistant) execute(ctx context.Context, it store.Item) {
 	} else if reason, notDone := strings.CutPrefix(text, prompt.NotDone); notDone {
 		status, text = store.StatusFailed, "実行できませんでした: "+strings.TrimSpace(reason)
 	}
-	it = a.posts.cards.finish(ctx, it.ID, status, text)
+	it = a.cards.finish(ctx, it.ID, status, text)
 	prefix := "反映しました: "
 	if status == store.StatusFailed {
 		prefix = ""

@@ -18,7 +18,6 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
-	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -65,7 +64,7 @@ func ask(t *testing.T, a *Assistant, q query.Query) string {
 }
 
 //nolint:paralleltest
-func TestAssistant_routineList(t *testing.T) {
+func Test_routines_list(t *testing.T) {
 	old := time.Local
 	time.Local = time.FixedZone("JST", 9*60*60)
 	t.Cleanup(func() { time.Local = old })
@@ -73,7 +72,7 @@ func TestAssistant_routineList(t *testing.T) {
 	if got := ask(t, a, query.Query{Name: query.Routines}); got != "{\n \"routines\": []\n}" {
 		t.Errorf("empty list: %s", got)
 	}
-	a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
+	a.routines.fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
 	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n- name: mail\n  every: 4h\n  prompt: x\n- name: 復帰\n  after_gap: 30m\n  prompt: x\n"
 	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
@@ -196,7 +195,7 @@ func TestAssistant_answer(t *testing.T) {
 			t.Errorf("%s: err=%v", q.Name, err)
 		}
 	}
-	if len(a.posts.cards.openItems()) != 1 || versionIn(t, ask(t, a, in(dm, query.Query{Name: query.Notes}))) != v {
+	if len(a.cards.openItems()) != 1 || versionIn(t, ask(t, a, in(dm, query.Query{Name: query.Notes}))) != v {
 		t.Error("a refused query changed something")
 	}
 }
@@ -206,27 +205,6 @@ func Test_buildVersion(t *testing.T) {
 	for in, want := range map[string]string{"v0.6.0": "v0.6.0", "v0.6.0+dirty": "v0.6.0+dirty", "(devel)": "(devel)", "": "unknown"} {
 		if got := buildVersion(&debug.BuildInfo{Main: debug.Module{Version: in}}); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestAssistant_requestDeploy(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	in, parent := io.Pipe()
-	defer func() { _ = parent.Close() }()
-	var out bytes.Buffer
-	link, _ := handover.Connect(t.Context(), in, &out)
-	a.RunUnder(link, "")
-	member := a.talks.turns.talk(talk.Member("c9", "21"))
-	if _, err := a.answer(t.Context(), query.Query{Name: query.Deploy, Turn: member.key}); err == nil || out.Len() != 0 {
-		t.Errorf("a member's request must not replace the daemon: err=%v said=%q", err, out.String())
-	}
-	owner := a.talks.turns.talk(talk.OwnerDM)
-	for _, turn := range []string{"", owner.key} {
-		out.Reset()
-		if got := ask(t, a, query.Query{Name: query.Deploy, Turn: turn}); got != deployAccepted || out.Len() == 0 {
-			t.Errorf("turn %q: answered %q, said %q", turn, got, out.String())
 		}
 	}
 }

@@ -54,10 +54,11 @@ type talks struct {
 	questions *question.Book
 	syncItems func(ctx context.Context)
 	isMember  func(userID string) bool
-	runTurn   func(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error)
+	runTurn   turnRunner
 
-	queue msgQueue
-	turns turns
+	queue  msgQueue
+	turns  turns
+	guests guestLimit
 }
 
 func (m Msg) finish(answered bool) {

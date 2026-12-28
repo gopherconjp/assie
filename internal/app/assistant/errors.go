@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -15,6 +15,13 @@ import (
 
 const errorsInChannel = "チャンネルの会話と、終わった作業からは、エラーの一覧と状態を扱えません"
 
+type troubles struct {
+	st     *store.Store
+	log    *slog.Logger
+	record string
+	logged func() []health.Failure
+}
+
 type errorView struct {
 	ID     string               `json:"id"`
 	At     time.Time            `json:"at"`
@@ -22,8 +29,8 @@ type errorView struct {
 	Status health.FailureStatus `json:"status"`
 }
 
-func (a *Assistant) listErrors(*turn) (string, error) {
-	failures, err := a.knownFailures()
+func (tr *troubles) list(*turn) (string, error) {
+	failures, err := tr.known()
 	if err != nil {
 		return "", err
 	}
@@ -34,7 +41,7 @@ func (a *Assistant) listErrors(*turn) (string, error) {
 	return indented(views)
 }
 
-func (a *Assistant) markErrors(_ context.Context, _ *turn, args query.MarkErrorsArgs) (string, error) {
+func (tr *troubles) mark(_ context.Context, _ *turn, args query.MarkErrorsArgs) (string, error) {
 	status := health.FailureStatus(args.Status)
 	if !slices.Contains(health.FailureStatuses, status) {
 		return "", fmt.Errorf("知らない状態です: %q（使えるのは %v）", args.Status, health.FailureStatuses)
@@ -42,7 +49,7 @@ func (a *Assistant) markErrors(_ context.Context, _ *turn, args query.MarkErrors
 	if len(args.ErrorIDs) == 0 {
 		return "", errors.New("エラーの ID がありません")
 	}
-	known, err := a.knownFailures()
+	known, err := tr.known()
 	if err != nil {
 		return "", err
 	}
@@ -55,33 +62,33 @@ func (a *Assistant) markErrors(_ context.Context, _ *turn, args query.MarkErrors
 		marked[i] = known[found]
 		marked[i].Status = status
 	}
-	err = a.st.Update(func(s *store.State) bool {
+	err = tr.st.Update(func(s *store.State) bool {
 		s.ErrorMarks = marksOf(health.MergeFailures(failuresOf(s.ErrorMarks), marked))
 		return true
 	})
 	if err != nil {
 		return "", fmt.Errorf("状態を保存できませんでした。もう一度試してください: %w", err)
 	}
-	a.log.Info("mark errors", "status", status, "ids", args.ErrorIDs)
+	tr.log.Info("mark errors", "status", status, "ids", args.ErrorIDs)
 	return fmt.Sprintf("%d 件のエラーの状態を %s にしました。見張りが動いていれば、2 分ほどで画面に出ます。", len(marked), status), nil
 }
 
-func (a *Assistant) markedFailures() []health.Failure {
+func (tr *troubles) marked() []health.Failure {
 	var logged []health.Failure
-	if a.process.sources.Failures != nil {
-		logged = a.process.sources.Failures()
+	if tr.logged != nil {
+		logged = tr.logged()
 	}
 	var marks []health.Failure
-	a.st.View(func(s store.State) { marks = failuresOf(s.ErrorMarks) })
+	tr.st.View(func(s store.State) { marks = failuresOf(s.ErrorMarks) })
 	return health.MergeFailures(logged, marks)
 }
 
-func (a *Assistant) knownFailures() ([]health.Failure, error) {
-	recorded, err := health.RecordedFailures(filepath.Join(a.cfg.StateDir, health.RecordName))
+func (tr *troubles) known() ([]health.Failure, error) {
+	recorded, err := health.RecordedFailures(tr.record)
 	if err != nil {
 		return nil, fmt.Errorf("見張りの記録を読めません: %w", err)
 	}
-	return health.MergeFailures(recorded, a.markedFailures()), nil
+	return health.MergeFailures(recorded, tr.marked()), nil
 }
 
 func failuresOf(marks []store.ErrorMark) []health.Failure {

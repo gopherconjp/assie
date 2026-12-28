@@ -17,10 +17,10 @@ func (a *Assistant) Reflect(untilStop context.Context) error { return a.digest.r
 
 func (a *Assistant) Run(untilStop context.Context) {
 	ctx := context.WithoutCancel(untilStop)
-	defer a.keepAlive(ctx)()
+	defer a.routines.keepAlive(ctx)()
 	var wg sync.WaitGroup
 	wg.Go(func() { a.work.run(untilStop, ctx) })
-	wg.Go(func() { a.workRoutines(untilStop, ctx) })
+	wg.Go(func() { a.routines.work(untilStop, ctx) })
 	defer wg.Wait()
 	tick := time.NewTicker(reflectCheckEvery)
 	defer tick.Stop()
@@ -43,9 +43,9 @@ func (a *Assistant) sweep(ctx context.Context) {
 	if err := a.st.Flush(); err != nil {
 		a.log.Error("save state", "err", err)
 	}
-	a.posts.cards.expireOpen()
-	a.posts.questions.Expire()
-	a.posts.questions.Sync(ctx)
-	a.posts.cards.syncItems(ctx)
+	a.cards.expireOpen()
+	a.questions.Expire()
+	a.questions.Sync(ctx)
+	a.cards.syncItems(ctx)
 	a.digest.notifyRecovery(ctx)
 }

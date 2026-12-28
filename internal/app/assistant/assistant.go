@@ -6,15 +6,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
+	"github.com/gopherconjp/assie/internal/app/health"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -45,21 +44,16 @@ type Assistant struct {
 	log  *slog.Logger
 	now  func() time.Time
 
-	files    files
-	work     workload
-	process  process
-	agent    agent
-	digest   digest
-	talks    talks
-	guests   guestLimit
-	settings settings
-	posts    posts
-	caughtUp atomic.Bool
-}
-
-type posts struct {
+	files     files
+	work      workload
+	process   process
+	agent     agent
+	digest    digest
+	talks     talks
+	settings  settings
 	cards     cards
-	questions question.Book
+	questions questionBook
+	routines  routines
 }
 
 func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self string, log *slog.Logger) *Assistant {
@@ -77,8 +71,9 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		work:    workload{jobs: newJobs(cfg.Claude.Parallel)},
 		process: process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
+	a.process.troubles = troubles{st: st, log: log, record: filepath.Join(cfg.StateDir, health.RecordName)}
 	now := func() time.Time { return a.now() }
-	a.posts.cards = cards{
+	a.cards = cards{
 		st:    st,
 		chat:  chat,
 		log:   log,
@@ -86,13 +81,18 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		board: &cfg.Board,
 		notes: &a.files.notes,
 	}
-	a.posts.questions = question.Book{
-		Store:   st,
-		Chat:    chat,
-		Log:     log,
-		Now:     now,
-		Board:   &cfg.Board,
-		Syncing: &a.posts.cards.syncing,
+	a.questions = questionBook{
+		Store:    st,
+		Chat:     chat,
+		Log:      log,
+		Now:      now,
+		Board:    &cfg.Board,
+		Syncing:  &a.cards.syncing,
+		ownerID:  cfg.Discord.OwnerID,
+		guests:   &a.talks.guests,
+		isMember: a.settings.roster.isMember,
+		hider:    a.talks.accountHider,
+		deliver:  a.talks.enqueueMsg,
 	}
 	a.agent = agent{
 		cfg:      cfg.Agent(),
@@ -109,9 +109,22 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:       log,
 		work:      &a.work,
 		process:   &a.process,
-		questions: &a.posts.questions,
-		syncItems: a.posts.cards.syncItems,
-		isMember:  a.IsMember,
+		questions: &a.questions.Book,
+		syncItems: a.cards.syncItems,
+		isMember:  a.settings.roster.isMember,
+		runTurn:   a.agent.runTurn,
+		guests:    guestLimit{limits: cfg.Discord.Guests, now: now},
+	}
+	a.routines = routines{
+		fixed:     cfg.Routines,
+		file:      &a.files.routines,
+		st:        st,
+		chat:      chat,
+		log:       log,
+		now:       now,
+		workload:  &a.work,
+		turns:     &a.talks.turns,
+		questions: &a.questions.Book,
 		runTurn:   a.agent.runTurn,
 	}
 	a.settings = settings{
@@ -122,7 +135,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:         log,
 		onSwitch:    a.talks.queue.stopJoining,
 		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
-		roster:      roster{cfg: &cfg.Discord, st: st},
+		roster:      roster{cfg: cfg.Roster(), st: st, chat: chat, log: log, start: a.work.start, send: a.talks.send},
 	}
 	a.digest = digest{
 		cfg:       cfg.Digest(),
@@ -132,7 +145,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:       log,
 		now:       now,
 		notes:     &a.files.notes,
-		apply:     a.posts.cards.apply,
+		apply:     a.cards.apply,
 		limit:     maxBatch,
 		materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 	}
@@ -145,7 +158,7 @@ func (a *Assistant) RunUnder(link *handover.Link, copied string) {
 }
 
 func (a *Assistant) Recover(untilStop context.Context) error {
-	if err := a.posts.cards.recoverRunning(); err != nil {
+	if err := a.cards.recoverRunning(); err != nil {
 		return err
 	}
 	a.talks.recoverAnswers(untilStop)

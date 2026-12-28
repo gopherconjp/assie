@@ -46,7 +46,7 @@ func (c *cards) resendItem(ctx context.Context, id int) error {
 }
 
 func (a *Assistant) Superseded(id int, messageID string) bool {
-	return a.posts.cards.superseded(id, messageID)
+	return a.cards.superseded(id, messageID)
 }
 
 func (c *cards) superseded(id int, messageID string) bool {
@@ -85,7 +85,7 @@ func oldestCards(open []store.Item) []int {
 }
 
 func (a *Assistant) showBoard(ctx context.Context, m Msg) error {
-	done, left, _ := a.posts.cards.resendBoard(ctx)
+	done, left, _ := a.cards.resendBoard(ctx)
 	return a.talks.answerInDM(ctx, m, boardNotice(len(done), left))
 }
 
@@ -106,7 +106,7 @@ func boardNotice(done int, left []store.Item) string {
 	return b.String()
 }
 
-func (a *Assistant) resendFromAgent(ctx context.Context, t *turn, args query.ResendArgs) (string, error) {
+func (c *cards) resendFromAgent(ctx context.Context, t *turn, args query.ResendArgs) (string, error) {
 	if _, ok := t.withOwner(); !ok {
 		return "", errors.New("項目を出し直せるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
@@ -117,14 +117,14 @@ func (a *Assistant) resendFromAgent(ctx context.Context, t *turn, args query.Res
 	var left []store.Item
 	var err error
 	if args.All {
-		done, left, err = a.posts.cards.resendBoard(ctx)
+		done, left, err = c.resendBoard(ctx)
 	} else {
 		slices.Sort(args.ItemIDs)
 		ids := slices.Compact(args.ItemIDs)
 		if len(ids) > maxResend {
 			return "", fmt.Errorf("一度に出し直せるのは %d 件までです（%d 件ありました）", maxResend, len(ids))
 		}
-		done, err = a.posts.cards.resend(ctx, ids)
+		done, err = c.resend(ctx, ids)
 	}
 	var b strings.Builder
 	if len(done) > 0 {

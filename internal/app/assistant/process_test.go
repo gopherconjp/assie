@@ -11,6 +11,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/handover"
 )
 
@@ -62,5 +63,26 @@ func Test_process_supervisorVersion(t *testing.T) {
 	t.Parallel()
 	if v := new(process).supervisorVersion(); v != "" {
 		t.Errorf("version=%q without a supervisor", v)
+	}
+}
+
+func Test_process_deployFor(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, &RunnerMock{})
+	in, parent := io.Pipe()
+	defer func() { _ = parent.Close() }()
+	var out bytes.Buffer
+	link, _ := handover.Connect(t.Context(), in, &out)
+	a.RunUnder(link, "")
+	member := a.talks.turns.talk(talk.Member("c9", "21"))
+	if got, err := a.answer(t.Context(), query.Query{Name: query.Deploy, Turn: member.key}); got != "" || err == nil || !strings.Contains(err.Error(), "オーナーではない人") || out.Len() != 0 {
+		t.Errorf("a member's request must not replace the daemon: answered %q err=%v said=%q", got, err, out.String())
+	}
+	owner := a.talks.turns.talk(talk.OwnerDM)
+	for _, turn := range []string{"", owner.key} {
+		out.Reset()
+		if got := ask(t, a, query.Query{Name: query.Deploy, Turn: turn}); !strings.HasPrefix(got, "入れ替えを受け付けました") || out.Len() == 0 {
+			t.Errorf("turn %q: answered %q, said %q", turn, got, out.String())
+		}
 	}
 }

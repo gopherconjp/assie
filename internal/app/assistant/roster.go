@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -66,8 +67,12 @@ func (p *proposals) settle(key string, apply func(Proposal)) bool {
 }
 
 type roster struct {
-	cfg *config.Discord
-	st  *store.Store
+	cfg   config.Roster
+	st    *store.Store
+	chat  Chat
+	log   *slog.Logger
+	start func(fn func())
+	send  func(ctx context.Context, to talk.Place, replyTo, text string)
 
 	proposals proposals
 }
@@ -111,31 +116,31 @@ func (r *roster) save(userID string, member bool) error {
 
 func (a *Assistant) IsMember(userID string) bool { return a.settings.roster.isMember(userID) }
 
-func (a *Assistant) proposeAdding(ctx context.Context, t *turn, args query.MemberArgs) (string, error) {
-	return a.propose(ctx, t, args.UserID, false)
+func (r *roster) proposeAdding(ctx context.Context, t *turn, args query.MemberArgs) (string, error) {
+	return r.propose(ctx, t, args.UserID, false)
 }
 
-func (a *Assistant) proposeRemoving(ctx context.Context, t *turn, args query.MemberArgs) (string, error) {
-	return a.propose(ctx, t, args.UserID, true)
+func (r *roster) proposeRemoving(ctx context.Context, t *turn, args query.MemberArgs) (string, error) {
+	return r.propose(ctx, t, args.UserID, true)
 }
 
-func (a *Assistant) propose(ctx context.Context, t *turn, userID string, remove bool) (string, error) {
+func (r *roster) propose(ctx context.Context, t *turn, userID string, remove bool) (string, error) {
 	if talking, _ := t.now(); talking != inDM {
 		return "", errors.New("運営メンバーを変える提案を出せるのは、オーナーとの DM の会話中だけです")
 	}
 	if !config.IsUserID(userID) {
 		return "", fmt.Errorf("user ID ではありません: %q", userID)
 	}
-	if userID == a.cfg.Discord.OwnerID {
+	if userID == r.cfg.OwnerID {
 		return "", errors.New("オーナー自身は、運営メンバーに足すことも外すこともできません")
 	}
-	if a.IsMember(userID) != remove {
+	if r.isMember(userID) != remove {
 		if remove {
 			return "", errors.New("運営メンバーではないので、外せません")
 		}
 		return "", errors.New("もう運営メンバーです")
 	}
-	person, err := a.chat.LookUpPerson(ctx, userID)
+	person, err := r.chat.LookUpPerson(ctx, userID)
 	if remove && errors.Is(err, ErrNotInServer) {
 		person, err = Person{ID: userID, Name: "サーバーにいない人", Username: "（分かりません）"}, nil
 	}
@@ -145,53 +150,57 @@ func (a *Assistant) propose(ctx context.Context, t *turn, userID string, remove 
 	if person.Bot && !remove {
 		return "", errors.New("bot は運営メンバーにできません")
 	}
-	p := Proposal{Key: rand.Text(), Person: person, Remove: remove, Effect: a.effectOf(remove)}
-	a.settings.roster.proposals.offering.Lock()
-	defer a.settings.roster.proposals.offering.Unlock()
-	a.settings.roster.proposals.open(p)
-	if err := a.chat.PostProposal(ctx, p); err != nil {
+	p := Proposal{Key: rand.Text(), Person: person, Remove: remove, Effect: r.effectOf(remove)}
+	r.proposals.offering.Lock()
+	defer r.proposals.offering.Unlock()
+	r.proposals.open(p)
+	if err := r.chat.PostProposal(ctx, p); err != nil {
 		return "", fmt.Errorf("提案を出せませんでした: %w", err)
 	}
 	return "オーナーの DM に、ボタン付きで提案を出しました。まだ変わっていません。オーナーがボタンを押したときだけ変わります。押されたかどうかは、この会話には届きません。返事に user ID や設定ファイルの直し方を書かないでください。", nil
 }
 
-func (a *Assistant) effectOf(remove bool) string {
+func (r *roster) effectOf(remove bool) string {
 	switch {
 	case !remove:
 		return "足すと、チャンネルでメンションされたときに、危険なものを除いて、あなたの依頼と同じ道具と権限モードで動きます。"
-	case a.cfg.Discord.Guests.Answered():
+	case r.cfg.GuestsAnswered:
 		return "外すと、チャンネルでメンションされても、発言の読み取りと検索だけで答えます。"
 	}
 	return "外すと、チャンネルでメンションされても、返事をしません。"
 }
 
 func (a *Assistant) DecideMember(untilStop context.Context, messageID, key string, accept bool) error {
+	return a.settings.roster.decide(untilStop, messageID, key, accept)
+}
+
+func (r *roster) decide(untilStop context.Context, messageID, key string, accept bool) error {
 	ctx := context.WithoutCancel(untilStop)
 	var decided Proposal
-	if !a.settings.roster.proposals.settle(key, func(p Proposal) {
-		p.Result = a.applyProposal(p, accept)
+	if !r.proposals.settle(key, func(p Proposal) {
+		p.Result = r.apply(p, accept)
 		decided = p
 	}) {
 		return ErrProposalClosed
 	}
-	a.Go(func() {
-		if err := a.chat.UpdateProposal(ctx, messageID, decided); err != nil {
-			a.log.Error("update proposal", "err", err)
-			a.talks.send(ctx, talk.OwnerDM, "", fmt.Sprintf("<@%[1]s>（%[1]s）: %[2]s", decided.Person.ID, decided.Result))
+	r.start(func() {
+		if err := r.chat.UpdateProposal(ctx, messageID, decided); err != nil {
+			r.log.Error("update proposal", "err", err)
+			r.send(ctx, talk.OwnerDM, "", fmt.Sprintf("<@%[1]s>（%[1]s）: %[2]s", decided.Person.ID, decided.Result))
 		}
 	})
 	return nil
 }
 
-func (a *Assistant) applyProposal(p Proposal, accept bool) string {
+func (r *roster) apply(p Proposal, accept bool) string {
 	if !accept {
 		return "変えませんでした。"
 	}
-	if err := a.settings.roster.save(p.Person.ID, !p.Remove); err != nil {
-		a.log.Error("change members", "user", p.Person.ID, "remove", p.Remove, "err", err)
+	if err := r.save(p.Person.ID, !p.Remove); err != nil {
+		r.log.Error("change members", "user", p.Person.ID, "remove", p.Remove, "err", err)
 		return "変えませんでした。元のままです。\n" + err.Error()
 	}
-	a.log.Info("change members", "user", p.Person.ID, "remove", p.Remove)
+	r.log.Info("change members", "user", p.Person.ID, "remove", p.Remove)
 	if p.Remove {
 		return "運営メンバーから外しました。次の依頼から効きます。"
 	}
@@ -217,30 +226,30 @@ const (
 
 const membersInChannel = "チャンネルの会話と、終わった作業からは、運営メンバーを見られません（返事をほかの人も読むため）"
 
-func (a *Assistant) listMembers(ctx context.Context, _ *turn, _ struct{}) (string, error) {
+func (r *roster) list(ctx context.Context, _ *turn, _ struct{}) (string, error) {
 	var changes map[string]bool
-	a.st.View(func(s store.State) { changes = s.MemberChanges })
+	r.st.View(func(s store.State) { changes = s.MemberChanges })
 	list := memberList{Members: []memberView{}}
-	for _, id := range a.cfg.Discord.MemberIDs {
+	for _, id := range r.cfg.MemberIDs {
 		member, changed := changes[id]
 		switch {
 		case !changed:
-			list.Members = append(list.Members, a.viewMember(ctx, id, fromConfig))
+			list.Members = append(list.Members, r.view(ctx, id, fromConfig))
 		case !member:
-			list.Removed = append(list.Removed, a.viewMember(ctx, id, fromDM))
+			list.Removed = append(list.Removed, r.view(ctx, id, fromDM))
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(changes)) {
 		if changes[id] {
-			list.Members = append(list.Members, a.viewMember(ctx, id, fromDM))
+			list.Members = append(list.Members, r.view(ctx, id, fromDM))
 		}
 	}
 	return prompt.WrapExternal(list), nil
 }
 
-func (a *Assistant) viewMember(ctx context.Context, userID, source string) memberView {
+func (r *roster) view(ctx context.Context, userID, source string) memberView {
 	v := memberView{UserID: userID, Source: source}
-	person, err := a.chat.LookUpPerson(ctx, userID)
+	person, err := r.chat.LookUpPerson(ctx, userID)
 	if err != nil {
 		v.Problem = err.Error()
 	}
@@ -256,12 +265,12 @@ type personView struct {
 	Member   bool   `json:"member"`
 }
 
-func (a *Assistant) findPeople(ctx context.Context, _ *turn, args query.FindArgs) (string, error) {
+func (r *roster) findPeople(ctx context.Context, _ *turn, args query.FindArgs) (string, error) {
 	name := strings.TrimSpace(args.Name)
 	if name == "" {
 		return "", errors.New("探す名前がありません")
 	}
-	people, err := a.chat.FindPeople(ctx, name)
+	people, err := r.chat.FindPeople(ctx, name)
 	if err != nil {
 		return "", err
 	}
@@ -270,7 +279,7 @@ func (a *Assistant) findPeople(ctx context.Context, _ *turn, args query.FindArgs
 	}
 	views := make([]personView, len(people))
 	for i, p := range people {
-		views[i] = personView{UserID: p.ID, Name: p.Name, Username: p.Username, Bot: p.Bot, Member: a.IsMember(p.ID)}
+		views[i] = personView{UserID: p.ID, Name: p.Name, Username: p.Username, Bot: p.Bot, Member: r.isMember(p.ID)}
 	}
 	return prompt.WrapExternal(views), nil
 }

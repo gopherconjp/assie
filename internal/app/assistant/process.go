@@ -15,13 +15,23 @@ type process struct {
 	copied    string
 	link      *handover.Link
 	startedAt time.Time
-	sources   HealthSources
+	troubles  troubles
 
+	channelName   func(channelID string) string
 	accountEmail  func() (string, error)
 	keepCheckouts func(ctx context.Context, dir string) ([]string, error)
 }
 
 func (p *process) binary() string { return cmp.Or(p.copied, p.self) }
+
+const deployAccepted = "入れ替えを受け付けました。新しい版の準備ができて、動いている作業と待っている依頼がなくなったら切り替わります。待たずに続けてかまいません。進み具合と失敗の理由は assie status の deploy に出ます。"
+
+func (p *process) deployFor(t *turn) (string, error) {
+	if t.member() != "" {
+		return "", errors.New("オーナーではない人の依頼からは、常駐プロセスを入れ替えられません")
+	}
+	return p.requestDeploy()
+}
 
 func (p *process) requestDeploy() (string, error) {
 	if p.link == nil {

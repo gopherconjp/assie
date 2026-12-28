@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -136,8 +136,8 @@ func newGatewayMock() *gatewayMock {
 		ServeFetchFunc: func(ctx context.Context, l *socket.Listener) error {
 			return socket.ServeText(ctx, l, func(context.Context, map[string]any) (string, error) { return "", nil }, slog.New(slog.DiscardHandler))
 		},
-		AskPermissionFunc: func(context.Context, permission.Request) (permission.Decision, error) {
-			return permission.Decision{Allow: true}, nil
+		AskPermissionFunc: func(context.Context, approval.Request) (approval.Decision, error) {
+			return approval.Decision{Allow: true}, nil
 		},
 		UpdateItemFunc: func(context.Context, store.Item) error { return nil },
 		SendFunc:       func(context.Context, talk.Place, string, string) error { return nil },
@@ -443,7 +443,7 @@ func Test_serve(t *testing.T) {
 		if err := discord.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {
 			t.Errorf("fetch while stopping: %v", err)
 		}
-		allowed, err := socket.Call[permission.Request, map[string]any](t.Context(), paths.PermissionSocket(), permission.Request{ToolName: "Bash", Input: json.RawMessage(`{}`)})
+		allowed, err := socket.Call[approval.Request, map[string]any](t.Context(), paths.PermissionSocket(), approval.Request{ToolName: "Bash", Input: json.RawMessage(`{}`)})
 		if err != nil || allowed["behavior"] != "allow" {
 			t.Errorf("permission while stopping: %v err=%v", allowed, err)
 		}

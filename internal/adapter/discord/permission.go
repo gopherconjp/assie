@@ -9,11 +9,11 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 )
 
 type pendingPermission struct {
-	answer chan permission.Decision
+	answer chan approval.Decision
 	member string
 }
 
@@ -33,18 +33,18 @@ func newPermissionAsker(s *discordgo.Session, log *slog.Logger) *permissionAsker
 	return &permissionAsker{s: s, log: log, waiting: map[string]pendingPermission{}}
 }
 
-func (b *Bot) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
+func (b *Bot) AskPermission(ctx context.Context, req approval.Request) (approval.Decision, error) {
 	to, requestID := b.owner.PermissionPlace(req.Turn, req.ToolName, req.Input)
 	channelID, err := to.ChannelID(b.dm.id)
 	if err != nil {
-		return permission.Decision{}, err
+		return approval.Decision{}, err
 	}
 	return b.permissions.ask(ctx, channelID, requestID, to.Member(), req)
 }
 
-func (p *permissionAsker) ask(ctx context.Context, channelID, requestID, member string, req permission.Request) (permission.Decision, error) {
+func (p *permissionAsker) ask(ctx context.Context, channelID, requestID, member string, req approval.Request) (approval.Decision, error) {
 	key := rand.Text()
-	answer := make(chan permission.Decision, 1)
+	answer := make(chan approval.Decision, 1)
 	p.mu.Lock()
 	p.waiting[key] = pendingPermission{answer, member}
 	p.mu.Unlock()
@@ -62,20 +62,20 @@ func (p *permissionAsker) ask(ctx context.Context, channelID, requestID, member 
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: noMentions.Parse, RepliedUser: member != ""},
 	})
 	if err != nil {
-		return permission.Decision{}, fmt.Errorf("post permission request: %w", err)
+		return approval.Decision{}, fmt.Errorf("post permission request: %w", err)
 	}
 	who := "オーナー"
 	if member != "" {
 		who = "依頼した人かオーナー"
 	}
-	var d permission.Decision
+	var d approval.Decision
 	select {
 	case d = <-answer:
 		if !d.Allow {
 			d.Message = who + "が許可しませんでした"
 		}
 	case <-ctx.Done():
-		d = permission.Decision{Message: "時間内に" + who + "の答えがありませんでした"}
+		d = approval.Decision{Message: "時間内に" + who + "の答えがありませんでした"}
 	}
 	embed.Footer = &discordgo.MessageEmbedFooter{Text: permissionResult(d, ctx.Err() != nil)}
 	embeds := []*discordgo.MessageEmbed{embed}
@@ -95,7 +95,7 @@ func (p *permissionAsker) find(key string) (pendingPermission, bool) {
 
 func (p pendingPermission) settle(allow bool) {
 	select {
-	case p.answer <- permission.Decision{Allow: allow}:
+	case p.answer <- approval.Decision{Allow: allow}:
 	default:
 	}
 }

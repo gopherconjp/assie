@@ -10,20 +10,21 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/claude/turntools"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 )
 
 func permissionMCPCommand() *cobra.Command {
 	var socket string
 	cmd := &cobra.Command{
-		Use:   permission.MCPCommand + " --socket PATH",
+		Use:   approval.MCPCommand + " --socket PATH",
 		Short: "道具の許可をオーナーか依頼した人に尋ねる MCP サーバー（daemon が起動した claude が使う）",
 		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket, os.Getenv(query.TurnEnv))
 		},
 	}
-	cmd.Flags().StringVar(&socket, permission.SocketFlag, "", "常駐プロセスの権限の確認の socket の `PATH`")
+	cmd.Flags().StringVar(&socket, approval.SocketFlag, "", "常駐プロセスの権限の確認の socket の `PATH`")
 	return cmd
 }
 

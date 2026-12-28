@@ -8,7 +8,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/chars"
@@ -139,7 +139,7 @@ func messageText(m *discordgo.Message) string {
 
 const maxPermissionInput = 3800
 
-func permissionMessage(req permission.Request) (*discordgo.MessageEmbed, []*discordgo.File) {
+func permissionMessage(req approval.Request) (*discordgo.MessageEmbed, []*discordgo.File) {
 	input := string(req.Input)
 	var pretty bytes.Buffer
 	if json.Indent(&pretty, req.Input, "", "  ") == nil {
@@ -170,7 +170,7 @@ func permissionComponents(key string) []discordgo.MessageComponent {
 	)
 }
 
-func permissionResult(d permission.Decision, timedOut bool) string {
+func permissionResult(d approval.Decision, timedOut bool) string {
 	switch {
 	case d.Allow:
 		return "許可しました"

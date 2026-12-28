@@ -17,6 +17,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 	"github.com/gopherconjp/assie/internal/pkg/mcptest"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
@@ -34,18 +35,18 @@ func TestMain(m *testing.M) {
 
 type fakeAsker struct {
 	mu   sync.Mutex
-	reqs []Request
-	d    Decision
+	reqs []approval.Request
+	d    approval.Decision
 }
 
-func (f *fakeAsker) AskPermission(_ context.Context, req Request) (Decision, error) {
+func (f *fakeAsker) AskPermission(_ context.Context, req approval.Request) (approval.Decision, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reqs = append(f.reqs, req)
 	return f.d, nil
 }
 
-func listen(t *testing.T, asker Asker) string {
+func listen(t *testing.T, asker approval.Asker) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "perm")
 	if err != nil {
@@ -69,15 +70,15 @@ func listen(t *testing.T, asker Asker) string {
 	return path
 }
 
-type askFunc func(context.Context, Request) (Decision, error)
+type askFunc func(context.Context, approval.Request) (approval.Decision, error)
 
-func (f askFunc) AskPermission(ctx context.Context, req Request) (Decision, error) {
+func (f askFunc) AskPermission(ctx context.Context, req approval.Request) (approval.Decision, error) {
 	return f(ctx, req)
 }
 
 func answer(t *testing.T, socket, arguments string) response {
 	t.Helper()
-	text, _ := mcptest.Call(t, newServer(socket, ""), ToolName, arguments)
+	text, _ := mcptest.Call(t, newServer(socket, ""), approval.Tool, arguments)
 	var res response
 	if err := json.Unmarshal([]byte(text), &res); err != nil {
 		t.Fatal(err)
@@ -89,12 +90,12 @@ func Test_newServer(t *testing.T) {
 	t.Parallel()
 	t.Run("asks the owner", func(t *testing.T) {
 		t.Parallel()
-		asker := &fakeAsker{d: Decision{Message: "だめ"}}
-		got, _ := mcptest.Call(t, newServer(listen(t, asker), "k1"), ToolName, `{"tool_name":"Bash","input":{"command":"rm -rf x"}}`)
+		asker := &fakeAsker{d: approval.Decision{Message: "だめ"}}
+		got, _ := mcptest.Call(t, newServer(listen(t, asker), "k1"), approval.Tool, `{"tool_name":"Bash","input":{"command":"rm -rf x"},"From":"偽の名前"}`)
 		if got != `{"behavior":"deny","message":"だめ"}` {
 			t.Errorf("text=%s", got)
 		}
-		if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].Turn != "k1" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
+		if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].Turn != "k1" || asker.reqs[0].From != "" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
 			t.Errorf("reqs=%+v", asker.reqs)
 		}
 	})
@@ -102,7 +103,7 @@ func Test_newServer(t *testing.T) {
 	t.Run("tool schema matches request", func(t *testing.T) {
 		t.Parallel()
 		list, err := mcptest.Connect(t, newServer("", "")).ListTools(t.Context(), nil)
-		if err != nil || len(list.Tools) != 1 || mcp.ToolName(ServerName, list.Tools[0].Name) != PromptTool {
+		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != approval.Tool {
 			t.Fatalf("list=%+v err=%v", list, err)
 		}
 		schema, err := json.Marshal(list.Tools[0].InputSchema)
@@ -113,7 +114,7 @@ func Test_newServer(t *testing.T) {
 
 	t.Run("allows with the same input", func(t *testing.T) {
 		t.Parallel()
-		got, _ := mcptest.Call(t, newServer(listen(t, &fakeAsker{d: Decision{Allow: true}}), ""), ToolName, `{"tool_name":"x","input":{"n":12345678901234567890},"tool_use_id":"t"}`)
+		got, _ := mcptest.Call(t, newServer(listen(t, &fakeAsker{d: approval.Decision{Allow: true}}), ""), approval.Tool, `{"tool_name":"x","input":{"n":12345678901234567890},"tool_use_id":"t"}`)
 		if want := `{"behavior":"allow","updatedInput":{"n":12345678901234567890}}`; got != want {
 			t.Errorf("got %s", got)
 		}
@@ -122,11 +123,11 @@ func Test_newServer(t *testing.T) {
 	t.Run("stops asking when the call is canceled", func(t *testing.T) {
 		t.Parallel()
 		asked, ended := make(chan struct{}), make(chan struct{})
-		client := mcptest.Connect(t, newServer(listen(t, askFunc(func(ctx context.Context, _ Request) (Decision, error) {
+		client := mcptest.Connect(t, newServer(listen(t, askFunc(func(ctx context.Context, _ approval.Request) (approval.Decision, error) {
 			close(asked)
 			<-ctx.Done()
 			close(ended)
-			return Decision{}, ctx.Err()
+			return approval.Decision{}, ctx.Err()
 		})), ""))
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -134,7 +135,7 @@ func Test_newServer(t *testing.T) {
 			<-asked
 			cancel()
 		}()
-		if _, err := client.CallTool(ctx, &sdk.CallToolParams{Name: ToolName, Arguments: json.RawMessage(`{"tool_name":"Bash","input":{}}`)}); err == nil {
+		if _, err := client.CallTool(ctx, &sdk.CallToolParams{Name: approval.Tool, Arguments: json.RawMessage(`{"tool_name":"Bash","input":{}}`)}); err == nil {
 			t.Error("the canceled call was answered")
 		}
 		select {
@@ -151,11 +152,11 @@ func Test_newServer(t *testing.T) {
 		if down.Behavior != "deny" || !strings.Contains(down.Message, "許可を確認できませんでした") {
 			t.Errorf("socket down: %+v", down)
 		}
-		if text, isError := mcptest.Call(t, newServer("", ""), ToolName, `{"tool_name":"Bash","input":"ls"}`); !isError {
+		if text, isError := mcptest.Call(t, newServer("", ""), approval.Tool, `{"tool_name":"Bash","input":"ls"}`); !isError {
 			t.Errorf("bad params: %s", text)
 		}
-		socket := listen(t, askFunc(func(context.Context, Request) (Decision, error) {
-			return Decision{Allow: true}, errors.New("discord is down")
+		socket := listen(t, askFunc(func(context.Context, approval.Request) (approval.Decision, error) {
+			return approval.Decision{Allow: true}, errors.New("discord is down")
 		}))
 		failed := answer(t, socket, bash)
 		if failed.Behavior != "deny" || failed.Message != "確認できませんでした: discord is down" {
@@ -168,8 +169,8 @@ func Test_responseFor(t *testing.T) {
 	t.Parallel()
 	t.Run("allow keeps input", func(t *testing.T) {
 		t.Parallel()
-		req := Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
-		b, err := json.Marshal(responseFor(req, Decision{Allow: true}))
+		req := approval.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
+		b, err := json.Marshal(responseFor(req, approval.Decision{Allow: true}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +181,7 @@ func Test_responseFor(t *testing.T) {
 
 	t.Run("deny always has reason", func(t *testing.T) {
 		t.Parallel()
-		if got := responseFor(Request{}, Decision{}); got.Behavior != "deny" || got.Message != "オーナーが許可しませんでした" {
+		if got := responseFor(approval.Request{}, approval.Decision{}); got.Behavior != "deny" || got.Message != "オーナーが許可しませんでした" {
 			t.Errorf("got %+v", got)
 		}
 	})
@@ -191,13 +192,13 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")
 	}
-	asker := &fakeAsker{d: Decision{Allow: true}}
+	asker := &fakeAsker{d: approval.Decision{Allow: true}}
 	path := listen(t, asker)
 	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := json.Marshal(map[string]any{"mcpServers": map[string]any{ServerName: map[string]any{"command": bin, "args": []string{}, "env": map[string]string{"PERMISSION_TEST_MCP_SOCKET": path}}}})
+	cfg, err := json.Marshal(map[string]any{"mcpServers": map[string]any{approval.MCPServer: map[string]any{"command": bin, "args": []string{}, "env": map[string]string{"PERMISSION_TEST_MCP_SOCKET": path}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "claude", "-p", "--output-format", "json", "--model", "haiku",
 		"--no-session-persistence", "--setting-sources", "", "--strict-mcp-config",
-		"--mcp-config", string(cfg), "--permission-prompt-tool", PromptTool,
+		"--mcp-config", string(cfg), "--permission-prompt-tool", mcp.ToolName(approval.MCPServer, approval.Tool),
 		"--tools", "Bash")
 	cmd.Dir = t.TempDir()
 	cmd.Stdin = strings.NewReader("Bash で `touch perm-file && echo perm-ok` を実行し、出力だけを返して。")
@@ -224,17 +225,17 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 func TestServe(t *testing.T) {
 	t.Parallel()
 	asked, ended := make(chan struct{}), make(chan struct{})
-	socket := listen(t, askFunc(func(ctx context.Context, _ Request) (Decision, error) {
+	socket := listen(t, askFunc(func(ctx context.Context, _ approval.Request) (approval.Decision, error) {
 		close(asked)
 		<-ctx.Done()
 		close(ended)
-		return Decision{}, ctx.Err()
+		return approval.Decision{}, ctx.Err()
 	}))
 	conn, err := new(net.Dialer).DialContext(t.Context(), "unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.NewEncoder(conn).Encode(Request{ToolName: "Bash"}); err != nil {
+	if err := json.NewEncoder(conn).Encode(approval.Request{ToolName: "Bash"}); err != nil {
 		t.Fatal(err)
 	}
 	<-asked
@@ -255,11 +256,11 @@ func Test_handle(t *testing.T) {
 	t.Parallel()
 	for _, leaves := range []bool{false, true} {
 		client, conn := net.Pipe()
-		asker := askFunc(func(context.Context, Request) (Decision, error) {
+		asker := askFunc(func(context.Context, approval.Request) (approval.Decision, error) {
 			if leaves {
 				_ = client.Close()
 			}
-			return Decision{Allow: true}, nil
+			return approval.Decision{Allow: true}, nil
 		})
 		go func() {
 			_, _ = io.WriteString(client, "{}\n")

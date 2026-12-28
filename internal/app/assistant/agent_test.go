@@ -97,7 +97,7 @@ func Test_agent_runTurn(t *testing.T) {
 		if !slices.Contains(req.AllowedTools, "Bash("+fetch+" *)") || !strings.Contains(req.AppendSystem, fetch) {
 			t.Errorf("fetch tool: %v", req.AllowedTools)
 		}
-		if req.PermissionTool == "" || !strings.Contains(req.MCPConfig, "permission-mcp") {
+		if req.PermissionTool != "mcp__assie__approve" || !strings.Contains(req.MCPConfig, "permission-mcp") {
 			t.Errorf("permission: %q %q", req.PermissionTool, req.MCPConfig)
 		}
 	})

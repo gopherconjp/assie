@@ -13,23 +13,27 @@ import (
 	"time"
 )
 
-type Event struct { //nolint:structsize // 保存する JSON の形と揃えている
-	ID           string    `json:"id"`
-	ChannelID    string    `json:"channel_id"`
-	ChannelName  string    `json:"channel_name"`
-	ParentName   string    `json:"parent_name,omitempty"`
-	AuthorID     string    `json:"author_id"`
-	AuthorName   string    `json:"author_name"`
-	Content      string    `json:"content"`
-	Link         string    `json:"link"`
-	Timestamp    time.Time `json:"timestamp"`
-	EnqueuedAt   time.Time `json:"enqueued_at,omitzero"`
+type Retries struct {
 	Attempts     int       `json:"attempts,omitempty"`
 	Blamed       int       `json:"blamed,omitempty"`
 	RetryAt      time.Time `json:"retry_at,omitzero"`
 	OthersPassed bool      `json:"others_passed,omitempty"`
-	Asked        bool      `json:"asked,omitempty"`
-	Guest        bool      `json:"guest,omitempty"`
+}
+
+type Event struct {
+	ID          string    `json:"id"`
+	ChannelID   string    `json:"channel_id"`
+	ChannelName string    `json:"channel_name"`
+	ParentName  string    `json:"parent_name,omitempty"`
+	AuthorID    string    `json:"author_id"`
+	AuthorName  string    `json:"author_name"`
+	Content     string    `json:"content"`
+	Link        string    `json:"link"`
+	Timestamp   time.Time `json:"timestamp"`
+	EnqueuedAt  time.Time `json:"enqueued_at,omitzero"`
+	Retries
+	Asked bool `json:"asked,omitempty"`
+	Guest bool `json:"guest,omitempty"`
 }
 
 type Kind string
@@ -81,24 +85,32 @@ type Option struct {
 	Description string `json:"description"`
 }
 
-type Question struct { //nolint:structsize // 保存する JSON の形と揃えている
-	ID          int       `json:"id"`
-	MessageID   string    `json:"message_id,omitempty"`
-	Text        string    `json:"text"`
-	Options     []Option  `json:"options"`
-	Recommended bool      `json:"recommended,omitempty"`
-	Routine     string    `json:"routine,omitempty"`
-	Then        string    `json:"then,omitempty"`
-	ChannelID   string    `json:"channel_id,omitempty"`
-	RequestID   string    `json:"request_id,omitempty"`
-	Member      string    `json:"member,omitempty"`
-	MemberName  string    `json:"member_name,omitempty"`
-	Guest       bool      `json:"guest,omitempty"`
-	ByOwner     bool      `json:"by_owner,omitempty"`
-	AskedAt     time.Time `json:"asked_at"`
-	Chosen      *int      `json:"chosen,omitempty"`
-	Reply       string    `json:"reply,omitempty"`
-	AnsweredAt  time.Time `json:"answered_at,omitzero"`
+type Requester struct {
+	ChannelID  string `json:"channel_id,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
+	Member     string `json:"member,omitempty"`
+	MemberName string `json:"member_name,omitempty"`
+	Guest      bool   `json:"guest,omitempty"`
+	ByOwner    bool   `json:"by_owner,omitempty"`
+}
+
+type Answer struct {
+	Chosen     *int      `json:"chosen,omitempty"`
+	Reply      string    `json:"reply,omitempty"`
+	AnsweredAt time.Time `json:"answered_at,omitzero"`
+}
+
+type Question struct {
+	ID          int      `json:"id"`
+	MessageID   string   `json:"message_id,omitempty"`
+	Text        string   `json:"text"`
+	Options     []Option `json:"options"`
+	Recommended bool     `json:"recommended,omitempty"`
+	Routine     string   `json:"routine,omitempty"`
+	Then        string   `json:"then,omitempty"`
+	Requester
+	AskedAt time.Time `json:"asked_at"`
+	Answer
 	WithdrawnAt time.Time `json:"withdrawn_at,omitzero"`
 	Expired     bool      `json:"expired,omitempty"`
 	Delivered   bool      `json:"delivered,omitempty"`
@@ -156,32 +168,42 @@ type ErrorMark struct {
 	Status string    `json:"status"`
 }
 
-type State struct { //nolint:structsize // 保存する JSON の形と揃えている
-	Inbox       []Event              `json:"inbox"`
-	Skipped     []string             `json:"skipped,omitempty"`
-	Outage      *Outage              `json:"outage,omitempty"`
-	Items       []Item               `json:"items"`
-	NextItemID  int                  `json:"next_item_id"`
-	Questions   []Question           `json:"questions,omitempty"`
-	Cursors     map[string]string    `json:"cursors"`
-	DMChannel   string               `json:"dm_channel,omitempty"`
-	DMCursor    string               `json:"dm_cursor,omitempty"`
-	Taken       []string             `json:"taken,omitempty"`
-	Sessions    map[string]string    `json:"sessions"`
-	Handoffs    map[string]string    `json:"handoffs,omitempty"`
-	Failures    map[string]int       `json:"failures,omitempty"`
-	Lost        map[string]bool      `json:"lost,omitempty"`
+type Conversations struct {
+	Sessions map[string]string `json:"sessions"`
+	Handoffs map[string]string `json:"handoffs,omitempty"`
+	Failures map[string]int    `json:"failures,omitempty"`
+	Lost     map[string]bool   `json:"lost,omitempty"`
+}
+
+type Routines struct {
 	RoutineLast map[string]time.Time `json:"routine_last"`
 	RoutineSkip []string             `json:"routine_skip,omitempty"`
 	AliveAt     time.Time            `json:"alive_at,omitzero"`
 	Gaps        []Gap                `json:"gaps,omitempty"`
 	OwedGaps    map[string][]Gap     `json:"owed_gaps,omitempty"`
+}
 
-	AgentModel     string `json:"agent_model,omitempty"`
-	PermissionMode string `json:"permission_mode,omitempty"`
+type Overrides struct {
+	AgentModel     string          `json:"agent_model,omitempty"`
+	PermissionMode string          `json:"permission_mode,omitempty"`
+	MemberChanges  map[string]bool `json:"member_changes,omitempty"`
+}
 
-	MemberChanges map[string]bool `json:"member_changes,omitempty"`
-	ErrorMarks    []ErrorMark     `json:"error_marks,omitempty"`
+type State struct {
+	Inbox      []Event           `json:"inbox"`
+	Skipped    []string          `json:"skipped,omitempty"`
+	Outage     *Outage           `json:"outage,omitempty"`
+	Items      []Item            `json:"items"`
+	NextItemID int               `json:"next_item_id"`
+	Questions  []Question        `json:"questions,omitempty"`
+	Cursors    map[string]string `json:"cursors"`
+	DMChannel  string            `json:"dm_channel,omitempty"`
+	DMCursor   string            `json:"dm_cursor,omitempty"`
+	Taken      []string          `json:"taken,omitempty"`
+	Conversations
+	Routines
+	Overrides
+	ErrorMarks []ErrorMark `json:"error_marks,omitempty"`
 }
 
 func (s *State) Item(id int) *Item {

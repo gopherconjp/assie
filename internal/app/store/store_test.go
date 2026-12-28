@@ -1,6 +1,8 @@
 package store
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -268,6 +270,35 @@ func TestOpen(t *testing.T) {
 				t.Errorf("state=%+v", st)
 			}
 		})
+	})
+
+	t.Run("keeps the shape of a saved state", func(t *testing.T) {
+		t.Parallel()
+		const saved = `{"inbox":[{"id":"1","channel_id":"c","channel_name":"n","parent_name":"p","author_id":"a","author_name":"A","content":"本文","link":"l","timestamp":AT,"enqueued_at":AT,"attempts":1,"blamed":2,"retry_at":AT,"others_passed":true,"asked":true,"guest":true}],"items":[],"next_item_id":1,"questions":[{"id":1,"message_id":"m","text":"t","options":[],"recommended":true,"routine":"r","then":"th","channel_id":"c","request_id":"q","member":"30","member_name":"M","guest":true,"by_owner":true,"asked_at":AT,"chosen":0,"reply":"re","answered_at":AT,"withdrawn_at":AT,"expired":true,"delivered":true,"synced":true,"deleted":true}],"cursors":{"c":"1"},"sessions":{"c":"s"},"handoffs":{"c":"h"},"failures":{"c":1},"lost":{"c":true},"routine_last":{"r":AT},"routine_skip":["r"],"alive_at":AT,"gaps":[{"from":AT,"until":AT}],"owed_gaps":{"r":[{"from":AT,"until":AT}]},"agent_model":"opus","permission_mode":"plan","member_changes":{"30":true}}`
+		dir := t.TempDir()
+		path := filepath.Join(dir, FileName)
+		before := []byte(strings.ReplaceAll(saved, "AT", `"2026-12-24T09:00:00Z"`))
+		if err := os.WriteFile(path, before, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Update(func(*State) bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want, got bytes.Buffer
+		if err := errors.Join(json.Compact(&want, before), json.Compact(&got, after)); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(want.String(), got.String()); diff != "" {
+			t.Errorf("(-want +got):\n%s", diff)
+		}
 	})
 
 	t.Run("reads the marks of errors", func(t *testing.T) {

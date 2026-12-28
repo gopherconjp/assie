@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
@@ -198,7 +198,7 @@ func (s *Settings) tryModel(untilStop context.Context, k Kind, c Choice) error {
 	}
 	untilStop, cancel := context.WithTimeout(untilStop, tryTimeout)
 	defer cancel()
-	res, err := s.LLM.Run(untilStop, claude.Request{Model: c.value, System: "短く答える。", Prompt: "OK とだけ返す。", NoTools: true, Dir: s.Config.StateDir})
+	res, err := s.LLM.Run(untilStop, ai.Request{Model: c.value, System: "短く答える。", Prompt: "OK とだけ返す。", NoTools: true, Dir: s.Config.StateDir})
 	if err != nil {
 		return fmt.Errorf("%s を動かせませんでした: %w", c.Label, err)
 	}

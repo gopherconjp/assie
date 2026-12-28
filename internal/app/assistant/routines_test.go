@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -27,7 +27,7 @@ func stretch(from, until time.Time) string {
 func TestAssistant_MarkBehind(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
+		llm := replies(ai.Result{Text: prompt.NoReport}, nil)
 		a, st, _ := newAgent(t, llm)
 		a.routines.Fixed = []config.Routine{afterGap(30 * time.Minute)}
 		update(t, st, func(s *store.State) { s.AliveAt = time.Now().Add(-time.Hour) })
@@ -90,7 +90,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 	t.Run("after gap runs after a restart", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			llm := replies(claude.Result{Text: prompt.NoReport}, nil)
+			llm := replies(ai.Result{Text: prompt.NoReport}, nil)
 			a, _, chat := newAgent(t, llm)
 			a.routines.Fixed = []config.Routine{afterGap(30 * time.Minute)}
 			running(t.Context(), a)()
@@ -112,7 +112,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 	t.Run("swap is not a gap and keeps an earlier one", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			llm := replies(claude.Result{Text: prompt.NoReport}, nil)
+			llm := replies(ai.Result{Text: prompt.NoReport}, nil)
 			a, _, chat := newAgent(t, llm)
 			a.routines.Fixed = []config.Routine{afterGap(30 * time.Minute)}
 			running(t.Context(), a)()
@@ -172,7 +172,7 @@ func Test_routines_run(t *testing.T) {
 			{prompt.NoReport, errors.New("timeout\n" + prompt.NoReport), []string{"【mail】\n実行に失敗しました: timeout\n" + prompt.NoReport}},
 		}
 		for _, c := range cases {
-			llm := replies(claude.Result{Text: c.text}, c.err)
+			llm := replies(ai.Result{Text: c.text}, c.err)
 			a, _, chat := newAgent(t, llm)
 			a.routines.run(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"}, nil)
 			if got := sent(chat); !slices.Equal(got, c.want) {
@@ -193,7 +193,7 @@ func Test_routines_run(t *testing.T) {
 			"まだ決まっていない\n" + prompt.NoReport: `msg="routine not reported" name=mail text=まだ決まっていない`,
 			prompt.NoReport: "",
 		} {
-			a, _, _ := newAgent(t, replies(claude.Result{Text: text}, nil))
+			a, _, _ := newAgent(t, replies(ai.Result{Text: text}, nil))
 			log := logOf(a)
 			a.routines.run(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"}, nil)
 			if got := log.String(); !strings.Contains(got, want) || strings.Contains(got, "routine not reported") != (want != "") {
@@ -208,11 +208,11 @@ func Test_routines_run(t *testing.T) {
 			llm := &RunnerMock{}
 			ctx, a, st, chat := stoppedByPosts(t, llm)
 			a.routines.Fixed = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
-			llm.RunFunc = func(runCtx context.Context, req claude.Request) (claude.Result, error) {
+			llm.RunFunc = func(runCtx context.Context, req ai.Request) (ai.Result, error) {
 				if _, err := a.answer(ctx, from(req, mergeQuery("x"))); err != nil {
 					t.Error(err)
 				}
-				return claude.Result{Text: "見ました"}, runCtx.Err()
+				return ai.Result{Text: "見ました"}, runCtx.Err()
 			}
 			a.Run(ctx)
 			if qs := questions(st); len(qs) != 1 || qs[0].MessageID != "question" {
@@ -226,7 +226,7 @@ func Test_routines_run(t *testing.T) {
 
 	t.Run("logs a report it could not send", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat := newAgent(t, replies(claude.Result{Text: "2 件あります"}, nil))
+		a, _, chat := newAgent(t, replies(ai.Result{Text: "2 件あります"}, nil))
 		log := logOf(a)
 		r := config.Routine{Name: "mail", Prompt: "メールを見る"}
 		a.routines.run(t.Context(), r, nil)
@@ -262,7 +262,7 @@ func Test_routines_run(t *testing.T) {
 
 	t.Run("tells the gaps", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
+		llm := replies(ai.Result{Text: prompt.NoReport}, nil)
 		a, _, _ := newAgent(t, llm)
 		from := time.Date(2026, 12, 23, 23, 0, 0, 0, time.Local)
 		a.routines.run(t.Context(), config.Routine{Name: "復帰", Prompt: "p"}, []store.Gap{{From: from, Until: from.Add(time.Hour)}})

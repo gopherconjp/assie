@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 )
 
 func TestAccountEmail(t *testing.T) {
@@ -33,7 +35,7 @@ func TestWriteHideAccount(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	args := strings.Join(Args(Request{PluginDir: dir, MCPConfig: "{}", OnlyMCPConfig: true}), " ")
+	args := strings.Join(Args(ai.Request{PluginDir: dir, MCPConfig: "{}", OnlyMCPConfig: true}), " ")
 	if !strings.Contains(args, "--plugin-dir "+dir) || !slices.Contains(strings.Fields(args), "--strict-mcp-config") {
 		t.Errorf("args=%s", args)
 	}

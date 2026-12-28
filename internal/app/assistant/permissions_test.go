@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
@@ -36,9 +36,9 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 			<-press
 			return approval.Decision{Allow: true}
 		}))
-		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(ctx context.Context, req ai.Request) (ai.Result, error) {
 			if !strings.Contains(req.Prompt, "尋ねる作業") {
-				return claude.Result{Text: "済みました"}, nil
+				return ai.Result{Text: "済みました"}, nil
 			}
 			if !strings.Contains(req.MCPConfig, `"`+query.TurnEnv+`":"`+from(req, query.Query{}).Turn+`"`) {
 				t.Errorf("the permission tool must know the turn: %s", req.MCPConfig)
@@ -53,7 +53,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 			if !d.Allow {
 				t.Errorf("decision=%+v", d)
 			}
-			return claude.Result{Text: "許可をもらいました"}, err
+			return ai.Result{Text: "許可をもらいました"}, err
 		}
 		defer running(t.Context(), a)()
 		var ids []int

@@ -19,6 +19,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
@@ -231,7 +232,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	}
 	fmt.Fprintf(&p, "## 判定対象の発言\n\n%s\n\n", prompt.FormatEvents(msgs))
 	fmt.Fprintf(&p, "## 出力（calls は呼んだ順のモデルの出力で、events が読み手の発言ごとの判定、ops が内省役のボードの操作。board は操作後のボード）\n\n%s\n", output)
-	res, err := r.cli.Run(ctx, claude.Request{Model: r.judge, System: judgeSystem, Prompt: p.String(), Schema: judgeSchema, NoTools: true, Dir: dir})
+	res, err := r.cli.Run(ctx, ai.Request{Model: r.judge, System: judgeSystem, Prompt: p.String(), Schema: judgeSchema, NoTools: true, Dir: dir})
 	if err != nil {
 		return verdict{}, output, fmt.Errorf("judge: %w", err)
 	}
@@ -283,7 +284,7 @@ type recorder struct {
 	out []json.RawMessage
 }
 
-func (r *recorder) Run(ctx context.Context, req claude.Request) (claude.Result, error) {
+func (r *recorder) Run(ctx context.Context, req ai.Request) (ai.Result, error) {
 	res, err := r.CLI.Run(ctx, req)
 	r.mu.Lock()
 	r.out = append(r.out, res.Structured)

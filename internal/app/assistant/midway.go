@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -29,7 +29,7 @@ type exchange struct {
 	outlet
 
 	mu       sync.Mutex
-	live     *claude.Live
+	live     *ai.Live
 	arrivals arrivals
 	first    string
 	origin   string
@@ -96,7 +96,7 @@ func (tk *talks) newOutlet(ctx context.Context, where talk.Place) outlet {
 			return err
 		},
 		save:         func(session string) { tk.saveSession(where, session) },
-		onFail:       func(err error) bool { return tk.dropIfBroken(where, claude.CauseOf(err)) },
+		onFail:       func(err error) bool { return tk.dropIfBroken(where, ai.CauseOf(err)) },
 		onTell:       func() { tk.forgetLost(where) },
 		onUnanswered: func(messageID string, reason error) { tk.tellOwnerUnanswered(ctx, where, messageID, reason) },
 	}
@@ -155,7 +155,7 @@ func (x *exchange) reply(id, text string) error {
 	return err
 }
 
-func (x *exchange) onFinish(res claude.Result, err error, more bool) {
+func (x *exchange) onFinish(res ai.Result, err error, more bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.held != nil && (x.held.to != x.first || len(x.arrivals.waiting) > 0) {
@@ -168,7 +168,7 @@ func (x *exchange) onFinish(res claude.Result, err error, more bool) {
 	}
 }
 
-func (x *exchange) end(res claude.Result, err error, closed string) (answered bool) {
+func (x *exchange) end(res ai.Result, err error, closed string) (answered bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	switch {
@@ -195,7 +195,7 @@ func (x *exchange) end(res claude.Result, err error, closed string) (answered bo
 	return answered
 }
 
-func (x *exchange) hold(res claude.Result, err error) {
+func (x *exchange) hold(res ai.Result, err error) {
 	x.counted = err != nil
 	if err == nil {
 		x.save(res.SessionID)

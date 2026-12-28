@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
@@ -37,7 +37,7 @@ func in(r *turn, q query.Query) query.Query {
 	return q
 }
 
-func from(req claude.Request, q query.Query) query.Query {
+func from(req ai.Request, q query.Query) query.Query {
 	for _, e := range req.Env {
 		if key, ok := strings.CutPrefix(e, query.TurnEnv+"="); ok {
 			q.Turn = key

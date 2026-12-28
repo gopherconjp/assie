@@ -8,7 +8,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -37,7 +37,7 @@ type Chat interface {
 type Settings struct {
 	Config   config.Settings
 	Store    *store.Store
-	LLM      claude.Runner
+	LLM      ai.Runner
 	Chat     Chat
 	Log      *slog.Logger
 	Start    func(fn func())

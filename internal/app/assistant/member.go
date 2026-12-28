@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -14,7 +14,7 @@ import (
 	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
-func (ag *agent) limitToMember(req *claude.Request) (cleanUp func(), err error) {
+func (ag *agent) limitToMember(req *ai.Request) (cleanUp func(), err error) {
 	cleanUp, err = ag.limits.ToMember(req)
 	if err != nil {
 		return nil, err

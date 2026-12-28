@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"slices"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/limit"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
@@ -18,7 +18,7 @@ import (
 
 type agent struct {
 	cfg      config.Agent
-	llm      claude.Runner
+	llm      ai.Runner
 	log      *slog.Logger
 	files    *files
 	process  *process
@@ -26,9 +26,9 @@ type agent struct {
 	limits   limit.Limits
 }
 
-type turnRunner func(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error)
+type turnRunner func(ctx context.Context, t *turn, live *ai.Live, text, resume string) (ai.Result, error)
 
-func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
+func (ag *agent) runTurn(ctx context.Context, t *turn, live *ai.Live, text, resume string) (ai.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc
 		timeout := ag.cfg.Timeout
@@ -39,7 +39,7 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 		defer cancel()
 	}
 	use := ag.settings.Reload()
-	req := claude.Request{
+	req := ai.Request{
 		Model:           use.Model,
 		AppendSystem:    prompt.AgentSystem(ag.files.principles(), ag.files.notes.Path, ag.files.routines.Path, ag.process.self),
 		Prompt:          text,
@@ -55,7 +55,7 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 	if t.request.Place.Guest() {
 		cleanUp, err := ag.limitToGuest(&req, t.key)
 		if err != nil {
-			return claude.Result{}, err
+			return ai.Result{}, err
 		}
 		defer cleanUp()
 		return ag.llm.Run(ctx, req)
@@ -63,7 +63,7 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 	if t.member() != "" {
 		cleanUp, err := ag.limitToMember(&req)
 		if err != nil {
-			return claude.Result{}, err
+			return ai.Result{}, err
 		}
 		defer cleanUp()
 	}

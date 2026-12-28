@@ -5,7 +5,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
@@ -20,11 +20,11 @@ type batch struct {
 }
 
 type joinable struct {
-	live *claude.Live
+	live *ai.Live
 	left *batch
 }
 
-func (q *msgQueue) add(untilStop context.Context, m Msg) (take func(*claude.Live) []Msg, first bool) {
+func (q *msgQueue) add(untilStop context.Context, m Msg) (take func(*ai.Live) []Msg, first bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	b := q.waiting[m.Place]
@@ -40,10 +40,10 @@ func (q *msgQueue) add(untilStop context.Context, m Msg) (take func(*claude.Live
 		q.waiting[m.Place] = b
 	}
 	b.msgs = append(b.msgs, m)
-	return func(live *claude.Live) []Msg { return q.take(m.Place, b, live) }, len(b.msgs) == 1
+	return func(live *ai.Live) []Msg { return q.take(m.Place, b, live) }, len(b.msgs) == 1
 }
 
-func (q *msgQueue) take(where talk.Place, b *batch, live *claude.Live) []Msg {
+func (q *msgQueue) take(where talk.Place, b *batch, live *ai.Live) []Msg {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	msgs := b.msgs

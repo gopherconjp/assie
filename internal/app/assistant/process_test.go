@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/handover"
@@ -18,7 +18,7 @@ import (
 
 func Test_process_requestDeploy(t *testing.T) {
 	t.Parallel()
-	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
+	a, _, _ := newAgent(t, replies(ai.Result{}, nil))
 	if said, err := a.process.requestDeploy(); said != "" || err == nil || !strings.Contains(err.Error(), "launchd") {
 		t.Errorf("without a supervisor the request must fail and tell what to do: said=%q err=%v", said, err)
 	}
@@ -100,7 +100,7 @@ func Test_process_accountHider(t *testing.T) {
 		{Msg{Place: talk.Channel("c9"), ID: "m", Text: "だれ？"}, true},
 		{Msg{Place: talk.OwnerDM, ID: "m", Text: "だれ？"}, false},
 	} {
-		a, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
+		a, _, chat := newAgent(t, replies(ai.Result{Text: reply}, nil))
 		a.process.accountEmail = func() (string, error) { return "owner@example.com", nil }
 		log := logOf(a)
 		converse(t, a, c.m)
@@ -117,7 +117,7 @@ func Test_process_accountHider(t *testing.T) {
 	if got := known.process.accountHider(talk.Channel("c9"))(other); got != other {
 		t.Errorf("only the account's address is hidden: %q", got)
 	}
-	unknown, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
+	unknown, _, chat := newAgent(t, replies(ai.Result{Text: reply}, nil))
 	unknown.process.accountEmail = func() (string, error) { return "", errors.New("moved") }
 	log := logOf(unknown)
 	converse(t, unknown, fromGuest("m", "だれ？"))
@@ -125,7 +125,7 @@ func Test_process_accountHider(t *testing.T) {
 	if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") {
 		t.Errorf("an unknown address must not be let through: %q", got)
 	}
-	llm := replies(claude.Result{Text: "ok"}, nil)
+	llm := replies(ai.Result{Text: "ok"}, nil)
 	a, _, chat := newAgent(t, llm)
 	a.process.accountEmail = func() (string, error) { return "owner@example.com", nil }
 	asking(t, a, llm, fromGuest("m", "だれ？"), queryOf(query.Ask, query.AskArgs{Text: reply, Options: []store.Option{{Label: reply, Description: reply}, {Label: "b", Description: "b"}}}))

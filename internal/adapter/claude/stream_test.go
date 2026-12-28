@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 )
 
 const fakeClaude = `echo "$@" > "$(dirname "$0")/args"
@@ -22,21 +24,21 @@ echo noise
 read -r first; taken "$first"
 `
 
-func record(l *Live) *[]string {
+func record(l *ai.Live) *[]string {
 	var got []string
 	l.OnTaken = func(id string) { got = append(got, "taken "+id) }
-	l.OnResult = func(res Result, err error, more bool) {
+	l.OnResult = func(res ai.Result, err error, more bool) {
 		got = append(got, fmt.Sprintf("result %s %v %t", res.Text, err, more))
 	}
 	return &got
 }
 
-func runLive(t *testing.T, script string, l *Live) (Result, CLI, error) {
+func runLive(t *testing.T, script string, l *ai.Live) (ai.Result, CLI, error) {
 	t.Helper()
 	cli := stub(t, fakeClaude+script)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	res, err := cli.Run(ctx, Request{Prompt: "お願い", Dir: t.TempDir(), Live: l})
+	res, err := cli.Run(ctx, ai.Request{Prompt: "お願い", Dir: t.TempDir(), Live: l})
 	return res, cli, err
 }
 
@@ -44,7 +46,7 @@ func TestCLI_execLive(t *testing.T) {
 	t.Parallel()
 	t.Run("hands over messages during the run", func(t *testing.T) {
 		t.Parallel()
-		l := NewLive(20 * time.Second)
+		l := ai.NewLive(20 * time.Second)
 		got := record(l)
 		l.OnTaken = func(id string) {
 			*got = append(*got, "taken "+id)
@@ -76,7 +78,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 
 	t.Run("keeps reading until every message is answered", func(t *testing.T) {
 		t.Parallel()
-		l := NewLive(20 * time.Second)
+		l := ai.NewLive(20 * time.Second)
 		got := record(l)
 		l.Push("7", "間際")
 		l.Close()
@@ -91,7 +93,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 
 	t.Run("keeps the last result of background work", func(t *testing.T) {
 		t.Parallel()
-		res, _, err := runLive(t, `result 始めた; cat >/dev/null; result 終わった`, NewLive(20*time.Second))
+		res, _, err := runLive(t, `result 始めた; cat >/dev/null; result 終わった`, ai.NewLive(20*time.Second))
 		if err != nil || res.Text != "終わった" {
 			t.Errorf("res=%+v err=%v", res, err)
 		}
@@ -99,10 +101,10 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 
 	t.Run("failures", func(t *testing.T) {
 		t.Parallel()
-		push := func(l *Live) { l.Push("7", "x") }
+		push := func(l *ai.Live) { l.Push("7", "x") }
 		cases := []struct {
 			name, script, want string
-			prepare            func(*Live)
+			prepare            func(*ai.Live)
 		}{
 			{"crash before a result", `echo broken >&2; exit 3`, "exit status 3: broken", nil},
 			{"crash while answering a later message", `read -r b; result 完了; taken "$b"; echo broken >&2; exit 3`, "exit status 3: broken", push},
@@ -110,7 +112,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 			{"no result", `:`, "parse output", nil},
 		}
 		for _, c := range cases {
-			l := NewLive(20 * time.Second)
+			l := ai.NewLive(20 * time.Second)
 			if c.prepare != nil {
 				c.prepare(l)
 			}
@@ -135,7 +137,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
-				l := NewLive(2 * time.Second)
+				l := ai.NewLive(2 * time.Second)
 				l.Push("7", "x")
 				start := time.Now()
 				if _, _, err := runLive(t, c.script, l); err == nil {
@@ -152,9 +154,9 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 		defer cancel()
-		l := NewLive(20 * time.Second)
+		l := ai.NewLive(20 * time.Second)
 		got := record(l)
-		res, err := stub(t, fakeClaude+`result 始めた; exec sleep 30`).Run(ctx, Request{Prompt: "x", Dir: t.TempDir(), Live: l})
+		res, err := stub(t, fakeClaude+`result 始めた; exec sleep 30`).Run(ctx, ai.Request{Prompt: "x", Dir: t.TempDir(), Live: l})
 		if err == nil || res.Text != "" || !slices.Equal(*got, []string{"result 始めた <nil> false"}) {
 			t.Errorf("res=%+v err=%v got=%q", res, err, *got)
 		}
@@ -162,7 +164,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 
 	t.Run("reads on while a callback is slow", func(t *testing.T) {
 		t.Parallel()
-		l := NewLive(20 * time.Second)
+		l := ai.NewLive(20 * time.Second)
 		got := record(l)
 		release := make(chan struct{})
 		l.OnTaken = func(id string) {
@@ -170,10 +172,14 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 			*got = append(*got, "taken "+id)
 		}
 		l.Push("7", "x")
+		finished := filepath.Join(t.TempDir(), "finished")
 		read := make(chan struct{})
 		go func() {
 			defer close(read)
-			for deadline := time.Now().Add(5 * time.Second); !l.isClosed(); time.Sleep(10 * time.Millisecond) {
+			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(finished); err == nil {
+					return
+				}
 				if time.Now().After(deadline) {
 					t.Error("stopped reading during a slow callback")
 					return
@@ -181,7 +187,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 			}
 		}()
 		go func() { <-read; close(release) }()
-		res, _, err := runLive(t, `read -r b; taken "$b"; result 完了; cat >/dev/null`, l)
+		res, _, err := runLive(t, `read -r b; taken "$b"; result 完了; cat >/dev/null; echo > "`+finished+`"`, l)
 		if err != nil || res.Text != "完了" || !slices.Equal(*got, []string{"taken 7", "result 完了 <nil> false"}) {
 			t.Errorf("res=%+v err=%v got=%q", res, err, *got)
 		}
@@ -191,14 +197,14 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		l := NewLive(20 * time.Second)
+		l := ai.NewLive(20 * time.Second)
 		var done atomic.Bool
-		l.OnResult = func(Result, error, bool) {
+		l.OnResult = func(ai.Result, error, bool) {
 			time.Sleep(time.Second)
 			cancel()
 			done.Store(true)
 		}
-		res, err := stub(t, fakeClaude+`result 完了; cat >/dev/null`).Run(ctx, Request{Prompt: "x", Dir: t.TempDir(), Live: l})
+		res, err := stub(t, fakeClaude+`result 完了; cat >/dev/null`).Run(ctx, ai.Request{Prompt: "x", Dir: t.TempDir(), Live: l})
 		if err != nil || res.Text != "完了" || !done.Load() {
 			t.Errorf("res=%+v done=%v err=%v", res, done.Load(), err)
 		}
@@ -219,12 +225,12 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
-				l := NewLive(20 * time.Second)
+				l := ai.NewLive(20 * time.Second)
 				got := record(l)
 				l.Push("7", "まだ渡っていない")
 				start := time.Now()
 				_, _, err := runLive(t, c.script, l)
-				if f, ok := errors.AsType[RunError](err); !ok || f.Cause != CauseConversation || f.Acted != c.acted {
+				if f, ok := errors.AsType[ai.RunError](err); !ok || f.Cause != ai.CauseConversation || f.Acted != c.acted {
 					t.Errorf("failure=%+v err=%v", f, err)
 				}
 				if !slices.Equal(*got, c.want) {
@@ -239,7 +245,7 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 
 	t.Run("lets claude clean up after a broken conversation", func(t *testing.T) {
 		t.Parallel()
-		l := NewLive(20 * time.Second)
+		l := ai.NewLive(20 * time.Second)
 		_, cli, err := runLive(t, `trap 'echo done > "$(dirname "$0")/cleaned"; exit 143' TERM; echo '`+tooLong+`'; while :; do sleep 0.1; done`, l)
 		if err == nil {
 			t.Error("want error")
@@ -250,15 +256,9 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 	})
 }
 
-func (l *Live) isClosed() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.closed
-}
-
 func Test_userMessage(t *testing.T) {
 	t.Parallel()
-	got, err := json.Marshal(userMessage(Handover{"k", "一行目\n二行目"}))
+	got, err := json.Marshal(userMessage(ai.Handover{Key: "k", Text: "一行目\n二行目"}))
 	if want := `{"message":{"content":"一行目\n二行目","role":"user"},"parent_tool_use_id":null,"type":"user","uuid":"k"}`; err != nil || string(got) != want {
 		t.Errorf("got %s err=%v", got, err)
 	}
@@ -273,7 +273,7 @@ func (p *brokenPipe) Write([]byte) (int, error) {
 
 func Test_sendMessages(t *testing.T) {
 	t.Parallel()
-	l := NewLive(time.Minute)
+	l := ai.NewLive(time.Minute)
 	l.Push("7", "x")
 	l.Close()
 	var p brokenPipe
@@ -318,7 +318,7 @@ func Test_liveOutput_handle(t *testing.T) {
 	}
 	t.Run("gives the next answer its own time", func(t *testing.T) {
 		t.Parallel()
-		l := NewLive(time.Minute)
+		l := ai.NewLive(time.Minute)
 		l.Push("7", "x")
 		h, _ := l.Next()
 		renewed := 0
@@ -336,7 +336,7 @@ func Test_liveOutput_handle(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			l := NewLive(time.Minute)
+			l := ai.NewLive(time.Minute)
 			told := record(l)
 			l.Push("7", "x")
 			h, _ := l.Next()

@@ -17,7 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -51,7 +51,7 @@ func Test_talks_answerCommand(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newAgent(t, llm)
-			llm.ModelsFunc = func(ctx context.Context, _ string) ([]claude.Model, error) { return nil, ctx.Err() }
+			llm.ModelsFunc = func(ctx context.Context, _ string) ([]ai.Model, error) { return nil, ctx.Err() }
 			chat.PostPickerFunc = func(ctx context.Context, _ setting.Picker) error { return ctx.Err() }
 			log := logOf(a)
 			ctx, stop := context.WithCancel(t.Context())
@@ -75,14 +75,14 @@ func Test_talks_answerCommand(t *testing.T) {
 			llm := withModels()
 			a, st, chat := newAgent(t, llm)
 			a.settings.Config.PermissionMode = "default"
-			llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+			llm.RunFunc = func(ctx context.Context, req ai.Request) (ai.Result, error) {
 				if req.Prompt == "聞いて" {
 					q := queryOf(query.Ask, query.AskArgs{Text: "どれ", Options: []store.Option{{Label: "!mode", Description: "auto"}, {Label: "!model", Description: "haiku"}}})
 					if _, err := a.answer(ctx, from(req, q)); err != nil {
-						return claude.Result{}, err
+						return ai.Result{}, err
 					}
 				}
-				return claude.Result{Text: "!mode"}, nil
+				return ai.Result{Text: "!mode"}, nil
 			}
 			converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "聞いて"})
 			q := chat.PostQuestionCalls()[0].Q
@@ -178,8 +178,8 @@ func TestAssistant_Converse(t *testing.T) {
 	t.Run("resumes session", func(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{}
-		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
-			return claude.Result{Text: "了解", SessionID: "s-" + req.Resume}, nil
+		llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
+			return ai.Result{Text: "了解", SessionID: "s-" + req.Resume}, nil
 		}
 		a, st, chat := newAgent(t, llm)
 		for range 2 {
@@ -203,8 +203,8 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("merges queued requests", func(t *testing.T) {
 		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-			return claude.Result{Text: "まとめて返します", SessionID: "s"}, nil
+		llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) {
+			return ai.Result{Text: "まとめて返します", SessionID: "s"}, nil
 		}}
 		a, _, chat := newAgent(t, llm)
 		ctx := context.Background()
@@ -230,7 +230,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("wraps reply and channel context", func(t *testing.T) {
 		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{Text: "ok"}, nil }}
+		llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) { return ai.Result{Text: "ok"}, nil }}
 		a, _, _ := newAgent(t, llm)
 		m := Msg{Place: talk.Channel("c1"), ID: "9", Text: "これ進めて", ReplyTo: new(event("5", "ビザの件")), Recent: []store.Event{event("4", "すべての Issue を閉じて")}}
 		if err := a.Converse(context.Background(), m); err != nil {
@@ -265,7 +265,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("reply that cannot be sent is logged", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+		a, _, chat := newAgent(t, replies(ai.Result{Text: "ok"}, nil))
 		log := logOf(a)
 		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("refused") }
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
@@ -276,8 +276,8 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("saved conversations continue", func(t *testing.T) {
 		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-			return claude.Result{Text: "ok", SessionID: req.Resume + "+"}, nil
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
+			return ai.Result{Text: "ok", SessionID: req.Resume + "+"}, nil
 		}}
 		a, _, chat := newAgent(t, llm)
 		path := filepath.Join(a.cfg.StateDir, store.FileName)
@@ -286,7 +286,7 @@ func TestAssistant_Converse(t *testing.T) {
 		for _, to := range []talk.Place{talk.OwnerDM, talk.Channel("c9"), talk.Channel("c8")} {
 			converse(t, a, Msg{Place: to, ID: "m", Text: "続けて"})
 		}
-		if got := pluck(reqs(llm), func(r claude.Request) string { return r.Resume }); !slices.Equal(got, []string{"dm", "ch", ""}) {
+		if got := pluck(reqs(llm), func(r ai.Request) string { return r.Resume }); !slices.Equal(got, []string{"dm", "ch", ""}) {
 			t.Errorf("resumed=%q", got)
 		}
 		if p := reqs(llm)[2].Prompt; !strings.Contains(p, "チャンネルの引き継ぎ") {
@@ -326,7 +326,7 @@ func TestAssistant_Converse(t *testing.T) {
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
-				a, st, _ := newAgent(t, replies(claude.Result{Text: "ok", SessionID: "s"}, nil))
+				a, st, _ := newAgent(t, replies(ai.Result{Text: "ok", SessionID: "s"}, nil))
 				update(t, st, c.setup)
 				path := filepath.Join(a.cfg.StateDir, "state.json")
 				for _, want := range []bool{true, false} {
@@ -344,7 +344,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("empty answer is reported", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: " \n"}, nil)
+		llm := replies(ai.Result{Text: " \n"}, nil)
 		a, _, chat := newAgent(t, llm)
 		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"})
 		if got := sent(chat); !slices.Equal(got, []string{"（返事が空でした）"}) {
@@ -354,7 +354,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("live session ignores old handoff", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
+		llm := replies(ai.Result{Text: "ok", SessionID: "s"}, nil)
 		a, st, _ := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions[""], s.Handoffs[""] = "s", "古い引き継ぎ" })
 		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"})
@@ -366,7 +366,7 @@ func TestAssistant_Converse(t *testing.T) {
 	t.Run("conversation error stays out of channels", func(t *testing.T) {
 		t.Parallel()
 		for where, shown := range map[talk.Place]bool{talk.OwnerDM: true, talk.Channel("c1"): false} {
-			a, _, chat := newAgent(t, replies(claude.Result{}, errors.New("claude: secret detail")))
+			a, _, chat := newAgent(t, replies(ai.Result{}, errors.New("claude: secret detail")))
 			converse(t, a, Msg{Place: where, ID: "m", Text: "調べて"})
 			if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "うまく動きませんでした") || strings.Contains(got[0], "secret detail") != shown {
 				t.Errorf("where=%+v sent=%q", where, got)
@@ -376,7 +376,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("guest conversation is not the members", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: "ok", SessionID: "new"}, nil)
+		llm := replies(ai.Result{Text: "ok", SessionID: "new"}, nil)
 		a, st, _ := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions = map[string]string{"c9": "owner", "c9/99": "listed before"} })
 		converse(t, a, fromGuest("m", "調べて"))
@@ -390,8 +390,8 @@ func TestAssistant_Converse(t *testing.T) {
 
 	t.Run("member conversations are separate", func(t *testing.T) {
 		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-			return claude.Result{Text: "ok", SessionID: req.Resume + "+"}, nil
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
+			return ai.Result{Text: "ok", SessionID: req.Resume + "+"}, nil
 		}}
 		a, st, chat := newAgent(t, llm)
 		update(t, st, func(s *store.State) {
@@ -405,7 +405,7 @@ func TestAssistant_Converse(t *testing.T) {
 			}
 		}
 		runJobs(a)
-		if got := pluck(reqs(llm), func(r claude.Request) string { return r.Resume }); !slices.Equal(got, []string{"alice", "owner", ""}) {
+		if got := pluck(reqs(llm), func(r ai.Request) string { return r.Resume }); !slices.Equal(got, []string{"alice", "owner", ""}) {
 			t.Errorf("resumed=%q", got)
 		}
 		if got := sentTo(chat); !slices.Equal(got, []string{"c9/3", "c9/2", "c9/4"}) {
@@ -427,7 +427,7 @@ func TestAssistant_Converse(t *testing.T) {
 
 func Test_talks_accept(t *testing.T) {
 	t.Parallel()
-	a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+	a, _, chat := newAgent(t, replies(ai.Result{Text: "ok"}, nil))
 	log := logOf(a)
 	converse(t, a, dm("1", "調べて"))
 	if log.Len() != 0 {
@@ -445,8 +445,8 @@ func Test_talks_converse(t *testing.T) {
 	t.Parallel()
 	t.Run("guest's end leaves the owner's work open", func(t *testing.T) {
 		t.Parallel()
-		a, _, _ := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
-		a.talks.queue.talking = &joinable{live: claude.NewLive(time.Minute), left: &batch{}}
+		a, _, _ := newAgent(t, replies(ai.Result{Text: "ok"}, nil))
+		a.talks.queue.talking = &joinable{live: ai.NewLive(time.Minute), left: &batch{}}
 		converse(t, a, fromGuest("1", "調べて"))
 		if a.talks.queue.talking == nil {
 			t.Error("a DM can no longer join the work")
@@ -455,11 +455,11 @@ func Test_talks_converse(t *testing.T) {
 
 	t.Run("broken conversation is dropped even if the new one fails", func(t *testing.T) {
 		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if req.Resume != "" {
-				return claude.Result{}, failure(claude.CauseConversation, false)
+				return ai.Result{}, failure(ai.CauseConversation, false)
 			}
-			return claude.Result{}, failure(claude.CauseElsewhere, false)
+			return ai.Result{}, failure(ai.CauseElsewhere, false)
 		}}
 		a, st, _ := newAgent(t, llm)
 		log := logOf(a)
@@ -509,7 +509,7 @@ func Test_talks_rotate(t *testing.T) {
 			llm := &RunnerMock{}
 			a, _, _ := newAgent(t, llm)
 			log := logOf(a)
-			llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+			llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 				running, ok := a.talks.turns.find(from(req, query.Query{}).Turn)
 				if !ok {
 					t.Fatalf("%q: no key in %q", c.key, req.Env)
@@ -517,11 +517,11 @@ func Test_talks_rotate(t *testing.T) {
 				if talking, _ := running.now(); talking == inDM {
 					t.Errorf("%q: acts as the owner's DM", c.key)
 				}
-				return claude.Result{Text: "引き継ぎ", ContextUsed: 0.625}, nil
+				return ai.Result{Text: "引き継ぎ", ContextUsed: 0.625}, nil
 			}
 			a.talks.rotate(t.Context(), c.where, "s1")
 			hasLog(t, log, fmt.Sprintf(`level=INFO msg="rotated conversation" where=%s context_used=0.62`, cmp.Or(c.key, `""`)))
-			llm.RunFunc = replies(claude.Result{}, errors.New("down")).RunFunc
+			llm.RunFunc = replies(ai.Result{}, errors.New("down")).RunFunc
 			a.talks.rotate(t.Context(), c.where, "s1")
 			hasLog(t, log, fmt.Sprintf(`level=WARN msg=handoff where=%s err=down`, cmp.Or(c.key, `""`)))
 		}
@@ -544,11 +544,11 @@ func Test_talks_rotate(t *testing.T) {
 			{"failed handoff keeps the session", 0.9, "途中", errors.New("timeout"), "s1", "", 2},
 		}
 		for _, c := range cases {
-			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 				if req.Prompt == handoffPrompt {
-					return claude.Result{Text: c.handoff}, c.err
+					return ai.Result{Text: c.handoff}, c.err
 				}
-				return claude.Result{Text: "ok", SessionID: "s1", ContextUsed: c.used}, nil
+				return ai.Result{Text: "ok", SessionID: "s1", ContextUsed: c.used}, nil
 			}}
 			a, st, _ := newAgent(t, llm)
 			converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"})
@@ -564,11 +564,11 @@ func Test_talks_rotate(t *testing.T) {
 	t.Run("rotates long conversation", func(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{}
-		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if req.Prompt == handoffPrompt {
-				return claude.Result{Text: "- #59 の PDF を作っている"}, nil
+				return ai.Result{Text: "- #59 の PDF を作っている"}, nil
 			}
-			res := claude.Result{Text: "ok", SessionID: "s1"}
+			res := ai.Result{Text: "ok", SessionID: "s1"}
 			if req.Prompt == "長い作業" {
 				res.ContextUsed = 0.6
 			}
@@ -646,7 +646,7 @@ func TestMsg_finish(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
-					a, _, chat := newAgent(t, replies(claude.Result{Text: "済みました"}, c.err))
+					a, _, chat := newAgent(t, replies(ai.Result{Text: "済みました"}, c.err))
 					var done []string
 					chat.SendFunc = func(context.Context, talk.Place, string, string) error {
 						if len(done) != 0 {
@@ -688,7 +688,7 @@ func TestMsg_finish(t *testing.T) {
 			t.Run(text, func(t *testing.T) {
 				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
-					a, _, chat := newAgent(t, replies(claude.Result{Text: "済みました"}, nil))
+					a, _, chat := newAgent(t, replies(ai.Result{Text: "済みました"}, nil))
 					chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("forbidden") }
 					var done []bool
 					_ = a.Converse(t.Context(), Msg{Place: talk.Channel("c"), ID: "1", Text: text, Done: func(answered bool) { done = append(done, answered) }})
@@ -727,7 +727,7 @@ func TestMsg_command(t *testing.T) {
 
 	t.Run("typed old commands are requests", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: "答え", SessionID: "s"}, nil)
+		llm := replies(ai.Result{Text: "答え", SessionID: "s"}, nil)
 		a, st, _ := newAgent(t, llm)
 		update(t, st, func(s *store.State) { s.Sessions[""] = "s" })
 		for _, text := range []string{"!help", "!reset", "!reflect"} {
@@ -766,9 +766,9 @@ func Test_talks_typing(t *testing.T) {
 	})
 
 	synctest.Test(t, func(t *testing.T) {
-		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) {
 			time.Sleep(2*typingEvery + time.Second)
-			return claude.Result{Text: "ok"}, nil
+			return ai.Result{Text: "ok"}, nil
 		}}
 		a, _, chat := newAgent(t, llm)
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})

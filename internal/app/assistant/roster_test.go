@@ -8,7 +8,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -99,7 +99,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 
 	t.Run("questions and replies do not change members", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: "ok"}, nil)
+		llm := replies(ai.Result{Text: "ok"}, nil)
 		a, st, chat := newAgent(t, llm)
 		p := proposed(t, a, chat, query.AddMember, "30")
 		askInDM(t, a)

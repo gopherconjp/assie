@@ -1,7 +1,7 @@
 package assistant
 
 //go:generate go tool mimic gen -o chat_mock_test.go -pkg assistant -skip-ensure . Chat
-//go:generate go tool mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/adapter/claude Runner
+//go:generate go tool mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/app/assistant/ai Runner
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -34,11 +34,11 @@ func pluck[C, T any](calls []C, f func(C) T) []T {
 	return out
 }
 
-func reqs(m *RunnerMock) []claude.Request {
-	return pluck(m.RunCalls(), func(c RunnerMockRunCall) claude.Request { return c.Req })
+func reqs(m *RunnerMock) []ai.Request {
+	return pluck(m.RunCalls(), func(c RunnerMockRunCall) ai.Request { return c.Req })
 }
 
-func lastReq(m *RunnerMock) claude.Request {
+func lastReq(m *RunnerMock) ai.Request {
 	all := reqs(m)
 	return all[len(all)-1]
 }
@@ -89,16 +89,16 @@ func sentTo(c *ChatMock) []string {
 	})
 }
 
-func structured(t *testing.T, v any) claude.Result {
+func structured(t *testing.T, v any) ai.Result {
 	t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return claude.Result{Structured: b}
+	return ai.Result{Structured: b}
 }
 
-func newAgent(t *testing.T, llm claude.Runner) (*Assistant, *store.Store, *ChatMock) {
+func newAgent(t *testing.T, llm ai.Runner) (*Assistant, *store.Store, *ChatMock) {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := &config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}}, Claude: config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5, Parallel: 3}, Reflect: config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: config.Board{ExpireAfter: 72 * time.Hour}}
@@ -113,8 +113,8 @@ func newAgent(t *testing.T, llm claude.Runner) (*Assistant, *store.Store, *ChatM
 	return a, st, chat
 }
 
-func replies(res claude.Result, err error) *RunnerMock {
-	return &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return res, err }}
+func replies(res ai.Result, err error) *RunnerMock {
+	return &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) { return res, err }}
 }
 
 func update(t *testing.T, st *store.Store, fn func(*store.State)) {
@@ -169,7 +169,7 @@ func event(id, content string) store.Event {
 	return store.Event{ID: id, ChannelID: "c1", ChannelName: "core", AuthorName: "alice", Content: content, Link: "https://discord.com/channels/g/c1/" + id}
 }
 
-func stoppedByPosts(t *testing.T, llm claude.Runner) (context.Context, *Assistant, *store.Store, *ChatMock) {
+func stoppedByPosts(t *testing.T, llm ai.Runner) (context.Context, *Assistant, *store.Store, *ChatMock) {
 	t.Helper()
 	a, st, chat := newAgent(t, llm)
 	ctx, stop := context.WithCancel(t.Context())

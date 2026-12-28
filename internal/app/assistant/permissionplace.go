@@ -28,16 +28,22 @@ var ownerOnlyCommands = []string{
 	"gh api", "gh pr merge", "gh pr review", "gh workflow run", "gh release create", "gh release edit", "gh release upload", "kill", "git config",
 	"git push * main", "git push *:main", "git push * master", "git push *:master",
 	"git push *refs/*", "git push *--tags*", "git push *--follow-tags*", "git push *--all*",
-	"git push * v0*", "git push * v1*", "git push * v2*", "git push * v3*", "git push * v4*", "git push * v5*", "git push * v6*", "git push * v7*", "git push * v8*", "git push * v9*",
+}
+
+func versionPushes() []string {
+	var pushes []string
+	for _, digit := range "0123456789" {
+		pushes = append(pushes, "git push * v"+string(digit)+"*")
+	}
+	return pushes
 }
 
 func (a *Assistant) PermissionPlace(turnKey, tool string, input []byte) (to talk.Place, requestID string) {
-	t := a.talks.turns.of(turnKey)
-	place := t.request.Place
-	if t.key != turnKey || place.Guest() || t.request.ID == "" || !a.IsMember(place.Member()) || a.onlyOwnerAllows(tool, input) {
+	t, ok := a.talks.turns.find(turnKey)
+	if !ok || t.request.Place.Guest() || t.request.ID == "" || !a.IsMember(t.member()) || a.onlyOwnerAllows(tool, input) {
 		return talk.OwnerDM, ""
 	}
-	return place, t.request.ID
+	return t.request.Place, t.request.ID
 }
 
 func (a *Assistant) onlyOwnerAllows(tool string, input []byte) bool {
@@ -48,10 +54,15 @@ func (a *Assistant) onlyOwnerAllows(tool string, input []byte) bool {
 	if err := json.Unmarshal(input, &decoded); err != nil {
 		return true
 	}
+	g, err := a.newGuard()
+	if err != nil {
+		a.log.Warn("what only the owner may allow is unknown, so the owner is asked", "err", err)
+		return true
+	}
 	raw := strings.Join(texts(decoded), "\n")
 	return slices.ContainsFunc(slices.Compact([]string{raw, unquote.Replace(raw)}), func(written string) bool {
-		text := spaces.ReplaceAllString(written, " ")
-		return a.showsAccount(written) || a.touchesOwnerOnly(tool, text) || tool == "Bash" && a.runsOwnerOnly(text) || a.ownerLimits(tool, text)
+		in := g.read(tool, spaces.ReplaceAllString(written, " "))
+		return a.showsAccount(written) || g.touchesOwnerOnly(in) || g.runsOwnerOnly(in) || g.ownerLimits(in)
 	})
 }
 
@@ -63,20 +74,34 @@ func (a *Assistant) showsAccount(text string) bool {
 
 var spaces = regexp.MustCompile(`(?:\\\n|\s)+`)
 
-func (a *Assistant) touchesOwnerOnly(tool, text string) bool {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		a.log.Warn("the home directory is unknown, so the owner is asked", "err", err)
-		return true
+type guard struct {
+	home, dir string
+	private   []string
+	commands  []string
+	ask, deny []string
+	resolved  map[string]string
+}
+
+func (a *Assistant) newGuard() (*guard, error) {
+	g := &guard{
+		dir:      a.cfg.Claude.Workdir,
+		commands: slices.Concat(ownerOnlyCommands, versionPushes(), a.deniedCommands()),
+		resolved: map[string]string{},
 	}
-	private, err := a.privatePlaces(home)
-	if err != nil {
-		a.log.Warn("the owner's private places are unknown, so the owner is asked", "err", err)
-		return true
+	var err error
+	if g.home, err = os.UserHomeDir(); err != nil {
+		return nil, err
 	}
-	in := a.inputOf(tool, text, home)
+	if g.private, err = a.privatePlaces(g.home); err != nil {
+		return nil, err
+	}
+	g.ask, g.deny, err = claude.LimitRules(g.dir)
+	return g, err
+}
+
+func (g *guard) touchesOwnerOnly(in input) bool {
 	return slices.ContainsFunc(ownerOnlyWords, func(word string) bool { return strings.Contains(in.lower, word) }) ||
-		tool == "Bash" && climbsElsewhere(text) || slices.ContainsFunc(private, in.touches)
+		in.tool == "Bash" && climbsElsewhere(in.text) || slices.ContainsFunc(g.private, in.touches)
 }
 
 var (
@@ -108,10 +133,7 @@ func (a *Assistant) privatePlaces(home string) ([]string, error) {
 }
 
 func linkedFrom(place string) []string {
-	var targets []string
-	if actual := resolve(place); actual != place {
-		targets = append(targets, actual)
-	}
+	targets := []string{resolve(place)}
 	entries, err := os.ReadDir(place)
 	if err != nil {
 		return targets
@@ -149,19 +171,22 @@ func placeOf(rule, home string) string {
 var readingTools = []string{"Read", "Grep", "Glob", "Bash"}
 
 type input struct {
-	tool, lower, home string
-	paths             []string
+	tool, text, lower, home string
+	paths                   []string
 }
 
-func (a *Assistant) inputOf(tool, text, home string) input {
-	return newInput(tool, text, home, a.cfg.Claude.Workdir)
-}
-
-func newInput(tool, text, home, dir string) input {
-	in := input{tool: tool, lower: strings.ToLower(text), home: strings.ToLower(home)}
-	for _, path := range paths(text, home, dir) {
+func (g *guard) read(tool, text string) input {
+	in := input{tool: tool, text: text, lower: strings.ReplaceAll(strings.ToLower(text), "ſ", "s"), home: strings.ToLower(g.home)}
+	found := paths(text, g.home, g.dir)
+	slices.Sort(found)
+	for _, path := range slices.Compact(found) {
+		actual, ok := g.resolved[path]
+		if !ok {
+			actual = resolve(path)
+			g.resolved[path] = actual
+		}
 		in.paths = append(in.paths, strings.ToLower(path))
-		if actual := resolve(path); actual != path {
+		if actual != path {
 			in.paths = append(in.paths, strings.ToLower(actual))
 		}
 	}
@@ -217,10 +242,15 @@ func paths(text, home, dir string) []string {
 	return found
 }
 
-func (a *Assistant) runsOwnerOnly(text string) bool {
-	return slices.ContainsFunc(slices.Concat(ownerOnlyCommands, a.deniedCommands()), func(command string) bool {
-		return commandPattern(command).MatchString(text)
-	})
+func (g *guard) runsOwnerOnly(in input) bool {
+	return in.tool == "Bash" && slices.ContainsFunc(g.commands, in.runs)
+}
+
+func (in input) runs(command string) bool {
+	name, args, _ := strings.Cut(strings.TrimRight(command, ":* "), " ")
+	literals := strings.FieldsFunc(name[strings.LastIndex(name, "/")+1:]+" "+args, func(r rune) bool { return r == ' ' || r == '*' })
+	missing := slices.ContainsFunc(literals, func(literal string) bool { return !strings.Contains(in.lower, strings.ToLower(literal)) })
+	return !missing && commandPattern(command).MatchString(in.text)
 }
 
 const (
@@ -250,41 +280,30 @@ func commandPattern(command string) *regexp.Regexp {
 
 var sameRights = map[string][]string{"Read": {"Grep", "Glob"}, "Edit": {"Write"}, "Task": {"Agent"}}
 
-func (a *Assistant) ownerLimits(tool, text string) bool {
-	ask, deny, err := claude.LimitRules(a.cfg.Claude.Workdir)
-	if err != nil {
-		a.log.Warn("the owner's rules are unknown, so the owner is asked", "err", err)
-		return true
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return true
-	}
-	in := a.inputOf(tool, text, home)
+func (g *guard) ownerLimits(in input) bool {
 	named := func(rule string) bool {
-		name, _, _ := strings.Cut(rule, "(")
-		return name != "Bash" && (name == tool || slices.Contains(sameRights[name], tool)) || rule == tool
+		name, _, limited := strings.Cut(rule, "(")
+		return (name == in.tool || slices.Contains(sameRights[name], in.tool)) && (name != "Bash" || !limited)
 	}
-	return slices.ContainsFunc(ask, func(rule string) bool { return named(rule) || in.runsInto(rule, text) }) ||
-		slices.ContainsFunc(deny, func(rule string) bool { return in.runsInto(rule, text) })
+	return slices.ContainsFunc(g.ask, named) ||
+		in.tool == "Bash" && slices.ContainsFunc(slices.Concat(g.ask, g.deny), func(rule string) bool { return g.coveredBy(rule, in) })
 }
 
-func (in input) runsInto(rule, text string) bool {
+func (g *guard) coveredBy(rule string, in input) bool {
 	name, pattern, limited := strings.Cut(strings.TrimSuffix(rule, ")"), "(")
-	if in.tool != "Bash" || !limited {
+	switch {
+	case !limited:
+		return false
+	case name == "Bash":
+		return in.runs(pattern)
+	case name != "Read" && name != "Edit":
 		return false
 	}
-	switch name {
-	case "Bash":
-		return commandPattern(pattern).MatchString(text)
-	case "Read", "Edit":
-		place := strings.TrimPrefix(placeOf(pattern, in.home), "./")
-		if place == "" {
-			return strings.Contains(in.lower, strings.ToLower(longestLiteral(pattern)))
-		}
-		return in.touches(place)
+	place := strings.TrimPrefix(placeOf(pattern, g.home), "./")
+	if place == "" {
+		return strings.Contains(in.lower, strings.ToLower(longestLiteral(pattern)))
 	}
-	return false
+	return in.touches(place) || filepath.IsAbs(place) && slices.ContainsFunc(linkedFrom(place), in.touches)
 }
 
 func longestLiteral(pattern string) string {

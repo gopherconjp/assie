@@ -28,6 +28,10 @@ type Chat interface {
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
+	PostProposal(ctx context.Context, p Proposal) error
+	UpdateProposal(ctx context.Context, messageID string, p Proposal) error
+	LookUpPerson(ctx context.Context, userID string) (Person, error)
+	FindPeople(ctx context.Context, name string) ([]Person, error)
 	Send(ctx context.Context, to talk.Place, replyTo, text string) error
 	Ack(ctx context.Context, to talk.Place, messageID string) error
 	ShowTyping(ctx context.Context, to talk.Place) error
@@ -70,10 +74,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			routines:       sharedfile.File{Path: cfg.RoutinesPath()},
 			principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		},
-		work: workload{
-			jobs:      make(chan func(context.Context), 100),
-			guestJobs: make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
-		},
+		work:    workload{jobs: newJobs(cfg.Claude.Parallel)},
 		process: process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
 	now := func() time.Time { return a.now() }
@@ -110,6 +111,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		process:   &a.process,
 		questions: &a.posts.questions,
 		syncItems: a.posts.cards.syncItems,
+		isMember:  a.IsMember,
 		runTurn:   a.agent.runTurn,
 	}
 	a.settings = settings{
@@ -120,6 +122,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:         log,
 		onSwitch:    a.talks.queue.stopJoining,
 		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
+		roster:      roster{cfg: &cfg.Discord, st: st},
 	}
 	a.digest = digest{
 		cfg:       cfg,

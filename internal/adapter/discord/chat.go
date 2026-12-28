@@ -81,13 +81,18 @@ func (b *Bot) PostPlaceholder(ctx context.Context, it store.Item) (string, error
 
 var outOfReach = []int{discordgo.ErrCodeUnknownMessage, discordgo.ErrCodeUnknownChannel, discordgo.ErrCodeMissingAccess, discordgo.ErrCodePerformedOperationOnArchivedThread}
 
+func hasCode(err error, codes ...int) bool {
+	rest, ok := errors.AsType[*discordgo.RESTError](err)
+	return ok && rest.Message != nil && slices.Contains(codes, rest.Message.Code)
+}
+
 func (b *Bot) DeleteMessage(ctx context.Context, to talk.Place, messageID string) error {
 	channelID, err := to.ChannelID(b.dm.id)
 	if err != nil {
 		return err
 	}
 	err = b.s.ChannelMessageDelete(channelID, messageID, discordgo.WithContext(ctx))
-	if rest, ok := errors.AsType[*discordgo.RESTError](err); ok && rest.Message != nil && slices.Contains(outOfReach, rest.Message.Code) {
+	if hasCode(err, outOfReach...) {
 		return nil
 	}
 	if err != nil {
@@ -118,6 +123,9 @@ func (b *Bot) Send(ctx context.Context, to talk.Place, replyTo, text string) err
 	}
 	var errs []error
 	chunks := SplitMessage(text, 1900)
+	if len(chunks) > 1 {
+		defer b.conn.sending.lock(channelID)()
+	}
 	for n, chunk := range chunks {
 		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
 		if n == 0 {

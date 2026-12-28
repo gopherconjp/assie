@@ -173,6 +173,8 @@ type State struct { //nolint:structsize // 保存する JSON の形と揃えて�
 
 	AgentModel     string `json:"agent_model,omitempty"`
 	PermissionMode string `json:"permission_mode,omitempty"`
+
+	MemberChanges map[string]bool `json:"member_changes,omitempty"`
 }
 
 func (s *State) Item(id int) *Item {
@@ -241,6 +243,7 @@ func (s *State) clone() State {
 	c.Failures = maps.Clone(c.Failures)
 	c.Lost = maps.Clone(c.Lost)
 	c.RoutineLast = maps.Clone(c.RoutineLast)
+	c.MemberChanges = maps.Clone(c.MemberChanges)
 	c.RoutineSkip = slices.Clone(c.RoutineSkip)
 	c.Gaps = slices.Clone(c.Gaps)
 	c.OwedGaps = maps.Clone(c.OwedGaps)

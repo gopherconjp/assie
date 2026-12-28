@@ -53,7 +53,10 @@ func (o output) cause() Cause {
 	return CauseUnknown
 }
 
-const exitedBySignal = 128
+const (
+	exitedBySignal = 128
+	notStarted     = "sandbox-exec: execvp() of "
+)
 
 var stopSignals = []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGKILL, syscall.SIGTERM}
 
@@ -62,7 +65,7 @@ func exitCause(err error, stderr string) Cause {
 		return CauseConversation
 	}
 	exit, ok := errors.AsType[*exec.ExitError](err)
-	if !ok {
+	if !ok || strings.HasPrefix(stderr, notStarted) {
 		return CauseElsewhere
 	}
 	status, _ := exit.Sys().(syscall.WaitStatus)

@@ -11,6 +11,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
@@ -43,10 +44,6 @@ type agent struct {
 	files    *files
 	process  *process
 	settings *settings
-}
-
-func (ag *agent) run(ctx context.Context, text string) (claude.Result, error) {
-	return ag.runTurn(ctx, &turn{}, nil, text, "")
 }
 
 func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
@@ -90,20 +87,20 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 	}
 	servers := map[string]mcp.ServerCommand{}
 	if live != nil {
-		servers[DMMCPServer] = ag.turnServer(DMMCPCommand, t.key)
+		servers[DMMCPServer] = ag.turnServer(t.key, DMMCPCommand)
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
 	if ag.cfg.asksPermission && ag.process.self != "" {
-		servers[permission.ServerName] = permission.MCPServer(ag.process.binary(), ag.cfg.paths.PermissionSocket(), t.name())
+		servers[permission.ServerName] = ag.turnServer(t.key, permission.MCPCommand, "--"+permission.SocketFlag, ag.cfg.paths.PermissionSocket())
 		req.PermissionTool = permission.PromptTool
 	}
 	if len(servers) > 0 {
 		req.MCPConfig = mcp.Config(servers)
 	}
-	if _, routine := t.now(); routine != "" {
+	if t.lane.place != talk.OwnerDM {
 		wrap, err := ag.process.keepCheckouts(ctx, req.Dir)
 		if err != nil {
-			ag.log.Warn("shared checkouts are not protected from routine", "name", routine, "err", err)
+			ag.log.Warn("shared checkouts are not protected", "from", t.name, "err", err)
 		}
 		req.Wrap = wrap
 	}

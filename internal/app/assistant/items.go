@@ -242,7 +242,7 @@ func (a *Assistant) Decide(untilStop context.Context, id int, act Action, reason
 	if err != nil {
 		return err
 	}
-	if it.Status == store.StatusRunning && !a.work.submit(untilStop, a.work.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
+	if it.Status == store.StatusRunning && !a.work.submit(untilStop, lane{item: it.ID}, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
 	return nil
@@ -293,10 +293,14 @@ func (c *cards) decide(ctx context.Context, id int, act Action, reason string) (
 }
 
 func (a *Assistant) execute(ctx context.Context, it store.Item) {
-	res, err := a.agent.run(ctx, prompt.Execute(it))
+	t := a.talks.turns.beginItem(it)
+	res, err := a.agent.runTurn(ctx, t, nil, prompt.Execute(it), "")
+	a.talks.turns.end(t)
 	status, text := store.StatusDone, strings.TrimSpace(res.Text)
 	if err != nil {
 		status, text = store.StatusFailed, "実行に失敗しました: "+err.Error()
+	} else if reason, notDone := strings.CutPrefix(text, prompt.NotDone); notDone {
+		status, text = store.StatusFailed, "実行できませんでした: "+strings.TrimSpace(reason)
 	}
 	it = a.posts.cards.finish(ctx, it.ID, status, text)
 	prefix := "反映しました: "

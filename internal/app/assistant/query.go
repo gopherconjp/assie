@@ -35,6 +35,11 @@ var answerers = map[string]answerFunc{
 	query.Withdraw:  withArgs((*Assistant).withdraw),
 	query.Reply:     withArgs((*Assistant).replyMidway),
 
+	query.Members:      privately(membersInChannel, withArgs((*Assistant).listMembers)),
+	query.FindPeople:   privately(membersInChannel, withArgs((*Assistant).findPeople)),
+	query.AddMember:    withArgs((*Assistant).proposeAdding),
+	query.RemoveMember: withArgs((*Assistant).proposeRemoving),
+
 	query.Notes:         showFile((*Assistant).showNotes),
 	query.RoutineItems:  showFile((*Assistant).showRoutineItems),
 	query.EditNotes:     editFile((*Assistant).editNotes),
@@ -49,6 +54,15 @@ func (a *Assistant) answer(ctx context.Context, q query.Query) (string, error) {
 		return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 	}
 	return answer(context.WithoutCancel(ctx), a, a.talks.turns.of(q.Turn), q)
+}
+
+func privately(refusal string, answer answerFunc) answerFunc {
+	return func(ctx context.Context, a *Assistant, t *turn, q query.Query) (string, error) {
+		if t.readByOthers() || t.key != q.Turn {
+			return "", errors.New(refusal)
+		}
+		return answer(ctx, a, t, q)
+	}
 }
 
 func withArgs[T any](answer func(*Assistant, context.Context, *turn, T) (string, error)) answerFunc {

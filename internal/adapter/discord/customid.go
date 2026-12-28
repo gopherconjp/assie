@@ -15,6 +15,7 @@ const (
 	questionPrefix   = "ask"
 	pickerPrefix     = "pick"
 	menuPrefix       = "menu"
+	proposalPrefix   = "member"
 
 	permissionAllow = "allow"
 	permissionDeny  = "deny"
@@ -23,6 +24,9 @@ const (
 
 	menuPress   = "press"
 	menuReflect = "reflect"
+
+	proposalAccept  = "accept"
+	proposalDecline = "decline"
 )
 
 func joinCustomID(prefix, target, choice string) string {
@@ -47,6 +51,8 @@ func parseCustomID(s string) fmt.Stringer {
 		}
 	case menuPrefix:
 		return parseMenuID(parts[1], parts[2])
+	case proposalPrefix:
+		return parseProposalID(parts[1], parts[2])
 	}
 	return nil
 }
@@ -136,4 +142,26 @@ func parseMenuID(command, choice string) fmt.Stringer {
 		return nil
 	}
 	return menuID{command}
+}
+
+type proposalID struct {
+	key    string
+	accept bool
+}
+
+func (c proposalID) String() string {
+	if c.accept {
+		return joinCustomID(proposalPrefix, c.key, proposalAccept)
+	}
+	return joinCustomID(proposalPrefix, c.key, proposalDecline)
+}
+
+func parseProposalID(target, choice string) fmt.Stringer {
+	switch choice {
+	case proposalAccept:
+		return proposalID{target, true}
+	case proposalDecline:
+		return proposalID{target, false}
+	}
+	return nil
 }

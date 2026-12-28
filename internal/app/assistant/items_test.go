@@ -182,7 +182,7 @@ func TestAssistant_Decide(t *testing.T) {
 			if !strings.Contains(notes, c.note) || (c.note == "") != (notes == "") {
 				t.Errorf("%s: notes=%q", c.name, notes)
 			}
-			if queued := len(a.work.jobs) == 1; queued != (c.status == store.StatusRunning) {
+			if queued := waitingJobs(a) == 1; queued != (c.status == store.StatusRunning) {
 				t.Errorf("%s: queued=%v", c.name, queued)
 			}
 		}
@@ -192,8 +192,8 @@ func TestAssistant_Decide(t *testing.T) {
 		t.Parallel()
 		ctx, a, st, _ := stoppedByPosts(t, &RunnerMock{})
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask})
-		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || err.Error() != "shutting down" || itemOf(st, id).Status != store.StatusRunning || len(a.work.jobs) != 0 {
-			t.Errorf("err=%v status=%s queued=%d", err, itemOf(st, id).Status, len(a.work.jobs))
+		if err := a.Decide(ctx, id, ActionApprove, ""); err == nil || err.Error() != "shutting down" || itemOf(st, id).Status != store.StatusRunning || waitingJobs(a) != 0 {
+			t.Errorf("err=%v status=%s queued=%d", err, itemOf(st, id).Status, waitingJobs(a))
 		}
 	})
 
@@ -223,6 +223,22 @@ func TestAssistant_Decide(t *testing.T) {
 				t.Errorf("status=%s", s.Item(id).Status)
 			}
 		})
+	})
+
+	t.Run("what could not be done may be tried again", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newAgent(t, replies(claude.Result{Text: prompt.NotDone + "\n権限がない"}, nil))
+		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "t"})
+		if err := a.Decide(t.Context(), id, ActionApprove, ""); err != nil {
+			t.Fatal(err)
+		}
+		runJobs(a)
+		if it := itemOf(st, id); it.Status != store.StatusFailed || it.Result != "実行できませんでした: 権限がない" {
+			t.Errorf("item=%+v", it)
+		}
+		if got := sent(chat); !slices.Equal(got, []string{"実行できませんでした: 権限がない"}) {
+			t.Errorf("sent=%q", got)
+		}
 	})
 
 	t.Run("approve executes and records", func(t *testing.T) {

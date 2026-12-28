@@ -114,16 +114,16 @@ func (ag *agent) limitToGuest(req *claude.Request, turnKey string) (cleanUp func
 	}
 	req.DisallowedTools = append(req.DisallowedTools, "Read(//**)")
 	req.PermissionMode = "dontAsk"
-	req.MCPConfig = mcp.Config(map[string]mcp.ServerCommand{GuestMCPServer: ag.turnServer(GuestMCPCommand, turnKey)})
+	req.MCPConfig = mcp.Config(map[string]mcp.ServerCommand{GuestMCPServer: ag.turnServer(turnKey, GuestMCPCommand)})
 	req.OnlyMCPConfig = true
 	req.Env = append(req.Env, "ENABLE_TOOL_SEARCH=false")
 	return cleanUp, nil
 }
 
-func (ag *agent) turnServer(command, turnKey string) mcp.ServerCommand {
+func (ag *agent) turnServer(turnKey, command string, args ...string) mcp.ServerCommand {
 	return mcp.ServerCommand{
 		Command: ag.process.binary(),
-		Args:    []string{command},
+		Args:    append([]string{command}, args...),
 		Env:     map[string]string{query.TurnEnv: turnKey, config.StateDirEnv: ag.cfg.paths.StateDir},
 	}
 }

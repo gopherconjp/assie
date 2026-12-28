@@ -76,6 +76,35 @@ func Test_agent_limitToRequester(t *testing.T) {
 
 //nolint:tparallel
 func Test_agent_limitToMember(t *testing.T) {
+	t.Run("request waiting when its member is removed does not run", func(t *testing.T) {
+		t.Parallel()
+		llm := replies(claude.Result{Text: "ok"}, nil)
+		a, _, chat := newAgent(t, llm)
+		if err := a.Converse(t.Context(), fromMember("m", "調べて")); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.settings.roster.save("21", false); err != nil {
+			t.Fatal(err)
+		}
+		runJobs(a)
+		if n := len(llm.RunCalls()); n != 0 {
+			t.Errorf("ran %d times", n)
+		}
+		if got := sent(chat); len(got) != 1 || got[0] != noLongerMember || sentTo(chat)[0] != "c9/m" {
+			t.Errorf("sent=%q to %q", got, sentTo(chat))
+		}
+		chat.SendFunc = func(_ context.Context, to talk.Place, _, _ string) error {
+			if to != talk.OwnerDM {
+				return errors.New("locked")
+			}
+			return nil
+		}
+		converse(t, a, fromMember("n", "調べて"))
+		if got := sent(chat); !strings.Contains(got[len(got)-1], "locked") {
+			t.Errorf("the owner must learn that nobody was answered: %q", got)
+		}
+	})
+
 	t.Run("member request runs with the owner's rights except for what is too dangerous", func(t *testing.T) {
 		config := t.TempDir()
 		t.Setenv("CLAUDE_CONFIG_DIR", config)
@@ -129,7 +158,7 @@ func Test_agent_limitToMember(t *testing.T) {
 			if !slices.Contains(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1") || !slices.Contains(req.KeepEnv, "PATH") || slices.Contains(req.KeepEnv, "GH_TOKEN") {
 				t.Errorf("env=%q keep=%q", req.Env, req.KeepEnv)
 			}
-			if !strings.Contains(req.MCPConfig, "運営メンバー") || !strings.Contains(req.MCPConfig, "21") || req.PermissionTool == "" {
+			if !strings.Contains(req.MCPConfig, from(req, query.Query{}).Turn) || req.PermissionTool == "" {
 				t.Errorf("the owner must see who asked: %s", req.MCPConfig)
 			}
 			for _, want := range []string{"オーナーではない", "/bin/assie fetch"} {
@@ -339,7 +368,7 @@ func TestAssistant_Requester(t *testing.T) {
 		}
 		check(member.key, "21", true)
 		check(routine.key, "", true)
-		check("unknown", "21", false)
+		check("unknown", "", false)
 		if got, _ := a.Requester(""); got != "21" {
 			t.Errorf("a missing key must not widen what a member reads: %q", got)
 		}
@@ -350,7 +379,16 @@ func TestAssistant_Requester(t *testing.T) {
 				}
 			}
 		}
-		a.talks.turns.end(member)
+		again := a.talks.turns.talk(talk.Member("c8", "21"))
+		check("", "21", true)
+		other := a.talks.turns.talk(talk.Member("c9", "22"))
+		check("", "", false)
+		check("unknown", "", false)
+		check(other.key, "22", true)
+		for _, ended := range []*turn{again, other, member} {
+			a.talks.turns.end(ended)
+		}
+		check("", "", true)
 		owner := a.talks.turns.talk(talk.Channel("c9"))
 		check(member.key, "", false)
 		check(owner.key, "", true)

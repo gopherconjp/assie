@@ -50,6 +50,10 @@ func newChat() *ChatMock {
 		PostMenuFunc:        func(context.Context, string) error { return nil },
 		PostPickerFunc:      func(context.Context, Picker) error { return nil },
 		UpdatePickerFunc:    func(context.Context, string, Picker) error { return nil },
+		PostProposalFunc:    func(context.Context, Proposal) error { return nil },
+		UpdateProposalFunc:  func(context.Context, string, Proposal) error { return nil },
+		LookUpPersonFunc:    func(_ context.Context, id string) (Person, error) { return Person{ID: id, Name: "name" + id}, nil },
+		FindPeopleFunc:      func(context.Context, string) ([]Person, error) { return nil, nil },
 		SendFunc:            func(context.Context, talk.Place, string, string) error { return nil },
 		AckFunc:             func(context.Context, talk.Place, string) error { return nil },
 		ShowTypingFunc:      func(context.Context, talk.Place) error { return nil },
@@ -91,7 +95,7 @@ func structured(t *testing.T, v any) claude.Result {
 func newAgent(t *testing.T, llm claude.Runner) (*Assistant, *store.Store, *ChatMock) {
 	t.Helper()
 	dir := t.TempDir()
-	cfg := &config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}}, Claude: config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5}, Reflect: config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: config.Board{ExpireAfter: 72 * time.Hour}}
+	cfg := &config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}}, Claude: config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5, Parallel: 3}, Reflect: config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: config.Board{ExpireAfter: 72 * time.Hour}}
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -123,14 +127,25 @@ func writeFile(t *testing.T, path, body string) {
 
 func runJobs(a *Assistant) {
 	for {
-		select {
-		case job := <-a.work.jobs:
-			job(context.Background())
-		case job := <-a.work.guestJobs:
-			job(context.Background())
-		default:
+		next, ok := a.work.jobs.take()
+		if !ok {
 			return
 		}
+		a.work.runJob(context.Background(), next)
+	}
+}
+
+func waitingJobs(a *Assistant) int {
+	_, waiting := a.work.jobs.count()
+	return waiting
+}
+
+func runTurn(t *testing.T, a *Assistant, text, resume string) {
+	t.Helper()
+	turn := a.talks.turns.beginItem(store.Item{ID: 1, Title: "x"})
+	defer a.talks.turns.end(turn)
+	if _, err := a.agent.runTurn(t.Context(), turn, nil, text, resume); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -261,8 +276,8 @@ func TestAssistant_Recover(t *testing.T) {
 		if err := a.Recover(t.Context()); err == nil {
 			t.Error("want the save error")
 		}
-		if len(a.work.jobs) != 0 {
-			t.Errorf("jobs=%d", len(a.work.jobs))
+		if n := waitingJobs(a); n != 0 {
+			t.Errorf("jobs=%d", n)
 		}
 		st.View(func(s store.State) {
 			if s.Questions[0].Delivered {
@@ -297,11 +312,8 @@ func TestNew(t *testing.T) {
 	if got := itemOf(st, id).Status; got != store.StatusRunning {
 		t.Errorf("status=%s", got)
 	}
-	if len(b.work.jobs) != 0 || len(b.talks.queue.waiting) != 0 {
-		t.Errorf("jobs=%d waiting=%v", len(b.work.jobs), b.talks.queue.waiting)
-	}
-	if owners, guests := cap(b.work.jobs), cap(b.work.guestJobs); owners != 100 || guests != 130 {
-		t.Errorf("room for %d jobs and %d guest jobs", owners, guests)
+	if waitingJobs(b) != 0 || len(b.talks.queue.waiting) != 0 {
+		t.Errorf("jobs=%d waiting=%v", waitingJobs(b), b.talks.queue.waiting)
 	}
 }
 

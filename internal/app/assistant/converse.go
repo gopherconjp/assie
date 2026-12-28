@@ -53,6 +53,7 @@ type talks struct {
 	process   *process
 	questions *question.Book
 	syncItems func(ctx context.Context)
+	isMember  func(userID string) bool
 	runTurn   func(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error)
 
 	queue msgQueue
@@ -134,12 +135,8 @@ func (tk *talks) accept(untilStop, ctx context.Context, m Msg) {
 
 func (tk *talks) enqueueMsg(untilStop context.Context, m Msg) {
 	take, first := tk.queue.add(untilStop, m)
-	if first {
-		queue := tk.work.jobs
-		if m.Place.Guest() {
-			queue = tk.work.guestJobs
-		}
-		tk.submitOrLog(untilStop, queue, func(ctx context.Context) { tk.converse(ctx, m.Place, take) })
+	if first && !tk.work.submit(untilStop, lane{place: m.Place}, func(ctx context.Context) { tk.converse(ctx, m.Place, take) }) {
+		tk.log.Warn("shutting down; dropped a conversation")
 	}
 }
 
@@ -155,6 +152,8 @@ func (tk *talks) answerInDM(ctx context.Context, m Msg, text string) error {
 	return tk.chat.Ack(ctx, m.Place, m.ID)
 }
 
+const noLongerMember = "運営メンバーの一覧が変わったので、この依頼は進めませんでした。必要なら、もう一度メンションして頼んでください。"
+
 func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*claude.Live) []Msg) {
 	var live *claude.Live
 	if where == talk.OwnerDM && tk.process.self != "" {
@@ -165,6 +164,14 @@ func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*clau
 		return
 	}
 	tk.markDelivered(msgs)
+	if where.Member() != "" && !where.Guest() && !tk.isMember(where.Member()) {
+		last := msgs[len(msgs)-1].ID
+		tk.log.Info("dropped a request from a removed member", "message", last)
+		if err := tk.chat.Send(ctx, where, last, noLongerMember); err != nil {
+			tk.tellOwnerUnanswered(ctx, where, last, err)
+		}
+		return
+	}
 	key := where.Key()
 	var session, handoff string
 	var lost bool
@@ -267,11 +274,8 @@ func (tk *talks) rotate(ctx context.Context, where talk.Place, session string) {
 		})
 		return
 	}
-	t := &turn{}
-	if where != talk.OwnerDM {
-		t = tk.turns.talk(where)
-		defer tk.turns.end(t)
-	}
+	t := tk.turns.beginHandoff(where)
+	defer tk.turns.end(t)
 	res, err := tk.runTurn(ctx, t, nil, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
 	if err != nil || text == "" {
@@ -353,12 +357,6 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	}
 	prompt.WriteSection(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
 	return b.String()
-}
-
-func (tk *talks) submitOrLog(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) {
-	if !tk.work.submit(untilStop, queue, job) {
-		tk.log.Warn("shutting down; dropped a conversation")
-	}
 }
 
 func (tk *talks) updateSession(fn func(*store.State) bool) {

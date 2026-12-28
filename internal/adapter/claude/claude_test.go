@@ -279,7 +279,7 @@ func TestCLI_Run(t *testing.T) {
 		t.Parallel()
 		for _, live := range []*Live{nil, NewLive(time.Second)} {
 			_, err := CLI{Bin: filepath.Join(t.TempDir(), "none")}.Run(t.Context(), Request{Dir: t.TempDir(), Live: live})
-			if f, ok := errors.AsType[RunError](err); !ok || f.Cause != CauseElsewhere {
+			if f, ok := errors.AsType[RunError](err); !ok || f.Cause != CauseElsewhere || !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("failure=%+v err=%v", f, err)
 			}
 		}

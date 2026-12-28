@@ -298,6 +298,9 @@ func TestAssistant_Decide(t *testing.T) {
 		if it := itemOf(st, id); it.Action != "名札を発注する" {
 			t.Errorf("item=%+v", it)
 		}
+		if req := reqs(llm)[0]; req.Resume != "" {
+			t.Errorf("resumed %q", req.Resume)
+		}
 		if p := reqs(llm)[0].Prompt; !strings.Contains(p, "\n\n\"名札を発注する\"\n\n") {
 			t.Errorf("prompt=%s", p)
 		}

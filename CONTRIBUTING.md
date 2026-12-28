@@ -23,4 +23,6 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 
 ## パッケージの依存
 
+ほかの経路でたどれる依存は、図から省いている。すべての依存は [.go-arch-lint.yml](.go-arch-lint.yml) にある（[ADR 20261228142211](docs/adr/20261228142211-thin-package-graph.md)）。
+
 ![パッケージの依存の向き](docs/packages.svg)

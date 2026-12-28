@@ -68,7 +68,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		},
 		work:    workload{jobs: newJobs(cfg.Claude.Parallel)},
-		process: process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
+		process: process{log: log, self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
 	now := func() time.Time { return a.now() }
 	a.cards = cards{
@@ -89,7 +89,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		ownerID:  cfg.Discord.OwnerID,
 		guests:   &a.talks.guests,
 		isMember: a.settings.roster.isMember,
-		hider:    a.talks.accountHider,
+		hider:    a.process.accountHider,
 		deliver:  a.talks.enqueueMsg,
 	}
 	a.agent = agent{

@@ -5,12 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"regexp"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/handover"
 )
 
 type process struct {
+	log       *slog.Logger
 	self      string
 	copied    string
 	link      *handover.Link
@@ -60,4 +64,27 @@ func (p *process) supervisorVersion() string {
 		return ""
 	}
 	return p.link.SupervisorVersion()
+}
+
+var anyEmail = regexp.MustCompile(`[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
+
+const hiddenEmail = "（メールアドレスは伏せました）"
+
+func (p *process) accountHider(where talk.Place) func(string) string {
+	if where == talk.OwnerDM {
+		return func(text string) string { return text }
+	}
+	account := p.accountPattern()
+	return func(text string) string { return account.ReplaceAllLiteralString(text, hiddenEmail) }
+}
+
+func (p *process) accountPattern() *regexp.Regexp {
+	email, err := p.accountEmail()
+	if err != nil {
+		p.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
+	}
+	if email == "" {
+		return anyEmail
+	}
+	return regexp.MustCompile("(?i)" + regexp.QuoteMeta(email))
 }

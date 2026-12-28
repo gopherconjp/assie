@@ -201,27 +201,35 @@ func Test_guard_ownerLimits(t *testing.T) {
 		}
 	}
 	writeFile(t, filepath.Join(config, "settings.json"), `{`)
-	if !a.onlyOwnerAllows("Bash", ls) {
+	if !a.agent.onlyOwnerAllows("Bash", ls) {
 		t.Error("unreadable rules must go to the owner")
 	}
 }
 
-func TestAssistant_onlyOwnerAllows(t *testing.T) {
+func Test_agent_onlyOwnerAllows(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.agent.cfg.Workdir = "/w"
-	if a.onlyOwnerAllows("Bash", ls) {
+	if a.agent.onlyOwnerAllows("Bash", ls) {
 		t.Error("nothing private is named")
 	}
+	a.process.accountEmail = func() (string, error) { return "owner@example.com", nil }
+	for command, want := range map[string]bool{"echo owner@example.com": true, "cat .env owner@example.com": true, "echo other@example.com": false} {
+		if got := a.agent.onlyOwnerAllows("Bash", []byte(`{"command":"`+command+`"}`)); got != want {
+			t.Errorf("%q: got %v", command, got)
+		}
+	}
+	log := logOf(a)
 	t.Setenv("CLAUDE_CONFIG_DIR", "relative")
-	if !a.onlyOwnerAllows("Bash", ls) {
+	if !a.agent.onlyOwnerAllows("Bash", ls) {
 		t.Error("an unknown place must go to the owner")
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "/x")
 	t.Setenv("HOME", "")
-	if !a.onlyOwnerAllows("Bash", ls) {
+	if !a.agent.onlyOwnerAllows("Bash", ls) {
 		t.Error("an unknown home must go to the owner")
 	}
+	hasLog(t, log, `level=WARN msg="what only the owner may allow is unknown, so the owner is asked" err=`)
 }
 
 func Test_input_touches(t *testing.T) {

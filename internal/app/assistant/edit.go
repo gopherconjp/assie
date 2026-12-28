@@ -16,13 +16,8 @@ import (
 const versionLabel = "版: "
 
 func editFile[T any](edit func(*Assistant, T) (string, error)) answerFunc {
-	answer := withArgs(func(a *Assistant, _ context.Context, _ *turn, args T) (string, error) { return edit(a, args) })
-	return func(ctx context.Context, a *Assistant, t *turn, q query.Query) (string, error) {
-		if t.readByOthers() || t.key != q.Turn {
-			return "", errors.New("知見メモと routines.yaml は、チャンネルの会話と、終わった作業からは読み書きできません")
-		}
-		return answer(ctx, a, t, q)
-	}
+	return privately("知見メモと routines.yaml は、チャンネルの会話と、終わった作業からは読み書きできません",
+		withArgs(func(a *Assistant, _ context.Context, _ *turn, args T) (string, error) { return edit(a, args) }))
 }
 
 func showFile(show func(*Assistant) (string, error)) answerFunc {

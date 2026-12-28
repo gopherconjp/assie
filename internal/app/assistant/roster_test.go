@@ -326,8 +326,14 @@ func TestAssistant_listMembers(t *testing.T) {
 		t.Errorf("a button outlives the config file, so it is the source: %s", out)
 	}
 	for _, q := range []query.Query{{Name: query.Members}, queryOf(query.FindPeople, query.FindArgs{Name: "a"})} {
-		if out, err := a.answer(t.Context(), in(a.talks.turns.hear(fromMember("m", "だれ")), q)); out != "" || err == nil || !strings.Contains(err.Error(), "チャンネル") {
-			t.Errorf("%s: out=%q err=%v", q.Name, out, err)
+		ended := a.talks.turns.hear(fromMember("m", "だれ"))
+		a.talks.turns.end(ended)
+		running := a.talks.turns.hear(fromMember("m", "だれ"))
+		for _, from := range []*turn{running, ended} {
+			if out, err := a.answer(t.Context(), in(from, q)); out != "" || err == nil || !strings.Contains(err.Error(), "チャンネル") {
+				t.Errorf("%s: out=%q err=%v", q.Name, out, err)
+			}
+			a.talks.turns.end(running)
 		}
 	}
 }

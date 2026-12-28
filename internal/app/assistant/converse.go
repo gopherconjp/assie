@@ -169,8 +169,11 @@ func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*clau
 	}
 	tk.markDelivered(msgs)
 	if where.Member() != "" && !where.Guest() && !tk.isMember(where.Member()) {
-		tk.log.Info("dropped a request from a removed member", "message", msgs[len(msgs)-1].ID)
-		tk.send(ctx, where, msgs[len(msgs)-1].ID, noLongerMember)
+		last := msgs[len(msgs)-1].ID
+		tk.log.Info("dropped a request from a removed member", "message", last)
+		if err := tk.chat.Send(ctx, where, last, noLongerMember); err != nil {
+			tk.tellOwnerUnanswered(ctx, where, last, err)
+		}
 		return
 	}
 	key := where.Key()

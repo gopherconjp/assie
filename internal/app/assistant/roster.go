@@ -215,12 +215,9 @@ const (
 	fromDM     = "DM のボタン"
 )
 
-var errMembersInChannel = errors.New("チャンネルの会話では運営メンバーを見られません（返事をほかの人も読むため）")
+const membersInChannel = "チャンネルの会話と、終わった作業からは、運営メンバーを見られません（返事をほかの人も読むため）"
 
-func (a *Assistant) listMembers(ctx context.Context, t *turn, _ struct{}) (string, error) {
-	if t.readByOthers() {
-		return "", errMembersInChannel
-	}
+func (a *Assistant) listMembers(ctx context.Context, _ *turn, _ struct{}) (string, error) {
 	var changes map[string]bool
 	a.st.View(func(s store.State) { changes = s.MemberChanges })
 	list := memberList{Members: []memberView{}}
@@ -259,10 +256,7 @@ type personView struct {
 	Member   bool   `json:"member"`
 }
 
-func (a *Assistant) findPeople(ctx context.Context, t *turn, args query.FindArgs) (string, error) {
-	if t.readByOthers() {
-		return "", errMembersInChannel
-	}
+func (a *Assistant) findPeople(ctx context.Context, _ *turn, args query.FindArgs) (string, error) {
 	name := strings.TrimSpace(args.Name)
 	if name == "" {
 		return "", errors.New("探す名前がありません")

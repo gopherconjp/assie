@@ -63,6 +63,16 @@ func TestAssistant_limitToMember(t *testing.T) {
 		if got := sent(chat); len(got) != 1 || got[0] != noLongerMember || sentTo(chat)[0] != "c9/m" {
 			t.Errorf("sent=%q to %q", got, sentTo(chat))
 		}
+		chat.SendFunc = func(_ context.Context, to talk.Place, _, _ string) error {
+			if to != talk.OwnerDM {
+				return errors.New("locked")
+			}
+			return nil
+		}
+		converse(t, a, fromMember("n", "調べて"))
+		if got := sent(chat); !strings.Contains(got[len(got)-1], "locked") {
+			t.Errorf("the owner must learn that nobody was answered: %q", got)
+		}
 	})
 
 	t.Run("member request runs with the owner's rights except for what is too dangerous", func(t *testing.T) {

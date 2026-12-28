@@ -206,28 +206,20 @@ func TestBot_pressMenu(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			b, api, _ := newBot(t)
-			owner := &reflectCounter{OwnerActions: b.owner}
-			b.owner = owner
+			owner := mockOwner(b)
+			owner.RequestReflectFunc = func() {}
 			interact(b, press("alice", "menu:reflect:press"))
 			only(t, api, respond, "オーナーだけ")
 			interact(b, press("owner", "menu:reflect:press"))
 			only(t, api, respond, `"flags":64`, "消化を始めます")
 			interact(b, press("owner", "menu:reflect:press"))
 			only(t, api, respond, `"type":6`)
-			if owner.requests != 1 {
-				t.Errorf("requests=%d", owner.requests)
+			if n := len(owner.RequestReflectCalls()); n != 1 {
+				t.Errorf("requests=%d", n)
 			}
 		})
 	})
 }
-
-type reflectCounter struct {
-	OwnerActions
-
-	requests int
-}
-
-func (c *reflectCounter) RequestReflect() { c.requests++ }
 
 func TestBot_PostPicker(t *testing.T) {
 	t.Parallel()

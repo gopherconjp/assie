@@ -12,25 +12,18 @@ import (
 
 const getPerson = "GET /guilds/g/members/30"
 
-type proposalCatcher struct {
-	OwnerActions
-	keys []string
-}
-
-func (c *proposalCatcher) DecideMember(_ context.Context, messageID, key string, accept bool) error {
-	c.keys = append(c.keys, messageID+"/"+proposalID{key, accept}.String())
-	if key == "old" {
-		return member.ErrProposalClosed
-	}
-	return nil
-}
-
 func TestBot_decideMember(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b, api, st := newBot(t)
-		c := &proposalCatcher{OwnerActions: b.owner}
-		b.owner = c
+		var keys []string
+		mockOwner(b).DecideMemberFunc = func(_ context.Context, messageID, key string, accept bool) error {
+			keys = append(keys, messageID+"/"+proposalID{key, accept}.String())
+			if key == "old" {
+				return member.ErrProposalClosed
+			}
+			return nil
+		}
 		addQuestion(t, st)
 		interact(b, press("alice", "member:k:accept"))
 		only(t, api, respond, `"flags":64`, "オーナーだけ")
@@ -40,14 +33,14 @@ func TestBot_decideMember(t *testing.T) {
 		only(t, api, respond, `"type":6`)
 		interact(b, press("owner", "ask:1:0"))
 		api.take()
-		if len(c.keys) != 0 {
-			t.Fatalf("only the owner decides, with the button in the DM: %q", c.keys)
+		if len(keys) != 0 {
+			t.Fatalf("only the owner decides, with the button in the DM: %q", keys)
 		}
 		interact(b, press("owner", "member:k:accept"))
 		only(t, api, respond, `"type":6`)
 		interact(b, press("owner", "member:old:decline"))
 		only(t, api, respond, `"flags":64`, "古くなっています")
-		if got := strings.Join(c.keys, ","); got != "board/member:k:accept,board/member:old:decline" {
+		if got := strings.Join(keys, ","); got != "board/member:k:accept,board/member:old:decline" {
 			t.Errorf("keys=%q", got)
 		}
 	})

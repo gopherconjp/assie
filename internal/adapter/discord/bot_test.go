@@ -1,6 +1,7 @@
 package discord
 
 //go:generate go tool mimic gen -o inbox_mock_test.go -pkg discord -skip-ensure . Inbox
+//go:generate go tool mimic gen -o owner_mock_test.go -pkg discord -skip-ensure . OwnerActions
 //go:generate go tool mimic gen -o machine_mock_test.go -pkg discord github.com/gopherconjp/assie/internal/app/assistant Machine
 
 import (
@@ -189,6 +190,32 @@ func newBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 	a := assistant.New(&config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 2, Total: 3}}, Board: config.Board{ExpireAfter: time.Hour}}, st, nil, &MachineMock{}, b, "", b.log)
 	b.inbox, b.owner = a, a
 	return b, api, st
+}
+
+func mockOwner(b *Bot) *OwnerActionsMock {
+	o := b.owner
+	m := &OwnerActionsMock{
+		AcceptFunc:          o.Accept,
+		ReleaseFunc:         o.Release,
+		GoFunc:              o.Go,
+		StartDMsFunc:        o.StartDMs,
+		TakeDMFunc:          o.TakeDM,
+		TakeFunc:            o.Take,
+		ConverseFunc:        o.Converse,
+		RequestReflectFunc:  o.RequestReflect,
+		DecideFunc:          o.Decide,
+		SupersededFunc:      o.Superseded,
+		AnswerFunc:          o.Answer,
+		SyncQuestionsFunc:   o.SyncQuestions,
+		AdmitGuestFunc:      o.AdmitGuest,
+		RequesterFunc:       o.Requester,
+		PermissionPlaceFunc: o.PermissionPlace,
+		PickFunc:            o.Pick,
+		IsMemberFunc:        o.IsMember,
+		DecideMemberFunc:    o.DecideMember,
+	}
+	b.owner = m
+	return m
 }
 
 func newInbox(lastSeen string, cursors map[string]string) *InboxMock {

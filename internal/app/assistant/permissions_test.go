@@ -1,5 +1,7 @@
 package assistant
 
+//go:generate go tool mimic gen -o asker_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/app/assistant/approval Asker
+
 import (
 	"context"
 	"path/filepath"
@@ -16,10 +18,8 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-type askFunc func(approval.Request) approval.Decision
-
-func (f askFunc) AskPermission(_ context.Context, req approval.Request) (approval.Decision, error) {
-	return f(req), nil
+func askWith(answer func(approval.Request) approval.Decision) *AskerMock {
+	return &AskerMock{AskPermissionFunc: func(_ context.Context, req approval.Request) (approval.Decision, error) { return answer(req), nil }}
 }
 
 func TestAssistant_AskFromTurns(t *testing.T) {
@@ -29,7 +29,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 		a, _, chat := newAgent(t, llm)
 		a.cfg.Claude.Parallel = 1
 		a, st := restart(t, a, chat)
-		asker := a.AskFromTurns(askFunc(func(req approval.Request) approval.Decision {
+		asker := a.AskFromTurns(askWith(func(req approval.Request) approval.Decision {
 			if want := "承認した項目の実行（#1 `${HOME} 'x' **y**`）"; req.From != want {
 				t.Errorf("from=%q", req.From)
 			}
@@ -101,7 +101,7 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 		{"unknown work", "unknown", "Bash", false, 1},
 	} {
 		asked := false
-		asker := a.AskFromTurns(askFunc(func(approval.Request) approval.Decision {
+		asker := a.AskFromTurns(askWith(func(approval.Request) approval.Decision {
 			asked = true
 			if h := a.health(); h.Permissions != c.permissions || h.Works[0].Asking != c.asking {
 				t.Errorf("%s: health=%+v", c.name, h)

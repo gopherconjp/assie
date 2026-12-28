@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.7.10](https://github.com/gopherconjp/assie/compare/v0.7.9...v0.7.10) - 2026-12-28
+
+- ルーティンを動かす処理を、Assistant から routines に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/222
+- ボードと知見メモの問い合わせに、持ち主の型が答える by @rin2yh in https://github.com/gopherconjp/assie/pull/223
+- 運営メンバーを見せる・変える処理を roster に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/225
+- 質問の処理を questionBook に移し、入れ物の posts をなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/226
+- アドレスを伏せる処理と、オーナーだけに尋ねる判断を、持ち主の型に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/227
+- 最近のエラーに状態を付け、CLI で変えられるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/228
+
 ## [v0.7.9](https://github.com/gopherconjp/assie/compare/v0.7.8...v0.7.9) - 2026-12-28
 
 - talks・settings・digest にも、設定のうち使う値だけを渡す by @rin2yh in https://github.com/gopherconjp/assie/pull/219

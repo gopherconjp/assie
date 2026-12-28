@@ -86,18 +86,6 @@ func (p *permissionAsker) ask(ctx context.Context, channelID, requestID, member 
 	return d, nil
 }
 
-func (b *Bot) WaitingPermissions() int {
-	b.permissions.mu.Lock()
-	defer b.permissions.mu.Unlock()
-	n := 0
-	for _, pending := range b.permissions.waiting {
-		if pending.member == "" {
-			n++
-		}
-	}
-	return n
-}
-
 func (p *permissionAsker) find(key string) (pendingPermission, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

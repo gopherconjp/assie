@@ -581,6 +581,24 @@ func (b *Bot) channel(id string) (*discordgo.Channel, error) {
 	return ch, nil
 }
 
+func (b *Bot) ChannelName(id string) string {
+	name, parent := b.cachedChannel(id)
+	if parent != "" {
+		name, _ = b.cachedChannel(parent)
+	}
+	return name
+}
+
+func (b *Bot) cachedChannel(id string) (name, parent string) {
+	ch, err := b.s.State.Channel(id)
+	if err != nil {
+		return "", ""
+	}
+	b.s.State.RLock()
+	defer b.s.State.RUnlock()
+	return ch.Name, parentID(ch)
+}
+
 func containsAny(list, ids []string) bool {
 	return slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(list, id) })
 }

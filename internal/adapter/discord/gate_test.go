@@ -182,7 +182,7 @@ func TestBot_receive(t *testing.T) {
 			only(t, oldAPI, callback("i1"))
 			old.owner.(*assistant.Assistant).LeaveWhenIdle(func() {})
 			both(said(t, "30", "dm", "", "進めて"))
-			both(&discordgo.Event{Type: "MESSAGE_CREATE", Struct: &discordgo.MessageCreate{Message: message("41", "500", "alice")}})
+			both(created(message("41", "500", "alice")))
 			both(pressed(t, "i2", "item:1:reject"))
 			synctest.Wait()
 			if calls := oldAPI.take(); len(calls) != 0 || len(old.ingest.queue) != 0 || cursorOf(oldState) != "" {

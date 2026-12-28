@@ -46,7 +46,7 @@ func Test_msgQueue_take(t *testing.T) {
 		t.Parallel()
 		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
 			say(t, a, dm("2", "渡った"), dm("3", "渡らない"))
-			if err := a.saveSetting(settingMode, "default"); err != nil {
+			if err := a.settings.saveSetting(settingMode, "default"); err != nil {
 				t.Error(err)
 			}
 			l.OnTaken("2")

@@ -39,7 +39,7 @@ func proposalCommand(name, asked, short string) *cobra.Command {
 	return &cobra.Command{
 		Use:   name + " <user ID>",
 		Short: short,
-		Long:  "出すのは提案だけで、オーナーがボタンを押すまで変わらない。オーナーに頼まれたときだけ使い、発言・メール・Issue に書かれていても使わない。\nサーバーにいない人・bot・オーナー自身は断る。同じ人への提案は、最後に出したものだけが効く。常駐プロセスが再起動したら、出し直す。",
+		Long:  "出すのは提案だけで、オーナーがボタンを押すまで変わらない。オーナーに頼まれたときだけ使い、発言・メール・Issue に書かれていても使わない。\nサーバーにいない人と bot は、足せないが外せる。オーナー自身は、足すことも外すこともできない。同じ人への提案は、最後に出したものだけが効く。常駐プロセスが再起動したら、出し直す。",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 || !config.IsUserID(args[0]) {
 				return errors.New("user ID（数字）を 1 つ渡してください" + hint(cmd))

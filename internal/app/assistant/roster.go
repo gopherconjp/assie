@@ -65,24 +65,31 @@ func (p *proposals) settle(key string, apply func(Proposal)) bool {
 	return false
 }
 
-func (a *Assistant) IsMember(userID string) bool {
+type roster struct {
+	cfg *config.Discord
+	st  *store.Store
+
+	proposals proposals
+}
+
+func (r *roster) isMember(userID string) bool {
 	var member, changed bool
-	a.st.View(func(s store.State) { member, changed = s.MemberChanges[userID] })
+	r.st.View(func(s store.State) { member, changed = s.MemberChanges[userID] })
 	if changed {
 		return member
 	}
-	return a.configured(userID)
+	return r.configured(userID)
 }
 
-func (a *Assistant) configured(userID string) bool {
-	return slices.Contains(a.cfg.Discord.MemberIDs, userID)
+func (r *roster) configured(userID string) bool {
+	return slices.Contains(r.cfg.MemberIDs, userID)
 }
 
-func (a *Assistant) saveMember(userID string, member bool) error {
+func (r *roster) save(userID string, member bool) error {
 	var old map[string]bool
-	err := a.st.Update(func(s *store.State) bool {
+	err := r.st.Update(func(s *store.State) bool {
 		old = maps.Clone(s.MemberChanges)
-		if member == a.configured(userID) {
+		if member == r.configured(userID) {
 			delete(s.MemberChanges, userID)
 			return true
 		}
@@ -93,7 +100,7 @@ func (a *Assistant) saveMember(userID string, member bool) error {
 		return true
 	})
 	if err != nil {
-		_ = a.st.Update(func(s *store.State) bool {
+		_ = r.st.Update(func(s *store.State) bool {
 			s.MemberChanges = old
 			return true
 		})
@@ -101,6 +108,8 @@ func (a *Assistant) saveMember(userID string, member bool) error {
 	}
 	return nil
 }
+
+func (a *Assistant) IsMember(userID string) bool { return a.settings.roster.isMember(userID) }
 
 func (a *Assistant) proposeAdding(ctx context.Context, t *turn, args query.MemberArgs) (string, error) {
 	return a.propose(ctx, t, args.UserID, false)
@@ -127,16 +136,19 @@ func (a *Assistant) propose(ctx context.Context, t *turn, userID string, remove 
 		return "", errors.New("もう運営メンバーです")
 	}
 	person, err := a.chat.LookUpPerson(ctx, userID)
+	if remove && errors.Is(err, ErrNotInServer) {
+		person, err = Person{ID: userID, Name: "サーバーにいない人", Username: "（分かりません）"}, nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("提案を出しませんでした: %w", err)
 	}
-	if person.Bot {
+	if person.Bot && !remove {
 		return "", errors.New("bot は運営メンバーにできません")
 	}
 	p := Proposal{Key: rand.Text(), Person: person, Remove: remove, Effect: a.effectOf(remove)}
-	a.proposals.offering.Lock()
-	defer a.proposals.offering.Unlock()
-	a.proposals.open(p)
+	a.settings.roster.proposals.offering.Lock()
+	defer a.settings.roster.proposals.offering.Unlock()
+	a.settings.roster.proposals.open(p)
 	if err := a.chat.PostProposal(ctx, p); err != nil {
 		return "", fmt.Errorf("提案を出せませんでした: %w", err)
 	}
@@ -146,7 +158,7 @@ func (a *Assistant) propose(ctx context.Context, t *turn, userID string, remove 
 func (a *Assistant) effectOf(remove bool) string {
 	switch {
 	case !remove:
-		return "足すと、チャンネルでメンションされたときに、作業ディレクトリのファイルや gh も読んで答えます。読み取りのほかは、あなたに許可を尋ねます。"
+		return "足すと、チャンネルでメンションされたときに、危険なものを除いて、あなたの依頼と同じ道具と権限モードで動きます。"
 	case a.cfg.Discord.Guests.Answered():
 		return "外すと、チャンネルでメンションされても、発言の読み取りと検索だけで答えます。"
 	}
@@ -156,7 +168,7 @@ func (a *Assistant) effectOf(remove bool) string {
 func (a *Assistant) DecideMember(untilStop context.Context, messageID, key string, accept bool) error {
 	ctx := context.WithoutCancel(untilStop)
 	var decided Proposal
-	if !a.proposals.settle(key, func(p Proposal) {
+	if !a.settings.roster.proposals.settle(key, func(p Proposal) {
 		p.Result = a.applyProposal(p, accept)
 		decided = p
 	}) {
@@ -165,7 +177,7 @@ func (a *Assistant) DecideMember(untilStop context.Context, messageID, key strin
 	a.Go(func() {
 		if err := a.chat.UpdateProposal(ctx, messageID, decided); err != nil {
 			a.log.Error("update proposal", "err", err)
-			a.send(ctx, talk.OwnerDM, "", fmt.Sprintf("<@%[1]s>（%[1]s）: %[2]s", decided.Person.ID, decided.Result))
+			a.talks.send(ctx, talk.OwnerDM, "", fmt.Sprintf("<@%[1]s>（%[1]s）: %[2]s", decided.Person.ID, decided.Result))
 		}
 	})
 	return nil
@@ -175,7 +187,7 @@ func (a *Assistant) applyProposal(p Proposal, accept bool) string {
 	if !accept {
 		return "変えませんでした。"
 	}
-	if err := a.saveMember(p.Person.ID, !p.Remove); err != nil {
+	if err := a.settings.roster.save(p.Person.ID, !p.Remove); err != nil {
 		a.log.Error("change members", "user", p.Person.ID, "remove", p.Remove, "err", err)
 		return "変えませんでした。元のままです。\n" + err.Error()
 	}

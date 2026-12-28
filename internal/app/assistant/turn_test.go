@@ -37,7 +37,7 @@ func Test_turns_of(t *testing.T) {
 	t.Parallel()
 	a, st, chat := newAgent(t, &RunnerMock{})
 	addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
-	dm, routine := a.turns.begin(inDM, ""), a.turns.begin(notTalking, "monitor")
+	dm, routine := a.talks.turns.begin(inDM, ""), a.talks.turns.begin(notTalking, "monitor")
 	closeItem := queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "済んだ"})
 	for name, q := range map[string]query.Query{"ルーティン": in(routine, closeItem), "鍵なし": closeItem, "知らない鍵": in(&turn{key: "x"}, closeItem)} {
 		if _, err := a.answer(t.Context(), q); err == nil {
@@ -49,9 +49,9 @@ func Test_turns_of(t *testing.T) {
 	if got := postedQuestions(chat); len(got) != 2 || got[0].Routine != "monitor" || got[1].Routine != "" {
 		t.Errorf("posted=%+v", got)
 	}
-	a.turns.end(routine)
+	a.talks.turns.end(routine)
 	ask(t, a, in(dm, closeItem))
-	if closed := a.turns.end(dm); len(closed) != 1 {
+	if closed := a.talks.turns.end(dm); len(closed) != 1 {
 		t.Errorf("closed=%+v", closed)
 	}
 }
@@ -61,7 +61,7 @@ func Test_turn_readByOthers(t *testing.T) {
 	t.Run("channel cannot read the board while a routine runs", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		channel, routine := a.turns.begin(inChannel, ""), a.turns.begin(notTalking, "monitor")
+		channel, routine := a.talks.turns.begin(inChannel, ""), a.talks.turns.begin(notTalking, "monitor")
 		board := query.Query{Name: query.Board}
 		ask(t, a, in(routine, board))
 		for name, q := range map[string]query.Query{"チャンネル": in(channel, board), "鍵なし": board} {
@@ -69,7 +69,7 @@ func Test_turn_readByOthers(t *testing.T) {
 				t.Errorf("%s read the board", name)
 			}
 		}
-		a.turns.end(channel)
+		a.talks.turns.end(channel)
 		ask(t, a, board)
 	})
 

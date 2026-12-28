@@ -25,12 +25,12 @@ const (
 
 const recentClosed = 3 * 24 * time.Hour
 
-func (a *Assistant) expireOpen() {
-	now := a.now()
+func (c *cards) expireOpen() {
+	now := c.now()
 	var expired []store.Item
-	err := a.st.Update(func(s *store.State) bool {
+	err := c.st.Update(func(s *store.State) bool {
 		for i := range s.Items {
-			if it := &s.Items[i]; it.Status == store.StatusOpen && now.Sub(it.CreatedAt) >= a.cfg.Board.ExpireAfter {
+			if it := &s.Items[i]; it.Status == store.StatusOpen && now.Sub(it.CreatedAt) >= c.board.ExpireAfter {
 				it.Status, it.Result, it.UpdatedAt = store.StatusRejected, "反応なし", now
 				expired = append(expired, *it)
 			}
@@ -38,23 +38,27 @@ func (a *Assistant) expireOpen() {
 		return len(expired) > 0
 	})
 	if err != nil {
-		a.log.Error("expire items", "err", err)
+		c.log.Error("expire items", "err", err)
 	}
 	for _, it := range expired {
-		if err := a.AppendNote(fmt.Sprintf("%s「%s」→ 反応なし", it.Kind, it.Title)); err != nil {
-			a.log.Error("note", "err", err)
-		}
+		c.recordVerdict(it, it.Result)
 	}
 }
 
-func (a *Assistant) recoverRunning() error {
-	return a.st.Update(func(s *store.State) bool {
+func (c *cards) recordVerdict(it store.Item, verdict string) {
+	if err := c.notes.Append(fmt.Sprintf("%s「%s」→ %s", it.Kind, it.Title, verdict), c.now()); err != nil {
+		c.log.Error("note", "err", err)
+	}
+}
+
+func (c *cards) recoverRunning() error {
+	return c.st.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Items {
 			if it := &s.Items[i]; it.Status == store.StatusRunning {
 				it.Status = store.StatusFailed
 				it.Result = "実行の途中で止まりました"
-				it.UpdatedAt = a.now()
+				it.UpdatedAt = c.now()
 				changed = true
 			}
 		}
@@ -72,15 +76,15 @@ func boardFor(s store.State, now time.Time, withClosed bool) []store.Item {
 	return out
 }
 
-func (a *Assistant) apply(ctx context.Context, ops []prompt.Op) {
+func (c *cards) apply(ctx context.Context, ops []prompt.Op) {
 	for _, o := range ops {
 		o.Title = chars.Fit(o.Title, store.MaxTitle)
 		o.Detail = chars.Fit(o.Detail, store.MaxDetail)
 		switch o.Op {
 		case prompt.OpAdd:
-			a.addItem(o)
+			c.addItem(o)
 		case prompt.OpUpdate:
-			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
+			c.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Closed() || it.Status == store.StatusRunning {
 					return false
 				}
@@ -94,7 +98,7 @@ func (a *Assistant) apply(ctx context.Context, ops []prompt.Op) {
 				return true
 			})
 		case prompt.OpClose:
-			a.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
+			c.changeItem(ctx, o.ItemID, func(it *store.Item) bool {
 				if it.Status != store.StatusOpen {
 					return false
 				}
@@ -103,9 +107,10 @@ func (a *Assistant) apply(ctx context.Context, ops []prompt.Op) {
 				return true
 			})
 		default:
-			a.log.Warn("unknown op", "op", o.Op, "item", o.ItemID)
+			c.log.Warn("unknown op", "op", o.Op, "item", o.ItemID)
 		}
 	}
+	c.syncItems(ctx)
 }
 
 func actionOf(kind store.Kind, action, title string) string {
@@ -116,26 +121,26 @@ func actionOf(kind store.Kind, action, title string) string {
 	return action
 }
 
-func (a *Assistant) addItem(o prompt.Op) {
+func (c *cards) addItem(o prompt.Op) {
 	kind := o.Kind
 	if !slices.Contains(store.Kinds, kind) {
 		kind = store.KindInfo
 	}
 	o.Action = chars.Fit(chars.Reveal(actionOf(kind, o.Action, o.Title), chars.HiddenInProse), store.MaxAction)
-	err := a.st.Update(func(s *store.State) bool {
-		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, a.now())
+	err := c.st.Update(func(s *store.State) bool {
+		s.AddItem(store.Item{Kind: kind, Title: o.Title, Detail: o.Detail, Action: o.Action, Links: mergeLinks(nil, o.Links)}, c.now())
 		return true
 	})
 	if err != nil {
-		a.log.Error("add item", "err", err)
+		c.log.Error("add item", "err", err)
 	}
 }
 
-func (a *Assistant) syncItems(ctx context.Context) {
-	a.cards.syncing.Lock()
-	defer a.cards.syncing.Unlock()
+func (c *cards) syncItems(ctx context.Context) {
+	c.syncing.Lock()
+	defer c.syncing.Unlock()
 	var todo []store.Item
-	a.st.View(func(s store.State) {
+	c.st.View(func(s store.State) {
 		for _, it := range s.Items {
 			if (it.MessageID == "" && !it.Closed()) || (it.MessageID != "" && !it.SyncedAt.Equal(it.UpdatedAt)) || it.OldMessageID != "" {
 				todo = append(todo, it)
@@ -143,50 +148,50 @@ func (a *Assistant) syncItems(ctx context.Context) {
 		}
 	})
 	for _, it := range todo {
-		if _, err := a.syncItem(ctx, it); err != nil {
-			a.log.Error("sync item message", "id", it.ID, "err", err)
+		if _, err := c.syncItem(ctx, it); err != nil {
+			c.log.Error("sync item message", "id", it.ID, "err", err)
 		}
 	}
 }
 
-func (a *Assistant) syncItem(ctx context.Context, it store.Item) (store.Item, error) {
+func (c *cards) syncItem(ctx context.Context, it store.Item) (store.Item, error) {
 	var err error
 	if it.OldMessageID != "" {
-		if it, err = a.saveMessage(it.ID, func(*store.Item) {}); err != nil {
+		if it, err = c.saveMessage(it.ID, func(*store.Item) {}); err != nil {
 			return it, err
 		}
 	}
 	msgID := it.MessageID
 	if msgID == "" {
-		msgID, err = a.chat.PostItem(ctx, it)
+		msgID, err = c.chat.PostItem(ctx, it)
 	} else if !it.SyncedAt.Equal(it.UpdatedAt) {
-		err = a.chat.UpdateItem(ctx, it)
+		err = c.chat.UpdateItem(ctx, it)
 	}
 	if err != nil {
 		return it, err
 	}
-	it, err = a.saveMessage(it.ID, func(p *store.Item) { p.MessageID, p.SyncedAt = msgID, it.UpdatedAt })
+	it, err = c.saveMessage(it.ID, func(p *store.Item) { p.MessageID, p.SyncedAt = msgID, it.UpdatedAt })
 	if err != nil || it.OldMessageID == "" {
 		return it, err
 	}
-	if err := a.chat.DeleteMessage(ctx, talk.OwnerDM, it.OldMessageID); err != nil {
-		a.log.Error("delete old item message", "id", it.ID, "err", err)
+	if err := c.chat.DeleteMessage(ctx, talk.OwnerDM, it.OldMessageID); err != nil {
+		c.log.Error("delete old item message", "id", it.ID, "err", err)
 		return it, nil
 	}
-	return a.saveMessage(it.ID, func(p *store.Item) { p.OldMessageID = "" })
+	return c.saveMessage(it.ID, func(p *store.Item) { p.OldMessageID = "" })
 }
 
-func (a *Assistant) saveMessage(id int, fn func(*store.Item)) (store.Item, error) {
-	it, _, err := a.editItem(id, func(p *store.Item) bool { fn(p); return true })
+func (c *cards) saveMessage(id int, fn func(*store.Item)) (store.Item, error) {
+	it, _, err := c.editItem(id, func(p *store.Item) bool { fn(p); return true })
 	if err != nil {
 		return it, fmt.Errorf("save message id: %w", err)
 	}
 	return it, nil
 }
 
-func (a *Assistant) item(id int) store.Item {
+func (c *cards) item(id int) store.Item {
 	var it store.Item
-	a.st.View(func(s store.State) {
+	c.st.View(func(s store.State) {
 		if p := s.Item(id); p != nil {
 			it = *p
 		}
@@ -194,31 +199,31 @@ func (a *Assistant) item(id int) store.Item {
 	return it
 }
 
-func (a *Assistant) changeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool) {
-	it, changed, err := a.updateItem(id, fn)
+func (c *cards) changeItem(ctx context.Context, id int, fn func(*store.Item) bool) (store.Item, bool) {
+	it, changed, err := c.updateItem(id, fn)
 	if err != nil {
-		a.log.Error("update item", "id", id, "err", err)
+		c.log.Error("update item", "id", id, "err", err)
 	}
 	if changed {
-		a.syncItems(ctx)
+		c.syncItems(ctx)
 	}
 	return it, changed
 }
 
-func (a *Assistant) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
-	return a.editItem(id, func(p *store.Item) bool {
+func (c *cards) updateItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
+	return c.editItem(id, func(p *store.Item) bool {
 		if !fn(p) {
 			return false
 		}
-		p.UpdatedAt = a.now()
+		p.UpdatedAt = c.now()
 		return true
 	})
 }
 
-func (a *Assistant) editItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
+func (c *cards) editItem(id int, fn func(*store.Item) bool) (store.Item, bool, error) {
 	var it store.Item
 	changed := false
-	err := a.st.Update(func(s *store.State) bool {
+	err := c.st.Update(func(s *store.State) bool {
 		p := s.Item(id)
 		if p == nil || !fn(p) {
 			return false
@@ -233,7 +238,18 @@ func (a *Assistant) Decide(untilStop context.Context, id int, act Action, reason
 	if untilStop.Err() != nil {
 		return errors.New("shutting down")
 	}
-	it, ok := a.changeItem(context.WithoutCancel(untilStop), id, func(it *store.Item) bool {
+	it, err := a.posts.cards.decide(context.WithoutCancel(untilStop), id, act, reason)
+	if err != nil {
+		return err
+	}
+	if it.Status == store.StatusRunning && !a.work.submit(untilStop, a.work.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
+		return errors.New("shutting down")
+	}
+	return nil
+}
+
+func (c *cards) decide(ctx context.Context, id int, act Action, reason string) (store.Item, error) {
+	it, ok := c.changeItem(ctx, id, func(it *store.Item) bool {
 		if !it.Actionable() {
 			return false
 		}
@@ -264,21 +280,16 @@ func (a *Assistant) Decide(untilStop context.Context, id int, act Action, reason
 		return true
 	})
 	if !ok {
-		return fmt.Errorf("item %d is not open", id)
+		return it, fmt.Errorf("item %d is not open", id)
 	}
 	if act != ActionAck {
 		verdict := it.Result
 		if act == ActionApprove {
 			verdict = "する"
 		}
-		if err := a.AppendNote(fmt.Sprintf("%s「%s」→ %s", it.Kind, it.Title, verdict)); err != nil {
-			a.log.Error("note", "err", err)
-		}
+		c.recordVerdict(it, verdict)
 	}
-	if it.Status == store.StatusRunning && !a.submit(untilStop, a.jobs, func(ctx context.Context) { a.execute(ctx, it) }) {
-		return errors.New("shutting down")
-	}
-	return nil
+	return it, nil
 }
 
 func (a *Assistant) execute(ctx context.Context, it store.Item) {
@@ -287,11 +298,7 @@ func (a *Assistant) execute(ctx context.Context, it store.Item) {
 	if err != nil {
 		status, text = store.StatusFailed, "実行に失敗しました: "+err.Error()
 	}
-	it, _ = a.changeItem(ctx, it.ID, func(p *store.Item) bool {
-		p.Status = status
-		p.Result = text
-		return true
-	})
+	it = a.posts.cards.finish(ctx, it.ID, status, text)
 	prefix := "反映しました: "
 	if status == store.StatusFailed {
 		prefix = ""
@@ -299,6 +306,14 @@ func (a *Assistant) execute(ctx context.Context, it store.Item) {
 	if err := a.chat.Send(ctx, talk.OwnerDM, it.MessageID, prefix+text); err != nil {
 		a.log.Error("send result", "id", it.ID, "err", err)
 	}
+}
+
+func (c *cards) finish(ctx context.Context, id int, status store.Status, result string) store.Item {
+	it, _ := c.changeItem(ctx, id, func(p *store.Item) bool {
+		p.Status, p.Result = status, result
+		return true
+	})
+	return it
 }
 
 func boardSummary(items []store.Item) string {

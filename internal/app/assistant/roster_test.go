@@ -21,8 +21,8 @@ func memberQuery(name, userID string) query.Query {
 
 func proposed(t *testing.T, a *Assistant, chat *ChatMock, name, userID string) Proposal {
 	t.Helper()
-	talking := a.turns.begin(inDM, "")
-	defer a.turns.end(talking)
+	talking := a.talks.turns.begin(inDM, "")
+	defer a.talks.turns.end(talking)
 	if out := ask(t, a, in(talking, memberQuery(name, userID))); !strings.Contains(out, "まだ変わっていません") {
 		t.Errorf("out=%q", out)
 	}
@@ -49,14 +49,14 @@ func TestAssistant_propose(t *testing.T) {
 	t.Run("only the DM conversation proposes", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, &RunnerMock{})
-		ended := a.turns.begin(inDM, "")
-		a.turns.end(ended)
+		ended := a.talks.turns.begin(inDM, "")
+		a.talks.turns.end(ended)
 		for name, turn := range map[string]*turn{
-			"approved item": a.turns.begin(notTalking, ""),
-			"channel":       a.turns.hear(Msg{Place: talk.Channel("c9"), ID: "m"}),
-			"member":        a.turns.hear(fromMember("m", "足して")),
-			"guest":         a.turns.hear(Msg{Place: talk.Guest("c9", "99"), ID: "m"}),
-			"routine":       a.turns.begin(notTalking, "朝"),
+			"approved item": a.talks.turns.begin(notTalking, ""),
+			"channel":       a.talks.turns.hear(Msg{Place: talk.Channel("c9"), ID: "m"}),
+			"member":        a.talks.turns.hear(fromMember("m", "足して")),
+			"guest":         a.talks.turns.hear(Msg{Place: talk.Guest("c9", "99"), ID: "m"}),
+			"routine":       a.talks.turns.begin(notTalking, "朝"),
 			"ended":         ended,
 			"terminal":      {},
 		} {
@@ -81,7 +81,7 @@ func TestAssistant_propose(t *testing.T) {
 			}
 			return Person{ID: id, Bot: id == "50"}, nil
 		}
-		talking := a.turns.begin(inDM, "")
+		talking := a.talks.turns.begin(inDM, "")
 		for _, c := range []struct{ name, id, want string }{
 			{query.AddMember, "1", "オーナー自身"},
 			{query.RemoveMember, "1", "オーナー自身"},
@@ -101,11 +101,34 @@ func TestAssistant_propose(t *testing.T) {
 		}
 	})
 
+	t.Run("offers to remove people whom Discord does not know", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, _, chat := newAgent(t, &RunnerMock{})
+			failure := ErrNotInServer
+			chat.LookUpPersonFunc = func(context.Context, string) (Person, error) { return Person{}, failure }
+			p := proposed(t, a, chat, query.RemoveMember, "21")
+			if p.Person.ID != "21" || p.Person.Name == "" || p.Person.Username == "" {
+				t.Errorf("person=%+v", p.Person)
+			}
+			decide(t, a, chat, p, true)
+			if a.IsMember("21") {
+				t.Error("still a member")
+			}
+			failure = errors.New("down")
+			if out, err := a.answer(t.Context(), in(a.talks.turns.begin(inDM, ""), memberQuery(query.RemoveMember, "22"))); out != "" || !errors.Is(err, failure) {
+				t.Errorf("Discord did not say that the person is gone: out=%q err=%v", out, err)
+			}
+			chat.LookUpPersonFunc = func(_ context.Context, id string) (Person, error) { return Person{ID: id, Bot: true}, nil }
+			proposed(t, a, chat, query.RemoveMember, "22")
+		})
+	})
+
 	t.Run("shows what Discord says", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, &RunnerMock{})
 		add, remove := proposed(t, a, chat, query.AddMember, "30"), proposed(t, a, chat, query.RemoveMember, "21")
-		if add.Person.Name != "name30" || add.Remove || !strings.Contains(add.Effect, "gh も読んで") {
+		if add.Person.Name != "name30" || add.Remove || !strings.Contains(add.Effect, "あなたの依頼と同じ道具") {
 			t.Errorf("add=%+v", add)
 		}
 		if remove.Person.Name != "name21" || !remove.Remove || !strings.Contains(remove.Effect, "検索だけ") {
@@ -124,7 +147,7 @@ func TestAssistant_propose(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, &RunnerMock{})
 		chat.PostProposalFunc = func(context.Context, Proposal) error { return errors.New("down") }
-		if out, err := a.answer(t.Context(), in(a.turns.begin(inDM, ""), memberQuery(query.AddMember, "30"))); out != "" || err == nil || !strings.Contains(err.Error(), "down") {
+		if out, err := a.answer(t.Context(), in(a.talks.turns.begin(inDM, ""), memberQuery(query.AddMember, "30"))); out != "" || err == nil || !strings.Contains(err.Error(), "down") {
 			t.Errorf("out=%q err=%v", out, err)
 		}
 	})
@@ -191,7 +214,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, &RunnerMock{})
 			add, remove := proposed(t, a, chat, query.AddMember, "30"), proposed(t, a, chat, query.RemoveMember, "21")
-			if err := a.saveMember("22", false); err != nil {
+			if err := a.settings.roster.save("22", false); err != nil {
 				t.Fatal(err)
 			}
 			unblock := blockSaves(t, a)
@@ -256,7 +279,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 	})
 }
 
-func TestAssistant_saveMember(t *testing.T) {
+func Test_roster_save(t *testing.T) {
 	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
 	for _, c := range []struct {
@@ -264,7 +287,7 @@ func TestAssistant_saveMember(t *testing.T) {
 		member bool
 		kept   int
 	}{{"21", false, 1}, {"30", true, 2}, {"21", true, 1}, {"30", false, 0}} {
-		if err := a.saveMember(c.id, c.member); err != nil {
+		if err := a.settings.roster.save(c.id, c.member); err != nil {
 			t.Fatal(err)
 		}
 		st.View(func(s store.State) {
@@ -303,7 +326,7 @@ func TestAssistant_listMembers(t *testing.T) {
 		t.Errorf("a button outlives the config file, so it is the source: %s", out)
 	}
 	for _, q := range []query.Query{{Name: query.Members}, queryOf(query.FindPeople, query.FindArgs{Name: "a"})} {
-		if out, err := a.answer(t.Context(), in(a.turns.hear(fromMember("m", "だれ")), q)); out != "" || err == nil || !strings.Contains(err.Error(), "チャンネル") {
+		if out, err := a.answer(t.Context(), in(a.talks.turns.hear(fromMember("m", "だれ")), q)); out != "" || err == nil || !strings.Contains(err.Error(), "チャンネル") {
 			t.Errorf("%s: out=%q err=%v", q.Name, out, err)
 		}
 	}

@@ -110,7 +110,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 			},
 			"DM のあと": func(t *testing.T, a *Assistant, _ *store.Store) {
 				t.Helper()
-				a.turns.end(a.turns.begin(inDM, ""))
+				a.talks.turns.end(a.talks.turns.begin(inDM, ""))
 				_, _ = a.runAgent(t.Context(), "x", "")
 			},
 		} {
@@ -135,13 +135,13 @@ func TestAssistant_closeFromDM(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
-		dm := a.turns.begin(inDM, "")
+		dm := a.talks.turns.begin(inDM, "")
 		unblock := blockSaves(t, a)
 		_, err := a.answer(t.Context(), in(dm, queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "送った"})))
 		if err == nil || !strings.Contains(err.Error(), "まだ保存できていません") {
 			t.Errorf("err=%v", err)
 		}
-		if closed := a.turns.end(dm); len(closed) != 1 {
+		if closed := a.talks.turns.end(dm); len(closed) != 1 {
 			t.Errorf("the owner must hear about the closed item: %+v", closed)
 		}
 		unblock()
@@ -155,7 +155,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
-		dm := a.turns.begin(inDM, "")
+		dm := a.talks.turns.begin(inDM, "")
 		if out := ask(t, a, in(dm, queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "送った"}))); strings.Contains(out, "外部の題名") {
 			t.Errorf("out=%s", out)
 		}

@@ -2,7 +2,9 @@ package discord
 
 import (
 	"log/slog"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -10,14 +12,16 @@ import (
 
 func Test_connection_quiet(t *testing.T) {
 	t.Parallel()
-	s := &discordgo.Session{}
-	c := newConnection(s, slog.New(slog.DiscardHandler))
-	for ago, want := range map[time.Duration]bool{0: false, quietFor - time.Second: false, quietFor + time.Second: true} {
-		s.LastHeartbeatAck = time.Now().Add(-ago)
-		if got := c.quiet(); got != want {
-			t.Errorf("%s: %v", ago, got)
+	synctest.Test(t, func(t *testing.T) {
+		s := &discordgo.Session{}
+		c := newConnection(s, slog.New(slog.DiscardHandler))
+		for ago, want := range map[time.Duration]bool{0: false, 90 * time.Second: false, 90*time.Second + 1: true} {
+			s.LastHeartbeatAck = time.Now().Add(-ago)
+			if got := c.quiet(); got != want {
+				t.Errorf("%s: %v", ago, got)
+			}
 		}
-	}
+	})
 }
 
 func Test_connection_refresh(t *testing.T) {
@@ -43,9 +47,13 @@ func Test_connection_refresh(t *testing.T) {
 			if c.ready {
 				b.conn.sawReady()
 			}
+			log := logged(b)
 			b.conn.refresh()
 			if closed != c.want {
 				t.Errorf("closed %d times, want %d", closed, c.want)
+			}
+			if got := log.String(); strings.Contains(got, "discord has been quiet") != (c.want == 1) || strings.Contains(got, "discord close") {
+				t.Errorf("log=%s", got)
 			}
 		})
 	}

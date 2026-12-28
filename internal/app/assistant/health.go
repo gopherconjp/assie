@@ -12,17 +12,17 @@ type HealthSources struct {
 	Permissions func() int
 }
 
-func (a *Assistant) ShowHealth(s HealthSources) { a.sources = s }
+func (a *Assistant) ShowHealth(s HealthSources) { a.process.sources = s }
 
 func (a *Assistant) health() health.Health {
 	h := health.Health{
 		Version:           Version(),
-		SupervisorVersion: a.supervisorVersion(),
-		StartedAt:         localSecond(a.startedAt),
-		Running:           int(a.running.Load()),
-		Waiting:           int(a.waiting.Load()),
+		SupervisorVersion: a.process.supervisorVersion(),
+		StartedAt:         localSecond(a.process.startedAt),
+		Running:           int(a.work.running.Load()),
+		Waiting:           int(a.work.waiting.Load()),
 	}
-	if d := a.deploy(); d != nil {
+	if d := a.process.deploy(); d != nil {
 		h.Deploy = &health.Deploy{State: d.State, Version: d.Version, At: d.At}
 	}
 	a.st.View(func(s store.State) {
@@ -37,11 +37,11 @@ func (a *Assistant) health() health.Health {
 			}
 		}
 	})
-	if a.sources.Permissions != nil {
-		h.Unanswered += a.sources.Permissions()
+	if a.process.sources.Permissions != nil {
+		h.Unanswered += a.process.sources.Permissions()
 	}
-	if a.sources.Failures != nil {
-		h.Errors = a.sources.Failures()
+	if a.process.sources.Failures != nil {
+		h.Errors = a.process.sources.Failures()
 	}
 	return h
 }

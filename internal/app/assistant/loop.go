@@ -19,8 +19,7 @@ func (a *Assistant) Run(untilStop context.Context) {
 	ctx := context.WithoutCancel(untilStop)
 	defer a.keepAlive(ctx)()
 	var wg sync.WaitGroup
-	wg.Go(func() { a.work.run(untilStop, ctx, a.work.jobs) })
-	wg.Go(func() { a.work.run(untilStop, ctx, a.work.guestJobs) })
+	wg.Go(func() { a.work.run(untilStop, ctx) })
 	wg.Go(func() { a.workRoutines(untilStop, ctx) })
 	defer wg.Wait()
 	tick := time.NewTicker(reflectCheckEvery)

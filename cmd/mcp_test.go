@@ -14,10 +14,10 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant"
 )
 
-type fromAsker chan permission.Request
+type turnAsker chan string
 
-func (f fromAsker) AskPermission(_ context.Context, req permission.Request) (permission.Decision, error) {
-	f <- req
+func (a turnAsker) AskPermission(_ context.Context, req permission.Request) (permission.Decision, error) {
+	a <- req.Turn
 	return permission.Decision{Allow: true}, nil
 }
 
@@ -55,16 +55,16 @@ func talkMCP(t *testing.T, request string, args ...string) string {
 }
 
 func Test_permissionMCPCommand(t *testing.T) {
-	t.Parallel()
+	t.Setenv("ASSIE_TURN", "k1")
 	path := filepath.Join(shortDir(t), "p.sock")
 	ln := listen(t, path)
-	asked := make(fromAsker, 1)
+	asked := make(turnAsker, 1)
 	go func() { _ = permission.Serve(t.Context(), ln, asked, slog.New(slog.DiscardHandler)) }()
-	talkMCP(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"from":"偽の出どころ","turn":"偽の鍵"}}}`, permission.MCPCommand, "--socket", path, "--from", "DM の会話", "--turn", "k1")
+	talkMCP(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"turn":"偽の鍵"}}}`, permission.MCPCommand, "--socket", path)
 	select {
-	case req := <-asked:
-		if req.From != "DM の会話" || req.Turn != "k1" {
-			t.Errorf("req=%+v", req)
+	case turn := <-asked:
+		if turn != "k1" {
+			t.Errorf("turn=%q", turn)
 		}
 	default:
 		t.Error("the owner was not asked")

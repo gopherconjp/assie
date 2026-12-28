@@ -31,6 +31,8 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 		switch c := parseCustomID(i.MessageComponentData().CustomID).(type) {
 		case pickerID:
 			b.pick(ctx, i, c.key)
+		case proposalID:
+			b.decideMember(ctx, i, c)
 		case menuID:
 			b.pressMenu(ctx, i, c)
 		case itemID:
@@ -65,10 +67,10 @@ func (b *Bot) answerPermission(i *discordgo.InteractionCreate, userID string, c 
 		b.respondEphemeral(i, "この確認はもう終わっています。")
 		return
 	}
-	if !pending.answerableBy(userID, b.cfg.OwnerID) {
+	if !b.mayAnswer(userID, pending) {
 		refusal := onlyOwner
 		if pending.member != "" {
-			refusal = "この許可に答えられるのは、頼んだ本人とオーナーだけです。"
+			refusal = "この許可に答えられるのは、運営メンバーのうち頼んだ本人と、オーナーだけです。"
 		}
 		b.respondEphemeral(i, refusal)
 		return

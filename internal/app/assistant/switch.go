@@ -76,6 +76,7 @@ type settings struct {
 
 	permissions permissionFile
 	pickers     pickers
+	roster      roster
 }
 
 type pickers struct {

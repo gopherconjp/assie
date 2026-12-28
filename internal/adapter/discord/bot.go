@@ -46,6 +46,8 @@ type OwnerActions interface {
 	Requester(turn string) (userID string, running bool)
 	PermissionPlace(turn, tool string, input []byte) (to talk.Place, requestID string)
 	Pick(ctx context.Context, messageID, key string, n int) error
+	IsMember(userID string) bool
+	DecideMember(ctx context.Context, messageID, key string, accept bool) error
 }
 
 type Bot struct {

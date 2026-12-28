@@ -17,8 +17,8 @@ type pendingPermission struct {
 	member string
 }
 
-func (p pendingPermission) answerableBy(userID, ownerID string) bool {
-	return userID == ownerID || p.member != "" && userID == p.member
+func (b *Bot) mayAnswer(userID string, p pendingPermission) bool {
+	return userID == b.cfg.OwnerID || p.member != "" && userID == p.member && b.owner.IsMember(userID)
 }
 
 type permissionAsker struct {

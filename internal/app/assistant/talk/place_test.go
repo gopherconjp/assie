@@ -44,7 +44,7 @@ func TestPlace_Who(t *testing.T) {
 	if got := Member("c9", "21").Who(); got != "運営メンバー <@21>" {
 		t.Errorf("who=%q", got)
 	}
-	if got := Guest("c9", "99").Who(); got != "<@99>（discord.member_ids にない人）" {
+	if got := Guest("c9", "99").Who(); got != "<@99>（運営の一覧にない人）" {
 		t.Errorf("who=%q", got)
 	}
 }

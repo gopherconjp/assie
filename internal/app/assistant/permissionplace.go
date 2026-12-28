@@ -29,7 +29,7 @@ var ownerOnlyCommands = []string{"gh api", "gh pr merge", "gh release create", "
 func (a *Assistant) PermissionPlace(turnKey, tool string, input []byte) (to talk.Place, requestID string) {
 	t := a.talks.turns.of(turnKey)
 	place := t.request.Place
-	if t.key != turnKey || place.Guest() || t.request.ID == "" || !slices.Contains(a.cfg.Discord.MemberIDs, place.Member()) || a.onlyOwnerAllows(tool, input) {
+	if t.key != turnKey || place.Guest() || t.request.ID == "" || !a.IsMember(place.Member()) || a.onlyOwnerAllows(tool, input) {
 		return talk.OwnerDM, ""
 	}
 	return place, t.request.ID

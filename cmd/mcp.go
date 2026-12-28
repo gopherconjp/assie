@@ -3,27 +3,27 @@ package cmd
 import (
 	"context"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/claude/turntools"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 )
 
 func permissionMCPCommand() *cobra.Command {
-	var socket, from, turn string
+	var socket string
 	cmd := &cobra.Command{
-		Use:   permission.MCPCommand + " --socket PATH --from TEXT --turn KEY",
+		Use:   permission.MCPCommand + " --socket PATH",
 		Short: "道具の許可をオーナーか依頼した人に尋ねる MCP サーバー（daemon が起動した claude が使う）",
 		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket, from, turn)
+			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket, os.Getenv(query.TurnEnv))
 		},
 	}
 	cmd.Flags().StringVar(&socket, permission.SocketFlag, "", "常駐プロセスの権限の確認の socket の `PATH`")
-	cmd.Flags().StringVar(&from, permission.FromFlag, "", "許可を尋ねる DM に出す、どの作業からかの `TEXT`")
-	cmd.Flags().StringVar(&turn, permission.TurnFlag, "", "だれに尋ねるかを常駐プロセスが決める、作業の `KEY`")
 	return cmd
 }
 

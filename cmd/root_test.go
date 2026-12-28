@@ -88,7 +88,7 @@ func Test_newRoot(t *testing.T) {
 			want    []string
 		}{
 			{human, []string{"daemon", "watch", "deploy", "status", "version"}},
-			{forAgent, []string{"board", "board resend", "board close", "ask", "ask list", "ask withdraw", "routines", "routines file", "routines add", "routines change", "routines remove", "notes", "notes edit", "fetch"}},
+			{forAgent, []string{"board", "board resend", "board close", "ask", "ask list", "ask withdraw", "routines", "routines file", "routines add", "routines change", "routines remove", "notes", "notes edit", "members", "members find", "members add", "members remove", "fetch"}},
 			{internal, []string{"permission-mcp", "guest-mcp", "dm-mcp", "worker"}},
 		} {
 			var got []string
@@ -205,6 +205,12 @@ func Test_newRoot(t *testing.T) {
 			{"--version", []string{"notes", "edit", "--version", "v", "--old", "今の文"}},
 			{"余分な引数", []string{"notes", "edit", "x"}},
 			{"余分な引数", []string{"notes", "x"}},
+			{"余分な引数", []string{"members", "30"}},
+			{"user ID", []string{"members", "add"}},
+			{"user ID", []string{"members", "add", "alice"}},
+			{"user ID", []string{"members", "remove", "30", "31"}},
+			{"探す名前", []string{"members", "find"}},
+			{"探す名前", []string{"members", "find", " "}},
 			{"余分な引数", []string{"routines", "x"}},
 			{"余分な引数", []string{"routines", "file", "x"}},
 			{"余分な引数", []string{"routines", "add", "1", "--version", "v", "--name", "x"}},

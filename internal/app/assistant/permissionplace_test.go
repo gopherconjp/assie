@@ -104,6 +104,27 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 			t.Errorf("%s: to=%+v id=%q", c.name, to, id)
 		}
 	}
+	for _, c := range []struct {
+		name, userID string
+		member       bool
+	}{
+		{"added by a button", "30", true},
+		{"removed by a button", "21", false},
+		{"added again", "21", true},
+		{"removed again", "30", false},
+	} {
+		if err := a.settings.roster.save(c.userID, c.member); err != nil {
+			t.Fatal(err)
+		}
+		requester := talk.Member("c9", c.userID)
+		want, wantID := talk.OwnerDM, ""
+		if c.member {
+			want, wantID = requester, "m1"
+		}
+		if to, id := a.PermissionPlace(hear(requester, "m1"), "Bash", []byte(bash("ls"))); to != want || id != wantID {
+			t.Errorf("%s: to=%+v id=%q", c.name, to, id)
+		}
+	}
 }
 
 func TestAssistant_ownerAsksFirst(t *testing.T) {

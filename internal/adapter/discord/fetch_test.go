@@ -74,7 +74,7 @@ func TestBot_fetch(t *testing.T) {
 	}{{"500", 0, "limit=1"}, {"500", 101, "limit=100"}, {link, 20, "around=880&limit=20"}} {
 		api.take()
 		out, err := b.fetch(t.Context(), fetchRequest{Target: c.target, Limit: c.limit})
-		if err != nil || !strings.HasPrefix(out, "<external_event>") || !strings.Contains(out, `"id": "890"`) {
+		if err != nil || !strings.HasPrefix(out, "<external_event>") || !strings.Contains(out, `"id": "890"`) || !strings.Contains(out, `"author_id": "alice"`) {
 			t.Errorf("out=%q err=%v", out, err)
 		}
 		if calls := api.take(); calls[len(calls)-1].query != c.query {

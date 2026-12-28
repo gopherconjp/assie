@@ -11,6 +11,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func TestBot_AskPermission(t *testing.T) {
@@ -103,7 +104,7 @@ func TestBot_AskPermission(t *testing.T) {
 				key, _, _ := strings.Cut(rest, ":")
 				api.take()
 				b.onInteraction(t.Context(), nil, press("22", "perm:"+key+":allow"))
-				only(t, api, respond, `"type":4`, "頼んだ本人とオーナーだけ")
+				only(t, api, respond, `"type":4`, "頼んだ本人と、オーナーだけ")
 				if len(b.permissions.waiting) != 1 {
 					t.Error("someone else must not answer")
 				}
@@ -115,6 +116,28 @@ func TestBot_AskPermission(t *testing.T) {
 					t.Errorf("decision=%+v", d)
 				}
 			})
+		}
+	})
+
+	t.Run("a removed member no longer answers", func(t *testing.T) {
+		t.Parallel()
+		b, api, st := newBot(t)
+		pending := pendingPermission{answer: make(chan permission.Decision, 1), member: "21"}
+		b.permissions.waiting["k"] = pending
+		if err := st.Update(func(s *store.State) bool {
+			s.MemberChanges = map[string]bool{"21": false}
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		b.onInteraction(t.Context(), nil, press("21", "perm:k:allow"))
+		only(t, api, respond, `"type":4`, "運営メンバーのうち")
+		if len(pending.answer) != 0 {
+			t.Error("a removed member must not answer")
+		}
+		b.onInteraction(t.Context(), nil, press("owner", "perm:k:allow"))
+		if len(pending.answer) != 1 {
+			t.Error("the owner must still answer")
 		}
 	})
 

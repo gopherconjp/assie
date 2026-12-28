@@ -173,7 +173,7 @@ state_dir: state
 	})
 
 	t.Run("remembers absolute path", func(t *testing.T) {
-		p := write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w}\n")
+		p := write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w, parallel: 5}\n")
 		t.Chdir(filepath.Dir(p))
 		c, err := Load(filepath.Base(p))
 		if err != nil {
@@ -181,6 +181,9 @@ state_dir: state
 		}
 		if !filepath.IsAbs(c.Path) || filepath.Base(c.Path) != filepath.Base(p) {
 			t.Errorf("path=%q", c.Path)
+		}
+		if c.Claude.Parallel != 5 {
+			t.Errorf("parallel=%d", c.Claude.Parallel)
 		}
 	})
 
@@ -210,6 +213,12 @@ func TestGuests_Answered(t *testing.T) {
 
 func TestConfig_validate(t *testing.T) {
 	t.Parallel()
+	for parallel, ok := range map[int]bool{1: true, -1: false} {
+		c := Config{Discord: Discord{GuildID: "g", OwnerID: "o"}, Claude: Claude{Workdir: "/w", Parallel: parallel}}
+		if err := c.validate(); (err == nil) != ok {
+			t.Errorf("parallel=%d: %v", parallel, err)
+		}
+	}
 	for url, ok := range map[string]bool{"": true, "https://x.test/": true, "http://x.test/": false, "x.test": false} {
 		c := Config{Discord: Discord{GuildID: "g", OwnerID: "o"}, Claude: Claude{Workdir: "/w"}, Watch: Watch{URL: url}}
 		if err := c.validate(); (err == nil) != ok {
@@ -237,7 +246,7 @@ func TestConfig_ApplyDefaults(t *testing.T) {
 		t.Setenv("HOME", "/home/x")
 		var c Config
 		c.ApplyDefaults()
-		want := Config{Discord: Discord{TokenEnv: "DISCORD_TOKEN", Guests: Guests{PerPerson: 10, Total: 30}}, Claude: Claude{Bin: "claude", ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", PermissionMode: "default", Timeout: 20 * time.Minute, RotateAt: 0.5}, Reflect: Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: Board{ExpireAfter: 72 * time.Hour}, Watch: Watch{Label: "jp.gophercon.assie", Plist: "/home/x/Library/LaunchAgents/jp.gophercon.assie.plist"}, StateDir: "/home/x/.local/state/assie"}
+		want := Config{Discord: Discord{TokenEnv: "DISCORD_TOKEN", Guests: Guests{PerPerson: 10, Total: 30}}, Claude: Claude{Bin: "claude", ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", PermissionMode: "default", Timeout: 20 * time.Minute, RotateAt: 0.5, Parallel: 3}, Reflect: Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: Board{ExpireAfter: 72 * time.Hour}, Watch: Watch{Label: "jp.gophercon.assie", Plist: "/home/x/Library/LaunchAgents/jp.gophercon.assie.plist"}, StateDir: "/home/x/.local/state/assie"}
 		if diff := cmp.Diff(want, c); diff != "" {
 			t.Errorf("(-want +got):\n%s", diff)
 		}
@@ -246,7 +255,7 @@ func TestConfig_ApplyDefaults(t *testing.T) {
 	t.Run("keeps configured", func(t *testing.T) {
 		t.Setenv("HOME", "/home/x")
 		configured := func() Config {
-			return Config{Discord: Discord{TokenEnv: "T", Guests: Guests{Answer: new(false), PerPerson: 1, Total: 2}}, Claude: Claude{Bin: "b", ReaderModel: "r", ReflectorModel: "f", AgentModel: "a", Workdir: "/w", PermissionMode: "plan", Timeout: time.Second, AskPermission: new(false), RotateAt: 0.9}, Reflect: Reflect{Quiet: time.Second, MaxWait: 2 * time.Second}, Board: Board{ExpireAfter: time.Hour}, Watch: Watch{URL: "https://w", Label: "l", Plist: "/p"}, StateDir: "/s"}
+			return Config{Discord: Discord{TokenEnv: "T", Guests: Guests{Answer: new(false), PerPerson: 1, Total: 2}}, Claude: Claude{Bin: "b", ReaderModel: "r", ReflectorModel: "f", AgentModel: "a", Workdir: "/w", PermissionMode: "plan", Timeout: time.Second, AskPermission: new(false), RotateAt: 0.9, Parallel: 1}, Reflect: Reflect{Quiet: time.Second, MaxWait: 2 * time.Second}, Board: Board{ExpireAfter: time.Hour}, Watch: Watch{URL: "https://w", Label: "l", Plist: "/p"}, StateDir: "/s"}
 		}
 		c := configured()
 		c.ApplyDefaults()

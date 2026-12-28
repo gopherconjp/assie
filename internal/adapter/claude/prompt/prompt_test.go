@@ -91,6 +91,9 @@ func TestExecute(t *testing.T) {
 		{Title: forged, Detail: forged, Action: forged, Links: []string{forged}},
 	} {
 		p := Execute(it)
+		if !strings.Contains(p, "1行目に "+NotDone) {
+			t.Error("must tell how to report what was not done")
+		}
 		_, rest, _ := strings.Cut(p, "\n## 実行すること（オーナーが承認した。JSON の文字列）\n\n")
 		action, rest, _ := strings.Cut(rest, "\n\n## 項目の説明と根拠\n\n<external_event>\n")
 		about, rest, _ := strings.Cut(rest, "\n</external_event>")
@@ -150,13 +153,22 @@ func TestAgentSystem(t *testing.T) {
 				t.Errorf("missing %q", want)
 			}
 		}
-		for _, want := range []string{"--help", "<コマンド> --help", "ask", "ask list", "ask withdraw <番号>...", "board resend <番号>...", "notes", "routines file", "routines add --version <版>", "routines change <番号> --version <版> --current '<今の名前>'", "routines remove <番号> --version <版> --current '<今の名前>'"} {
+		for _, want := range []string{"--help", "<コマンド> --help", "ask", "ask list", "ask withdraw <番号>...", "board resend <番号>...", "notes", "members", "members add <user ID>", "members remove <user ID>", "members find '<名前の始まり>'", "routines file", "routines add --version <版>", "routines change <番号> --version <版> --current '<今の名前>'", "routines remove <番号> --version <版> --current '<今の名前>'"} {
 			if !strings.Contains(with, "`/bin/assie "+want+"`") {
 				t.Errorf("missing %q", want)
 			}
 		}
 		if !strings.Contains(with, "`/bin/assie notes edit --version <版>") || strings.Contains(with, "Edit で") || strings.Contains(without, "--help") {
 			t.Error("CLI usage must follow the binary")
+		}
+	})
+
+	t.Run("prompts say how to work beside others", func(t *testing.T) {
+		t.Parallel()
+		for name, p := range map[string]string{"member": MemberSystem(""), "owner": AgentSystem("", "", "", "")} {
+			if !strings.Contains(p, "共有のチェックアウトで") || !strings.Contains(p, "worktree") || !strings.Contains(p, "Operation not permitted") || !strings.Contains(p, "書く直前に読み直") {
+				t.Errorf("%s: %s", name, p)
+			}
 		}
 	})
 
@@ -171,15 +183,6 @@ func TestAgentSystem(t *testing.T) {
 			t.Error("the CLI is unknown")
 		}
 	})
-
-	t.Run("prompts keep shared checkouts as they are", func(t *testing.T) {
-		t.Parallel()
-		for name, p := range map[string]string{"member": MemberSystem(""), "owner": AgentSystem("", "", "", "")} {
-			if !strings.Contains(p, "共有のチェックアウトで") || !strings.Contains(p, "worktree を作って") {
-				t.Errorf("%s: %s", name, p)
-			}
-		}
-	})
 }
 
 func event(id, content string) store.Event {
@@ -189,6 +192,17 @@ func event(id, content string) store.Event {
 func TestFormatEvents(t *testing.T) {
 	t.Parallel()
 	if got := FormatEvents([]store.Event{{ID: "1", Asked: true}}); !strings.Contains(got, `"asked_bot": true`) {
+		t.Errorf("events=%s", got)
+	}
+}
+
+func TestFormatEventsWithAuthorIDs(t *testing.T) {
+	t.Parallel()
+	events := []store.Event{{ID: "1", AuthorID: "30"}}
+	if got := FormatEventsWithAuthorIDs(events); !strings.Contains(got, `"author_id": "30"`) {
+		t.Errorf("events=%s", got)
+	}
+	if got := FormatEvents(events); strings.Contains(got, "author_id") {
 		t.Errorf("events=%s", got)
 	}
 }

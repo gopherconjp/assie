@@ -47,6 +47,14 @@ type ReplyArgs struct {
 	Text      string `json:"text,omitempty"`
 }
 
+type MemberArgs struct {
+	UserID string `json:"user_id,omitempty"`
+}
+
+type FindArgs struct {
+	Name string `json:"person,omitempty"`
+}
+
 type EditNotesArgs struct {
 	Version string `json:"version,omitempty"`
 	Old     string `json:"old,omitempty"`
@@ -83,6 +91,11 @@ const (
 	Questions = "questions"
 	Withdraw  = "withdraw"
 	Reply     = "reply"
+
+	Members      = "members"
+	FindPeople   = "find-people"
+	AddMember    = "add-member"
+	RemoveMember = "remove-member"
 
 	Notes         = "notes"
 	EditNotes     = "edit-notes"

@@ -17,56 +17,56 @@ import (
 
 // gatewayMock is a mock of app.gateway.
 type gatewayMock struct {
-	AckFunc                func(ctx context.Context, to talk.Place, messageID string) error
-	AskPermissionFunc      func(ctx context.Context, req permission.Request) (permission.Decision, error)
-	BeforeFunc             func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
-	CatchUpFunc            func(ctx context.Context)
-	CloseFunc              func() error
-	DeleteMessageFunc      func(ctx context.Context, to talk.Place, messageID string) error
-	FindPeopleFunc         func(ctx context.Context, name string) ([]assistant.Person, error)
-	LookUpPersonFunc       func(ctx context.Context, userID string) (assistant.Person, error)
-	PostItemFunc           func(ctx context.Context, it store.Item) (string, error)
-	PostMenuFunc           func(ctx context.Context, text string) error
-	PostPickerFunc         func(ctx context.Context, p assistant.Picker) error
-	PostPlaceholderFunc    func(ctx context.Context, it store.Item) (string, error)
-	PostProposalFunc       func(ctx context.Context, p assistant.Proposal) error
-	PostQuestionFunc       func(ctx context.Context, q store.Question) (string, error)
-	SendFunc               func(ctx context.Context, to talk.Place, replyTo string, text string) error
-	ServeFetchFunc         func(ctx context.Context, l *socket.Listener) error
-	ShowTypingFunc         func(ctx context.Context, to talk.Place) error
-	StandByFunc            func(ctx context.Context) error
-	StartFunc              func(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
-	UpdateItemFunc         func(ctx context.Context, it store.Item) error
-	UpdatePickerFunc       func(ctx context.Context, messageID string, p assistant.Picker) error
-	UpdateProposalFunc     func(ctx context.Context, messageID string, p assistant.Proposal) error
-	UpdateQuestionFunc     func(ctx context.Context, q store.Question) error
-	WaitingPermissionsFunc func() int
+	AckFunc             func(ctx context.Context, to talk.Place, messageID string) error
+	AskPermissionFunc   func(ctx context.Context, req permission.Request) (permission.Decision, error)
+	BeforeFunc          func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
+	CatchUpFunc         func(ctx context.Context)
+	ChannelNameFunc     func(channelID string) string
+	CloseFunc           func() error
+	DeleteMessageFunc   func(ctx context.Context, to talk.Place, messageID string) error
+	FindPeopleFunc      func(ctx context.Context, name string) ([]assistant.Person, error)
+	LookUpPersonFunc    func(ctx context.Context, userID string) (assistant.Person, error)
+	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
+	PostMenuFunc        func(ctx context.Context, text string) error
+	PostPickerFunc      func(ctx context.Context, p assistant.Picker) error
+	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
+	PostProposalFunc    func(ctx context.Context, p assistant.Proposal) error
+	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
+	SendFunc            func(ctx context.Context, to talk.Place, replyTo string, text string) error
+	ServeFetchFunc      func(ctx context.Context, l *socket.Listener) error
+	ShowTypingFunc      func(ctx context.Context, to talk.Place) error
+	StandByFunc         func(ctx context.Context) error
+	StartFunc           func(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
+	UpdateItemFunc      func(ctx context.Context, it store.Item) error
+	UpdatePickerFunc    func(ctx context.Context, messageID string, p assistant.Picker) error
+	UpdateProposalFunc  func(ctx context.Context, messageID string, p assistant.Proposal) error
+	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
 
-	mu                      sync.Mutex
-	callsAck                []gatewayMockAckCall
-	callsAskPermission      []gatewayMockAskPermissionCall
-	callsBefore             []gatewayMockBeforeCall
-	callsCatchUp            []gatewayMockCatchUpCall
-	callsClose              []gatewayMockCloseCall
-	callsDeleteMessage      []gatewayMockDeleteMessageCall
-	callsFindPeople         []gatewayMockFindPeopleCall
-	callsLookUpPerson       []gatewayMockLookUpPersonCall
-	callsPostItem           []gatewayMockPostItemCall
-	callsPostMenu           []gatewayMockPostMenuCall
-	callsPostPicker         []gatewayMockPostPickerCall
-	callsPostPlaceholder    []gatewayMockPostPlaceholderCall
-	callsPostProposal       []gatewayMockPostProposalCall
-	callsPostQuestion       []gatewayMockPostQuestionCall
-	callsSend               []gatewayMockSendCall
-	callsServeFetch         []gatewayMockServeFetchCall
-	callsShowTyping         []gatewayMockShowTypingCall
-	callsStandBy            []gatewayMockStandByCall
-	callsStart              []gatewayMockStartCall
-	callsUpdateItem         []gatewayMockUpdateItemCall
-	callsUpdatePicker       []gatewayMockUpdatePickerCall
-	callsUpdateProposal     []gatewayMockUpdateProposalCall
-	callsUpdateQuestion     []gatewayMockUpdateQuestionCall
-	callsWaitingPermissions []gatewayMockWaitingPermissionsCall
+	mu                   sync.Mutex
+	callsAck             []gatewayMockAckCall
+	callsAskPermission   []gatewayMockAskPermissionCall
+	callsBefore          []gatewayMockBeforeCall
+	callsCatchUp         []gatewayMockCatchUpCall
+	callsChannelName     []gatewayMockChannelNameCall
+	callsClose           []gatewayMockCloseCall
+	callsDeleteMessage   []gatewayMockDeleteMessageCall
+	callsFindPeople      []gatewayMockFindPeopleCall
+	callsLookUpPerson    []gatewayMockLookUpPersonCall
+	callsPostItem        []gatewayMockPostItemCall
+	callsPostMenu        []gatewayMockPostMenuCall
+	callsPostPicker      []gatewayMockPostPickerCall
+	callsPostPlaceholder []gatewayMockPostPlaceholderCall
+	callsPostProposal    []gatewayMockPostProposalCall
+	callsPostQuestion    []gatewayMockPostQuestionCall
+	callsSend            []gatewayMockSendCall
+	callsServeFetch      []gatewayMockServeFetchCall
+	callsShowTyping      []gatewayMockShowTypingCall
+	callsStandBy         []gatewayMockStandByCall
+	callsStart           []gatewayMockStartCall
+	callsUpdateItem      []gatewayMockUpdateItemCall
+	callsUpdatePicker    []gatewayMockUpdatePickerCall
+	callsUpdateProposal  []gatewayMockUpdateProposalCall
+	callsUpdateQuestion  []gatewayMockUpdateQuestionCall
 }
 
 // gatewayMockAckCall is one call of gateway.Ack.
@@ -170,6 +170,31 @@ func (mock *gatewayMock) CatchUp(ctx context.Context) {
 func (mock *gatewayMock) CatchUpCalls() []gatewayMockCatchUpCall {
 	mock.mu.Lock()
 	calls := append([]gatewayMockCatchUpCall(nil), mock.callsCatchUp...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// gatewayMockChannelNameCall is one call of gateway.ChannelName.
+type gatewayMockChannelNameCall = struct {
+	ChannelID string
+}
+
+func (mock *gatewayMock) ChannelName(channelID string) string {
+	if mock.ChannelNameFunc == nil {
+		panic("mimic: gatewayMock.ChannelName called, but ChannelNameFunc is nil")
+	}
+	callInfo := gatewayMockChannelNameCall{ChannelID: channelID}
+	mock.mu.Lock()
+	mock.callsChannelName = append(mock.callsChannelName, callInfo)
+	mock.mu.Unlock()
+	return mock.ChannelNameFunc(channelID)
+}
+
+// ChannelNameCalls returns the calls made to ChannelName so far.
+func (mock *gatewayMock) ChannelNameCalls() []gatewayMockChannelNameCall {
+	mock.mu.Lock()
+	calls := append([]gatewayMockChannelNameCall(nil), mock.callsChannelName...)
 	mock.mu.Unlock()
 
 	return calls
@@ -667,30 +692,6 @@ func (mock *gatewayMock) UpdateQuestion(ctx context.Context, q store.Question) e
 func (mock *gatewayMock) UpdateQuestionCalls() []gatewayMockUpdateQuestionCall {
 	mock.mu.Lock()
 	calls := append([]gatewayMockUpdateQuestionCall(nil), mock.callsUpdateQuestion...)
-	mock.mu.Unlock()
-
-	return calls
-}
-
-// gatewayMockWaitingPermissionsCall is one call of gateway.WaitingPermissions.
-type gatewayMockWaitingPermissionsCall = struct {
-}
-
-func (mock *gatewayMock) WaitingPermissions() int {
-	if mock.WaitingPermissionsFunc == nil {
-		panic("mimic: gatewayMock.WaitingPermissions called, but WaitingPermissionsFunc is nil")
-	}
-	callInfo := gatewayMockWaitingPermissionsCall{}
-	mock.mu.Lock()
-	mock.callsWaitingPermissions = append(mock.callsWaitingPermissions, callInfo)
-	mock.mu.Unlock()
-	return mock.WaitingPermissionsFunc()
-}
-
-// WaitingPermissionsCalls returns the calls made to WaitingPermissions so far.
-func (mock *gatewayMock) WaitingPermissionsCalls() []gatewayMockWaitingPermissionsCall {
-	mock.mu.Lock()
-	calls := append([]gatewayMockWaitingPermissionsCall(nil), mock.callsWaitingPermissions...)
 	mock.mu.Unlock()
 
 	return calls

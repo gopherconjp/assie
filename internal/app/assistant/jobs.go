@@ -4,13 +4,15 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
 type lane struct {
-	place talk.Place
-	item  int
+	place   talk.Place
+	item    int
+	routine string
 }
 
 type pool int
@@ -19,6 +21,7 @@ const (
 	forOthers pool = iota
 	forOwnerDM
 	forGuests
+	forRoutines
 )
 
 func (l lane) pool() pool {
@@ -27,6 +30,8 @@ func (l lane) pool() pool {
 		return forOwnerDM
 	case l.place.Guest():
 		return forGuests
+	case l.routine != "":
+		return forRoutines
 	}
 	return forOthers
 }
@@ -43,10 +48,12 @@ type jobs struct {
 	mu      sync.Mutex
 	waiting []job
 	running map[lane]*progress
+	asking  int
 }
 
 type progress struct {
-	asking int
+	startedAt time.Time
+	asking    int
 }
 
 func newJobs(parallel int) *jobs {
@@ -67,6 +74,10 @@ func (j *jobs) add(n job) {
 	j.change(func() { j.waiting = append(j.waiting, n) })
 }
 
+func (j *jobs) start(l lane) {
+	j.change(func() { j.running[l] = &progress{startedAt: time.Now()} })
+}
+
 func (j *jobs) finish(l lane) {
 	j.change(func() { delete(j.running, l) })
 }
@@ -80,7 +91,7 @@ func (j *jobs) take() (job, bool) {
 	}
 	next := j.waiting[i]
 	j.waiting = slices.Delete(j.waiting, i, i+1)
-	j.running[next.lane] = &progress{}
+	j.running[next.lane] = &progress{startedAt: time.Now()}
 	return next, true
 }
 
@@ -113,19 +124,39 @@ func (j *jobs) wait(untilStop context.Context) (job, bool) {
 func (j *jobs) giveRoomWhileAsking(l lane) (answered func()) {
 	var r *progress
 	j.change(func() {
+		j.asking++
 		if r = j.running[l]; r != nil {
 			r.asking++
 		}
 	})
 	return func() {
-		if r != nil {
-			j.change(func() { r.asking-- })
-		}
+		j.change(func() {
+			j.asking--
+			if r != nil {
+				r.asking--
+			}
+		})
 	}
 }
 
-func (j *jobs) count() (running, waiting int) {
+type runningWork struct {
+	lane     lane
+	progress progress
+}
+
+type jobsView struct {
+	running []runningWork
+	waiting int
+	asking  int
+}
+
+func (j *jobs) view() jobsView {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return len(j.running), len(j.waiting)
+	v := jobsView{waiting: len(j.waiting), asking: j.asking}
+	for l, p := range j.running {
+		v.running = append(v.running, runningWork{l, *p})
+	}
+	slices.SortFunc(v.running, func(a, b runningWork) int { return a.progress.startedAt.Compare(b.progress.startedAt) })
+	return v
 }

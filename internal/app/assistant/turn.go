@@ -121,7 +121,7 @@ type turns struct {
 }
 
 func (ts *turns) begin(p kind, routine string) *turn {
-	return ts.start(&turn{kind: p, routine: routine, name: "ルーティン「" + routine + "」"})
+	return ts.start(&turn{lane: lane{routine: routine}, kind: p, routine: routine, name: "ルーティン「" + routine + "」"})
 }
 
 func (ts *turns) talk(where talk.Place) *turn {

@@ -64,12 +64,6 @@ func (p *permissionAsker) ask(ctx context.Context, dm string, req permission.Req
 	return d, nil
 }
 
-func (b *Bot) WaitingPermissions() int {
-	b.permissions.mu.Lock()
-	defer b.permissions.mu.Unlock()
-	return len(b.permissions.waiting)
-}
-
 func (p *permissionAsker) answer(key string, allow bool) bool {
 	p.mu.Lock()
 	answer, ok := p.waiting[key]

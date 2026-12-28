@@ -103,8 +103,8 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 		if asking, other := itemOf(st, ids[0]).Status, itemOf(st, ids[1]).Status; asking != store.StatusRunning || other != store.StatusDone {
 			t.Errorf("asking=%s other=%s", asking, other)
 		}
-		if h := a.health(); h.Running != 1 || h.Waiting != 0 {
-			t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
+		if h := a.health(); h.Running != 1 || h.Waiting != 0 || h.Permissions != 1 || !h.Works[0].Asking || h.Works[0].Item != ids[0] {
+			t.Errorf("health=%+v", h)
 		}
 		close(press)
 		synctest.Wait()

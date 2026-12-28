@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -41,10 +42,8 @@ func TestAssistant_health(t *testing.T) {
 			s.AddItem(store.Item{Kind: store.KindTask}, time.Now()).Status = store.StatusDone
 			s.Questions = []store.Question{{ID: 1, Text: "秘密の質問"}, {ID: 2, Expired: true}, {ID: 4, Text: "秘密の質問"}, {ID: 3, ChannelID: "c", RequestID: "r", Member: "21"}}
 		})
-		a.ShowHealth(HealthSources{
-			Failures:    func() []health.Failure { return []health.Failure{{Kind: "reflect"}} },
-			Permissions: func() int { return 1 },
-		})
+		a.ShowHealth(HealthSources{Failures: func() []health.Failure { return []health.Failure{{Kind: "reflect"}} }})
+		defer a.work.jobs.giveRoomWhileAsking(lane{})()
 		h, out := healthOf(t, a)
 		if h.Unanswered != 5 || h.Permissions != 1 || h.Questions != 2 || h.Items != 2 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
 			t.Errorf("health=%+v", h)
@@ -79,12 +78,105 @@ func TestAssistant_health(t *testing.T) {
 		})
 	})
 
+	t.Run("shows what runs in the order of the start", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, st, _ := newAgent(t, &RunnerMock{})
+			a.ShowHealth(HealthSources{ChannelName: func(id string) string { return "name of " + id }})
+			update(t, st, func(s *store.State) { s.AddItem(store.Item{Kind: store.KindTask, Title: "秘密の件"}, time.Now()) })
+			start := time.Now()
+			lanes := []lane{{routine: "a"}, {item: 1}, {place: talk.Member("c9", "4242")}, {place: talk.OwnerDM}}
+			for _, l := range lanes {
+				a.work.jobs.start(l)
+				time.Sleep(time.Minute)
+			}
+			first, second := a.work.jobs.giveRoomWhileAsking(lanes[1]), a.work.jobs.giveRoomWhileAsking(lanes[1])
+			h, out := healthOf(t, a)
+			want := []health.Work{{Kind: health.RoutineWork, Name: "a"}, {Kind: health.ItemWork, Item: 1, Asking: true}, {Kind: health.ChannelWork, Name: "name of c9"}, {Kind: health.DMWork}}
+			if len(h.Works) != len(want) || h.Running != len(want) || h.Permissions != 2 {
+				t.Fatalf("health=%+v", h)
+			}
+			for i, w := range h.Works {
+				if at := start.Add(time.Duration(i) * time.Minute); !w.StartedAt.Equal(at) {
+					t.Errorf("%d: started at %s, want %s", i, w.StartedAt, at)
+				}
+				if w.StartedAt = (time.Time{}); w != want[i] {
+					t.Errorf("%d: work=%+v, want %+v", i, w, want[i])
+				}
+			}
+			for _, secret := range []string{"秘密", "4242"} {
+				if strings.Contains(out, secret) {
+					t.Errorf("%s must stay on the machine: %s", secret, out)
+				}
+			}
+			first()
+			if h = a.health(); !h.Works[1].Asking || h.Permissions != 1 {
+				t.Errorf("health=%+v", h)
+			}
+			second()
+			if h = a.health(); h.Works[1].Asking || h.Permissions != 0 {
+				t.Errorf("health=%+v", h)
+			}
+		})
+	})
+
+	t.Run("does not show the works to members", func(t *testing.T) {
+		t.Parallel()
+		a, _, _ := newAgent(t, &RunnerMock{})
+		a.work.jobs.start(lane{place: talk.OwnerDM})
+		member := a.talks.turns.talk(talk.Member("c9", "21"))
+		for _, c := range []struct {
+			turn  string
+			works int
+		}{{member.key, 0}, {"", 1}, {a.talks.turns.talk(talk.OwnerDM).key, 1}} {
+			var h health.Health
+			if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Health, Turn: c.turn})), &h); err != nil {
+				t.Fatal(err)
+			}
+			if len(h.Works) != c.works || h.Running != 1 {
+				t.Errorf("turn %q: health=%+v", c.turn, h)
+			}
+		}
+	})
+
+	t.Run("agrees with the counts while works come and go", func(t *testing.T) {
+		t.Parallel()
+		a, _, _ := newAgent(t, &RunnerMock{})
+		stop := running(t.Context(), a)
+		var wg sync.WaitGroup
+		for i := range 20 {
+			wg.Add(1)
+			a.work.submit(t.Context(), lane{item: i + 1}, func(context.Context) {
+				defer wg.Done()
+				a.work.jobs.giveRoomWhileAsking(lane{item: i + 1})()
+			})
+		}
+		for range 200 {
+			h := a.health()
+			asking := 0
+			for _, w := range h.Works {
+				if w.Asking {
+					asking++
+				}
+			}
+			if len(h.Works) != h.Running || asking != h.Permissions {
+				t.Errorf("health=%+v", h)
+			}
+		}
+		wg.Wait()
+		stop()
+	})
+
 	t.Run("counts the running routine", func(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"})
 		running := -1
 		m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
-			running = m.health().Running
+			h := m.health()
+			running = h.Running
+			if len(h.Works) != 1 || h.Works[0].Kind != health.RoutineWork || h.Works[0].Name != "a" {
+				t.Errorf("works=%+v", h.Works)
+			}
 			return claude.Result{Text: prompt.NoReport}, nil
 		}
 		m.runRoutines(t.Context(), t.Context())

@@ -45,10 +45,11 @@ type turnAsker struct {
 }
 
 func (r turnAsker) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
+	var from lane
 	if t, ok := r.a.talks.turns.find(req.Turn); ok {
-		req.From = t.name
-		defer r.a.work.jobs.giveRoomWhileAsking(t.lane)()
+		req.From, from = t.name, t.lane
 	}
+	defer r.a.work.jobs.giveRoomWhileAsking(from)()
 	return r.asker.AskPermission(ctx, req)
 }
 

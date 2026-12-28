@@ -25,7 +25,7 @@ type answerFunc func(ctx context.Context, a *Assistant, t *turn, q query.Query) 
 var answerers = map[string]answerFunc{
 	query.Routines:  withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.routineList()) }),
 	query.Status:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.status()) }),
-	query.Health:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.health()) }),
+	query.Health:    withoutArgs(func(a *Assistant, t *turn) (string, error) { return indented(a.healthFor(t)) }),
 	query.Deploy:    withoutArgs((*Assistant).requestDeploy),
 	query.Board:     withoutArgs((*Assistant).openBoard),
 	query.Questions: withoutArgs((*Assistant).waitingQuestions),

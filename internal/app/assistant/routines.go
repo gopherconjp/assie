@@ -60,9 +60,10 @@ func (a *Assistant) runRoutines(untilStop, ctx context.Context) {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
 		ran[r.Key()] = true
-		a.work.inRoutine.Store(true)
+		l := lane{routine: r.Name}
+		a.work.jobs.start(l)
 		a.runRoutine(ctx, r.Routine, gaps...)
-		a.work.inRoutine.Store(false)
+		a.work.jobs.finish(l)
 		if a.routinesChanging() {
 			return
 		}

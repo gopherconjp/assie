@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"regexp"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
@@ -18,8 +16,6 @@ var (
 	idRE   = regexp.MustCompile(`^\d+$`)
 )
 
-const DefaultFetchLimit = 30
-
 func parseTarget(target string) (channelID, messageID string, err error) {
 	if m := linkRE.FindStringSubmatch(target); m != nil {
 		return m[2], m[3], nil
@@ -30,13 +26,7 @@ func parseTarget(target string) (channelID, messageID string, err error) {
 	return "", "", fmt.Errorf("発言のリンクかチャンネル ID を渡してください: %q", target)
 }
 
-type fetchRequest struct {
-	Target string `json:"target"`
-	Limit  int    `json:"limit"`
-	Turn   string `json:"turn,omitempty"`
-}
-
-func (b *Bot) fetch(ctx context.Context, req fetchRequest) (string, error) {
+func (b *Bot) fetch(ctx context.Context, req query.FetchRequest) (string, error) {
 	channelID, around, err := parseTarget(req.Target)
 	if err != nil {
 		return "", err
@@ -67,8 +57,4 @@ func (b *Bot) fetch(ctx context.Context, req fetchRequest) (string, error) {
 
 func (b *Bot) ServeFetch(ctx context.Context, l *socket.Listener) error {
 	return socket.ServeText(ctx, l, b.fetch, b.log)
-}
-
-func Fetch(ctx context.Context, path, target string, limit int, w io.Writer) error {
-	return socket.CallText(ctx, path, fetchRequest{Target: target, Limit: limit, Turn: os.Getenv(query.TurnEnv)}, w)
 }

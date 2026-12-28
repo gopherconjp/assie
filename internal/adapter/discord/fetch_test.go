@@ -8,10 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
-func TestFetch(t *testing.T) {
+func TestBot_ServeFetch(t *testing.T) {
 	t.Parallel()
 	dir, err := os.MkdirTemp("", "fetch")
 	if err != nil {
@@ -27,7 +28,7 @@ func TestFetch(t *testing.T) {
 	}
 	go func() { _ = b.ServeFetch(ctx, ln) }()
 	var out bytes.Buffer
-	if err := Fetch(ctx, path, "general", 10, &out); err == nil || !strings.Contains(err.Error(), "チャンネル ID") {
+	if err := query.Fetch(ctx, path, "general", 10, &out); err == nil || !strings.Contains(err.Error(), "チャンネル ID") {
 		t.Fatalf("want target error from daemon, got %v", err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
@@ -61,7 +62,7 @@ func TestBot_fetch(t *testing.T) {
 	api.replies["GET /channels/501"] = `{"id":"501","guild_id":"g"}`
 	api.replies["GET /channels/502"] = `{"id":"502","guild_id":"other"}`
 	for target, want := range map[string]string{"501": "見張る対象", "502": "見張る対象", "503": "channel 503", "500": "messages in 500"} {
-		if out, err := b.fetch(t.Context(), fetchRequest{Target: target, Limit: 10}); err == nil || !strings.Contains(err.Error(), want) || out != "" {
+		if out, err := b.fetch(t.Context(), query.FetchRequest{Target: target, Limit: 10}); err == nil || !strings.Contains(err.Error(), want) || out != "" {
 			t.Errorf("%s: out=%q err=%v", target, out, err)
 		}
 	}
@@ -73,7 +74,7 @@ func TestBot_fetch(t *testing.T) {
 		query  string
 	}{{"500", 0, "limit=1"}, {"500", 101, "limit=100"}, {link, 20, "around=880&limit=20"}} {
 		api.take()
-		out, err := b.fetch(t.Context(), fetchRequest{Target: c.target, Limit: c.limit})
+		out, err := b.fetch(t.Context(), query.FetchRequest{Target: c.target, Limit: c.limit})
 		if err != nil || !strings.HasPrefix(out, "<external_event>") || !strings.Contains(out, `"id": "890"`) || !strings.Contains(out, `"author_id": "alice"`) {
 			t.Errorf("out=%q err=%v", out, err)
 		}

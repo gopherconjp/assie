@@ -1,6 +1,6 @@
 # パッケージの依存の向きを go-arch-lint で固定する
 
-状態: 採用
+状態: 採用（`turntools` と `cmd` から `discord` への依存は [20261228144231](20261228144231-fetch-request-in-query.md) でなくした）
 
 ## 状況
 

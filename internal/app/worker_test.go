@@ -440,7 +440,7 @@ func Test_serve(t *testing.T) {
 		if err := query.Send(t.Context(), paths.QuerySocket(), query.Query{Name: query.Status}, io.Discard); err != nil {
 			t.Errorf("query while stopping: %v", err)
 		}
-		if err := discord.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {
+		if err := query.Fetch(t.Context(), paths.FetchSocket(), "9", 1, io.Discard); err != nil {
 			t.Errorf("fetch while stopping: %v", err)
 		}
 		allowed, err := socket.Call[permission.Request, map[string]any](t.Context(), paths.PermissionSocket(), permission.Request{ToolName: "Bash", Input: json.RawMessage(`{}`)})

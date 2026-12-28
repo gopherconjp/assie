@@ -49,7 +49,7 @@ deps:
   main:
     mayDependOn: [cmd]
   cmd:
-    mayDependOn: [adapter.claude.permission, adapter.claude.turntools, adapter.discord, app.app, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.socket]
+    mayDependOn: [adapter.claude.permission, adapter.claude.turntools, app.app, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.socket]
     canUse: [cobra]
   app.app:
     mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.discord, app.assistant.assistant, app.assistant.member, app.assistant.query, app.assistant.setting, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.socket]
@@ -82,7 +82,7 @@ deps:
     mayDependOn: [pkg.mcp, pkg.mcptest, pkg.socket]
     canUse: [mcp-sdk]
   adapter.claude.turntools:
-    mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp, pkg.mcptest, pkg.socket]
+    mayDependOn: [app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp, pkg.mcptest, pkg.socket]
     canUse: [mcp-sdk]
   adapter.discord:
     mayDependOn: [adapter.claude.permission, app.assistant.assistant, app.assistant.board, app.assistant.member, app.assistant.prompt, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.talk, app.config, app.store, pkg.chars, pkg.socket]

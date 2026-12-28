@@ -45,9 +45,9 @@ func LimitsOnly(dir string) (string, error) {
 	return string(b), err
 }
 
-func AskRules(dir string) ([]string, error) {
+func LimitRules(dir string) (ask, deny []string, err error) {
 	kept, err := readLimits(dir)
-	return kept.Permissions.Ask, err
+	return kept.Permissions.Ask, kept.Permissions.Deny, err
 }
 
 func readLimits(dir string) (settings, error) {

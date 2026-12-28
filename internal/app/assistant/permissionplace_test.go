@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,11 +17,15 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("GH_CONFIG_DIR", "/x/gh")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "work/config"))
-	writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"ask":["Bash(git push *)","Bash(make:*)","WebFetch(domain:x.example)","Write","Bash(rm *)"]}}`)
+	linked := t.TempDir()
+	if err := errors.Join(os.Symlink(linked, filepath.Join(home, ".aws")), os.Symlink(filepath.Join(linked, "shared.json"), filepath.Join(config, "shared")), os.WriteFile(filepath.Join(linked, "shared.json"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"deny":["Bash(curl:*)","Read(~/private/**)"],"ask":["Bash(git commit --amend *)","Bash(make:*)","WebFetch(domain:x.example)","Write","Bash(rm *)"]}}`)
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
 	a.process.self = "/opt/assie"
-	a.cfg.Claude.Bin = "/opt/claude-cli"
+	a.cfg.Claude.Bin, a.cfg.Claude.Workdir = "/opt/claude-cli", filepath.Join(home, "work/w")
 	a.cfg.Path = filepath.Join(home, ".config/assie/config.yaml")
 	hear := func(p talk.Place, id string) string { return a.talks.turns.hear(Msg{Place: p, ID: id}).key }
 	asker := talk.Member("c9", "21")
@@ -42,7 +47,26 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 		{"reading an address", member, "WebSearch", `{"query":"// go"}`, true},
 		{"words that contain a rule", member, "Bash", bash("gh issue create --title 'confirm the format'"), true},
 		{"commit by claude", member, "Bash", bash("git commit -m 'Generated with [Claude Code](https://claude.com) by Claude x'"), true},
-		{"push", member, "Bash", bash("git -C /w push -u origin topic"), false},
+		{"push a topic branch", member, "Bash", bash("git -C /w push -u origin topic"), true},
+		{"push main", member, "Bash", bash("git push origin main"), false},
+		{"push to main", member, "Bash", bash("git push origin HEAD:main"), false},
+		{"push a tag", member, "Bash", bash("git push origin v1.2.3"), false},
+		{"quoted force push", member, "Bash", bash("git push origin \"+topic\""), false},
+		{"quoted delete", member, "Bash", bash("git push origin \":topic\""), false},
+		{"delete by a variable", member, "Bash", bash("git push origin :$b"), false},
+		{"quoted subcommand", member, "Bash", bash("gh pr 'merge' 1"), false},
+		{"escaped command", member, "Bash", bash("gh p\\r merge 1"), false},
+		{"approve", member, "Bash", bash("gh pr review 1 --approve"), false},
+		{"workflow", member, "Bash", bash("gh workflow run x.yml"), false},
+		{"denied command by its path", member, "Bash", bash("/usr/bin/curl x"), false},
+		{"denied place", member, "Bash", bash("tar czf o.tgz ~/private"), false},
+		{"relative parent", member, "Grep", `{"pattern":"oauth","path":"../.."}`, false},
+		{"parent after cd", member, "Bash", bash("cd sub && tar c ../x"), false},
+		{"range after cd", member, "Bash", bash("cd sub && git log main..HEAD"), true},
+		{"linked secrets", member, "Read", `{"file_path":"` + linked + `/plain"}`, false},
+		{"linked settings", member, "Edit", `{"file_path":"` + linked + `/shared.json"}`, false},
+		{"git config", member, "Bash", bash("git config --global alias.x '!sh'"), false},
+		{"hooks in the repository", member, "Edit", `{"file_path":"/w/.githooks/pre-commit"}`, false},
 		{"state", member, "Bash", bash("python3 x.py " + a.cfg.StateDir + "/x"), false},
 		{"notes after another command", member, "Bash", bash("ls && tee notes.md"), false},
 		{"escaped name", member, "Bash", `{"command":"cat \u002essh/id"}`, false},
@@ -62,7 +86,7 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 		{"instructions the owner reads", member, "Edit", `{"file_path":"/w/CLAUDE.md"}`, false},
 		{"stopping the daemon", member, "Bash", bash("pkill -f x"), false},
 		{"account address", member, "Bash", bash("git -c user.email=me@example.com commit"), false},
-		{"ask rule", member, "Bash", bash("cd x && git push origin main"), false},
+		{"ask rule", member, "Bash", bash("cd x && git commit --amend -m x"), false},
 		{"old ask rule", member, "Bash", bash("make all"), false},
 		{"ask rule of a tool", member, "Write", `{"file_path":"/w/a"}`, false},
 		{"rm", member, "Bash", bash("ls;rm a"), false},
@@ -83,7 +107,7 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 		{"plain kill", member, "Bash", bash("kill 1234"), false},
 		{"parent of secrets", member, "Bash", bash("grep -rn oauth ~/.config"), false},
 		{"home", member, "Bash", bash("tar czf out.tgz \"$HOME\""), false},
-		{"beside the secrets", member, "Bash", bash("ls ~/.configure ~/w //x"), true},
+		{"beside the secrets", member, "Bash", bash("ls ~/.configure ~/w //y"), true},
 		{"ask rule of an address", member, "WebFetch", `{"url":"https://y.example"}`, false},
 		{"nested input", member, "Edit", `{"edits":[{"path":"a/.claude/settings.json"}]}`, false},
 		{"unknown tool", member, "mcp__mail__send", `{}`, false},
@@ -127,10 +151,11 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 	}
 }
 
-func TestAssistant_ownerAsksFirst(t *testing.T) {
+func TestAssistant_ownerLimits(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	a, _, _ := newAgent(t, &RunnerMock{})
+	a.cfg.Claude.Workdir = "/w"
 	for _, c := range []struct {
 		rule, tool, text string
 		want             bool
@@ -144,7 +169,11 @@ func TestAssistant_ownerAsksFirst(t *testing.T) {
 		{"Read(//private/**)", "Bash", "cat /w/a", false},
 		{"Read(~/keys/**)", "Bash", "cat ~/keys/a", true},
 		{"Read(./drafts/**)", "Bash", "cat drafts/a", true},
-		{"Read(**/*.pem)", "Bash", "ls", true},
+		{"Read(//w/drafts/**)", "Bash", "cat drafts/a", true},
+		{"Read(~/**)", "Bash", "cat ~/x", true},
+		{"Read(**/*.pem)", "Bash", "ls", false},
+		{"Read(**/*.pem)", "Bash", "cat a.pem", true},
+		{"Read(**)", "Bash", "ls", true},
 		{"Read", "Bash", "ls", false},
 		{"Task", "Agent", "x", true},
 		{"Bash", "Bash", "ls", true},
@@ -154,12 +183,12 @@ func TestAssistant_ownerAsksFirst(t *testing.T) {
 		{"Bash(npm run *:prod)", "Bash", "npm run x:prod", true},
 	} {
 		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"ask":["`+c.rule+`"]}}`)
-		if got := a.ownerAsksFirst(c.tool, c.text); got != c.want {
+		if got := a.ownerLimits(c.tool, c.text); got != c.want {
 			t.Errorf("%s for %s %q: got %v", c.rule, c.tool, c.text, got)
 		}
 	}
 	writeFile(t, filepath.Join(config, "settings.json"), `{`)
-	if !a.ownerAsksFirst("Bash", "ls") {
+	if !a.ownerLimits("Bash", "ls") {
 		t.Error("unreadable rules must go to the owner")
 	}
 }
@@ -167,6 +196,7 @@ func TestAssistant_ownerAsksFirst(t *testing.T) {
 func TestAssistant_touchesOwnerOnly(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	a, _, _ := newAgent(t, &RunnerMock{})
+	a.cfg.Claude.Workdir = "/w"
 	if a.touchesOwnerOnly("Bash", "ls") {
 		t.Error("nothing private is named")
 	}
@@ -176,12 +206,12 @@ func TestAssistant_touchesOwnerOnly(t *testing.T) {
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "/x")
 	t.Setenv("HOME", "")
-	if !a.touchesOwnerOnly("Bash", "ls") || !a.ownerAsksFirst("Bash", "ls") {
+	if !a.touchesOwnerOnly("Bash", "ls") || !a.ownerLimits("Bash", "ls") {
 		t.Error("an unknown home must go to the owner")
 	}
 }
 
-func Test_touches(t *testing.T) {
+func Test_input_touches(t *testing.T) {
 	t.Parallel()
 	const home, dotted, plain = "/users/x", "/Users/x/.config/gh", "/Users/x/Library"
 	for _, c := range []struct {
@@ -205,8 +235,19 @@ func Test_touches(t *testing.T) {
 		{"Grep", "/users/x", dotted, true},
 		{"Glob", "/users/x", dotted, true},
 		{"Edit", "/users/x", dotted, false},
+		{"Edit", "../../.config/gh/hosts", dotted, true},
+		{"Bash", "grep -rn x ../../.config", dotted, true},
+		{"Bash", "ls ..", dotted, false},
+		{"Bash", "ls $PWD/../..", dotted, true},
+		{"Bash", "ls drafts/a ./b *.go", dotted, false},
+		{"Bash", "cat ~/.config/*/hosts", dotted, true},
+		{"Bash", "cat ~/.config/g?/hosts", dotted, true},
+		{"Bash", "cat ~/.c*/a", dotted, true},
+		{"Bash", "tar c -C/Users/x .", dotted, true},
+		{"Bash", "ls ~x/.config", dotted, true},
+		{"Bash", "ls //users/x", dotted, true},
 	} {
-		if got := touches(c.tool, c.text, c.place, home); got != c.want {
+		if got := newInput(c.tool, c.text, home, "/users/x/work/w").touches(c.place); got != c.want {
 			t.Errorf("%s %q: got %v", c.tool, c.text, got)
 		}
 	}

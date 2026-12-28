@@ -12,7 +12,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
-	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
@@ -118,21 +117,18 @@ type routineList struct {
 }
 
 func (rt *routines) list() routineList {
-	rs, skipped := rt.load()
-	views := make([]routineView, len(rs))
-	rt.st.View(func(s store.State) {
-		for i, r := range rs {
-			v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(s.RoutineLast[r.Key()]), Source: r.source}
-			if r.Every > 0 {
-				v.Every = r.Every.String()
-			}
-			if r.AfterGap > 0 {
-				v.AfterGap = r.AfterGap.String()
-			}
-			views[i] = v
+	entries, skipped := rt.List()
+	list := routineList{Routines: make([]routineView, len(entries))}
+	for i, r := range entries {
+		v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(r.Last), Source: r.Source}
+		if r.Every > 0 {
+			v.Every = r.Every.String()
 		}
-	})
-	list := routineList{Routines: views}
+		if r.AfterGap > 0 {
+			v.AfterGap = r.AfterGap.String()
+		}
+		list.Routines[i] = v
+	}
 	for _, err := range skipped {
 		list.Skipped = append(list.Skipped, err.Error())
 	}

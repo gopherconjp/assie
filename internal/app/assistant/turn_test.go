@@ -2,7 +2,6 @@ package assistant
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -12,14 +11,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
-
-func writeRoutines(t *testing.T, a *Assistant, body string, edited time.Time) {
-	t.Helper()
-	writeFile(t, a.cfg.RoutinesPath(), body)
-	if err := os.Chtimes(a.cfg.RoutinesPath(), edited, edited); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func slowRoutine(took time.Duration) *RunnerMock {
 	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {

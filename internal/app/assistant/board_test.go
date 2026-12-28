@@ -355,7 +355,7 @@ func Test_cards_resendFromAgent(t *testing.T) {
 			return claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil
 		}
 		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "出して"})
-		a.routines.run(t.Context(), config.Routine{Name: "board", Prompt: "知らせて"})
+		a.routines.run(t.Context(), config.Routine{Name: "board", Prompt: "知らせて"}, nil)
 		allowed := len(chat.PostPlaceholderCalls())
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "出して"})
 		if err := a.Decide(t.Context(), 2, board.Approve, ""); err != nil {

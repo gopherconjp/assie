@@ -1,16 +1,13 @@
 package assistant
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
-	"github.com/gopherconjp/assie/internal/app/config"
 )
 
 const versionLabel = "版: "
@@ -72,16 +69,12 @@ func endLine(s string) string {
 }
 
 func (rt *routines) showItems() (string, error) {
-	b, err := rt.file.Current()
+	version, items, err := rt.Items()
 	if err != nil {
 		return "", err
 	}
-	items, err := config.RoutineItems(b)
-	if err != nil {
-		return "", fmt.Errorf("routines.yaml を項目に分けられません。オーナーに手で直してもらってください: %w", err)
-	}
 	var out strings.Builder
-	out.WriteString(versionLabel + sharedfile.Version(b) + "\n")
+	out.WriteString(versionLabel + version + "\n")
 	for i, item := range items {
 		fmt.Fprintf(&out, "\n## %d\n%s", i+1, item)
 	}
@@ -89,49 +82,16 @@ func (rt *routines) showItems() (string, error) {
 }
 
 func (rt *routines) add(args query.AddRoutineArgs) (string, error) {
-	return written(rt.file.Edit(args.Version, func(b []byte) ([]byte, error) {
-		next, err := config.AddRoutine(b, args.Routine)
-		if err != nil {
-			return nil, err
-		}
-		return next, rt.check(next, 0)
-	}))
+	return written(rt.Add(args))
 }
 
 func (rt *routines) change(args query.ChangeRoutineArgs) (string, error) {
-	return written(rt.file.Edit(args.Version, func(b []byte) ([]byte, error) {
-		next, err := config.ChangeRoutine(b, args.Number, args.Current, args.Routine)
-		if err != nil {
-			return nil, err
-		}
-		if string(next) == string(b) {
-			return nil, errors.New("変わるところがありません")
-		}
-		return next, rt.check(next, args.Number)
-	}))
+	return written(rt.Change(args))
 }
 
 func (rt *routines) remove(args query.RemoveRoutineArgs) (string, error) {
-	if _, err := rt.file.Edit(args.Version, func(b []byte) ([]byte, error) {
-		return config.RemoveRoutine(b, args.Number, args.Current)
-	}); err != nil {
+	if err := rt.Remove(args); err != nil {
 		return "", err
 	}
 	return "消しました。後ろの項目の番号が変わったので、続けて直すなら routines file で読み直してください。", nil
-}
-
-func (rt *routines) check(file []byte, number int) error {
-	rs, err := config.ParseRoutines(file)
-	if err != nil {
-		return err
-	}
-	i := cmp.Or(number, len(rs)) - 1
-	var others []registered
-	for _, r := range slices.Concat(rt.fixed, rs[:i], rs[i+1:]) {
-		if added, invalid := register(others, r); invalid == nil {
-			others = append(others, added)
-		}
-	}
-	_, err = register(others, rs[i])
-	return err
 }

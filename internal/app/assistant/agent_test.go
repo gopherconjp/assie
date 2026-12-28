@@ -31,7 +31,7 @@ func Test_agent_runTurn(t *testing.T) {
 			}
 			return []string{"wrap"}, failure
 		}
-		runRoutine := func() { a.routines.run(t.Context(), config.Routine{Name: "monitor", Prompt: "p"}) }
+		runRoutine := func() { a.routines.run(t.Context(), config.Routine{Name: "monitor", Prompt: "p"}, nil) }
 		runRoutine()
 		runTurn(t, a, "承認した項目", "")
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "1", Text: "依頼"})
@@ -145,7 +145,7 @@ func Test_agent_runTurn(t *testing.T) {
 		a, st, _ := newAgent(t, llm)
 		for i := range 2 {
 			runTurn(t, a, "x", "")
-			a.routines.fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "x"}}
+			a.routines.Fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "x"}}
 			if err := st.Update(func(s *store.State) bool { s.RoutineLast["every=4h0m0s mail"] = time.Unix(int64(i), 0); return true }); err != nil {
 				t.Fatal(err)
 			}

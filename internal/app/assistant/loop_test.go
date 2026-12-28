@@ -167,8 +167,8 @@ func TestAssistant_Run(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: "ok"}, nil)
-			a, _, chat := newAgent(t, llm)
-			a.routines.fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
+			a, st, chat := newAgent(t, llm)
+			a.routines.Fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
 			defer stop()
 			if err := a.Converse(t.Context(), Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"}); err != nil {
@@ -183,6 +183,10 @@ func TestAssistant_Run(t *testing.T) {
 			if got := sent(chat); !slices.Equal(got, []string{"ok", "【mail】\nok"}) {
 				t.Errorf("sent=%q", got)
 			}
+			st.View(func(s store.State) {
+				wallClock(t, s.AliveAt)
+				wallClock(t, s.RoutineLast["every=1h0m0s mail"])
+			})
 		})
 	})
 

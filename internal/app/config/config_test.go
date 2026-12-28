@@ -174,35 +174,20 @@ state_dir: state
 
 	t.Run("remembers absolute path", func(t *testing.T) {
 		t.Parallel()
-		p, err := filepath.EvalSymlinks(write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w, parallel: 5}\n"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		wd, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-		cwd, err := filepath.EvalSymlinks(wd)
-		if err != nil {
-			t.Fatal(err)
-		}
-		relative, err := filepath.Rel(cwd, p)
-		if err != nil {
-			t.Fatal(err)
-		}
+		relative := filepath.Join("..", "..", "..", "config.example.yaml")
 		want, err := filepath.Abs(relative)
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := Load(relative)
-		if err != nil {
-			t.Fatal(err)
+		if c, err := Load(relative); err != nil || c.Path != want {
+			t.Errorf("config=%+v err=%v, want the path %q", c, err, want)
 		}
-		if c.Path != want {
-			t.Errorf("path=%q, want %q", c.Path, want)
-		}
-		if c.Claude.Parallel != 5 {
-			t.Errorf("parallel=%d", c.Claude.Parallel)
+	})
+
+	t.Run("reads parallel", func(t *testing.T) {
+		t.Parallel()
+		if c, err := Load(write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w, parallel: 5}\n")); err != nil || c.Claude.Parallel != 5 {
+			t.Errorf("config=%+v err=%v", c, err)
 		}
 	})
 

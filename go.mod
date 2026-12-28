@@ -17,7 +17,7 @@ require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
-	github.com/sivchari/gomu v0.3.1-0.20261222085245-772bb86eb672 // indirect
+	github.com/sivchari/gomu v0.3.1-0.20261227131207-9fc88fceecc6 // indirect
 	github.com/sivchari/mimic v0.1.1 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect

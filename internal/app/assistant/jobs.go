@@ -129,29 +129,3 @@ func (j *jobs) count() (running, waiting int) {
 	defer j.mu.Unlock()
 	return len(j.running), len(j.waiting)
 }
-
-func (a *Assistant) submit(untilStop context.Context, l lane, run func(context.Context)) bool {
-	if untilStop.Err() != nil || !a.load.enter() {
-		return false
-	}
-	a.jobs.add(job{l, run})
-	return true
-}
-
-func (a *Assistant) work(untilStop, ctx context.Context) {
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	for {
-		next, ok := a.jobs.wait(untilStop)
-		if !ok {
-			return
-		}
-		wg.Go(func() { a.runJob(ctx, next) })
-	}
-}
-
-func (a *Assistant) runJob(ctx context.Context, j job) {
-	defer a.load.exit()
-	defer a.jobs.finish(j.lane)
-	j.run(ctx)
-}

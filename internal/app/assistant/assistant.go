@@ -3,7 +3,6 @@ package assistant
 import (
 	"context"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,7 +38,7 @@ type Chat interface {
 	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 
-type Assistant struct { //nolint:structsize // 役割ごとに分ける予定
+type Assistant struct {
 	cfg  *config.Config
 	st   *store.Store
 	llm  claude.Runner
@@ -47,71 +46,100 @@ type Assistant struct { //nolint:structsize // 役割ごとに分ける予定
 	log  *slog.Logger
 	now  func() time.Time
 
-	notes          sharedfile.Notes
-	routineFile    sharedfile.File
-	principlesPath string
-	jobs           *jobs
-	queue          msgQueue
-	guests         guestLimit
-	accountEmail   func() (string, error)
-	self           string
-	startedAt      time.Time
-	caughtUp       atomic.Bool
-	turns          turns
-	cards          cards
-	questions      question.Book
-	limit          int
-	freshFails     int
-	trigger        reflectTrigger
-	materials      materialCommands
-	pickers        pickers
-	permissions    permissionFile
-	load           load
-	link           *handover.Link
-	copied         string
-	keepCheckouts  func(ctx context.Context, dir string) ([]string, error)
-	inRoutine      atomic.Bool
-	sources        HealthSources
+	files    files
+	work     workload
+	process  process
+	digest   digest
+	talks    talks
+	guests   guestLimit
+	settings settings
+	posts    posts
+	caughtUp atomic.Bool
+}
+
+type posts struct {
+	cards     cards
+	questions question.Book
 }
 
 func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self string, log *slog.Logger) *Assistant {
 	a := &Assistant{
-		cfg:            cfg,
-		st:             st,
-		llm:            llm,
-		chat:           chat,
-		log:            log,
-		now:            func() time.Time { return time.Now().Round(0) },
-		notes:          sharedfile.Notes{File: sharedfile.File{Path: filepath.Join(cfg.StateDir, "notes.md")}},
-		routineFile:    sharedfile.File{Path: cfg.RoutinesPath()},
-		principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
-		jobs:           newJobs(cfg.Claude.Parallel),
-		accountEmail:   claude.AccountEmail,
-		self:           self,
-		limit:          maxBatch,
-		materials:      materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
-		permissions:    permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
-		keepCheckouts:  claude.KeepCheckouts,
+		cfg:  cfg,
+		st:   st,
+		llm:  llm,
+		chat: chat,
+		log:  log,
+		now:  func() time.Time { return time.Now().Round(0) },
+		files: files{
+			notes:          sharedfile.Notes{File: sharedfile.File{Path: filepath.Join(cfg.StateDir, "notes.md")}},
+			routines:       sharedfile.File{Path: cfg.RoutinesPath()},
+			principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
+		},
+		work:    workload{jobs: newJobs(cfg.Claude.Parallel)},
+		process: process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
-	a.questions = question.Book{
+	now := func() time.Time { return a.now() }
+	a.posts.cards = cards{
+		st:    st,
+		chat:  chat,
+		log:   log,
+		now:   now,
+		board: &cfg.Board,
+		notes: &a.files.notes,
+	}
+	a.posts.questions = question.Book{
 		Store:   st,
 		Chat:    chat,
 		Log:     log,
-		Now:     func() time.Time { return a.now() },
+		Now:     now,
 		Board:   &cfg.Board,
-		Syncing: &a.cards.syncing,
+		Syncing: &a.posts.cards.syncing,
 	}
-	a.startedAt = a.now()
+	a.talks = talks{
+		cfg:       cfg,
+		st:        st,
+		chat:      chat,
+		log:       log,
+		work:      &a.work,
+		process:   &a.process,
+		questions: &a.posts.questions,
+		syncItems: a.posts.cards.syncItems,
+		runTurn:   a.runTurn,
+	}
+	a.settings = settings{
+		cfg:         cfg,
+		st:          st,
+		llm:         llm,
+		chat:        chat,
+		log:         log,
+		onSwitch:    a.talks.queue.stopJoining,
+		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
+	}
+	a.digest = digest{
+		cfg:       cfg,
+		st:        st,
+		llm:       llm,
+		chat:      chat,
+		log:       log,
+		now:       now,
+		notes:     &a.files.notes,
+		apply:     a.posts.cards.apply,
+		limit:     maxBatch,
+		materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
+	}
+	a.process.startedAt = a.now()
 	return a
 }
 
-func (a *Assistant) RunUnder(link *handover.Link, copied string) { a.link, a.copied = link, copied }
+func (a *Assistant) RunUnder(link *handover.Link, copied string) {
+	a.process.link, a.process.copied = link, copied
+}
 
 func (a *Assistant) Recover(untilStop context.Context) error {
-	if err := a.recoverRunning(); err != nil {
+	if err := a.posts.cards.recoverRunning(); err != nil {
 		return err
 	}
-	a.recoverAnswers(untilStop)
+	a.talks.recoverAnswers(untilStop)
 	return nil
 }
 
@@ -198,24 +226,6 @@ func (a *Assistant) Enqueue(evs ...store.Event) error {
 	})
 }
 
-func (a *Assistant) principles() string {
-	if b, err := os.ReadFile(a.principlesPath); err == nil && len(strings.TrimSpace(string(b))) > 0 {
-		return string(b)
-	}
-	return prompt.DefaultPrinciples
-}
-
-func (a *Assistant) AppendNote(line string) error {
-	return a.notes.Append(line, a.now())
-}
-
-func (a *Assistant) purpose() string {
-	if strings.TrimSpace(a.cfg.Purpose) != "" {
-		return a.cfg.Purpose
-	}
-	return prompt.DefaultPurpose
-}
-
 func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc
@@ -226,12 +236,12 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	allowed, mode := a.permissions.reload()
-	model, _ := a.effective(settingModel, a.cfg.Claude.AgentModel)
-	mode, _ = a.effective(settingMode, mode)
+	allowed, mode := a.settings.permissions.reload()
+	model, _ := a.settings.effective(settingModel, a.cfg.Claude.AgentModel)
+	mode, _ = a.settings.effective(settingMode, mode)
 	req := claude.Request{
 		Model:           model,
-		AppendSystem:    prompt.AgentSystem(a.principles(), a.notes.Path, a.cfg.RoutinesPath(), a.self),
+		AppendSystem:    prompt.AgentSystem(a.files.principles(), a.files.notes.Path, a.cfg.RoutinesPath(), a.process.self),
 		Prompt:          text,
 		AllowedTools:    a.agentTools(allowed),
 		PermissionMode:  mode,
@@ -262,7 +272,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		servers[DMMCPServer] = a.turnServer(DMMCPCommand, t.key)
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
-	if a.cfg.Claude.AsksPermission() && a.self != "" {
+	if a.cfg.Claude.AsksPermission() && a.process.self != "" {
 		asker := a.turnServer(permission.MCPCommand, t.key)
 		asker.Args = append(asker.Args, "--"+permission.SocketFlag, a.cfg.PermissionSocket())
 		servers[permission.ServerName] = asker
@@ -272,7 +282,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		req.MCPConfig = mcp.Config(servers)
 	}
 	if t.lane.place != talk.OwnerDM {
-		wrap, err := a.keepCheckouts(ctx, req.Dir)
+		wrap, err := a.process.keepCheckouts(ctx, req.Dir)
 		if err != nil {
 			a.log.Warn("shared checkouts are not protected", "from", t.name, "err", err)
 		}
@@ -283,7 +293,7 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 
 func (a *Assistant) denyRules() []string {
 	var rules []string
-	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.notes.Path, a.routineFile.Path} {
+	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.files.notes.Path, a.files.routines.Path} {
 		rules = append(rules, denyEdit(path))
 	}
 	if a.cfg.Path == "" {
@@ -293,8 +303,8 @@ func (a *Assistant) denyRules() []string {
 }
 
 func (a *Assistant) agentTools(allowed []string) []string {
-	if a.self == "" {
+	if a.process.self == "" {
 		return allowed
 	}
-	return append(slices.Clone(allowed), "Bash("+a.self+" fetch *)")
+	return append(slices.Clone(allowed), "Bash("+a.process.self+" fetch *)")
 }

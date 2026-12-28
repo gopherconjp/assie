@@ -61,10 +61,10 @@ func TestAssistant_health(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
 			finish := make(chan struct{})
 			for _, l := range []lane{{item: 1}, {item: 1}, {item: 2}, {place: talk.OwnerDM}} {
-				a.submit(ctx, l, func(context.Context) { <-finish })
+				a.work.submit(ctx, l, func(context.Context) { <-finish })
 			}
 			done := make(chan struct{})
-			go func() { a.work(ctx, ctx); close(done) }()
+			go func() { a.work.run(ctx, ctx); close(done) }()
 			synctest.Wait()
 			if h := a.health(); h.Running != 3 || h.Waiting != 1 {
 				t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)

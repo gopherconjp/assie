@@ -6,6 +6,26 @@ import (
 	"time"
 )
 
+func Test_newIngestion(t *testing.T) {
+	t.Parallel()
+	if n := cap(newIngestion().queue); n != 1000 {
+		t.Errorf("room for %d", n)
+	}
+}
+
+func Test_ingestion_next(t *testing.T) {
+	t.Parallel()
+	g := newIngestion()
+	g.queue <- missed{}
+	g.stop()
+	if _, ok := g.next(); !ok {
+		t.Error("what is queued comes first")
+	}
+	if in, ok := g.next(); ok {
+		t.Errorf("took %v after the stop", in)
+	}
+}
+
 func Test_ingestion_finish(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -38,13 +58,15 @@ func Test_ingestion_scheduleRetry(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				g := newIngestion()
-				g.scheduleRetry(true)
-				c.do(g)
-				time.Sleep(2 * catchUpEvery)
-				synctest.Wait()
-				if n := len(g.queue); n != c.want {
-					t.Errorf("queued %d, want %d", n, c.want)
+				for range 20 {
+					g := newIngestion()
+					g.scheduleRetry(true)
+					c.do(g)
+					time.Sleep(2 * catchUpEvery)
+					synctest.Wait()
+					if n := len(g.queue); n != c.want {
+						t.Fatalf("queued %d, want %d", n, c.want)
+					}
 				}
 			})
 		})

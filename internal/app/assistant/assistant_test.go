@@ -4,6 +4,7 @@ package assistant
 //go:generate go tool mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/adapter/claude Runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -99,8 +100,8 @@ func newAgent(t *testing.T, llm claude.Runner) (*Assistant, *store.Store, *ChatM
 	}
 	chat := newChat()
 	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
-	a.accountEmail = func() (string, error) { return "", nil }
-	a.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
+	a.process.accountEmail = func() (string, error) { return "", nil }
+	a.process.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 	return a, st, chat
 }
 
@@ -124,23 +125,23 @@ func writeFile(t *testing.T, path, body string) {
 
 func runJobs(a *Assistant) {
 	for {
-		next, ok := a.jobs.take()
+		next, ok := a.work.jobs.take()
 		if !ok {
 			return
 		}
-		a.runJob(context.Background(), next)
+		a.work.runJob(context.Background(), next)
 	}
 }
 
 func waitingJobs(a *Assistant) int {
-	_, waiting := a.jobs.count()
+	_, waiting := a.work.jobs.count()
 	return waiting
 }
 
 func runTurn(t *testing.T, a *Assistant, text, resume string) {
 	t.Helper()
-	turn := a.turns.beginItem(store.Item{ID: 1, Title: "x"})
-	defer a.turns.end(turn)
+	turn := a.talks.turns.beginItem(store.Item{ID: 1, Title: "x"})
+	defer a.talks.turns.end(turn)
 	if _, err := a.runTurn(t.Context(), turn, nil, text, resume); err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +171,13 @@ func messageIDs(st *store.Store) []string {
 		}
 	})
 	return out
+}
+
+func logOf(a *Assistant) *bytes.Buffer {
+	var out bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&out, nil))
+	a.digest.log, a.posts.cards.log, a.settings.log, a.talks.log = a.log, a.log, a.log, a.log
+	return &out
 }
 
 func blockSaves(t *testing.T, a *Assistant) (unblock func()) {
@@ -251,8 +259,8 @@ func TestAssistant_Recover(t *testing.T) {
 				t.Errorf("status=%s", s.Item(id).Status)
 			}
 		})
-		b.syncItems(context.Background())
-		b.syncItems(context.Background())
+		b.posts.cards.syncItems(context.Background())
+		b.posts.cards.syncItems(context.Background())
 		if got := updated(chat); len(got) != 1 || got[0].Status != store.StatusFailed {
 			t.Errorf("updated=%v", got)
 		}
@@ -302,8 +310,8 @@ func TestNew(t *testing.T) {
 	if got := itemOf(st, id).Status; got != store.StatusRunning {
 		t.Errorf("status=%s", got)
 	}
-	if waitingJobs(b) != 0 || len(b.queue.waiting) != 0 {
-		t.Errorf("jobs=%d waiting=%v", waitingJobs(b), b.queue.waiting)
+	if waitingJobs(b) != 0 || len(b.talks.queue.waiting) != 0 {
+		t.Errorf("jobs=%d waiting=%v", waitingJobs(b), b.talks.queue.waiting)
 	}
 }
 
@@ -328,7 +336,7 @@ func TestAssistant_runTurn(t *testing.T) {
 		llm := replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil)
 		a, _, _ := newAgent(t, llm)
 		var failure error
-		a.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
+		a.process.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
 			if dir != a.cfg.Claude.Workdir {
 				t.Errorf("dir=%q", dir)
 			}
@@ -356,9 +364,9 @@ func TestAssistant_runTurn(t *testing.T) {
 			return claude.Result{}, nil
 		}}
 		a, _, _ := newAgent(t, llm)
-		a.self = "/opt/assie"
+		a.process.self = "/opt/assie"
 		a.cfg.Claude.AskPermission = new(false)
-		a.permissions.mode = "plan"
+		a.settings.permissions.mode = "plan"
 		runTurn(t, a, "依頼", "s1")
 		req := reqs(llm)[0]
 		if req.Prompt != "依頼" || req.Resume != "s1" || !req.Persist || req.Dir != a.cfg.Claude.Workdir || req.PermissionMode != "plan" {
@@ -373,10 +381,15 @@ func TestAssistant_runTurn(t *testing.T) {
 		if left := time.Until(deadline); left <= 0 || left > a.cfg.Claude.Timeout {
 			t.Errorf("deadline in %v", left)
 		}
-		a.self, a.cfg.Claude.AskPermission = "", new(true)
+		a.process.self, a.cfg.Claude.AskPermission = "", new(true)
 		runTurn(t, a, "依頼", "")
 		if req := reqs(llm)[1]; req.PermissionTool != "" || req.AllowedTools != nil {
 			t.Errorf("cannot ask without the binary: %+v", req)
+		}
+		a.cfg.Claude.AskPermission = new(false)
+		runTurn(t, a, "依頼", "")
+		if req := reqs(llm)[2]; req.PermissionTool != "" {
+			t.Errorf("neither wants to ask nor can: %+v", req)
 		}
 	})
 
@@ -384,7 +397,7 @@ func TestAssistant_runTurn(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		a, _, _ := newAgent(t, llm)
-		a.self = "/opt/assie"
+		a.process.self = "/opt/assie"
 		runTurn(t, a, "x", "")
 		req := reqs(llm)[0]
 		fetch := "/opt/assie fetch"
@@ -403,7 +416,7 @@ func TestAssistant_runTurn(t *testing.T) {
 		cfg := *base.cfg
 		cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
 		a := New(&cfg, st, llm, chat, "/bin/assie", base.log)
-		a.self = ""
+		a.process.self = ""
 		write := func(body string) {
 			t.Helper()
 			if err := os.WriteFile(a.cfg.Path, []byte(body), 0o600); err != nil {
@@ -448,7 +461,7 @@ func TestAssistant_runTurn(t *testing.T) {
 		if got[0].AppendSystem != got[1].AppendSystem {
 			t.Error("system prompt must stay the same")
 		}
-		if !strings.Contains(got[0].AppendSystem, a.self+" --help") {
+		if !strings.Contains(got[0].AppendSystem, a.process.self+" --help") {
 			t.Errorf("system prompt must point to the help: %s", got[0].AppendSystem)
 		}
 	})
@@ -537,30 +550,5 @@ func TestAssistant_Take(t *testing.T) {
 	next := open()
 	if next.Take(strconv.Itoa(keepTaken)) || next.Take("1") || !next.Take("0") {
 		t.Error("the next version must know the latest ones")
-	}
-}
-
-func TestAssistant_purpose(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	for _, c := range []struct{ given, want string }{{"", prompt.DefaultPurpose}, {" \n", prompt.DefaultPurpose}, {"目的", "目的"}} {
-		a.cfg.Purpose = c.given
-		if got := a.purpose(); got != c.want {
-			t.Errorf("%q: purpose=%q", c.given, got)
-		}
-	}
-}
-
-func TestAssistant_principles(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	if got := a.principles(); got != prompt.DefaultPrinciples {
-		t.Errorf("no file: principles=%q", got)
-	}
-	for _, c := range []struct{ given, want string }{{" \n", prompt.DefaultPrinciples}, {"原則", "原則"}} {
-		writeFile(t, a.principlesPath, c.given)
-		if got := a.principles(); got != c.want {
-			t.Errorf("%q: principles=%q", c.given, got)
-		}
 	}
 }

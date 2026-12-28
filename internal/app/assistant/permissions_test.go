@@ -64,7 +64,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		llm, press := &RunnerMock{}, make(chan struct{})
 		a, st, _ := newAgent(t, llm)
-		a.jobs.parallel = 1
+		a.work.jobs.parallel = 1
 		asker := a.AskFromTurns(askFunc(func(req permission.Request) permission.Decision {
 			if want := "承認した項目の実行（#1 `${HOME} 'x' **y**`）"; req.From != want {
 				t.Errorf("from=%q", req.From)
@@ -111,7 +111,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 		if got := itemOf(st, ids[0]).Status; got != store.StatusDone {
 			t.Errorf("status=%s", got)
 		}
-		if len(a.turns.running) != 0 {
+		if len(a.talks.turns.running) != 0 {
 			t.Error("a finished execution must lose its key")
 		}
 	})

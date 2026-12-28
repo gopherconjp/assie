@@ -1,7 +1,6 @@
 package assistant
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -89,13 +88,13 @@ func (a *Assistant) AdmitGuest(untilStop context.Context, m Msg) bool {
 	}
 	a.log.Info("a guest is over the limit", "message", m.ID)
 	if a.guests.tellOnce(user, now) {
-		a.send(context.WithoutCancel(untilStop), m.Place, m.ID, guestsBusy)
+		a.talks.send(context.WithoutCancel(untilStop), m.Place, m.ID, guestsBusy)
 	}
 	return false
 }
 
 func (a *Assistant) limitToGuest(req *claude.Request, turnKey string) (cleanUp func(), err error) {
-	if a.self == "" {
+	if a.process.self == "" {
 		return nil, errors.New("assie の実行ファイルの場所が分からないので、一覧にない人の依頼を動かしません")
 	}
 	cleanUp, err = a.limitToRequester(req)
@@ -123,7 +122,7 @@ func (a *Assistant) limitToGuest(req *claude.Request, turnKey string) (cleanUp f
 
 func (a *Assistant) turnServer(command, turnKey string) mcp.ServerCommand {
 	return mcp.ServerCommand{
-		Command: cmp.Or(a.copied, a.self),
+		Command: a.process.binary(),
 		Args:    []string{command},
 		Env:     map[string]string{query.TurnEnv: turnKey, config.StateDirEnv: a.cfg.StateDir},
 	}
@@ -133,13 +132,13 @@ var anyEmail = regexp.MustCompile(`[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
 
 const hiddenEmail = "（メールアドレスは伏せました）"
 
-func (a *Assistant) accountHider(where talk.Place) func(string) string {
+func (tk *talks) accountHider(where talk.Place) func(string) string {
 	if where == talk.OwnerDM {
 		return func(text string) string { return text }
 	}
-	email, err := a.accountEmail()
+	email, err := tk.process.accountEmail()
 	if err != nil {
-		a.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
+		tk.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
 	}
 	written := anyEmail
 	if email != "" {

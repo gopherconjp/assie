@@ -13,6 +13,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/handover"
+	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func Test_process_requestDeploy(t *testing.T) {
@@ -84,5 +85,46 @@ func Test_process_deployFor(t *testing.T) {
 		if got := ask(t, a, query.Query{Name: query.Deploy, Turn: turn}); !strings.HasPrefix(got, "入れ替えを受け付けました") || out.Len() == 0 {
 			t.Errorf("turn %q: answered %q, said %q", turn, got, out.String())
 		}
+	}
+}
+
+func Test_process_accountHider(t *testing.T) {
+	t.Parallel()
+	const reply = "連絡先は Owner@Example.com です"
+	for _, c := range []struct {
+		m      Msg
+		hidden bool
+	}{
+		{fromGuest("m", "だれ？"), true},
+		{fromMember("m", "だれ？"), true},
+		{Msg{Place: talk.Channel("c9"), ID: "m", Text: "だれ？"}, true},
+		{Msg{Place: talk.OwnerDM, ID: "m", Text: "だれ？"}, false},
+	} {
+		a, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
+		a.process.accountEmail = func() (string, error) { return "owner@example.com", nil }
+		log := logOf(a)
+		converse(t, a, c.m)
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
+		if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") == c.hidden {
+			t.Errorf("%+v: sent=%q", c.m.Place, got)
+		}
+	}
+	unknown, _, chat := newAgent(t, replies(claude.Result{Text: reply}, nil))
+	unknown.process.accountEmail = func() (string, error) { return "", errors.New("moved") }
+	log := logOf(unknown)
+	converse(t, unknown, fromGuest("m", "だれ？"))
+	hasLog(t, log, `level=WARN msg="the account's email address is unknown, so every address in replies is hidden" err=moved`)
+	if got := sent(chat); len(got) != 1 || strings.Contains(got[0], "Example.com") {
+		t.Errorf("an unknown address must not be let through: %q", got)
+	}
+	llm := replies(claude.Result{Text: "ok"}, nil)
+	a, _, chat := newAgent(t, llm)
+	a.process.accountEmail = func() (string, error) { return "owner@example.com", nil }
+	asking(t, a, llm, fromGuest("m", "だれ？"), queryOf(query.Ask, query.AskArgs{Text: reply, Options: []store.Option{{Label: reply, Description: reply}, {Label: "b", Description: "b"}}}))
+	q := postedQuestions(chat)[0]
+	if s := q.Text + q.Options[0].Label + q.Options[0].Description; strings.Contains(s, "Example.com") || strings.Count(s, hiddenEmail) != 3 {
+		t.Errorf("question=%+v", q)
 	}
 }

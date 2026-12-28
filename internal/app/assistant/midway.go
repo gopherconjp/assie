@@ -89,7 +89,7 @@ func (tk *talks) newOutlet(ctx context.Context, where talk.Place) outlet {
 		where: where,
 		log:   tk.log,
 		send: func(replyTo, text string) error {
-			err := tk.chat.Send(ctx, where, replyTo, tk.accountHider(where)(text))
+			err := tk.chat.Send(ctx, where, replyTo, tk.process.accountHider(where)(text))
 			if err != nil {
 				tk.log.Error("send", "err", err)
 			}

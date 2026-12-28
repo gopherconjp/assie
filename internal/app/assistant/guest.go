@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
-	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 )
@@ -135,25 +133,6 @@ func (ag *agent) turnServer(turnKey, command string, args ...string) mcp.ServerC
 		Args:    append([]string{command}, args...),
 		Env:     map[string]string{query.TurnEnv: turnKey, config.StateDirEnv: ag.cfg.StateDir},
 	}
-}
-
-var anyEmail = regexp.MustCompile(`[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
-
-const hiddenEmail = "（メールアドレスは伏せました）"
-
-func (tk *talks) accountHider(where talk.Place) func(string) string {
-	if where == talk.OwnerDM {
-		return func(text string) string { return text }
-	}
-	email, err := tk.process.accountEmail()
-	if err != nil {
-		tk.log.Warn("the account's email address is unknown, so every address in replies is hidden", "err", err)
-	}
-	written := anyEmail
-	if email != "" {
-		written = regexp.MustCompile("(?i)" + regexp.QuoteMeta(email))
-	}
-	return func(text string) string { return written.ReplaceAllLiteralString(text, hiddenEmail) }
 }
 
 var guestSystem = strings.TrimSpace(`

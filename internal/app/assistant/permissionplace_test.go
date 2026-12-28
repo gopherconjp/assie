@@ -201,25 +201,25 @@ func Test_guard_ownerLimits(t *testing.T) {
 		}
 	}
 	writeFile(t, filepath.Join(config, "settings.json"), `{`)
-	if !a.onlyOwnerAllows("Bash", ls) {
+	if !a.agent.onlyOwnerAllows("Bash", ls) {
 		t.Error("unreadable rules must go to the owner")
 	}
 }
 
-func TestAssistant_onlyOwnerAllows(t *testing.T) {
+func Test_agent_onlyOwnerAllows(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.agent.cfg.Workdir = "/w"
-	if a.onlyOwnerAllows("Bash", ls) {
+	if a.agent.onlyOwnerAllows("Bash", ls) {
 		t.Error("nothing private is named")
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "relative")
-	if !a.onlyOwnerAllows("Bash", ls) {
+	if !a.agent.onlyOwnerAllows("Bash", ls) {
 		t.Error("an unknown place must go to the owner")
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "/x")
 	t.Setenv("HOME", "")
-	if !a.onlyOwnerAllows("Bash", ls) {
+	if !a.agent.onlyOwnerAllows("Bash", ls) {
 		t.Error("an unknown home must go to the owner")
 	}
 }

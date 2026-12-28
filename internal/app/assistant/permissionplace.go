@@ -40,13 +40,13 @@ func versionPushes() []string {
 
 func (a *Assistant) PermissionPlace(turnKey, tool string, input []byte) (to talk.Place, requestID string) {
 	t, ok := a.talks.turns.find(turnKey)
-	if !ok || t.request.Place.Guest() || t.request.ID == "" || !a.IsMember(t.member()) || a.onlyOwnerAllows(tool, input) {
+	if !ok || t.request.Place.Guest() || t.request.ID == "" || !a.IsMember(t.member()) || a.agent.onlyOwnerAllows(tool, input) {
 		return talk.OwnerDM, ""
 	}
 	return t.request.Place, t.request.ID
 }
 
-func (a *Assistant) onlyOwnerAllows(tool string, input []byte) bool {
+func (ag *agent) onlyOwnerAllows(tool string, input []byte) bool {
 	if !slices.Contains(memberTools, tool) {
 		return true
 	}
@@ -54,22 +54,22 @@ func (a *Assistant) onlyOwnerAllows(tool string, input []byte) bool {
 	if err := json.Unmarshal(input, &decoded); err != nil {
 		return true
 	}
-	g, err := a.agent.newGuard()
+	g, err := ag.newGuard()
 	if err != nil {
-		a.log.Warn("what only the owner may allow is unknown, so the owner is asked", "err", err)
+		ag.log.Warn("what only the owner may allow is unknown, so the owner is asked", "err", err)
 		return true
 	}
 	raw := strings.Join(texts(decoded), "\n")
 	return slices.ContainsFunc(slices.Compact([]string{raw, unquote.Replace(raw)}), func(written string) bool {
 		in := g.read(tool, spaces.ReplaceAllString(written, " "))
-		return a.showsAccount(written) || g.touchesOwnerOnly(in) || g.runsOwnerOnly(in) || g.ownerLimits(in)
+		return ag.showsAccount(written) || g.touchesOwnerOnly(in) || g.runsOwnerOnly(in) || g.ownerLimits(in)
 	})
 }
 
 var unquote = strings.NewReplacer("\\\n", " ", `"`, "", "'", "", `\`, "")
 
-func (a *Assistant) showsAccount(text string) bool {
-	return a.talks.accountHider(talk.Place{})(text) != text
+func (ag *agent) showsAccount(text string) bool {
+	return ag.process.accountHider(talk.Place{})(text) != text
 }
 
 var spaces = regexp.MustCompile(`(?:\\\n|\s)+`)

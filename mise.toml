@@ -134,8 +134,14 @@ description = "Regenerate mocks with mimic"
 run = "go generate ./..."
 
 [tasks.graph]
-description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg"
-run = "go tool -modfile=tools/dev/go.mod go-arch-lint graph --out docs/packages.svg"
+description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg, without those that other paths imply"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p bin
+go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2 | jq -Rn -f tools/thin-graph.jq > bin/graph.json
+go tool -modfile=tools/dev/go.mod go-arch-lint graph --arch-file bin/graph.json --out docs/packages.svg
+'''
 
 [tasks.lint]
 description = "Lint Go (with the plugins in tools/lint), check package dependencies and their graph, check for go fix modernizations, check that actions.lock covers the workflows, and check that mise can read every task"
@@ -158,7 +164,7 @@ depends = ["arch-build"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-want=$(go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2 | sed '/^$/d' | sort)
+want=$(go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2 | jq -Rn -f tools/thin-graph.jq | jq -r '.deps | to_entries[] | "\(.key) -> \(.value.mayDependOn[])"' | sort)
 drawn=$({ grep -oE '[^"]*\([^"]+ -&gt; [^")]+' docs/packages.svg || true; } | sed -E 's/(.*)\((.*)-&gt; /\1\2-> \1/' | sort)
 if ! diff <(echo "$drawn") <(echo "$want"); then
   echo 'docs/packages.svg is out of date: run "mise run graph"' >&2

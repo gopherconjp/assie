@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
-	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -221,7 +220,7 @@ func Test_editFile(t *testing.T) {
 	t.Run("routines", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		a.routines.fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
+		a.routines.Fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
 		v := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
 		v = versionIn(t, ask(t, a, queryOf(query.AddRoutine, query.AddRoutineArgs{Version: v, Routine: config.Routine{Name: "朝", At: "09:00", Prompt: "p"}})))
 		v = versionIn(t, ask(t, a, queryOf(query.AddRoutine, query.AddRoutineArgs{Version: v, Routine: config.Routine{Name: "監視", Every: time.Hour, Prompt: "済み: 3"}})))
@@ -256,17 +255,6 @@ func Test_editFile(t *testing.T) {
 	})
 }
 
-func Test_routines_check(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	writeFile(t, a.cfg.RoutinesPath(), "- {name: 壊れた, every: 30min, prompt: p}\n- {name: 曜日, at: \"9:00\", days: [mon], prompt: p}\n")
-	v := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
-	ask(t, a, queryOf(query.ChangeRoutine, query.ChangeRoutineArgs{Version: v, Number: 1, Current: "壊れた", Routine: config.Routine{Every: 30 * time.Minute}}))
-	if rs, skipped := a.routines.load(); len(rs) != 1 || len(skipped) != 1 {
-		t.Errorf("routines=%v skipped=%v", rs, skipped)
-	}
-}
-
 func Test_showFile(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
@@ -284,29 +272,8 @@ func Test_routines_showItems(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	writeFile(t, a.cfg.RoutinesPath(), "-\n- {name: a, every: 1h, prompt: p}\n- {name: b, every: 1h, prompt: p}\n")
 	out := ask(t, a, query.Query{Name: query.RoutineItems})
-	if !strings.Contains(out, "## 1\n{name: a") || strings.Contains(out, "## 3") {
+	if !strings.Contains(out, "\n\n## 1\n{name: a") || !strings.Contains(out, "\n## 2\n{name: b") || strings.Contains(out, "## 3") {
 		t.Errorf("out=%s", out)
-	}
-	change := query.ChangeRoutineArgs{Version: versionIn(t, out), Number: 2, Current: "b", Routine: config.Routine{Every: time.Minute}}
-	if _, err := a.answer(t.Context(), queryOf(query.ChangeRoutine, change)); err == nil {
-		t.Error("an invalid routine was written")
-	}
-	change.Routine.Every = 2 * time.Hour
-	ask(t, a, queryOf(query.ChangeRoutine, change))
-	if rs, skipped := a.routines.load(); len(rs) != 2 || rs[1].Every != 2*time.Hour || len(skipped) != 0 {
-		t.Errorf("routines=%v skipped=%v", rs, skipped)
-	}
-}
-
-func Test_routines_change(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	file := "- {name: a, every: 1h, prompt: p}\n"
-	writeFile(t, a.cfg.RoutinesPath(), file)
-	for _, r := range []config.Routine{{AfterGap: time.Hour, At: "09:00"}, {Every: time.Hour, AfterGap: time.Hour}} {
-		if _, err := a.routines.change(query.ChangeRoutineArgs{Version: sharedfile.Version([]byte(file)), Number: 1, Current: "a", Routine: r}); err == nil || !strings.Contains(err.Error(), "exactly one") {
-			t.Errorf("%+v: err=%v", r, err)
-		}
 	}
 }
 

@@ -89,7 +89,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 		t.Parallel()
 		for name, setup := range map[string]func(*testing.T, *Assistant){
 			"routine": func(_ *testing.T, a *Assistant) {
-				a.routines.fixed = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
+				a.routines.Fixed = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
 			},
 			"reflect": func(t *testing.T, a *Assistant) {
 				t.Helper()

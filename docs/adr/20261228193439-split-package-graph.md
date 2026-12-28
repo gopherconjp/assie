@@ -1,10 +1,10 @@
 # パッケージの依存の図を、全体・assistant の中・pkg と tools の 3 枚に分ける
 
-状態: 採用
+状態: 採用（図に描く依存の範囲は [20261228211227](20261228211227-draw-every-dependency.md) で変えた）
 
 ## 状況
 
-`docs/packages.svg` は、ほかの経路でたどれる依存を省いて描いている（[20261228142211](20261228142211-thin-package-graph.md)）。それでも 59 本の矢印があり、全体のつながりを読み取りにくい。どこからでも使う `internal/pkg` と、本体を外から使う `tools` への矢印が混ざるうえ、残る矢印の多くは `internal/app/assistant` の中から出ている。
+`docs/packages.svg` は、ほかの経路でたどれる依存を省いて描いている（[20261228142211](outdated/20261228142211-thin-package-graph.md)）。それでも 59 本の矢印があり、全体のつながりを読み取りにくい。どこからでも使う `internal/pkg` と、本体を外から使う `tools` への矢印が混ざるうえ、残る矢印の多くは `internal/app/assistant` の中から出ている。
 
 ## 判断
 

@@ -47,7 +47,7 @@ func TestAssistant_Run(t *testing.T) {
 			defer stop()
 			release := make(chan struct{})
 			defer close(release)
-			a.work.submit(t.Context(), a.work.jobs, func(context.Context) { <-release })
+			a.work.submit(t.Context(), lane{item: 1}, func(context.Context) { <-release })
 			say(t, a, fromGuest("m", "調べて"))
 			synctest.Wait()
 			if to := sentTo(chat); !slices.Equal(to, []string{"c9/m"}) {
@@ -97,7 +97,7 @@ func TestAssistant_Run(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, &RunnerMock{})
 			a.cfg.Board.ExpireAfter = 90 * time.Second
-			a.addItem(prompt.Op{Kind: "task", Title: "x"})
+			a.posts.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
 			stop := running(t.Context(), a)
 			defer stop()
 			time.Sleep(3 * time.Second)
@@ -363,8 +363,8 @@ func TestAssistant_Run(t *testing.T) {
 					if got := replied(chat); !slices.Equal(got, []string{c.want}) {
 						t.Errorf("replied=%q", got)
 					}
-					if n := len(llm.RunCalls()); n != 1 || len(a.work.jobs) != 0 {
-						t.Errorf("runs=%d jobs=%d", n, len(a.work.jobs))
+					if n := len(llm.RunCalls()); n != 1 || waitingJobs(a) != 0 {
+						t.Errorf("runs=%d jobs=%d", n, waitingJobs(a))
 					}
 					if it := itemOf(st, 2); it.Status != store.StatusOpen {
 						t.Errorf("item=%+v", it)
@@ -399,7 +399,7 @@ func TestAssistant_sweep(t *testing.T) {
 				time.Sleep(slow)
 				return "", errors.New("timeout")
 			}
-			a.addItem(prompt.Op{Kind: "task", Title: "x"})
+			a.posts.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
 			stop := running(t.Context(), a)
 			time.Sleep(2*(slow+sweepEvery) + time.Second)
 			stop()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -83,6 +84,49 @@ func TestBot_Send(t *testing.T) {
 		api.refused["POST /channels/500/messages"] = true
 		if err := b.Send(t.Context(), talk.Channel("500"), "", long); err == nil || strings.Count(err.Error(), "Missing Access") != 2 || errors.Is(err, assistant.ErrPartlySent) {
 			t.Errorf("err=%v", err)
+		}
+	})
+
+	t.Run("long results sent at once do not mix in a channel", func(t *testing.T) {
+		t.Parallel()
+		b, api, _ := newBot(t)
+		allStarted := make(chan struct{})
+		api.stalled = map[string]chan struct{}{"POST /channels/500/messages": allStarted}
+		var sending sync.WaitGroup
+		for _, text := range []string{"a", "b", "c", "d"} {
+			sending.Go(func() {
+				if err := b.Send(t.Context(), talk.Channel("500"), "", strings.Repeat(text, 1900*3)); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		time.Sleep(100 * time.Millisecond)
+		close(allStarted)
+		sending.Wait()
+		calls := api.take()
+		if len(calls) != 12 {
+			t.Fatalf("calls=%d", len(calls))
+		}
+		for i := range calls {
+			if first := calls[i-i%3]; calls[i].body != first.body {
+				t.Errorf("part %d belongs to another text", i)
+			}
+		}
+	})
+
+	t.Run("a short reply does not wait for a long one", func(t *testing.T) {
+		t.Parallel()
+		b, _, _ := newBot(t)
+		defer b.conn.sending.lock("500")()
+		sent := make(chan error, 1)
+		go func() { sent <- b.Send(t.Context(), talk.Channel("500"), "9", "やあ") }()
+		select {
+		case err := <-sent:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("the event handler would stop until the long reply ends")
 		}
 	})
 

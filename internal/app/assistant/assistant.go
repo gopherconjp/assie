@@ -32,6 +32,10 @@ type Chat interface {
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
+	PostProposal(ctx context.Context, p Proposal) error
+	UpdateProposal(ctx context.Context, messageID string, p Proposal) error
+	LookUpPerson(ctx context.Context, userID string) (Person, error)
+	FindPeople(ctx context.Context, name string) ([]Person, error)
 	Send(ctx context.Context, to talk.Place, replyTo, text string) error
 	Ack(ctx context.Context, to talk.Place, messageID string) error
 	ShowTyping(ctx context.Context, to talk.Place) error
@@ -57,16 +61,6 @@ type Assistant struct {
 	caughtUp atomic.Bool
 }
 
-type talks struct {
-	queue msgQueue
-	turns turns
-}
-
-type settings struct {
-	permissions permissionFile
-	pickers     pickers
-}
-
 type posts struct {
 	cards     cards
 	questions question.Book
@@ -85,25 +79,17 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			routines:       sharedfile.File{Path: cfg.RoutinesPath()},
 			principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		},
-		work: workload{
-			jobs:      make(chan func(context.Context), 100),
-			guestJobs: make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
-		},
-		process:  process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
-		settings: settings{permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode}},
+		work:    workload{jobs: newJobs(cfg.Claude.Parallel)},
+		process: process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
 	now := func() time.Time { return a.now() }
-	a.digest = digest{
-		cfg:       cfg,
-		st:        st,
-		llm:       llm,
-		chat:      chat,
-		log:       log,
-		now:       now,
-		notes:     &a.files.notes,
-		apply:     a.apply,
-		limit:     maxBatch,
-		materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
+	a.posts.cards = cards{
+		st:    st,
+		chat:  chat,
+		log:   log,
+		now:   now,
+		board: &cfg.Board,
+		notes: &a.files.notes,
 	}
 	a.posts.questions = question.Book{
 		Store:   st,
@@ -112,6 +98,40 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		Now:     now,
 		Board:   &cfg.Board,
 		Syncing: &a.posts.cards.syncing,
+	}
+	a.talks = talks{
+		cfg:       cfg,
+		st:        st,
+		chat:      chat,
+		log:       log,
+		work:      &a.work,
+		process:   &a.process,
+		questions: &a.posts.questions,
+		syncItems: a.posts.cards.syncItems,
+		isMember:  a.IsMember,
+		runTurn:   a.runTurn,
+	}
+	a.settings = settings{
+		cfg:         cfg,
+		st:          st,
+		llm:         llm,
+		chat:        chat,
+		log:         log,
+		onSwitch:    a.talks.queue.stopJoining,
+		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
+		roster:      roster{cfg: &cfg.Discord, st: st},
+	}
+	a.digest = digest{
+		cfg:       cfg,
+		st:        st,
+		llm:       llm,
+		chat:      chat,
+		log:       log,
+		now:       now,
+		notes:     &a.files.notes,
+		apply:     a.posts.cards.apply,
+		limit:     maxBatch,
+		materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
 	}
 	a.process.startedAt = a.now()
 	return a
@@ -122,10 +142,10 @@ func (a *Assistant) RunUnder(link *handover.Link, copied string) {
 }
 
 func (a *Assistant) Recover(untilStop context.Context) error {
-	if err := a.recoverRunning(); err != nil {
+	if err := a.posts.cards.recoverRunning(); err != nil {
 		return err
 	}
-	a.recoverAnswers(untilStop)
+	a.talks.recoverAnswers(untilStop)
 	return nil
 }
 
@@ -212,14 +232,6 @@ func (a *Assistant) Enqueue(evs ...store.Event) error {
 	})
 }
 
-func (a *Assistant) AppendNote(line string) error {
-	return a.files.notes.Append(line, a.now())
-}
-
-func (a *Assistant) runAgent(ctx context.Context, text, resume string) (claude.Result, error) {
-	return a.runTurn(ctx, &turn{}, nil, text, resume)
-}
-
 func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc
@@ -231,8 +243,8 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 		defer cancel()
 	}
 	allowed, mode := a.settings.permissions.reload()
-	model, _ := a.effective(settingModel, a.cfg.Claude.AgentModel)
-	mode, _ = a.effective(settingMode, mode)
+	model, _ := a.settings.effective(settingModel, a.cfg.Claude.AgentModel)
+	mode, _ = a.settings.effective(settingMode, mode)
 	req := claude.Request{
 		Model:           model,
 		AppendSystem:    prompt.AgentSystem(a.files.principles(), a.files.notes.Path, a.cfg.RoutinesPath(), a.process.self),
@@ -263,20 +275,20 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 	}
 	servers := map[string]mcp.ServerCommand{}
 	if live != nil {
-		servers[DMMCPServer] = a.turnServer(DMMCPCommand, t.key)
+		servers[DMMCPServer] = a.turnServer(t.key, DMMCPCommand)
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
 	if a.cfg.Claude.AsksPermission() && a.process.self != "" {
-		servers[permission.ServerName] = permission.MCPServer(a.process.binary(), a.cfg.PermissionSocket(), t.name())
+		servers[permission.ServerName] = a.turnServer(t.key, permission.MCPCommand, "--"+permission.SocketFlag, a.cfg.PermissionSocket())
 		req.PermissionTool = permission.PromptTool
 	}
 	if len(servers) > 0 {
 		req.MCPConfig = mcp.Config(servers)
 	}
-	if _, routine := t.now(); routine != "" {
+	if t.lane.place != talk.OwnerDM {
 		wrap, err := a.process.keepCheckouts(ctx, req.Dir)
 		if err != nil {
-			a.log.Warn("shared checkouts are not protected from routine", "name", routine, "err", err)
+			a.log.Warn("shared checkouts are not protected", "from", t.name, "err", err)
 		}
 		req.Wrap = wrap
 	}

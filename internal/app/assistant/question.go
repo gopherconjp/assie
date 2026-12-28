@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
@@ -42,7 +41,7 @@ func (a *Assistant) postQuestion(ctx context.Context, t *turn, args query.AskArg
 	if where != talk.OwnerDM {
 		question.SetPlace(&q, where)
 		q.RequestID, q.MemberName = t.request.ID, t.request.From
-		hide := a.accountHider(where)
+		hide := a.talks.accountHider(where)
 		q.Text, q.Then = hide(q.Text), hide(q.Then)
 		for i, o := range q.Options {
 			q.Options[i] = store.Option{Label: hide(o.Label), Description: hide(o.Description)}
@@ -124,11 +123,12 @@ func (a *Assistant) waitingQuestions(t *turn) (string, error) {
 
 func (a *Assistant) Answer(untilStop context.Context, userID string, id int, messageID string, choice int) error {
 	var refused error
+	member := a.IsMember(userID)
 	q, ok := a.posts.questions.Settle(messageID, func(q store.Question) bool {
 		if q.ID != id || choice < 0 || choice >= len(q.Options) {
 			return false
 		}
-		refused = a.checkAnswerer(userID, q)
+		refused = a.checkAnswerer(userID, member, q)
 		return refused == nil
 	}, func(q *store.Question) { q.Chosen, q.ByOwner = &choice, userID == a.cfg.Discord.OwnerID })
 	if refused != nil {
@@ -137,11 +137,11 @@ func (a *Assistant) Answer(untilStop context.Context, userID string, id int, mes
 	if !ok {
 		return ErrQuestionClosed
 	}
-	a.enqueueMsg(untilStop, answerMsg(q))
+	a.talks.enqueueMsg(untilStop, answerMsg(q))
 	return nil
 }
 
-func (a *Assistant) checkAnswerer(userID string, q store.Question) error {
+func (a *Assistant) checkAnswerer(userID string, member bool, q store.Question) error {
 	switch {
 	case userID == a.cfg.Discord.OwnerID:
 		return nil
@@ -155,18 +155,18 @@ func (a *Assistant) checkAnswerer(userID string, q store.Question) error {
 			return ErrGuestsBusy
 		}
 		return nil
-	case userID == q.Member && slices.Contains(a.cfg.Discord.MemberIDs, userID):
+	case userID == q.Member && member:
 		return nil
 	}
 	return ErrNotAsked
 }
 
-func (a *Assistant) answerByReply(m Msg) (store.Question, bool) {
+func (tk *talks) answerByReply(m Msg) (store.Question, bool) {
 	text := strings.TrimSpace(m.Text)
 	if m.ReplyTo == nil || text == "" {
 		return store.Question{}, false
 	}
-	return a.posts.questions.Settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && question.PlaceOf(q) == m.Place }, func(q *store.Question) { q.Reply = text })
+	return tk.questions.Settle(m.ReplyTo.ID, func(q store.Question) bool { return q.MessageID == m.ReplyTo.ID && question.PlaceOf(q) == m.Place }, func(q *store.Question) { q.Reply = text })
 }
 
 func answerMsg(q store.Question) Msg {
@@ -181,18 +181,18 @@ func ownerAnswered(q store.Question) string {
 	return said + question.Describe(q)
 }
 
-func (a *Assistant) recoverAnswers(untilStop context.Context) {
-	for _, q := range a.posts.questions.Undelivered() {
-		a.enqueueMsg(untilStop, answerMsg(q))
+func (tk *talks) recoverAnswers(untilStop context.Context) {
+	for _, q := range tk.questions.Undelivered() {
+		tk.enqueueMsg(untilStop, answerMsg(q))
 	}
 }
 
-func (a *Assistant) markDelivered(msgs []Msg) {
+func (tk *talks) markDelivered(msgs []Msg) {
 	var ids []int
 	for _, m := range msgs {
 		ids = append(ids, m.answered.ID)
 	}
-	a.posts.questions.MarkDelivered(ids)
+	tk.questions.MarkDelivered(ids)
 }
 
 func answerNotice(msgs []Msg) string {

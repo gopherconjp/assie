@@ -16,25 +16,29 @@ func (a *Assistant) openBoard(t *turn) (string, error) {
 	if t.readByOthers() {
 		return "", errors.New("チャンネルの会話ではボードを見られません（返事をほかの人も読むため）")
 	}
-	return prompt.Board(a.openItems()), nil
+	return prompt.Board(a.posts.cards.openItems()), nil
 }
 
-func (a *Assistant) openItems() []store.Item {
+func (c *cards) openItems() []store.Item {
 	var open []store.Item
-	a.st.View(func(s store.State) { open = boardFor(s, a.now(), false) })
+	c.st.View(func(s store.State) { open = boardFor(s, c.now(), false) })
 	return open
+}
+
+func (c *cards) closeInTalk(id int, reason string) (store.Item, bool, error) {
+	return c.updateItem(id, func(it *store.Item) bool {
+		if !it.Actionable() {
+			return false
+		}
+		it.Status = store.StatusDone
+		it.Result = "会話で済ませた: " + chars.OneLine(reason)
+		return true
+	})
 }
 
 func (a *Assistant) closeFromDM(_ context.Context, t *turn, args query.CloseArgs) (string, error) {
 	isDM, closed, err := t.closeInDM(func() (store.Item, bool, error) {
-		return a.updateItem(args.ItemID, func(it *store.Item) bool {
-			if !it.Actionable() {
-				return false
-			}
-			it.Status = store.StatusDone
-			it.Result = "会話で済ませた: " + chars.OneLine(args.Reason)
-			return true
-		})
+		return a.posts.cards.closeInTalk(args.ItemID, args.Reason)
 	})
 	if !isDM {
 		return "", errors.New("項目を閉じられるのは、オーナーとの DM の会話中だけです")

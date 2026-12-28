@@ -11,7 +11,9 @@ import (
 
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
+	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func versionIn(t *testing.T, out string) string {
@@ -92,7 +94,7 @@ func Test_editFile(t *testing.T) {
 		added := config.Routine{Name: "追加", Every: time.Hour, Prompt: "p"}
 		notes := versionIn(t, ask(t, a, query.Query{Name: query.Notes}))
 		file := versionIn(t, ask(t, a, query.Query{Name: query.RoutineItems}))
-		if err := a.AppendNote("判定"); err != nil {
+		if err := a.files.notes.Append("判定", a.now()); err != nil {
 			t.Fatal(err)
 		}
 		writeFile(t, a.cfg.RoutinesPath(), routines)
@@ -138,7 +140,7 @@ func Test_editFile(t *testing.T) {
 		for i := range n {
 			id := fmt.Sprintf("番号%02d", i)
 			wg.Go(func() {
-				if err := a.AppendNote("判定" + id); err != nil {
+				if err := a.files.notes.Append("判定"+id, a.now()); err != nil {
 					t.Error(err)
 				}
 			})
@@ -195,6 +197,24 @@ func Test_editFile(t *testing.T) {
 		for _, turn := range []*turn{routine, dm, {}} {
 			v = versionIn(t, ask(t, a, in(turn, query.Query{Name: query.Notes})))
 			ask(t, a, in(turn, queryOf(query.EditNotes, query.EditNotesArgs{Version: v, New: "x"})))
+		}
+	})
+
+	t.Run("execution and DM handoff may use the notes while a channel talks", func(t *testing.T) {
+		t.Parallel()
+		a, _, _ := newAgent(t, &RunnerMock{})
+		a.talks.turns.talk(talk.Channel("c9"))
+		for _, turn := range []*turn{a.talks.turns.beginItem(store.Item{ID: 1}), a.talks.turns.beginHandoff(talk.OwnerDM)} {
+			ask(t, a, in(turn, query.Query{Name: query.Notes}))
+			ask(t, a, in(turn, query.Query{Name: query.Board}))
+			for _, q := range []query.Query{releaseQuery(), queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "x"}), queryOf(query.Resend, query.ResendArgs{All: true})} {
+				if _, err := a.answer(t.Context(), in(turn, q)); err == nil {
+					t.Errorf("%s could use %s", turn.name, q.Name)
+				}
+			}
+		}
+		if _, err := a.answer(t.Context(), in(a.talks.turns.beginHandoff(talk.Channel("c9")), query.Query{Name: query.Notes})); err == nil {
+			t.Error("a channel handoff could read the notes")
 		}
 	})
 

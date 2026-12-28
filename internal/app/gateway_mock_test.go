@@ -23,10 +23,13 @@ type gatewayMock struct {
 	CatchUpFunc            func(ctx context.Context)
 	CloseFunc              func() error
 	DeleteMessageFunc      func(ctx context.Context, to talk.Place, messageID string) error
+	FindPeopleFunc         func(ctx context.Context, name string) ([]assistant.Person, error)
+	LookUpPersonFunc       func(ctx context.Context, userID string) (assistant.Person, error)
 	PostItemFunc           func(ctx context.Context, it store.Item) (string, error)
 	PostMenuFunc           func(ctx context.Context, text string) error
 	PostPickerFunc         func(ctx context.Context, p assistant.Picker) error
 	PostPlaceholderFunc    func(ctx context.Context, it store.Item) (string, error)
+	PostProposalFunc       func(ctx context.Context, p assistant.Proposal) error
 	PostQuestionFunc       func(ctx context.Context, q store.Question) (string, error)
 	SendFunc               func(ctx context.Context, to talk.Place, replyTo string, text string) error
 	ServeFetchFunc         func(ctx context.Context, l *socket.Listener) error
@@ -35,6 +38,7 @@ type gatewayMock struct {
 	StartFunc              func(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
 	UpdateItemFunc         func(ctx context.Context, it store.Item) error
 	UpdatePickerFunc       func(ctx context.Context, messageID string, p assistant.Picker) error
+	UpdateProposalFunc     func(ctx context.Context, messageID string, p assistant.Proposal) error
 	UpdateQuestionFunc     func(ctx context.Context, q store.Question) error
 	WaitingPermissionsFunc func() int
 
@@ -45,10 +49,13 @@ type gatewayMock struct {
 	callsCatchUp            []gatewayMockCatchUpCall
 	callsClose              []gatewayMockCloseCall
 	callsDeleteMessage      []gatewayMockDeleteMessageCall
+	callsFindPeople         []gatewayMockFindPeopleCall
+	callsLookUpPerson       []gatewayMockLookUpPersonCall
 	callsPostItem           []gatewayMockPostItemCall
 	callsPostMenu           []gatewayMockPostMenuCall
 	callsPostPicker         []gatewayMockPostPickerCall
 	callsPostPlaceholder    []gatewayMockPostPlaceholderCall
+	callsPostProposal       []gatewayMockPostProposalCall
 	callsPostQuestion       []gatewayMockPostQuestionCall
 	callsSend               []gatewayMockSendCall
 	callsServeFetch         []gatewayMockServeFetchCall
@@ -57,6 +64,7 @@ type gatewayMock struct {
 	callsStart              []gatewayMockStartCall
 	callsUpdateItem         []gatewayMockUpdateItemCall
 	callsUpdatePicker       []gatewayMockUpdatePickerCall
+	callsUpdateProposal     []gatewayMockUpdateProposalCall
 	callsUpdateQuestion     []gatewayMockUpdateQuestionCall
 	callsWaitingPermissions []gatewayMockWaitingPermissionsCall
 }
@@ -218,6 +226,58 @@ func (mock *gatewayMock) DeleteMessageCalls() []gatewayMockDeleteMessageCall {
 	return calls
 }
 
+// gatewayMockFindPeopleCall is one call of gateway.FindPeople.
+type gatewayMockFindPeopleCall = struct {
+	Ctx  context.Context
+	Name string
+}
+
+func (mock *gatewayMock) FindPeople(ctx context.Context, name string) ([]assistant.Person, error) {
+	if mock.FindPeopleFunc == nil {
+		panic("mimic: gatewayMock.FindPeople called, but FindPeopleFunc is nil")
+	}
+	callInfo := gatewayMockFindPeopleCall{Ctx: ctx, Name: name}
+	mock.mu.Lock()
+	mock.callsFindPeople = append(mock.callsFindPeople, callInfo)
+	mock.mu.Unlock()
+	return mock.FindPeopleFunc(ctx, name)
+}
+
+// FindPeopleCalls returns the calls made to FindPeople so far.
+func (mock *gatewayMock) FindPeopleCalls() []gatewayMockFindPeopleCall {
+	mock.mu.Lock()
+	calls := append([]gatewayMockFindPeopleCall(nil), mock.callsFindPeople...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// gatewayMockLookUpPersonCall is one call of gateway.LookUpPerson.
+type gatewayMockLookUpPersonCall = struct {
+	Ctx    context.Context
+	UserID string
+}
+
+func (mock *gatewayMock) LookUpPerson(ctx context.Context, userID string) (assistant.Person, error) {
+	if mock.LookUpPersonFunc == nil {
+		panic("mimic: gatewayMock.LookUpPerson called, but LookUpPersonFunc is nil")
+	}
+	callInfo := gatewayMockLookUpPersonCall{Ctx: ctx, UserID: userID}
+	mock.mu.Lock()
+	mock.callsLookUpPerson = append(mock.callsLookUpPerson, callInfo)
+	mock.mu.Unlock()
+	return mock.LookUpPersonFunc(ctx, userID)
+}
+
+// LookUpPersonCalls returns the calls made to LookUpPerson so far.
+func (mock *gatewayMock) LookUpPersonCalls() []gatewayMockLookUpPersonCall {
+	mock.mu.Lock()
+	calls := append([]gatewayMockLookUpPersonCall(nil), mock.callsLookUpPerson...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
 // gatewayMockPostItemCall is one call of gateway.PostItem.
 type gatewayMockPostItemCall = struct {
 	Ctx context.Context
@@ -317,6 +377,32 @@ func (mock *gatewayMock) PostPlaceholder(ctx context.Context, it store.Item) (st
 func (mock *gatewayMock) PostPlaceholderCalls() []gatewayMockPostPlaceholderCall {
 	mock.mu.Lock()
 	calls := append([]gatewayMockPostPlaceholderCall(nil), mock.callsPostPlaceholder...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// gatewayMockPostProposalCall is one call of gateway.PostProposal.
+type gatewayMockPostProposalCall = struct {
+	Ctx context.Context
+	P   assistant.Proposal
+}
+
+func (mock *gatewayMock) PostProposal(ctx context.Context, p assistant.Proposal) error {
+	if mock.PostProposalFunc == nil {
+		panic("mimic: gatewayMock.PostProposal called, but PostProposalFunc is nil")
+	}
+	callInfo := gatewayMockPostProposalCall{Ctx: ctx, P: p}
+	mock.mu.Lock()
+	mock.callsPostProposal = append(mock.callsPostProposal, callInfo)
+	mock.mu.Unlock()
+	return mock.PostProposalFunc(ctx, p)
+}
+
+// PostProposalCalls returns the calls made to PostProposal so far.
+func (mock *gatewayMock) PostProposalCalls() []gatewayMockPostProposalCall {
+	mock.mu.Lock()
+	calls := append([]gatewayMockPostProposalCall(nil), mock.callsPostProposal...)
 	mock.mu.Unlock()
 
 	return calls
@@ -528,6 +614,33 @@ func (mock *gatewayMock) UpdatePicker(ctx context.Context, messageID string, p a
 func (mock *gatewayMock) UpdatePickerCalls() []gatewayMockUpdatePickerCall {
 	mock.mu.Lock()
 	calls := append([]gatewayMockUpdatePickerCall(nil), mock.callsUpdatePicker...)
+	mock.mu.Unlock()
+
+	return calls
+}
+
+// gatewayMockUpdateProposalCall is one call of gateway.UpdateProposal.
+type gatewayMockUpdateProposalCall = struct {
+	Ctx       context.Context
+	MessageID string
+	P         assistant.Proposal
+}
+
+func (mock *gatewayMock) UpdateProposal(ctx context.Context, messageID string, p assistant.Proposal) error {
+	if mock.UpdateProposalFunc == nil {
+		panic("mimic: gatewayMock.UpdateProposal called, but UpdateProposalFunc is nil")
+	}
+	callInfo := gatewayMockUpdateProposalCall{Ctx: ctx, MessageID: messageID, P: p}
+	mock.mu.Lock()
+	mock.callsUpdateProposal = append(mock.callsUpdateProposal, callInfo)
+	mock.mu.Unlock()
+	return mock.UpdateProposalFunc(ctx, messageID, p)
+}
+
+// UpdateProposalCalls returns the calls made to UpdateProposal so far.
+func (mock *gatewayMock) UpdateProposalCalls() []gatewayMockUpdateProposalCall {
+	mock.mu.Lock()
+	calls := append([]gatewayMockUpdateProposalCall(nil), mock.callsUpdateProposal...)
 	mock.mu.Unlock()
 
 	return calls

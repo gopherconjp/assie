@@ -79,26 +79,26 @@ type outcome struct {
 	err  error
 }
 
-func (a *Assistant) newExchange(ctx context.Context, where talk.Place, msgs []Msg, isNew bool) *exchange {
+func (tk *talks) newExchange(ctx context.Context, where talk.Place, msgs []Msg, isNew bool) *exchange {
 	last := msgs[len(msgs)-1].ID
-	return &exchange{outlet: a.newOutlet(ctx, where), isNew: isNew, first: last, origin: last, notice: answerNotice(msgs)}
+	return &exchange{outlet: tk.newOutlet(ctx, where), isNew: isNew, first: last, origin: last, notice: answerNotice(msgs)}
 }
 
-func (a *Assistant) newOutlet(ctx context.Context, where talk.Place) outlet {
+func (tk *talks) newOutlet(ctx context.Context, where talk.Place) outlet {
 	return outlet{
 		where: where,
-		log:   a.log,
+		log:   tk.log,
 		send: func(replyTo, text string) error {
-			err := a.chat.Send(ctx, where, replyTo, a.accountHider(where)(text))
+			err := tk.chat.Send(ctx, where, replyTo, tk.accountHider(where)(text))
 			if err != nil {
-				a.log.Error("send", "err", err)
+				tk.log.Error("send", "err", err)
 			}
 			return err
 		},
-		save:         func(session string) { a.saveSession(where, session) },
-		onFail:       func(err error) bool { return a.dropIfBroken(where, claude.CauseOf(err)) },
-		onTell:       func() { a.forgetLost(where) },
-		onUnanswered: func(messageID string, reason error) { a.tellOwnerUnanswered(ctx, where, messageID, reason) },
+		save:         func(session string) { tk.saveSession(where, session) },
+		onFail:       func(err error) bool { return tk.dropIfBroken(where, claude.CauseOf(err)) },
+		onTell:       func() { tk.forgetLost(where) },
+		onUnanswered: func(messageID string, reason error) { tk.tellOwnerUnanswered(ctx, where, messageID, reason) },
 	}
 }
 

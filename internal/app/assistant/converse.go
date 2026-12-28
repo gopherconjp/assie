@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -41,14 +44,30 @@ const help = "使えるコマンド:\n- `!board` 開いている項目を、ボ�
 
 const onlyInDM = "`!model` と `!mode` は、オーナーとの DM で送ってください。"
 
+type talks struct {
+	cfg       *config.Config
+	st        *store.Store
+	chat      Chat
+	log       *slog.Logger
+	work      *workload
+	process   *process
+	questions *question.Book
+	syncItems func(ctx context.Context)
+	isMember  func(userID string) bool
+	runTurn   func(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error)
+
+	queue msgQueue
+	turns turns
+}
+
 func (m Msg) finish(answered bool) {
 	if m.Done != nil {
 		m.Done(answered)
 	}
 }
 
-func (a *Assistant) answerCommand(ctx context.Context, m Msg, text string) error {
-	err := a.chat.Send(ctx, m.Place, m.ID, text)
+func (tk *talks) answerCommand(ctx context.Context, m Msg, text string) error {
+	err := tk.chat.Send(ctx, m.Place, m.ID, text)
 	m.finish(err == nil)
 	return err
 }
@@ -74,17 +93,17 @@ func (a *Assistant) Converse(untilStop context.Context, m Msg) error {
 		if m.Place == talk.OwnerDM {
 			return a.chat.PostMenu(ctx, help)
 		}
-		return a.answerCommand(ctx, m, help)
+		return a.talks.answerCommand(ctx, m, help)
 	case CommandModel, CommandMode:
 		if m.Place != talk.OwnerDM {
-			return a.answerCommand(ctx, m, onlyInDM)
+			return a.talks.answerCommand(ctx, m, onlyInDM)
 		}
 		k := settingModel
 		if command == CommandMode {
 			k = settingMode
 		}
 		a.Go(func() {
-			if err := a.offer(untilStop, ctx, k); err != nil {
+			if err := a.settings.offer(untilStop, ctx, k); err != nil {
 				a.log.Error("offer", "setting", k, "err", err)
 			}
 		})
@@ -99,58 +118,64 @@ func (a *Assistant) Converse(untilStop context.Context, m Msg) error {
 		})
 		return nil
 	}
-	a.accept(untilStop, ctx, m)
+	a.talks.accept(untilStop, ctx, m)
 	return nil
 }
 
-func (a *Assistant) accept(untilStop, ctx context.Context, m Msg) {
-	if err := a.chat.Ack(ctx, m.Place, m.ID); err != nil {
-		a.log.Warn("ack", "err", err)
+func (tk *talks) accept(untilStop, ctx context.Context, m Msg) {
+	if err := tk.chat.Ack(ctx, m.Place, m.ID); err != nil {
+		tk.log.Warn("ack", "err", err)
 	}
-	if q, ok := a.answerByReply(m); ok {
+	if q, ok := tk.answerByReply(m); ok {
 		m.ReplyTo, m.answered = nil, q
-		a.Go(func() { a.posts.questions.Sync(ctx) })
+		tk.work.start(func() { tk.questions.Sync(ctx) })
 	}
-	a.enqueueMsg(untilStop, m)
+	tk.enqueueMsg(untilStop, m)
 }
 
-func (a *Assistant) enqueueMsg(untilStop context.Context, m Msg) {
-	take, first := a.talks.queue.add(untilStop, m)
-	if first {
-		queue := a.work.jobs
-		if m.Place.Guest() {
-			queue = a.work.guestJobs
-		}
-		a.submitOrLog(untilStop, queue, func(ctx context.Context) { a.converse(ctx, m.Place, take) })
+func (tk *talks) enqueueMsg(untilStop context.Context, m Msg) {
+	take, first := tk.queue.add(untilStop, m)
+	if first && !tk.work.submit(untilStop, lane{place: m.Place}, func(ctx context.Context) { tk.converse(ctx, m.Place, take) }) {
+		tk.log.Warn("shutting down; dropped a conversation")
 	}
 }
 
 const dmFailed = "処理は済みましたが、結果を DM に送れませんでした。"
 
-func (a *Assistant) answerInDM(ctx context.Context, m Msg, text string) error {
+func (tk *talks) answerInDM(ctx context.Context, m Msg, text string) error {
 	if m.Place == talk.OwnerDM {
-		return a.chat.Send(ctx, talk.OwnerDM, m.ID, text)
+		return tk.chat.Send(ctx, talk.OwnerDM, m.ID, text)
 	}
-	if err := a.chat.Send(ctx, talk.OwnerDM, "", text); err != nil {
-		return errors.Join(err, a.chat.Send(ctx, m.Place, m.ID, dmFailed))
+	if err := tk.chat.Send(ctx, talk.OwnerDM, "", text); err != nil {
+		return errors.Join(err, tk.chat.Send(ctx, m.Place, m.ID, dmFailed))
 	}
-	return a.chat.Ack(ctx, m.Place, m.ID)
+	return tk.chat.Ack(ctx, m.Place, m.ID)
 }
 
-func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*claude.Live) []Msg) {
+const noLongerMember = "運営メンバーの一覧が変わったので、この依頼は進めませんでした。必要なら、もう一度メンションして頼んでください。"
+
+func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*claude.Live) []Msg) {
 	var live *claude.Live
-	if where == talk.OwnerDM && a.process.self != "" {
-		live = claude.NewLive(a.cfg.Claude.Timeout)
+	if where == talk.OwnerDM && tk.process.self != "" {
+		live = claude.NewLive(tk.cfg.Claude.Timeout)
 	}
 	msgs := take(live)
 	if len(msgs) == 0 {
 		return
 	}
-	a.markDelivered(msgs)
+	tk.markDelivered(msgs)
+	if where.Member() != "" && !where.Guest() && !tk.isMember(where.Member()) {
+		last := msgs[len(msgs)-1].ID
+		tk.log.Info("dropped a request from a removed member", "message", last)
+		if err := tk.chat.Send(ctx, where, last, noLongerMember); err != nil {
+			tk.tellOwnerUnanswered(ctx, where, last, err)
+		}
+		return
+	}
 	key := where.Key()
 	var session, handoff string
 	var lost bool
-	a.st.View(func(s store.State) { session, handoff, lost = s.Sessions[key], s.Handoffs[key], s.Lost[key] })
+	tk.st.View(func(s store.State) { session, handoff, lost = s.Sessions[key], s.Handoffs[key], s.Lost[key] })
 	ask := func(handoff string) string { return conversePrompt(where != talk.OwnerDM, handoff, msgs) }
 	var text string
 	switch {
@@ -161,45 +186,45 @@ func (a *Assistant) converse(ctx context.Context, where talk.Place, take func(*c
 	default:
 		text = ask(handoff)
 	}
-	x := a.newExchange(ctx, where, msgs, lost)
+	x := tk.newExchange(ctx, where, msgs, lost)
 	if live != nil {
 		live.OnTaken = func(id string) {
-			a.talks.queue.dropJoined(id)
+			tk.queue.dropJoined(id)
 			x.onTake(id)
 		}
 		x.live, live.OnResult = live, x.onFinish
 	}
-	stop := a.typing(ctx, where)
-	t := a.talks.turns.hear(msgs[len(msgs)-1])
+	stop := tk.typing(ctx, where)
+	t := tk.turns.hear(msgs[len(msgs)-1])
 	t.midway = x
-	res, err := a.runTurn(ctx, t, live, text, session)
+	res, err := tk.runTurn(ctx, t, live, text, session)
 	if session != "" && brokeBeforeActing(err) {
-		a.log.Warn("asking again in a new conversation", "where", key, "err", err)
-		a.dropIfBroken(where, claude.CauseConversation)
+		tk.log.Warn("asking again in a new conversation", "where", key, "err", err)
+		tk.dropIfBroken(where, claude.CauseConversation)
 		x.isNew = true
-		res, err = a.runTurn(ctx, t, nil, ask(lostConversation(handoff)), "")
+		res, err = tk.runTurn(ctx, t, nil, ask(lostConversation(handoff)), "")
 	}
 	if live != nil {
-		a.talks.queue.endTalk()
+		tk.queue.endTalk()
 	}
-	closed := a.talks.turns.end(t)
+	closed := tk.turns.end(t)
 	stop()
-	a.posts.questions.Sync(ctx)
+	tk.questions.Sync(ctx)
 	if len(closed) > 0 {
-		a.syncItems(ctx)
+		tk.syncItems(ctx)
 	}
 	answered := x.end(res, err, closedNotice(closed))
 	for _, m := range msgs {
 		m.finish(answered)
 	}
-	if err == nil && res.ContextUsed >= a.cfg.Claude.RotateAt {
-		a.rotate(ctx, where, res.SessionID)
+	if err == nil && res.ContextUsed >= tk.cfg.Claude.RotateAt {
+		tk.rotate(ctx, where, res.SessionID)
 	}
 }
 
-func (a *Assistant) saveSession(where talk.Place, id string) {
+func (tk *talks) saveSession(where talk.Place, id string) {
 	key := where.Key()
-	a.updateSession(func(s *store.State) bool {
+	tk.updateSession(func(s *store.State) bool {
 		if s.Sessions[key] == id && s.Failures[key] == 0 {
 			return false
 		}
@@ -211,15 +236,15 @@ func (a *Assistant) saveSession(where talk.Place, id string) {
 
 const typingEvery = 8 * time.Second
 
-func (a *Assistant) typing(ctx context.Context, where talk.Place) func() {
+func (tk *talks) typing(ctx context.Context, where talk.Place) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		tick := time.NewTicker(typingEvery)
 		defer tick.Stop()
 		for {
-			if err := a.chat.ShowTyping(ctx, where); err != nil && ctx.Err() == nil {
-				a.log.Debug("typing", "err", err)
+			if err := tk.chat.ShowTyping(ctx, where); err != nil && ctx.Err() == nil {
+				tk.log.Debug("typing", "err", err)
 			}
 			select {
 			case <-ctx.Done():
@@ -240,32 +265,29 @@ const handoffPrompt = `会話が長くなったので、ここで新しい会話
 - まだ答えていない依頼・確認待ちのこと
 経緯は書かず、箇条書きで 20 行まで。返事は引き継ぎの本文だけにする（オーナーには送られない）。`
 
-func (a *Assistant) rotate(ctx context.Context, where talk.Place, session string) {
+func (tk *talks) rotate(ctx context.Context, where talk.Place, session string) {
 	key := where.Key()
 	if where.Guest() {
-		a.updateSession(func(s *store.State) bool {
+		tk.updateSession(func(s *store.State) bool {
 			delete(s.Sessions, key)
 			return true
 		})
 		return
 	}
-	t := &turn{}
-	if where != talk.OwnerDM {
-		t = a.talks.turns.talk(where)
-		defer a.talks.turns.end(t)
-	}
-	res, err := a.runTurn(ctx, t, nil, handoffPrompt, session)
+	t := tk.turns.beginHandoff(where)
+	defer tk.turns.end(t)
+	res, err := tk.runTurn(ctx, t, nil, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
 	if err != nil || text == "" {
-		a.log.Warn("handoff", "where", key, "err", err)
+		tk.log.Warn("handoff", "where", key, "err", err)
 		return
 	}
-	a.updateSession(func(s *store.State) bool {
+	tk.updateSession(func(s *store.State) bool {
 		delete(s.Sessions, key)
 		s.Handoffs[key] = text
 		return true
 	})
-	a.log.Info("rotated conversation", "where", key, "context_used", fmt.Sprintf("%.2f", res.ContextUsed))
+	tk.log.Info("rotated conversation", "where", key, "context_used", fmt.Sprintf("%.2f", res.ContextUsed))
 }
 
 func (m Msg) request() string {
@@ -337,20 +359,14 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	return b.String()
 }
 
-func (a *Assistant) submitOrLog(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) {
-	if !a.work.submit(untilStop, queue, job) {
-		a.log.Warn("shutting down; dropped a conversation")
+func (tk *talks) updateSession(fn func(*store.State) bool) {
+	if err := tk.st.Update(fn); err != nil {
+		tk.log.Error("save session", "err", err)
 	}
 }
 
-func (a *Assistant) updateSession(fn func(*store.State) bool) {
-	if err := a.st.Update(fn); err != nil {
-		a.log.Error("save session", "err", err)
-	}
-}
-
-func (a *Assistant) send(ctx context.Context, to talk.Place, replyTo, text string) {
-	if err := a.chat.Send(ctx, to, replyTo, text); err != nil {
-		a.log.Error("send", "err", err)
+func (tk *talks) send(ctx context.Context, to talk.Place, replyTo, text string) {
+	if err := tk.chat.Send(ctx, to, replyTo, text); err != nil {
+		tk.log.Error("send", "err", err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/health"
@@ -59,13 +60,13 @@ func TestAssistant_health(t *testing.T) {
 			a, _, _ := newAgent(t, &RunnerMock{})
 			ctx, stop := context.WithCancel(t.Context())
 			finish := make(chan struct{})
-			for range 3 {
-				a.work.submit(ctx, a.work.jobs, func(context.Context) { <-finish })
+			for _, l := range []lane{{item: 1}, {item: 1}, {item: 2}, {place: talk.OwnerDM}} {
+				a.work.submit(ctx, l, func(context.Context) { <-finish })
 			}
 			done := make(chan struct{})
-			go func() { a.work.run(ctx, ctx, a.work.jobs); close(done) }()
+			go func() { a.work.run(ctx, ctx); close(done) }()
 			synctest.Wait()
-			if h := a.health(); h.Running != 1 || h.Waiting != 2 {
+			if h := a.health(); h.Running != 3 || h.Waiting != 1 {
 				t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
 			}
 			close(finish)

@@ -9,8 +9,9 @@ discord:
   owner_id: "000000000000000000"
   # チャンネルで頼まれたことを、オーナーの依頼と同じように進めてよい人の user ID。ほかの人には、下の guests の範囲で答える
   # 頼まれたことは、危険なものを除いて、オーナーの依頼と同じ allowed_tools と権限モードで動かす。信頼できる人だけを書く
+  # DM で本体に頼むと、ボタンで足し外しできる。ボタンでの変更は state_dir に残り、ここの値より優先する
   member_ids: []
-  # member_ids にない人がチャンネルで bot をメンションしたときの返事。使えるのは、その人が見られる発言の読み取りと WebSearch だけ
+  # 運営メンバーでない人がチャンネルで bot をメンションしたときの返事。使えるのは、その人が見られる発言の読み取りと WebSearch だけ
   guests:
     answer: true     # false なら返事をせず、通知として読むだけにする
     per_person: 10   # 1 人が 1 時間に頼める件数
@@ -30,7 +31,7 @@ claude:
   agent_model: opus         # DM での会話・承認後の実行・ルーティン。DM の !model で切り替えると、そちらが優先
   # 本体を動かすディレクトリ（CLAUDE.md・スキル・gh の認証がここで効く）
   workdir: ~/workspace/gopherconjp
-  # 本体に確認なしで許す道具。ほかの道具は ask_permission で DM に尋ねる（Discord を読む fetch と、作業の途中で届いた DM に返事を送る道具は自動で足される）。member_ids の人の依頼にも効く。permission_mode とともに本体を動かすたびに読み直す
+  # 本体に確認なしで許す道具。ほかの道具は ask_permission で DM に尋ねる（Discord を読む fetch と、作業の途中で届いた DM に返事を送る道具は自動で足される）。運営メンバーの依頼にも効く。permission_mode とともに本体を動かすたびに読み直す
   allowed_tools:
     - Read
     - Grep
@@ -53,6 +54,8 @@ claude:
     # - Bash(/Users/you/go/bin/assie board resend *)
   permission_mode: default   # DM の !mode で切り替えると、そちらが優先
   timeout: 20m
+  # チャンネルの依頼と承認後の実行を、合わせてこの数まで同時に動かす。オーナーの DM・ほかの人の依頼・ルーティンと、許可の答えを待っている作業は数えない。1 つで 300 MB ほどのメモリを使う
+  parallel: 3
   # allowed_tools にない道具を使う前に、DM の「許可／断る」ボタンで尋ねる（false なら黙って断る）
   ask_permission: true
   # 会話が context window をこの割合より多く使ったら、引き継ぎを書かせて新しい会話にする

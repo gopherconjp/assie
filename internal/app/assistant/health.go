@@ -15,12 +15,13 @@ type HealthSources struct {
 func (a *Assistant) ShowHealth(s HealthSources) { a.process.sources = s }
 
 func (a *Assistant) health() health.Health {
+	running, waiting := a.work.count()
 	h := health.Health{
 		Version:           Version(),
 		SupervisorVersion: a.process.supervisorVersion(),
 		StartedAt:         localSecond(a.process.startedAt),
-		Running:           int(a.work.running.Load()),
-		Waiting:           int(a.work.waiting.Load()),
+		Running:           running,
+		Waiting:           waiting,
 	}
 	if d := a.process.deploy(); d != nil {
 		h.Deploy = &health.Deploy{State: d.State, Version: d.Version, At: d.At}

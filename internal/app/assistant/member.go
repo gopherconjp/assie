@@ -168,13 +168,24 @@ func optionsFirst() []string {
 }
 
 func (a *Assistant) Requester(key string) (userID string, running bool) {
-	t := a.talks.turns.of(key)
-	return t.member(), t.key == key
+	if t, ok := a.talks.turns.find(key); ok {
+		return t.member(), true
+	}
+	if key != "" {
+		return "", false
+	}
+	switch members := a.talks.turns.members(); len(members) {
+	case 0:
+		return "", true
+	case 1:
+		return members[0], true
+	}
+	return "", false
 }
 
-func (a *Assistant) tellOwnerUnanswered(ctx context.Context, to talk.Place, messageID string, reason error) {
-	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", a.cfg.Discord.GuildID, to.Channel(), messageID)
-	a.send(ctx, talk.OwnerDM, "", fmt.Sprintf("%s の依頼に返事ができませんでした。\n%s\n%s", to.Who(), link, chars.CutAndMark(reason.Error(), 500, "…")))
+func (tk *talks) tellOwnerUnanswered(ctx context.Context, to talk.Place, messageID string, reason error) {
+	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", tk.cfg.Discord.GuildID, to.Channel(), messageID)
+	tk.send(ctx, talk.OwnerDM, "", fmt.Sprintf("%s の依頼に返事ができませんでした。\n%s\n%s", to.Who(), link, chars.CutAndMark(reason.Error(), 500, "…")))
 }
 
 const onlyOwnerCommands = "`!` で始まるコマンドを使えるのは、オーナーだけです。"
@@ -183,7 +194,7 @@ func (a *Assistant) converseWithMember(untilStop, ctx context.Context, m Msg) er
 	if slices.Contains(commands, m.command()) {
 		return a.chat.Send(ctx, m.Place, m.ID, onlyOwnerCommands)
 	}
-	a.accept(untilStop, ctx, m)
+	a.talks.accept(untilStop, ctx, m)
 	return nil
 }
 

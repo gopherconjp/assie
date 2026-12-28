@@ -26,6 +26,8 @@ func Test_parseCustomID(t *testing.T) {
 			{pickerID{"k1"}, "pick:k1:select"},
 			{menuID{assistant.CommandBoard}, "menu:!board:press"},
 			{menuID{menuReflect}, "menu:reflect:press"},
+			{proposalID{"k1", true}, "member:k1:accept"},
+			{proposalID{"k1", false}, "member:k1:decline"},
 		}
 		for _, c := range cases {
 			s := c.id.String()
@@ -46,6 +48,7 @@ func Test_parseCustomID(t *testing.T) {
 			"perm:k", "perm:k:maybe", "perm:k:allow:x",
 			"ask:1", "ask:x:1", "ask:1:x", "ask:1:1:1",
 			"pick:k", "pick:k:1", "menu:!board", "menu:!board:x", "menu:!menu:press", "menu:こんにちは:press",
+			"member:k", "member:k:allow", "member:k:accept:x",
 		} {
 			if got := parseCustomID(bad); got != nil {
 				t.Errorf("accepted %q as %#v", bad, got)

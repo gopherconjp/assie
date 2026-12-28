@@ -1,9 +1,11 @@
 package assistant
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 
+	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/app/config"
 )
 
@@ -35,4 +37,21 @@ func (p *permissionFile) last() (allowed []string, mode string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.allowed, p.mode
+}
+
+type turnAsker struct {
+	a     *Assistant
+	asker permission.Asker
+}
+
+func (r turnAsker) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
+	if t, ok := r.a.talks.turns.find(req.Turn); ok {
+		req.From = t.name
+		defer r.a.work.jobs.giveRoomWhileAsking(t.lane)()
+	}
+	return r.asker.AskPermission(ctx, req)
+}
+
+func (a *Assistant) AskFromTurns(asker permission.Asker) permission.Asker {
+	return turnAsker{a, asker}
 }

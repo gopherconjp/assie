@@ -55,7 +55,7 @@ func (b *Bot) requester(m *discordgo.Message) requester {
 		return notRequesting
 	}
 	who := guest
-	if slices.Contains(b.cfg.MemberIDs, m.Author.ID) {
+	if b.owner.IsMember(m.Author.ID) {
 		who = listedMember
 	} else if !b.cfg.Guests.Answered() {
 		return notRequesting

@@ -64,6 +64,7 @@ type Claude struct {
 	Timeout        time.Duration `yaml:"timeout"`
 	AskPermission  *bool         `yaml:"ask_permission"`
 	RotateAt       float64       `yaml:"rotate_at"`
+	Parallel       int           `yaml:"parallel"`
 }
 
 type Reflect struct {
@@ -118,6 +119,8 @@ func (r *Routine) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+func IsUserID(id string) bool { return userIDRE.MatchString(id) }
+
 func Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -168,6 +171,9 @@ func (c *Config) ApplyDefaults() {
 	if c.Claude.RotateAt == 0 {
 		c.Claude.RotateAt = 0.5
 	}
+	if c.Claude.Parallel == 0 {
+		c.Claude.Parallel = 3
+	}
 	if c.Board.ExpireAfter == 0 {
 		c.Board.ExpireAfter = 72 * time.Hour
 	}
@@ -204,7 +210,7 @@ func (c *Config) validate() error {
 		errs = append(errs, errors.New("discord.owner_id is required"))
 	}
 	for _, id := range c.Discord.MemberIDs {
-		if !userIDRE.MatchString(id) {
+		if !IsUserID(id) {
 			errs = append(errs, fmt.Errorf("discord.member_ids: %q is not a user ID", id))
 		}
 	}
@@ -213,6 +219,9 @@ func (c *Config) validate() error {
 	}
 	if c.Claude.Workdir == "" {
 		errs = append(errs, errors.New("claude.workdir is required"))
+	}
+	if c.Claude.Parallel < 0 {
+		errs = append(errs, errors.New("claude.parallel must be at least 1"))
 	}
 	if u := c.Watch.URL; u != "" && !strings.HasPrefix(u, "https://") {
 		errs = append(errs, fmt.Errorf("watch.url: %q must start with https://", u))

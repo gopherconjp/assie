@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -25,13 +25,13 @@ func TestBot_AskPermission(t *testing.T) {
 	t.Run("waits for the owner", func(t *testing.T) {
 		t.Parallel()
 		const post, edit = "POST /channels/dm/messages", "PATCH /channels/dm/messages/sent"
-		timedOut := permission.Decision{Message: "時間内にオーナーの答えがありませんでした"}
+		timedOut := approval.Decision{Message: "時間内にオーナーの答えがありませんでした"}
 		cases := []struct {
 			name, press, footer string
-			want                permission.Decision
+			want                approval.Decision
 		}{
-			{"allow", "allow", "許可しました", permission.Decision{Allow: true}},
-			{"deny", "deny", "断りました", permission.Decision{Message: "オーナーが許可しませんでした"}},
+			{"allow", "allow", "許可しました", approval.Decision{Allow: true}},
+			{"deny", "deny", "断りました", approval.Decision{Message: "オーナーが許可しませんでした"}},
 			{"no answer", "", "時間切れ（断りました）", timedOut},
 		}
 		for _, c := range cases {
@@ -42,9 +42,9 @@ func TestBot_AskPermission(t *testing.T) {
 					api.refused[edit] = true
 					ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 					defer cancel()
-					got := make(chan permission.Decision, 1)
+					got := make(chan approval.Decision, 1)
 					go func() {
-						d, err := b.AskPermission(ctx, permission.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
+						d, err := b.AskPermission(ctx, approval.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
 						if err != nil {
 							t.Error(err)
 						}
@@ -88,17 +88,17 @@ func TestBot_AskPermission(t *testing.T) {
 		t.Parallel()
 		for _, c := range []struct {
 			user, press string
-			want        permission.Decision
+			want        approval.Decision
 		}{
-			{"21", "allow", permission.Decision{Allow: true}},
-			{"owner", "deny", permission.Decision{Message: "依頼した人かオーナーが許可しませんでした"}},
+			{"21", "allow", approval.Decision{Allow: true}},
+			{"owner", "deny", approval.Decision{Message: "依頼した人かオーナーが許可しませんでした"}},
 		} {
 			synctest.Test(t, func(t *testing.T) {
 				b, api, _ := newBot(t)
 				b.owner = memberAsks{b.owner}
-				got := make(chan permission.Decision, 1)
+				got := make(chan approval.Decision, 1)
 				go func() {
-					d, err := b.AskPermission(t.Context(), permission.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
+					d, err := b.AskPermission(t.Context(), approval.Request{ToolName: "Bash", Input: []byte(`{"command":"ls"}`)})
 					if err != nil {
 						t.Error(err)
 					}
@@ -125,7 +125,7 @@ func TestBot_AskPermission(t *testing.T) {
 	t.Run("a removed member no longer answers", func(t *testing.T) {
 		t.Parallel()
 		b, api, st := newBot(t)
-		pending := pendingPermission{answer: make(chan permission.Decision, 1), member: "21"}
+		pending := pendingPermission{answer: make(chan approval.Decision, 1), member: "21"}
 		b.permissions.waiting["k"] = pending
 		if err := st.Update(func(s *store.State) bool {
 			s.MemberChanges = map[string]bool{"21": false}
@@ -147,7 +147,7 @@ func TestBot_AskPermission(t *testing.T) {
 	t.Run("nobody but the owner answers in the DM", func(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)
-		b.permissions.waiting["k"] = pendingPermission{answer: make(chan permission.Decision, 1)}
+		b.permissions.waiting["k"] = pendingPermission{answer: make(chan approval.Decision, 1)}
 		b.onInteraction(t.Context(), nil, press("21", "perm:k:allow"))
 		only(t, api, respond, `"type":4`, "オーナーだけができます")
 	})
@@ -158,7 +158,7 @@ func TestBot_AskPermission(t *testing.T) {
 			b, _, _ := newBot(t)
 			ctx, cancel := context.WithCancel(t.Context())
 			for range 2 {
-				go func() { _, _ = b.AskPermission(ctx, permission.Request{ToolName: "Bash"}) }()
+				go func() { _, _ = b.AskPermission(ctx, approval.Request{ToolName: "Bash"}) }()
 			}
 			synctest.Wait()
 			if n := waitingPermissions(b); n != 2 {
@@ -173,7 +173,7 @@ func TestBot_AskPermission(t *testing.T) {
 		t.Parallel()
 		b, api, _ := newBot(t)
 		api.refused["POST /channels/dm/messages"] = true
-		if _, err := b.AskPermission(t.Context(), permission.Request{}); err == nil || !strings.Contains(err.Error(), "post permission request") {
+		if _, err := b.AskPermission(t.Context(), approval.Request{}); err == nil || !strings.Contains(err.Error(), "post permission request") {
 			t.Errorf("err=%v", err)
 		}
 		if len(b.permissions.waiting) != 0 {
@@ -190,7 +190,7 @@ func (memberAsks) PermissionPlace(string, string, []byte) (to talk.Place, reques
 
 func Test_pendingPermission_settle(t *testing.T) {
 	t.Parallel()
-	pending := pendingPermission{answer: make(chan permission.Decision, 1)}
+	pending := pendingPermission{answer: make(chan approval.Decision, 1)}
 	pending.settle(true)
 	pending.settle(false)
 	if d := <-pending.answer; !d.Allow {

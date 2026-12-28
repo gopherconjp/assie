@@ -16,6 +16,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/health"
@@ -46,7 +47,7 @@ func (o *WorkerOptions) Bind(flags flagSet) {
 
 type gateway interface {
 	assistant.Chat
-	permission.Asker
+	approval.Asker
 	StandBy(ctx context.Context) error
 	Start(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
 	CatchUp(ctx context.Context)

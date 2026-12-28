@@ -11,34 +11,10 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
-
-const (
-	ServerName = "assie"
-	ToolName   = "approve"
-	MCPCommand = "permission-mcp"
-	SocketFlag = "socket"
-)
-
-const PromptTool = "mcp__" + ServerName + "__" + ToolName
-
-type Request struct {
-	ToolName string          `json:"tool_name"`
-	Input    json.RawMessage `json:"input"`
-	From     string          `json:"-"`
-	Turn     string          `json:"turn,omitempty"`
-}
-
-type Decision struct {
-	Allow   bool
-	Message string
-}
-
-type Asker interface {
-	AskPermission(ctx context.Context, req Request) (Decision, error)
-}
 
 type response struct {
 	Behavior     string          `json:"behavior"`
@@ -46,7 +22,7 @@ type response struct {
 	Message      string          `json:"message,omitempty"`
 }
 
-func responseFor(req Request, d Decision) response {
+func responseFor(req approval.Request, d approval.Decision) response {
 	if d.Allow {
 		return response{Behavior: "allow", UpdatedInput: req.Input}
 	}
@@ -57,12 +33,12 @@ func responseFor(req Request, d Decision) response {
 	return response{Behavior: "deny", Message: msg}
 }
 
-func Serve(ctx context.Context, l *socket.Listener, asker Asker, log *slog.Logger) error {
+func Serve(ctx context.Context, l *socket.Listener, asker approval.Asker, log *slog.Logger) error {
 	return socket.Serve(ctx, l, func(conn net.Conn) error { return handle(ctx, conn, asker) }, log)
 }
 
-func handle(ctx context.Context, conn net.Conn, asker Asker) error {
-	var req Request
+func handle(ctx context.Context, conn net.Conn, asker approval.Asker) error {
+	var req approval.Request
 	r := bufio.NewReader(conn)
 	if err := json.NewDecoder(r).Decode(&req); err != nil {
 		return fmt.Errorf("decode: %w", err)
@@ -75,7 +51,7 @@ func handle(ctx context.Context, conn net.Conn, asker Asker) error {
 	}()
 	d, err := asker.AskPermission(ctx, req)
 	if err != nil {
-		d = Decision{Message: "確認できませんでした: " + err.Error()}
+		d = approval.Decision{Message: "確認できませんでした: " + err.Error()}
 	}
 	if err := json.NewEncoder(conn).Encode(responseFor(req, d)); err != nil {
 		return fmt.Errorf("send the decision: %w", err)
@@ -88,12 +64,12 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, path, turn strin
 }
 
 func newServer(path, turn string) *sdk.Server {
-	server := sdk.NewServer(&sdk.Implementation{Name: ServerName, Version: "1"}, nil)
+	server := sdk.NewServer(&sdk.Implementation{Name: approval.MCPServer, Version: "1"}, nil)
 	sdk.AddTool(server, &sdk.Tool{
-		Name:        ToolName,
+		Name:        approval.Tool,
 		Description: "道具を使う許可を、オーナーか依頼した人に尋ねる",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name","input"]}`),
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, req Request) (*sdk.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, req approval.Request) (*sdk.CallToolResult, any, error) {
 		req.Turn = turn
 		text, err := json.Marshal(ask(ctx, path, req))
 		if err != nil {
@@ -104,8 +80,8 @@ func newServer(path, turn string) *sdk.Server {
 	return server
 }
 
-func ask(ctx context.Context, path string, req Request) response {
-	res, err := socket.Call[Request, response](ctx, path, req)
+func ask(ctx context.Context, path string, req approval.Request) response {
+	res, err := socket.Call[approval.Request, response](ctx, path, req)
 	if err != nil {
 		return response{Behavior: "deny", Message: "許可を確認できませんでした: " + err.Error()}
 	}

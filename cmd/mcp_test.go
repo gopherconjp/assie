@@ -12,13 +12,14 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 )
 
 type turnAsker chan string
 
-func (a turnAsker) AskPermission(_ context.Context, req permission.Request) (permission.Decision, error) {
+func (a turnAsker) AskPermission(_ context.Context, req approval.Request) (approval.Decision, error) {
 	a <- req.Turn
-	return permission.Decision{Allow: true}, nil
+	return approval.Decision{Allow: true}, nil
 }
 
 func talkMCP(t *testing.T, request string, args ...string) string {
@@ -60,7 +61,7 @@ func Test_permissionMCPCommand(t *testing.T) {
 	ln := listen(t, path)
 	asked := make(turnAsker, 1)
 	go func() { _ = permission.Serve(t.Context(), ln, asked, slog.New(slog.DiscardHandler)) }()
-	talkMCP(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"turn":"偽の鍵"}}}`, permission.MCPCommand, "--socket", path)
+	talkMCP(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{},"turn":"偽の鍵"}}}`, approval.MCPCommand, "--socket", path)
 	select {
 	case turn := <-asked:
 		if turn != "k1" {

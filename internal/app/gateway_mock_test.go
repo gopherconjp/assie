@@ -7,8 +7,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -19,7 +19,7 @@ import (
 // gatewayMock is a mock of app.gateway.
 type gatewayMock struct {
 	AckFunc             func(ctx context.Context, to talk.Place, messageID string) error
-	AskPermissionFunc   func(ctx context.Context, req permission.Request) (permission.Decision, error)
+	AskPermissionFunc   func(ctx context.Context, req approval.Request) (approval.Decision, error)
 	BeforeFunc          func(ctx context.Context, channelID string, messageID string, limit int) ([]store.Event, error)
 	CatchUpFunc         func(ctx context.Context)
 	ChannelNameFunc     func(channelID string) string
@@ -100,10 +100,10 @@ func (mock *gatewayMock) AckCalls() []gatewayMockAckCall {
 // gatewayMockAskPermissionCall is one call of gateway.AskPermission.
 type gatewayMockAskPermissionCall = struct {
 	Ctx context.Context
-	Req permission.Request
+	Req approval.Request
 }
 
-func (mock *gatewayMock) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
+func (mock *gatewayMock) AskPermission(ctx context.Context, req approval.Request) (approval.Decision, error) {
 	if mock.AskPermissionFunc == nil {
 		panic("mimic: gatewayMock.AskPermission called, but AskPermissionFunc is nil")
 	}

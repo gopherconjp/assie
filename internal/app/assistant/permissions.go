@@ -3,17 +3,17 @@ package assistant
 import (
 	"context"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 )
 
 type turnAsker struct {
 	a     *Assistant
-	asker permission.Asker
+	asker approval.Asker
 }
 
-func (r turnAsker) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
+func (r turnAsker) AskPermission(ctx context.Context, req approval.Request) (approval.Decision, error) {
 	var from workload.Lane
 	if t, ok := r.a.talks.turns.find(req.Turn); ok {
 		req.From, from = t.name, t.lane
@@ -23,7 +23,7 @@ func (r turnAsker) AskPermission(ctx context.Context, req permission.Request) (p
 	return r.asker.AskPermission(ctx, req)
 }
 
-func (a *Assistant) AskFromTurns(asker permission.Asker) permission.Asker {
+func (a *Assistant) AskFromTurns(asker approval.Asker) approval.Asker {
 	return turnAsker{a, asker}
 }
 

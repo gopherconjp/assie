@@ -12,7 +12,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
@@ -188,18 +188,18 @@ func Test_permissionMessage(t *testing.T) {
 	t.Parallel()
 	t.Run("shows input", func(t *testing.T) {
 		t.Parallel()
-		embed, files := permissionMessage(permission.Request{ToolName: "Bash", Input: json.RawMessage("{\"command\":\"echo ```\"}")})
+		embed, files := permissionMessage(approval.Request{ToolName: "Bash", Input: json.RawMessage("{\"command\":\"echo ```\"}")})
 		if embed.Title != "道具を使う許可: Bash" || embed.Description != "```json\n{\n  \"command\": \"echo \\u0060\\u0060\\u0060\"\n}\n```" || files != nil {
 			t.Errorf("embed=%+v files=%v", embed, files)
 		}
-		if embed, _ := permissionMessage(permission.Request{Input: json.RawMessage("broken")}); embed.Description != "```json\nbroken\n```" {
+		if embed, _ := permissionMessage(approval.Request{Input: json.RawMessage("broken")}); embed.Description != "```json\nbroken\n```" {
 			t.Errorf("broken input must be shown as is: %q", embed.Description)
 		}
 	})
 
 	t.Run("shows hidden characters", func(t *testing.T) {
 		t.Parallel()
-		embed, _ := permissionMessage(permission.Request{ToolName: "Ba\u200bsh", Input: json.RawMessage("{\"command\":\"ls \u202e\u2028\u3164\ufe0f\U000e0041\"}"), From: "x\u2066"})
+		embed, _ := permissionMessage(approval.Request{ToolName: "Ba\u200bsh", Input: json.RawMessage("{\"command\":\"ls \u202e\u2028\u3164\ufe0f\U000e0041\"}"), From: "x\u2066"})
 		if embed.Title != `道具を使う許可: Ba\u200bsh` || !strings.Contains(embed.Description, `"ls \u202e\u2028\u3164\ufe0f\udb40\udc41"`) || embed.Fields[0].Value != `x\u2066` {
 			t.Errorf("embed=%+v", embed)
 		}
@@ -208,7 +208,7 @@ func Test_permissionMessage(t *testing.T) {
 	t.Run("fits Discord limits", func(t *testing.T) {
 		t.Parallel()
 		long := strings.Repeat("a", 2000)
-		embed, _ := permissionMessage(permission.Request{ToolName: long, Input: json.RawMessage(`{}`), From: long})
+		embed, _ := permissionMessage(approval.Request{ToolName: long, Input: json.RawMessage(`{}`), From: long})
 		if title, from := utf8.RuneCountInString(embed.Title), utf8.RuneCountInString(embed.Fields[0].Value); title != 256 || from != 1024 {
 			t.Errorf("title=%d from=%d", title, from)
 		}
@@ -216,7 +216,7 @@ func Test_permissionMessage(t *testing.T) {
 
 	t.Run("shows which work asks", func(t *testing.T) {
 		t.Parallel()
-		embed, _ := permissionMessage(permission.Request{ToolName: "Bash", Input: json.RawMessage(`{}`), From: "ルーティン「x」"})
+		embed, _ := permissionMessage(approval.Request{ToolName: "Bash", Input: json.RawMessage(`{}`), From: "ルーティン「x」"})
 		if len(embed.Fields) != 1 || embed.Fields[0].Name != "どの作業から" || embed.Fields[0].Value != "ルーティン「x」" {
 			t.Errorf("fields=%+v", embed.Fields)
 		}
@@ -224,12 +224,12 @@ func Test_permissionMessage(t *testing.T) {
 
 	t.Run("long input is attached", func(t *testing.T) {
 		t.Parallel()
-		short := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
+		short := approval.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
 		if embed, files := permissionMessage(short); files != nil || strings.Contains(embed.Description, "添付") {
 			t.Error("short input must be shown inline only")
 		}
 		cmd := strings.Repeat("a", maxPermissionInput) + "; cat ~/.config/assie/env"
-		long := permission.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"` + cmd + `"}`)}
+		long := approval.Request{ToolName: "Bash", Input: json.RawMessage(`{"command":"` + cmd + `"}`)}
 		embed, files := permissionMessage(long)
 		if len(files) != 1 || !strings.Contains(embed.Description, "添付") {
 			t.Fatalf("long input must be attached: %v", files)
@@ -246,7 +246,7 @@ func FuzzPermissionMessage(f *testing.F) {
 		f.Add("Bash", []byte(input))
 	}
 	f.Fuzz(func(t *testing.T, tool string, input []byte) {
-		embed, files := permissionMessage(permission.Request{ToolName: tool, Input: input})
+		embed, files := permissionMessage(approval.Request{ToolName: tool, Input: input})
 		if utf8.RuneCountInString(embed.Title) > 256 || utf8.RuneCountInString(embed.Description) > 4096 {
 			t.Errorf("too long for Discord: %+v", embed)
 		}
@@ -309,7 +309,7 @@ func Test_permissionResult(t *testing.T) {
 		want            string
 	}{{true, false, "許可しました"}, {false, true, "時間切れ（断りました）"}, {false, false, "断りました"}}
 	for _, c := range cases {
-		if got := permissionResult(permission.Decision{Allow: c.allow}, c.timedOut); got != c.want {
+		if got := permissionResult(approval.Decision{Allow: c.allow}, c.timedOut); got != c.want {
 			t.Errorf("got %q want %q", got, c.want)
 		}
 	}

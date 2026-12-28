@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -16,9 +16,9 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-type askFunc func(permission.Request) permission.Decision
+type askFunc func(approval.Request) approval.Decision
 
-func (f askFunc) AskPermission(_ context.Context, req permission.Request) (permission.Decision, error) {
+func (f askFunc) AskPermission(_ context.Context, req approval.Request) (approval.Decision, error) {
 	return f(req), nil
 }
 
@@ -29,12 +29,12 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 		a, _, chat := newAgent(t, llm)
 		a.cfg.Claude.Parallel = 1
 		a, st := restart(t, a, chat)
-		asker := a.AskFromTurns(askFunc(func(req permission.Request) permission.Decision {
+		asker := a.AskFromTurns(askFunc(func(req approval.Request) approval.Decision {
 			if want := "承認した項目の実行（#1 `${HOME} 'x' **y**`）"; req.From != want {
 				t.Errorf("from=%q", req.From)
 			}
 			<-press
-			return permission.Decision{Allow: true}
+			return approval.Decision{Allow: true}
 		}))
 		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 			if !strings.Contains(req.Prompt, "尋ねる作業") {
@@ -49,7 +49,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 			if !strings.Contains(req.MCPConfig, `"--socket","`+a.cfg.PermissionSocket()+`"`) {
 				t.Errorf("the permission tool must reach the daemon: %s", req.MCPConfig)
 			}
-			d, err := asker.AskPermission(ctx, permission.Request{Turn: from(req, query.Query{}).Turn})
+			d, err := asker.AskPermission(ctx, approval.Request{Turn: from(req, query.Query{}).Turn})
 			if !d.Allow {
 				t.Errorf("decision=%+v", d)
 			}
@@ -102,14 +102,14 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 		{"unknown work", "unknown", "Bash", false, 1},
 	} {
 		asked := false
-		asker := a.AskFromTurns(askFunc(func(permission.Request) permission.Decision {
+		asker := a.AskFromTurns(askFunc(func(approval.Request) approval.Decision {
 			asked = true
 			if h := a.health(); h.Permissions != c.permissions || h.Works[0].Asking != c.asking {
 				t.Errorf("%s: health=%+v", c.name, h)
 			}
-			return permission.Decision{}
+			return approval.Decision{}
 		}))
-		if _, err := asker.AskPermission(t.Context(), permission.Request{Turn: c.turn, ToolName: c.tool, Input: ls}); err != nil || !asked {
+		if _, err := asker.AskPermission(t.Context(), approval.Request{Turn: c.turn, ToolName: c.tool, Input: ls}); err != nil || !asked {
 			t.Errorf("%s: asked=%v err=%v", c.name, asked, err)
 		}
 		if h := a.health(); h.Permissions != 0 || h.Works[0].Asking {

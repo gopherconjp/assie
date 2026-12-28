@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/assistant/limit"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
@@ -73,8 +73,8 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
 	if ag.cfg.AsksPermission && ag.process.self != "" {
-		servers[permission.ServerName] = ag.turnServer(t.key, permission.MCPCommand, "--"+permission.SocketFlag, ag.cfg.PermissionSocket())
-		req.PermissionTool = permission.PromptTool
+		servers[approval.MCPServer] = ag.turnServer(t.key, approval.MCPCommand, "--"+approval.SocketFlag, ag.cfg.PermissionSocket())
+		req.PermissionTool = mcp.ToolName(approval.MCPServer, approval.Tool)
 	}
 	if len(servers) > 0 {
 		req.MCPConfig = mcp.Config(servers)

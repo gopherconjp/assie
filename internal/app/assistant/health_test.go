@@ -124,19 +124,22 @@ func TestAssistant_health(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		a.work.jobs.start(lane{place: talk.OwnerDM})
-		member := a.talks.turns.talk(talk.Member("c9", "21"))
-		for _, c := range []struct {
-			turn  string
-			works int
-		}{{member.key, 0}, {"", 1}, {a.talks.turns.talk(talk.OwnerDM).key, 1}} {
+		member, owner := a.talks.turns.talk(talk.Member("c9", "21")), a.talks.turns.talk(talk.OwnerDM)
+		shows := func(turn string, works int) {
+			t.Helper()
 			var h health.Health
-			if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Health, Turn: c.turn})), &h); err != nil {
+			if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Health, Turn: turn})), &h); err != nil {
 				t.Fatal(err)
 			}
-			if len(h.Works) != c.works || h.Running != 1 {
-				t.Errorf("turn %q: health=%+v", c.turn, h)
+			if len(h.Works) != works || h.Running != 1 {
+				t.Errorf("turn %q: health=%+v", turn, h)
 			}
 		}
+		shows(member.key, 0)
+		shows("", 1)
+		shows(owner.key, 1)
+		a.talks.turns.end(member)
+		shows(member.key, 0)
 	})
 
 	t.Run("agrees with the counts while works come and go", func(t *testing.T) {

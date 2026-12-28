@@ -170,14 +170,15 @@ func (o output) contextUsed() float64 {
 func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	argv := slices.Concat(req.Wrap, []string{c.Bin}, Args(req))
 	var stdout []byte
+	var acted bool
 	var exit error
 	if req.Live != nil {
-		stdout, exit = c.execLive(ctx, req, argv)
+		stdout, acted, exit = c.execLive(ctx, req, argv)
 	} else {
 		stdout, exit = c.exec(ctx, req.Dir, req.environ(), req.Prompt, argv)
 	}
 	res, parseErr := Parse(stdout)
-	if f, ok := errors.AsType[RunError](parseErr); ok && req.Live != nil && req.Live.acted {
+	if f, ok := errors.AsType[RunError](parseErr); ok && acted {
 		f.Acted = true
 		parseErr = f
 	}

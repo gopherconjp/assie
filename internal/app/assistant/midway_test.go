@@ -3,7 +3,6 @@ package assistant
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -609,11 +608,11 @@ func Test_talks_newExchange(t *testing.T) {
 
 func pushedTo(l *claude.Live) string {
 	l.Close()
-	b, err := io.ReadAll(l)
-	if err != nil {
-		return err.Error()
+	var texts strings.Builder
+	for h, ok := l.Next(); ok; h, ok = l.Next() {
+		texts.WriteString(h.Text)
 	}
-	return string(b)
+	return texts.String()
 }
 
 func pressFirst(t *testing.T, a *Assistant) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.7.11](https://github.com/gopherconjp/assie/compare/v0.7.10...v0.7.11) - 2026-12-28
+
+- 同時に動かす数と、終わるのを待つ仕組みを assistant/workload に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/229
+- 運営メンバーの名簿と、変える提案を assistant/member に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/230
+- 発言の消化を assistant/digest に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/233
+- 見張りが 30 秒ごとに状態を尋ねて送る by @rin2yh in https://github.com/gopherconjp/assie/pull/231
+
 ## [v0.7.10](https://github.com/gopherconjp/assie/compare/v0.7.9...v0.7.10) - 2026-12-28
 
 - ルーティンを動かす処理を、Assistant から routines に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/222

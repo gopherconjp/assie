@@ -75,13 +75,13 @@ func Test_process_deployFor(t *testing.T) {
 	link, _ := handover.Connect(t.Context(), in, &out)
 	a.RunUnder(link, "")
 	member := a.talks.turns.talk(talk.Member("c9", "21"))
-	if _, err := a.answer(t.Context(), query.Query{Name: query.Deploy, Turn: member.key}); err == nil || out.Len() != 0 {
-		t.Errorf("a member's request must not replace the daemon: err=%v said=%q", err, out.String())
+	if got, err := a.answer(t.Context(), query.Query{Name: query.Deploy, Turn: member.key}); got != "" || err == nil || !strings.Contains(err.Error(), "オーナーではない人") || out.Len() != 0 {
+		t.Errorf("a member's request must not replace the daemon: answered %q err=%v said=%q", got, err, out.String())
 	}
 	owner := a.talks.turns.talk(talk.OwnerDM)
 	for _, turn := range []string{"", owner.key} {
 		out.Reset()
-		if got := ask(t, a, query.Query{Name: query.Deploy, Turn: turn}); got != deployAccepted || out.Len() == 0 {
+		if got := ask(t, a, query.Query{Name: query.Deploy, Turn: turn}); !strings.HasPrefix(got, "入れ替えを受け付けました") || out.Len() == 0 {
 			t.Errorf("turn %q: answered %q, said %q", turn, got, out.String())
 		}
 	}

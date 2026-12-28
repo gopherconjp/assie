@@ -33,7 +33,7 @@ func (a *Assistant) answerers() map[string]answerFunc {
 		query.Resend:    withArgs(a.cards.resendFromAgent),
 		query.Close:     withArgs(a.cards.closeFromDM),
 		query.Ask:       withArgs(a.questions.postQuestion),
-		query.Withdraw:  withArgs(a.questions.withdraw),
+		query.Withdraw:  withArgs(a.questions.withdrawFromAgent),
 		query.Reply:     withArgs(replyMidway),
 
 		query.Members:      privately(membersInChannel, withArgs(a.settings.roster.list)),

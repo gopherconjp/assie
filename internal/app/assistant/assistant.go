@@ -88,7 +88,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		Syncing:  &a.cards.syncing,
 		ownerID:  cfg.Discord.OwnerID,
 		guests:   &a.talks.guests,
-		isMember: a.IsMember,
+		isMember: a.settings.roster.isMember,
 		hider:    a.talks.accountHider,
 		deliver:  a.talks.enqueueMsg,
 	}
@@ -109,7 +109,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		process:   &a.process,
 		questions: &a.questions.Book,
 		syncItems: a.cards.syncItems,
-		isMember:  a.IsMember,
+		isMember:  a.settings.roster.isMember,
 		runTurn:   a.agent.runTurn,
 		guests:    guestLimit{limits: cfg.Discord.Guests, now: now},
 	}

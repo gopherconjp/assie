@@ -882,7 +882,7 @@ func withdraw(a *Assistant, ids ...int) (string, error) {
 	return a.answer(context.Background(), in(dm, queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: ids})))
 }
 
-func Test_questionBook_withdraw(t *testing.T) {
+func Test_questionBook_withdrawFromAgent(t *testing.T) {
 	t.Parallel()
 	t.Run("withdrawn question is never answered", func(t *testing.T) {
 		t.Parallel()

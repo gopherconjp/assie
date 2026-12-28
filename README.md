@@ -141,7 +141,7 @@ launchctl bootout gui/$(id -u)/jp.gophercon.assie         # 常駐プロセス�
 
 #### 様子を画面で見る
 
-生死・バージョン・件数・動いている作業・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 1 分ごとに状態を送ります。動いている作業は、種類と、チャンネルの名前・ルーティンの名前・項目の番号を送ります（[ADR](docs/adr/20261228100012-send-running-works.md)）。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
+生死・バージョン・件数・動いている作業・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 1 分ごとに状態を送ります。動いている作業は、種類と、チャンネルの名前・ルーティンの名前・項目の番号を送ります（[ADR](docs/adr/20261228100012-send-running-works.md)）。エラーは、時刻・種類と、本体が `assie errors mark` で付けた状態（未確認・調査中・対応中・解消済み）を送ります（[ADR](docs/adr/20261228104846-error-status.md)）。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
 
 1. [assie-dashboard](https://github.com/rin2yh/assie-dashboard) の README に沿って、画面を自分の Cloudflare に載せ、Access とサービストークンを用意する。
 2. トークンを `~/.config/assie/env` に、画面の URL を `config.yaml` の `watch.url` に書き、見張りを登録し直す。
@@ -171,9 +171,11 @@ ASSIE_WATCH_CLIENT_SECRET=<Client Secret>
 | `assie members` | 今の運営メンバーと、どこで決めたか（`config.yaml` か DM のボタンか）。DM で外した人も出す |
 | `assie members find` | サーバーにいる人を名前の始まりで探し、user ID を出す |
 | `assie members add`・`remove` | 運営メンバーに足す・外す提案を、ボタン付きであなたの DM に出す。ボタンを押すまで変わらない。オーナーとの DM の会話中だけ使える |
+| `assie errors` | 最近のエラーの ID・時刻・種類・状態。新しい順に 20 件まで |
+| `assie errors mark` | `<状態> <ID>...` で、エラーの状態を `unchecked`（未確認）・`investigating`（調査中）・`fixing`（対応中）・`resolved`（解消済み）のどれかに変える。自動では変わらない |
 | `assie fetch` | 常駐プロセスに頼んで Discord の発言を読む |
 
-`notes` と `notes edit`、`routines` の `file`・`add`・`change`・`remove`、`members` とその操作は、チャンネルの会話では使えません。`notes edit` と `routines` の書き換えは、読んだあとにファイルが変わっていたら書かずに断るので、読み直してやり直します。
+`notes` と `notes edit`、`routines` の `file`・`add`・`change`・`remove`、`members` と `errors` とその操作は、チャンネルの会話では使えません。`notes edit` と `routines` の書き換えは、読んだあとにファイルが変わっていたら書かずに断るので、読み直してやり直します。
 
 本体はこれらを自分で打って確かめます。`fetch` のほかは、使うたびに DM で許可を尋ねます。確認なしで使わせるなら、`claude.allowed_tools` に足します。パスは常駐を起動している実行ファイルの絶対パスで、本体のプロンプトに出るものと同じにします。
 
@@ -191,6 +193,8 @@ ASSIE_WATCH_CLIENT_SECRET=<Client Secret>
     - Bash(/Users/you/go/bin/assie board resend *)
     - Bash(/Users/you/go/bin/assie board close *)
     - Bash(/Users/you/go/bin/assie ask *)
+    - Bash(/Users/you/go/bin/assie errors)
+    - Bash(/Users/you/go/bin/assie errors mark *)
     - Bash(/Users/you/go/bin/assie members)
     - Bash(/Users/you/go/bin/assie members *)   # 足す・外すのは提案だけで、変えるにはボタンが要る
 ```
@@ -282,13 +286,13 @@ macOS では、あなたとの DM の会話のほか（チャンネルの依頼�
 
 | ファイル | 中身 |
 | --- | --- |
-| `state.json` | ボード・答えを待っている質問・ルーティンが最近出した質問と答え・未処理の通知・チャンネルと DM のカーソル・本体の会話 ID と引き継ぎ・DM で切り替えたモデルと権限モード・DM のボタンで変えた運営メンバー・最後に動いていた時刻と、止まっていた時間 |
+| `state.json` | ボード・答えを待っている質問・ルーティンが最近出した質問と答え・未処理の通知・チャンネルと DM のカーソル・本体の会話 ID と引き継ぎ・DM で切り替えたモデルと権限モード・DM のボタンで変えた運営メンバー・エラーに付けた状態・最後に動いていた時刻と、止まっていた時間 |
 | `supervisor.lock`・`daemon.lock` | 同じ `state_dir` で `assie daemon` とその子プロセスを2つ動かさないためのロック。残っていても次の起動は妨げない |
-| `watch.lock`・`watch.json` | 見張りを2つ動かさないためのロックと、見張りの記録（最後に応答があった時刻・再起動を試したか・まだ送れていない知らせ・最近のエラーの時刻と種類） |
+| `watch.lock`・`watch.json` | 見張りを2つ動かさないためのロックと、見張りの記録（最後に応答があった時刻・再起動を試したか・まだ送れていない知らせ・最近のエラーの時刻・種類・状態） |
 | `worker/` | 動いている版の実行ファイルの写し。入れ替えに失敗したときに戻すために使う |
 | `state.json.previous` | 入れ替えの直前の `state.json` の控え。新しい版が落ち着いたら消える。戻した古い版が `state.json` を読めないときだけ使う |
 | `fetch.sock` | 本体が Discord を読む `assie fetch` の問い合わせを受ける unix socket |
-| `query.sock` | `assie board`・`ask`・`routines`・`notes`（それぞれの操作も）・`status`・`deploy` の問い合わせと、作業の途中で届いた DM への返事を受ける unix socket |
+| `query.sock` | `assie board`・`ask`・`routines`・`notes`・`members`・`errors`（それぞれの操作も）・`status`・`deploy` の問い合わせと、作業の途中で届いた DM への返事を受ける unix socket |
 | `permission.sock` | 権限の確認を受ける unix socket（本体の claude から起動される `assie permission-mcp` がつなぐ） |
 | `notes.md` | 知見メモ（判定の記録とオーナーの好み）。手で直してよい |
 | `principles.md` | あれば、同梱の行動原則の代わりに本体へ渡す |

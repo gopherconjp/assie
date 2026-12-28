@@ -13,6 +13,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
+	"github.com/gopherconjp/assie/internal/app/health"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -70,6 +71,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		work:    workload{jobs: newJobs(cfg.Claude.Parallel)},
 		process: process{log: log, self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
+	a.process.troubles = troubles{st: st, log: log, record: filepath.Join(cfg.StateDir, health.RecordName)}
 	now := func() time.Time { return a.now() }
 	a.cards = cards{
 		st:    st,

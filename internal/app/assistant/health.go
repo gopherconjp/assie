@@ -12,7 +12,9 @@ type HealthSources struct {
 	ChannelName func(channelID string) string
 }
 
-func (a *Assistant) ShowHealth(s HealthSources) { a.process.sources = s }
+func (a *Assistant) ShowHealth(s HealthSources) {
+	a.process.channelName, a.process.troubles.logged = s.ChannelName, s.Failures
+}
 
 func (a *Assistant) health() health.Health {
 	work := a.work.jobs.view()
@@ -41,9 +43,7 @@ func (a *Assistant) health() health.Health {
 		}
 	})
 	h.Unanswered = h.Permissions + h.Questions + h.Items
-	if a.process.sources.Failures != nil {
-		h.Errors = a.process.sources.Failures()
-	}
+	h.Errors = a.process.troubles.marked()
 	return h
 }
 
@@ -67,8 +67,8 @@ func (a *Assistant) workIn(l lane) health.Work {
 		return health.Work{Kind: health.DMWork}
 	}
 	w := health.Work{Kind: health.ChannelWork}
-	if a.process.sources.ChannelName != nil {
-		w.Name = a.process.sources.ChannelName(l.place.Channel())
+	if a.process.channelName != nil {
+		w.Name = a.process.channelName(l.place.Channel())
 	}
 	return w
 }

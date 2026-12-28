@@ -1,13 +1,11 @@
 package assistant
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
@@ -31,7 +29,7 @@ func (a *Assistant) listErrors(*turn) (string, error) {
 	}
 	views := make([]errorView, len(failures))
 	for i, f := range failures {
-		views[len(views)-1-i] = errorView{ID: f.ID(), At: localSecond(f.At), Kind: f.Kind, Status: cmp.Or(f.Status, health.Unchecked)}
+		views[len(views)-1-i] = errorView{ID: f.ID(), At: localSecond(f.At), Kind: f.Kind, Status: f.ShownStatus()}
 	}
 	return indented(views)
 }
@@ -39,7 +37,7 @@ func (a *Assistant) listErrors(*turn) (string, error) {
 func (a *Assistant) markErrors(_ context.Context, _ *turn, args query.MarkErrorsArgs) (string, error) {
 	status := health.FailureStatus(args.Status)
 	if !slices.Contains(health.FailureStatuses, status) {
-		return "", fmt.Errorf("知らない状態です: %q（使えるのは %s）", args.Status, statusNames())
+		return "", fmt.Errorf("知らない状態です: %q（使えるのは %v）", args.Status, health.FailureStatuses)
 	}
 	if len(args.ErrorIDs) == 0 {
 		return "", errors.New("エラーの ID がありません")
@@ -100,12 +98,4 @@ func marksOf(failures []health.Failure) []store.ErrorMark {
 		marks[i] = store.ErrorMark{At: f.At, Kind: f.Kind, Status: string(f.Status)}
 	}
 	return marks
-}
-
-func statusNames() string {
-	names := make([]string, len(health.FailureStatuses))
-	for i, s := range health.FailureStatuses {
-		names[i] = string(s)
-	}
-	return strings.Join(names, "・")
 }

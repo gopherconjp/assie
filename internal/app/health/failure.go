@@ -1,6 +1,7 @@
 package health
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
@@ -24,13 +25,12 @@ type Failure struct {
 	Status FailureStatus `json:"status,omitempty"`
 }
 
-type failureKey struct {
-	at   time.Time
-	kind string
+func (f Failure) key() Failure {
+	return Failure{At: f.At.UTC(), Kind: f.Kind}
 }
 
-func (f Failure) key() failureKey {
-	return failureKey{at: f.At.UTC(), kind: f.Kind}
+func (f Failure) ShownStatus() FailureStatus {
+	return cmp.Or(f.Status, Unchecked)
 }
 
 const idBytes = 4
@@ -48,7 +48,7 @@ func latest(fs []Failure) []Failure {
 
 func MergeFailures(older, newer []Failure) []Failure {
 	var merged []Failure
-	index := map[failureKey]int{}
+	index := map[Failure]int{}
 	for _, f := range slices.Concat(older, newer) {
 		i, seen := index[f.key()]
 		switch {
@@ -66,9 +66,7 @@ func MergeFailures(older, newer []Failure) []Failure {
 func withStatus(fs []Failure) []Failure {
 	filled := slices.Clone(fs)
 	for i := range filled {
-		if filled[i].Status == "" {
-			filled[i].Status = Unchecked
-		}
+		filled[i].Status = filled[i].ShownStatus()
 	}
 	return filled
 }

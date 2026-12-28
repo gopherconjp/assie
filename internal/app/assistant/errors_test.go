@@ -2,7 +2,6 @@ package assistant
 
 import (
 	"encoding/json"
-	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/health"
-	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func markQuery(status health.FailureStatus, ids ...string) query.Query {
@@ -70,11 +68,7 @@ func TestAssistant_markErrors(t *testing.T) {
 		if err := st.Flush(); err != nil {
 			t.Fatal(err)
 		}
-		reopened, err := store.Open(a.cfg.StateDir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		next := New(a.cfg, reopened, &RunnerMock{}, chat, "/bin/assie", slog.New(slog.DiscardHandler))
+		next, _ := restart(t, a, chat)
 		if h := next.health(); len(h.Errors) != 2 || h.Errors[0].Kind != "stopped" || h.Errors[0].Status != health.Fixing {
 			t.Errorf("errors=%+v", h.Errors)
 		}
@@ -92,10 +86,10 @@ func TestAssistant_markErrors(t *testing.T) {
 		channel := a.talks.turns.talk(talk.Member("c9", "21"))
 		inChannel := in(channel, markQuery(health.Resolved, f.ID()))
 		for want, q := range map[string]query.Query{
-			"unchecked・investigating・fixing・resolved": markQuery("done", f.ID()),
-			"ID がありません":                               markQuery(health.Resolved),
-			`"0000"`:                                  markQuery(health.Resolved, f.ID(), "0000"),
-			"チャンネルの会話":                                inChannel,
+			"[unchecked investigating fixing resolved]": markQuery("done", f.ID()),
+			"ID がありません":                                 markQuery(health.Resolved),
+			`"0000"`:                                    markQuery(health.Resolved, f.ID(), "0000"),
+			"チャンネルの会話":                                  inChannel,
 		} {
 			if q.Turn == "" {
 				q = in(a.talks.turns.talk(talk.OwnerDM), q)

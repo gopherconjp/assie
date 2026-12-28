@@ -87,18 +87,23 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 		cleanUp()
 		return nil, err
 	}
-	for _, private := range []string{a.cfg.StateDir, dir} {
+	for _, private := range append([]string{a.cfg.StateDir, dir}, sharedTemp()...) {
 		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
-	}
-	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
-		if shared != "" {
-			req.DisallowedTools = append(req.DisallowedTools, denyDir(filepath.Join(shared, fmt.Sprintf("claude-%d", os.Getuid())))...)
-		}
 	}
 	req.NoSettings, req.Settings = true, limits
 	req.KeepEnv = harmlessEnv
 	req.Env = append(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_TMPDIR="+tmp)
 	return cleanUp, nil
+}
+
+func sharedTemp() []string {
+	var dirs []string
+	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
+		if shared != "" {
+			dirs = append(dirs, filepath.Join(shared, fmt.Sprintf("claude-%d", os.Getuid())))
+		}
+	}
+	return dirs
 }
 
 func denyEdit(path string) string {
@@ -125,16 +130,21 @@ func (a *Assistant) dangerousRules(dir string) []string {
 	for _, path := range slices.Concat(secretFiles, movedSecretFiles()) {
 		rules = append(rules, "Read("+path+")", "Edit("+path+")")
 	}
-	for _, command := range slices.Concat(dangerousCommands, optionsFirst()) {
+	for _, command := range a.deniedCommands() {
 		rules = append(rules, "Bash("+command+")")
 	}
-	if bin := a.cfg.Claude.Bin; bin != "" {
-		rules = append(rules, "Bash("+bin+" *)")
-	}
-	if a.process.self != "" {
-		rules = append(rules, "Bash("+a.process.self+" deploy*)", "Bash("+a.process.self+" daemon*)", "Bash("+a.process.self+" watch*)")
-	}
 	return rules
+}
+
+func (a *Assistant) deniedCommands() []string {
+	denied := slices.Concat(dangerousCommands, optionsFirst())
+	if bin := a.cfg.Claude.Bin; bin != "" {
+		denied = append(denied, bin+" *")
+	}
+	if self := a.process.self; self != "" {
+		denied = append(denied, self+" deploy*", self+" daemon*", self+" watch*")
+	}
+	return denied
 }
 
 func movedSecretFiles() []string {

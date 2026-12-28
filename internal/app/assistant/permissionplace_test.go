@@ -2,6 +2,8 @@ package assistant
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -13,9 +15,12 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	t.Setenv("HOME", home)
 	t.Setenv("GH_CONFIG_DIR", "/x/gh")
-	writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"ask":["Bash(git push *)","Bash(make:*)","WebFetch(domain:x.example)","Write"]}}`)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "work/config"))
+	writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"ask":["Bash(git push *)","Bash(make:*)","WebFetch(domain:x.example)","Write","Bash(rm *)"]}}`)
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
+	a.process.self = "/opt/assie"
+	a.cfg.Claude.Bin = "/opt/claude-cli"
 	a.cfg.Path = filepath.Join(home, ".config/assie/config.yaml")
 	hear := func(p talk.Place, id string) string { return a.talks.turns.hear(Msg{Place: p, ID: id}).key }
 	asker := talk.Member("c9", "21")
@@ -34,6 +39,10 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 		{"new issue", member, "Bash", bash("gh issue create --repo o/r --title t --body b"), true},
 		{"heredoc", member, "Bash", bash("gh issue comment 1 --body \"$(cat <<'EOF'\nrelease\nEOF\n)\""), true},
 		{"file in the work directory", member, "Edit", `{"file_path":"/w/a.md"}`, true},
+		{"reading an address", member, "WebSearch", `{"query":"// go"}`, true},
+		{"words that contain a rule", member, "Bash", bash("gh issue create --title 'confirm the format'"), true},
+		{"commit by claude", member, "Bash", bash("git commit -m 'Generated with [Claude Code](https://claude.com) by Claude x'"), true},
+		{"push", member, "Bash", bash("git -C /w push -u origin topic"), false},
 		{"state", member, "Bash", bash("python3 x.py " + a.cfg.StateDir + "/x"), false},
 		{"notes after another command", member, "Bash", bash("ls && tee notes.md"), false},
 		{"escaped name", member, "Bash", `{"command":"cat \u002essh/id"}`, false},
@@ -56,6 +65,25 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 		{"ask rule", member, "Bash", bash("cd x && git push origin main"), false},
 		{"old ask rule", member, "Bash", bash("make all"), false},
 		{"ask rule of a tool", member, "Write", `{"file_path":"/w/a"}`, false},
+		{"rm", member, "Bash", bash("ls;rm a"), false},
+		{"claude by its path", member, "Bash", bash("/usr/local/bin/claude -p x"), false},
+		{"claude in a shell", member, "Bash", bash("bash -c 'claude -p x'"), false},
+		{"claude by its configured path", member, "Bash", bash("/opt/claude-cli -p x"), false},
+		{"deleting a repository by its path", member, "Bash", bash("/opt/homebrew/bin/gh repo -R x delete o/r --yes"), false},
+		{"secret", member, "Bash", bash("bash -c 'gh secret set A'"), false},
+		{"deleting a branch", member, "Bash", bash("/usr/bin/git push origin :main"), false},
+		{"force push", member, "Bash", bash("/usr/bin/git push -f origin x"), false},
+		{"deploy", member, "Bash", bash("cd /opt && ./assie deploy"), false},
+		{"moved claude config", member, "Bash", bash("python3 x.py " + config + "/projects/a.jsonl"), false},
+		{"variable of a moved config", member, "Bash", bash("base64 $GH_CONFIG_DIR/hosts.yml"), false},
+		{"moved config under the home", member, "Bash", bash("base64 ~/work/config/gh/hosts.yml"), false},
+		{"output of another run", member, "Bash", bash(fmt.Sprintf("base64 /private/tmp/claude-%d/a.output", os.Getuid())), false},
+		{"local instructions the owner reads", member, "Bash", bash("tee CLAUDE.local.md"), false},
+		{"hooks moved elsewhere", member, "Bash", bash("git config core.hooksPath x"), false},
+		{"plain kill", member, "Bash", bash("kill 1234"), false},
+		{"parent of secrets", member, "Bash", bash("grep -rn oauth ~/.config"), false},
+		{"home", member, "Bash", bash("tar czf out.tgz \"$HOME\""), false},
+		{"beside the secrets", member, "Bash", bash("ls ~/.configure ~/w //x"), true},
 		{"ask rule of an address", member, "WebFetch", `{"url":"https://y.example"}`, false},
 		{"nested input", member, "Edit", `{"edits":[{"path":"a/.claude/settings.json"}]}`, false},
 		{"unknown tool", member, "mcp__mail__send", `{}`, false},
@@ -75,5 +103,42 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 		if to != want || id != wantID {
 			t.Errorf("%s: to=%+v id=%q", c.name, to, id)
 		}
+	}
+}
+
+func TestAssistant_ownerAsksFirst(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	a, _, _ := newAgent(t, &RunnerMock{})
+	for _, c := range []struct {
+		rule, tool, text string
+		want             bool
+	}{
+		{"Edit(//private/**)", "Write", "/w/a", true},
+		{"Edit(//private/**)", "Read", "/private/a", false},
+		{"Edit(//private/**)", "Bash", "tee /private/a", true},
+		{"Read(//private/**)", "Grep", "/w/a", true},
+		{"Read(//private/**)", "Glob", "/w/a", true},
+		{"Read(//private/**)", "Bash", "cat /private/a", true},
+		{"Read(//private/**)", "Bash", "cat /w/a", false},
+		{"Read(~/keys/**)", "Bash", "cat ~/keys/a", true},
+		{"Read(./drafts/**)", "Bash", "cat drafts/a", true},
+		{"Read(**/*.pem)", "Bash", "ls", true},
+		{"Read", "Bash", "ls", false},
+		{"Task", "Agent", "x", true},
+		{"Bash", "Bash", "ls", true},
+		{"Bash(*)", "Bash", "ls", true},
+		{"Bash(rm*)", "Bash", "rmdir a", true},
+		{"Bash(rm *)", "Bash", "rmdir a", false},
+		{"Bash(npm run *:prod)", "Bash", "npm run x:prod", true},
+	} {
+		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"ask":["`+c.rule+`"]}}`)
+		if got := a.ownerAsksFirst(c.tool, c.text); got != c.want {
+			t.Errorf("%s for %s %q: got %v", c.rule, c.tool, c.text, got)
+		}
+	}
+	writeFile(t, filepath.Join(config, "settings.json"), `{`)
+	if !a.ownerAsksFirst("Bash", "ls") {
+		t.Error("unreadable rules must go to the owner")
 	}
 }

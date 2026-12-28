@@ -104,8 +104,11 @@ func TestBot_AskPermission(t *testing.T) {
 				api.take()
 				b.onInteraction(t.Context(), nil, press("22", "perm:"+key+":allow"))
 				only(t, api, respond, `"type":4`, "頼んだ本人とオーナーだけ")
-				if b.WaitingPermissions() != 1 {
+				if len(b.permissions.waiting) != 1 {
 					t.Error("someone else must not answer")
+				}
+				if n := b.WaitingPermissions(); n != 0 {
+					t.Errorf("%d wait for the owner", n)
 				}
 				b.onInteraction(t.Context(), nil, press(c.user, "perm:"+key+":"+c.press))
 				if d := <-got; d != c.want {

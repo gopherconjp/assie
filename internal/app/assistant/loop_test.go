@@ -12,6 +12,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -74,7 +75,7 @@ func TestAssistant_Run(t *testing.T) {
 			say(t, a, long)
 			synctest.Wait()
 			id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: "y"})
-			if err := a.Decide(t.Context(), id, ActionApprove, ""); err != nil {
+			if err := a.Decide(t.Context(), id, board.Approve, ""); err != nil {
 				t.Fatal(err)
 			}
 			say(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "続き"}, Msg{Place: talk.Channel("c9"), ID: "3", Text: "もう 1 つ"}, fromMember("4", "調べて"), dm("5", "状況は"))
@@ -138,8 +139,11 @@ func TestAssistant_Run(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, &RunnerMock{})
-			a.cfg.Board.ExpireAfter = 90 * time.Second
-			a.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
+			if a.cards.ExpireAfter != a.cfg.Board.ExpireAfter {
+				t.Errorf("expire after %s", a.cards.ExpireAfter)
+			}
+			a.cards.ExpireAfter = 90 * time.Second
+			a.cards.Apply(t.Context(), []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: "x"}})
 			stop := running(t.Context(), a)
 			defer stop()
 			time.Sleep(3 * time.Second)
@@ -205,7 +209,7 @@ func TestAssistant_Run(t *testing.T) {
 			want  string
 		}{
 			{"conversation", func(ctx context.Context, a *Assistant) error { return a.Converse(ctx, dm("1", "直して")) }, "1: 済みました"},
-			{"approved item", func(ctx context.Context, a *Assistant) error { return a.Decide(ctx, 1, ActionApprove, "") }, "m1: 反映しました: 済みました"},
+			{"approved item", func(ctx context.Context, a *Assistant) error { return a.Decide(ctx, 1, board.Approve, "") }, "m1: 反映しました: 済みました"},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
@@ -223,7 +227,7 @@ func TestAssistant_Run(t *testing.T) {
 						if err := a.Converse(ctx, Msg{Place: talk.Channel("c9"), ID: "2", Text: "止めたあとの依頼"}); err != nil {
 							t.Error(err)
 						}
-						if err := a.Decide(ctx, 2, ActionApprove, ""); err == nil {
+						if err := a.Decide(ctx, 2, board.Approve, ""); err == nil {
 							t.Error("approved after the stop signal")
 						}
 						return claude.Result{Text: "済みました"}, runCtx.Err()
@@ -379,7 +383,7 @@ func TestAssistant_sweep(t *testing.T) {
 				time.Sleep(slow)
 				return "", errors.New("timeout")
 			}
-			a.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
+			update(t, a.st, func(s *store.State) { s.AddItem(store.Item{Title: "x"}, a.now()) })
 			stop := running(t.Context(), a)
 			time.Sleep(2*(slow+sweepEvery) + time.Second)
 			stop()

@@ -15,6 +15,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -38,7 +39,7 @@ type OwnerActions interface {
 	Take(id string) bool
 	Converse(ctx context.Context, m assistant.Msg) error
 	RequestReflect()
-	Decide(ctx context.Context, id int, act assistant.Action, reason string) error
+	Decide(ctx context.Context, id int, act board.Action, reason string) error
 	Superseded(id int, messageID string) bool
 	Answer(ctx context.Context, userID string, id int, messageID string, choice int) error
 	SyncQuestions(ctx context.Context)

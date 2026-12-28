@@ -1019,7 +1019,7 @@ func Test_digest_purpose(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	for _, c := range []struct{ given, want string }{{"", prompt.DefaultPurpose}, {" \n", prompt.DefaultPurpose}, {"目的", "目的"}} {
-		a.cfg.Purpose = c.given
+		a.digest.cfg.Purpose = c.given
 		if got := a.digest.purpose(); got != c.want {
 			t.Errorf("%q: purpose=%q", c.given, got)
 		}

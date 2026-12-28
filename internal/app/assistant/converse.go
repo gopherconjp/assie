@@ -45,7 +45,7 @@ const help = "使えるコマンド:\n- `!board` 開いている項目を、ボ�
 const onlyInDM = "`!model` と `!mode` は、オーナーとの DM で送ってください。"
 
 type talks struct {
-	cfg       *config.Config
+	cfg       config.Talks
 	st        *store.Store
 	chat      Chat
 	log       *slog.Logger
@@ -157,7 +157,7 @@ const noLongerMember = "運営メンバーの一覧が変わったので、こ�
 func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*claude.Live) []Msg) {
 	var live *claude.Live
 	if where == talk.OwnerDM && tk.process.self != "" {
-		live = claude.NewLive(tk.cfg.Claude.Timeout)
+		live = claude.NewLive(tk.cfg.Timeout)
 	}
 	msgs := take(live)
 	if len(msgs) == 0 {
@@ -217,7 +217,7 @@ func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*clau
 	for _, m := range msgs {
 		m.finish(answered)
 	}
-	if err == nil && res.ContextUsed >= tk.cfg.Claude.RotateAt {
+	if err == nil && res.ContextUsed >= tk.cfg.RotateAt {
 		tk.rotate(ctx, where, res.SessionID)
 	}
 }

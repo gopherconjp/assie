@@ -103,7 +103,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		settings: &a.settings,
 	}
 	a.talks = talks{
-		cfg:       cfg,
+		cfg:       cfg.Talks(),
 		st:        st,
 		chat:      chat,
 		log:       log,
@@ -115,7 +115,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		runTurn:   a.agent.runTurn,
 	}
 	a.settings = settings{
-		cfg:         cfg,
+		cfg:         cfg.Settings(),
 		st:          st,
 		llm:         llm,
 		chat:        chat,
@@ -125,7 +125,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		roster:      roster{cfg: &cfg.Discord, st: st},
 	}
 	a.digest = digest{
-		cfg:       cfg,
+		cfg:       cfg.Digest(),
 		st:        st,
 		llm:       llm,
 		chat:      chat,

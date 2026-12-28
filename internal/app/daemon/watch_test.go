@@ -1,6 +1,6 @@
-package app
+package daemon
 
-//go:generate go tool mimic gen -o messenger_mock_test.go -pkg app -skip-ensure . Messenger
+//go:generate go tool mimic gen -o messenger_mock_test.go -pkg daemon -skip-ensure . Messenger
 
 import (
 	"context"

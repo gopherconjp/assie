@@ -1,8 +1,8 @@
-package app
+package daemon
 
-//go:generate go tool mimic gen -o gateway_mock_test.go -pkg app -skip-ensure . Gateway
-//go:generate go tool mimic gen -o runner_mock_test.go -pkg app github.com/gopherconjp/assie/internal/app/assistant/ai Runner
-//go:generate go tool mimic gen -o machine_mock_test.go -pkg app github.com/gopherconjp/assie/internal/app/assistant Machine
+//go:generate go tool mimic gen -o gateway_mock_test.go -pkg daemon -skip-ensure . Gateway
+//go:generate go tool mimic gen -o runner_mock_test.go -pkg daemon github.com/gopherconjp/assie/internal/app/assistant/ai Runner
+//go:generate go tool mimic gen -o machine_mock_test.go -pkg daemon github.com/gopherconjp/assie/internal/app/assistant Machine
 
 import (
 	"bufio"

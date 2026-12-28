@@ -8,7 +8,7 @@ paths:
 
 `main.go` から `cmd`（コマンドの定義）を呼び、処理は `internal` に置く（[ADR 20261226110700](../../docs/adr/20261226110700-group-internal-by-role.md)）。
 
-- `internal/app`: assie 自身のこと。直下のファイルは部品の組み立てと起動
+- `internal/app`: assie 自身のこと。直下にはファイルを置かず、中のパッケージに分ける
 - `internal/adapter`: 外の相手（Claude・Discord）とのつなぎ
 - `internal/pkg`: assie にも外の相手にも固有でない、共通の部品
 

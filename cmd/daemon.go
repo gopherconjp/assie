@@ -11,11 +11,11 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
-	"github.com/gopherconjp/assie/internal/app"
 	"github.com/gopherconjp/assie/internal/app/assistant"
 	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
+	"github.com/gopherconjp/assie/internal/app/daemon"
 )
 
 func daemonCommand() *cobra.Command {
@@ -26,7 +26,7 @@ func daemonCommand() *cobra.Command {
 		Short: "常駐して Discord を見張る",
 		Long:  "設定ファイルと同じディレクトリの env から bot トークンを読む。仕事は子プロセスがし、deploy で入れ替えられる。version のほかのコマンドは、動いている daemon に尋ねる。",
 		Args:  rejectArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return app.Run(cmd.Context(), path, debug) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return daemon.Run(cmd.Context(), path, debug) },
 	}
 	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
 	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
@@ -41,14 +41,16 @@ func watchCommand() *cobra.Command {
 		Short: "常駐プロセスを見張り、止まったら 1 回だけ再起動して DM で知らせる",
 		Long:  "daemon とは別に launchd で動かす。1 分ごとに尋ね、Mac が起きているのに 5 分続けて応答がなければ、launchd に登録し直す。watch.url があれば、様子を見る画面に状態を送る。\ndaemon をわざと止めるときは、先に watch を止める。",
 		Args:  rejectArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return app.Watch(cmd.Context(), path, debug, newMessenger) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return daemon.Watch(cmd.Context(), path, debug, newMessenger)
+		},
 	}
 	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
 	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
 	return cmd
 }
 
-func newMessenger(ownerID, token string) (app.Messenger, error) {
+func newMessenger(ownerID, token string) (daemon.Messenger, error) {
 	return discord.NewMessenger(ownerID, token)
 }
 
@@ -77,20 +79,22 @@ func versionCommand() *cobra.Command {
 }
 
 func workerCommand() *cobra.Command {
-	var opts app.WorkerOptions
+	var opts daemon.WorkerOptions
 	cmd := &cobra.Command{
-		Use:   app.WorkerCommand + " --config PATH --state-dir PATH --self PATH [--check] [--debug]",
+		Use:   daemon.WorkerCommand + " --config PATH --state-dir PATH --self PATH [--check] [--debug]",
 		Short: "常駐の仕事をする子プロセス（daemon が起動する）",
 		Args:  rejectArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return app.RunWorker(cmd.Context(), opts, newAdapters()) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return daemon.RunWorker(cmd.Context(), opts, newAdapters())
+		},
 	}
 	opts.Bind(cmd.Flags())
 	return cmd
 }
 
-func newAdapters() app.Adapters {
-	return app.Adapters{
-		Connect: func(cfg config.Discord, token string, log *slog.Logger) (app.Gateway, error) {
+func newAdapters() daemon.Adapters {
+	return daemon.Adapters{
+		Connect: func(cfg config.Discord, token string, log *slog.Logger) (daemon.Gateway, error) {
 			return discord.New(cfg, token, log)
 		},
 		Runner:          func(bin string) ai.Runner { return claude.CLI{Bin: bin} },

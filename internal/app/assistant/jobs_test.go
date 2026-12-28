@@ -23,6 +23,7 @@ func Test_jobs_take(t *testing.T) {
 		{"people in one channel are apart", []lane{channel("a"), {place: talk.Member("a", "21")}}, []lane{channel("a"), {place: talk.Member("a", "21")}}},
 	} {
 		j := newJobs(2)
+		j.start(lane{routine: "a"})
 		for _, l := range c.waiting {
 			j.add(job{lane: l})
 		}

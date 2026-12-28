@@ -290,13 +290,21 @@ func TestClaude_AsksPermission(t *testing.T) {
 func TestConfig_Agent(t *testing.T) {
 	t.Parallel()
 	c := Config{Claude: Claude{Bin: "claude", Workdir: "/w", Timeout: time.Hour, AskPermission: new(false)}, StateDir: "/s", Path: "/c/config.yaml"}
-	want := Agent{StateDir: "/s", Path: "/c/config.yaml", Bin: "claude", Workdir: "/w", Timeout: time.Hour}
+	want := Agent{StateDir: "/s", Workdir: "/w", Timeout: time.Hour}
 	if got := c.Agent(); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	c.Claude.AskPermission = nil
 	if !c.Agent().AsksPermission {
 		t.Error("asks unless told otherwise")
+	}
+}
+
+func TestConfig_Limits(t *testing.T) {
+	t.Parallel()
+	c := Config{StateDir: "/s", Path: "/c/config.yaml", Claude: Claude{Bin: "/b/claude", Workdir: "/w"}}
+	if got, want := c.Limits(), (Limits{StateDir: "/s", Path: "/c/config.yaml", Bin: "/b/claude", Workdir: "/w"}); got != want {
+		t.Errorf("limits=%+v", got)
 	}
 }
 

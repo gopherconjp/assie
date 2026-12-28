@@ -104,7 +104,7 @@ func (ag *agent) limitToGuest(req *claude.Request, turnKey string) (cleanUp func
 	if ag.process.self == "" {
 		return nil, errors.New("assie の実行ファイルの場所が分からないので、一覧にない人の依頼を動かしません")
 	}
-	cleanUp, err = ag.limitToRequester(req)
+	cleanUp, err = ag.limits.ToRequester(req)
 	if err != nil {
 		return nil, err
 	}

@@ -87,9 +87,8 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 	t.Setenv("HOME", home)
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
-	a.process.self = "/opt/assie"
-	a.agent.cfg.Bin, a.agent.cfg.Workdir = "/opt/claude-cli", filepath.Join(home, "work")
-	a.agent.cfg.Path = filepath.Join(home, ".config/assie/config.yaml")
+	a.agent.limits.Config.Workdir = filepath.Join(home, "work")
+	a.agent.limits.Config.Path = filepath.Join(home, ".config/assie/config.yaml")
 	requester := workload.Lane{Place: talk.Member("c9", "21")}
 	a.work.Begin(requester)
 	turn := a.talks.turns.hear(Msg{Place: requester.Place, ID: "m1"}).key
@@ -115,6 +114,61 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 		}
 		if h := a.health(); h.Permissions != 0 || h.Works[0].Asking {
 			t.Errorf("%s: health=%+v after the answer", c.name, h)
+		}
+	}
+}
+
+var ls = []byte(`{"command":"ls"}`)
+
+func TestAssistant_PermissionPlace(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	a, _, _ := newAgent(t, &RunnerMock{})
+	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
+	a.agent.limits.Config.Workdir = "/w"
+	hear := func(p talk.Place, id string) string { return a.talks.turns.hear(Msg{Place: p, ID: id}).key }
+	asker := talk.Member("c9", "21")
+	member := hear(asker, "m1")
+	for _, c := range []struct {
+		name, turn, command string
+		toMember            bool
+	}{
+		{"harmless command", member, "ls", true},
+		{"what only the owner may allow", member, "sudo ls", false},
+		{"the owner's account", member, "echo me@example.com", false},
+		{"no key", "", "ls", false},
+		{"unknown key", "x", "ls", false},
+		{"handoff without a request", hear(asker, ""), "ls", false},
+		{"removed from the list", hear(talk.Member("c9", "23"), "m1"), "ls", false},
+		{"guest", hear(talk.Guest("c9", "21"), "m1"), "ls", false},
+		{"owner in a channel", hear(talk.Channel("c9"), "m1"), "ls", false},
+	} {
+		to, id := a.PermissionPlace(c.turn, "Bash", []byte(`{"command":"`+c.command+`"}`))
+		want, wantID := talk.OwnerDM, ""
+		if c.toMember {
+			want, wantID = asker, "m1"
+		}
+		if to != want || id != wantID {
+			t.Errorf("%s: to=%+v id=%q", c.name, to, id)
+		}
+	}
+	for _, c := range []struct {
+		name, userID string
+		member       bool
+	}{
+		{"added by a button", "30", true},
+		{"removed by a button", "21", false},
+		{"added again", "21", true},
+		{"removed again", "30", false},
+	} {
+		changeMember(t, a, c.userID, c.member)
+		requester := talk.Member("c9", c.userID)
+		want, wantID := talk.OwnerDM, ""
+		if c.member {
+			want, wantID = requester, "m1"
+		}
+		if to, id := a.PermissionPlace(hear(requester, "m1"), "Bash", ls); to != want || id != wantID {
+			t.Errorf("%s: to=%+v id=%q", c.name, to, id)
 		}
 	}
 }

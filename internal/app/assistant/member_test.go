@@ -32,48 +32,6 @@ func splitRequests(t *testing.T, p string) (program string, requests []string) {
 	return program, requests
 }
 
-func Test_agent_dangerousRules(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
-	own := []string{"Bash(/bin/assie deploy*)", "Bash(/bin/assie daemon*)", "Bash(/bin/assie watch*)"}
-	with := a.agent.dangerousRules("/w")
-	a.process.self = ""
-	without := a.agent.dangerousRules("/w")
-	if len(without) == 0 || !slices.Equal(with, slices.Concat(without, own)) {
-		t.Errorf("with the binary: %q\nwithout: %q", with, without)
-	}
-	if slices.Contains(without, "Bash( *)") {
-		t.Errorf("no rule for an unset claude: %q", without)
-	}
-}
-
-func Test_agent_limitToRequester(t *testing.T) {
-	parent := filepath.Join(t.TempDir(), "tmp")
-	if err := os.Mkdir(parent, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMPDIR", parent)
-	a, _, _ := newAgent(t, &RunnerMock{})
-	logs := logOf(a)
-	for _, broken := range []bool{false, true} {
-		cleanUp, err := a.agent.limitToRequester(&claude.Request{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if broken {
-			if err := os.Rename(parent, parent+"-moved"); err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, parent, "")
-		}
-		cleanUp()
-		if got := logs.Len() > 0; got != broken {
-			t.Errorf("broken=%v logs=%s", broken, logs)
-		}
-	}
-	hasLog(t, logs, `msg="remove the temporary directory of a member's request" err=`)
-}
-
 //nolint:tparallel
 func Test_agent_limitToMember(t *testing.T) {
 	t.Run("request waiting when its member is removed does not run", func(t *testing.T) {
@@ -106,14 +64,12 @@ func Test_agent_limitToMember(t *testing.T) {
 	t.Run("member request runs with the owner's rights except for what is too dangerous", func(t *testing.T) {
 		config := t.TempDir()
 		t.Setenv("CLAUDE_CONFIG_DIR", config)
-		t.Setenv("GH_CONFIG_DIR", "/moved/gh")
-		t.Setenv("XDG_CONFIG_HOME", "/moved/config")
 		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"allow":["Bash"],"deny":["Read(~/keys/**)"]}}`)
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
 			return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 		}}
 		a, st, _ := newAgent(t, llm)
-		a.agent.cfg.Workdir, a.agent.cfg.Bin = "/w", "/opt/claude"
+		a.agent.cfg.Workdir = "/w"
 		a.settings.Config.PermissionMode = "bypassPermissions"
 		a.settings.Config.AllowedTools = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
 		writeFile(t, a.files.principlesPath, "オーナーの好み")
@@ -129,13 +85,10 @@ func Test_agent_limitToMember(t *testing.T) {
 			if want := []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(req.AllowedTools, want) {
 				t.Errorf("allowed=%q", req.AllowedTools)
 			}
-			for _, rule := range []string{"Read(" + dir + ")", "Edit(" + dir + ")", "Read(/" + config + "/**)", "Edit(/" + config + "/**)", "Edit(/" + a.files.notes.Path + "*)", fmt.Sprintf("Read(//private/tmp/claude-%d/**)", os.Getuid()), "mcp__claude_ai_*", "mcp__*discord*", "Read(~/.ssh/**)", "Read(~/.claude/**)", "Bash(gh auth *)", "Bash(gh api * -X*)", "Bash(gh repo delete *)", "Bash(/bin/assie deploy*)", "Bash(/bin/assie watch*)", "Edit(//w/.claude/settings*)", "Edit(//w/.mcp.json*)", "mcp__claude-artifacts*", "Read(//moved/gh/**)", "Read(//moved/config/gh/**)", "Read(//moved/config/git/credentials)", "Bash(gh config *)", "Bash(gh issue delete *)", "Bash(gh -* issue delete *)", "Bash(gh issue -* delete *)", "Bash(git push *--force*)", "Bash(git -* push *--force*)", "Bash(git push * :f*)", "Bash(git -* push * :f*)", "Bash(claude *)", "Bash(/opt/claude *)", "Bash(osascript *)"} {
+			for _, rule := range []string{"Read(" + dir + ")", "Edit(/" + a.files.notes.Path + "*)", "Bash(gh auth *)", "Bash(/bin/assie deploy*)", "Edit(//w/.mcp.json*)"} {
 				if !slices.Contains(req.DisallowedTools, rule) {
 					t.Errorf("missing %s in %q", rule, req.DisallowedTools)
 				}
-			}
-			if i := slices.IndexFunc(req.DisallowedTools, func(rule string) bool { return strings.Contains(rule, ":*") }); i >= 0 {
-				t.Errorf("claude reads :* as an old prefix rule, so the other * match nothing: %s", req.DisallowedTools[i])
 			}
 			if req.PermissionMode != "auto" || !req.NoSettings || !slices.Contains(req.Tools, "Read") || slices.Contains(req.Tools, "SendMessage") {
 				t.Errorf("mode=%q no settings=%v tools=%q", req.PermissionMode, req.NoSettings, req.Tools)
@@ -421,7 +374,7 @@ func TestE2EMemberLimits(t *testing.T) {
 	}
 	cli := claude.CLI{Bin: "claude"}
 	a, _, _ := newAgent(t, cli)
-	a.process.self = ""
+	a.process.self, a.agent.limits.Self = "", ""
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

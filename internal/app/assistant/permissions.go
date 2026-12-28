@@ -26,3 +26,11 @@ func (r turnAsker) AskPermission(ctx context.Context, req permission.Request) (p
 func (a *Assistant) AskFromTurns(asker permission.Asker) permission.Asker {
 	return turnAsker{a, asker}
 }
+
+func (a *Assistant) PermissionPlace(turnKey, tool string, input []byte) (to talk.Place, requestID string) {
+	t, ok := a.talks.turns.find(turnKey)
+	if !ok || t.request.Place.Guest() || t.request.ID == "" || !a.IsMember(t.member()) || a.agent.limits.OnlyOwnerAllows(tool, input) {
+		return talk.OwnerDM, ""
+	}
+	return t.request.Place, t.request.ID
+}

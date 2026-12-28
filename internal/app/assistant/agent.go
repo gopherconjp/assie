@@ -3,17 +3,16 @@ package assistant
 import (
 	"context"
 	"log/slog"
-	"path/filepath"
 	"slices"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/limit"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
-	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 )
 
@@ -24,6 +23,7 @@ type agent struct {
 	files    *files
 	process  *process
 	settings *setting.Settings
+	limits   limit.Limits
 }
 
 type turnRunner func(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error)
@@ -48,7 +48,7 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 		Resume:          resume,
 		Persist:         true,
 		Dir:             ag.cfg.Workdir,
-		DisallowedTools: ag.denyRules(),
+		DisallowedTools: ag.limits.DenyRules(ag.files.notes.Path, ag.files.routines.Path),
 		Env:             []string{query.TurnEnv + "=" + t.key},
 		Live:            live,
 	}
@@ -87,17 +87,6 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 		req.Wrap = wrap
 	}
 	return ag.llm.Run(ctx, req)
-}
-
-func (ag *agent) denyRules() []string {
-	var rules []string
-	for _, path := range []string{filepath.Join(ag.cfg.StateDir, store.FileName), ag.files.notes.Path, ag.files.routines.Path} {
-		rules = append(rules, denyEdit(path))
-	}
-	if ag.cfg.Path == "" {
-		return rules
-	}
-	return append(rules, denyDir(filepath.Dir(ag.cfg.Path))...)
 }
 
 func (ag *agent) tools(allowed []string) []string {

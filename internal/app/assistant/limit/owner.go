@@ -1,4 +1,4 @@
-package assistant
+package limit
 
 import (
 	"encoding/json"
@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -38,15 +37,7 @@ func versionPushes() []string {
 	return pushes
 }
 
-func (a *Assistant) PermissionPlace(turnKey, tool string, input []byte) (to talk.Place, requestID string) {
-	t, ok := a.talks.turns.find(turnKey)
-	if !ok || t.request.Place.Guest() || t.request.ID == "" || !a.IsMember(t.member()) || a.agent.onlyOwnerAllows(tool, input) {
-		return talk.OwnerDM, ""
-	}
-	return t.request.Place, t.request.ID
-}
-
-func (ag *agent) onlyOwnerAllows(tool string, input []byte) bool {
+func (l *Limits) OnlyOwnerAllows(tool string, input []byte) bool {
 	if !slices.Contains(memberTools, tool) {
 		return true
 	}
@@ -54,12 +45,12 @@ func (ag *agent) onlyOwnerAllows(tool string, input []byte) bool {
 	if err := json.Unmarshal(input, &decoded); err != nil {
 		return true
 	}
-	g, err := ag.newGuard()
+	g, err := l.newGuard()
 	if err != nil {
-		ag.log.Warn("what only the owner may allow is unknown, so the owner is asked", "err", err)
+		l.Log.Warn("what only the owner may allow is unknown, so the owner is asked", "err", err)
 		return true
 	}
-	account := ag.process.accountPattern()
+	account := l.Account()
 	raw := strings.Join(texts(decoded), "\n")
 	return slices.ContainsFunc(slices.Compact([]string{raw, unquote.Replace(raw)}), func(written string) bool {
 		in := g.read(tool, spaces.ReplaceAllString(written, " "))
@@ -79,17 +70,17 @@ type guard struct {
 	resolved  map[string]string
 }
 
-func (ag *agent) newGuard() (*guard, error) {
+func (l *Limits) newGuard() (*guard, error) {
 	g := &guard{
-		dir:      ag.cfg.Workdir,
-		commands: slices.Concat(ownerOnlyCommands, versionPushes(), ag.deniedCommands()),
+		dir:      l.Config.Workdir,
+		commands: slices.Concat(ownerOnlyCommands, versionPushes(), l.deniedCommands()),
 		resolved: map[string]string{},
 	}
 	var err error
 	if g.home, err = os.UserHomeDir(); err != nil {
 		return nil, err
 	}
-	if g.private, err = ag.privatePlaces(g.home); err != nil {
+	if g.private, err = l.privatePlaces(g.home); err != nil {
 		return nil, err
 	}
 	g.ask, g.deny, err = claude.LimitRules(g.dir)
@@ -110,13 +101,13 @@ func climbsElsewhere(text string) bool {
 	return changesDirectory.MatchString(text) && climbs.MatchString(text)
 }
 
-func (ag *agent) privatePlaces(home string) ([]string, error) {
-	places, err := ag.privateDirs()
+func (l *Limits) privatePlaces(home string) ([]string, error) {
+	places, err := l.privateDirs()
 	if err != nil {
 		return nil, err
 	}
-	if ag.cfg.Path != "" {
-		places = append(places, filepath.Dir(ag.cfg.Path))
+	if l.Config.Path != "" {
+		places = append(places, filepath.Dir(l.Config.Path))
 	}
 	for _, rule := range slices.Concat(secretFiles, movedSecretFiles()) {
 		if place := placeOf(rule, home); place != "" {

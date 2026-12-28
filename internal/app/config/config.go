@@ -203,8 +203,6 @@ func (c Claude) AsksPermission() bool {
 
 type Agent struct {
 	Paths
-	Path           string
-	Bin            string
 	Workdir        string
 	Timeout        time.Duration
 	AsksPermission bool
@@ -213,12 +211,21 @@ type Agent struct {
 func (c *Config) Agent() Agent {
 	return Agent{
 		Paths:          c.Paths,
-		Path:           c.Path,
-		Bin:            c.Claude.Bin,
 		Workdir:        c.Claude.Workdir,
 		Timeout:        c.Claude.Timeout,
 		AsksPermission: c.Claude.AsksPermission(),
 	}
+}
+
+type Limits struct {
+	Paths
+	Path    string
+	Bin     string
+	Workdir string
+}
+
+func (c *Config) Limits() Limits {
+	return Limits{Paths: c.Paths, Path: c.Path, Bin: c.Claude.Bin, Workdir: c.Claude.Workdir}
 }
 
 type Talks struct {

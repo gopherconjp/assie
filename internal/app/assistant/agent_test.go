@@ -108,7 +108,7 @@ func Test_agent_runTurn(t *testing.T) {
 		base, st, chat := newAgent(t, llm)
 		cfg := *base.cfg
 		cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
-		a := New(&cfg, st, llm, fakeMachine{}, chat, "/bin/assie", base.log)
+		a := New(&cfg, st, llm, newMachine(), chat, "/bin/assie", base.log)
 		a.process.self = ""
 		write := func(body string) {
 			t.Helper()

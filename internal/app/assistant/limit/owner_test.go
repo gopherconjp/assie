@@ -33,7 +33,9 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 		}
 		deny := []string{"Bash(curl:*)", "Read(~/private/**)"}
 		ask := []string{"Bash(git commit --amend *)", "Bash(make:*)", "WebFetch(domain:x.example)", "Write", "Bash(rm *)"}
-		l := newLimits(t, &fakeMachine{dir: config, deny: deny, ask: ask})
+		m := newMachine(config)
+		m.LimitRulesFunc = func(string) ([]string, []string, error) { return ask, deny, nil }
+		l := newLimits(t, m)
 		l.Account = func() *regexp.Regexp { return regexp.MustCompile(`me@example\.com`) }
 		l.Self = "/opt/assie"
 		l.Config.Bin, l.Config.Workdir = "/opt/claude-cli", filepath.Join(home, "work/w")
@@ -138,7 +140,7 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 	})
 
 	t.Run("what cannot be checked goes to the owner", func(t *testing.T) {
-		m := &fakeMachine{dir: "/claude"}
+		m := newMachine("/claude")
 		l := newLimits(t, m)
 		l.Config.Workdir = "/w"
 		if l.OnlyOwnerAllows("Bash", ls) {
@@ -151,11 +153,12 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 			}
 		}
 		log := logOf(l)
-		m.dirErr = errors.New("unknown")
+		known := m.ConfigDirFunc
+		m.ConfigDirFunc = func() (string, error) { return "", errors.New("unknown") }
 		if !l.OnlyOwnerAllows("Bash", ls) {
 			t.Error("an unknown place must go to the owner")
 		}
-		m.dirErr = nil
+		m.ConfigDirFunc = known
 		t.Setenv("HOME", "")
 		if !l.OnlyOwnerAllows("Bash", ls) {
 			t.Error("an unknown home must go to the owner")
@@ -166,7 +169,7 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 
 func Test_guard_ownerLimits(t *testing.T) {
 	t.Parallel()
-	m := &fakeMachine{dir: "/claude"}
+	m := newMachine("/claude")
 	l := newLimits(t, m)
 	l.Config.Workdir = "/w"
 	for _, c := range []struct {
@@ -203,7 +206,7 @@ func Test_guard_ownerLimits(t *testing.T) {
 		{"Bash(rm *)", "Bash", "rmdir a", false},
 		{"Bash(npm run *:prod)", "Bash", "npm run x:prod", true},
 	} {
-		m.ask = []string{c.rule}
+		m.LimitRulesFunc = func(string) ([]string, []string, error) { return []string{c.rule}, nil, nil }
 		g, err := l.newGuard()
 		if err != nil {
 			t.Fatal(err)
@@ -212,7 +215,7 @@ func Test_guard_ownerLimits(t *testing.T) {
 			t.Errorf("%s for %s %q: got %v", c.rule, c.tool, c.text, got)
 		}
 	}
-	m.limitErr = errors.New("broken")
+	m.LimitRulesFunc = func(string) ([]string, []string, error) { return nil, nil, errors.New("broken") }
 	if !l.OnlyOwnerAllows("Bash", ls) {
 		t.Error("unreadable rules must go to the owner")
 	}

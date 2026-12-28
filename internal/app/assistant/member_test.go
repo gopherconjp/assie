@@ -66,7 +66,9 @@ func Test_agent_limitToMember(t *testing.T) {
 		}}
 		a, st, _ := newAgent(t, llm)
 		a.agent.cfg.Workdir = "/w"
-		a.agent.limits.Machine = fakeMachine{limits: limits}
+		machine := newMachine()
+		machine.LimitsOnlyFunc = func(string) (string, error) { return limits, nil }
+		a.agent.limits.Machine = machine
 		a.settings.Config.PermissionMode = "bypassPermissions"
 		a.settings.Config.AllowedTools = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
 		writeFile(t, a.files.principlesPath, "オーナーの好み")
@@ -138,7 +140,9 @@ func Test_agent_limitToMember(t *testing.T) {
 		t.Parallel()
 		llm := replies(ai.Result{Text: "ok"}, nil)
 		a, _, chat := newAgent(t, llm)
-		a.agent.limits.Machine = fakeMachine{err: errors.New("no home")}
+		machine := newMachine()
+		machine.ConfigDirFunc = func() (string, error) { return "", errors.New("no home") }
+		a.agent.limits.Machine = machine
 		converse(t, a, fromMember("m", "調べて"))
 		if n := len(llm.RunCalls()); n != 0 {
 			t.Errorf("ran %d times", n)

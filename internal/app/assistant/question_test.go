@@ -594,7 +594,7 @@ func Test_talks_recoverAnswers(t *testing.T) {
 		}
 		stopped, stop := context.WithCancel(t.Context())
 		stop()
-		b := New(a.cfg, st, llm, fakeMachine{}, chat, "/bin/assie", a.log)
+		b := New(a.cfg, st, llm, newMachine(), chat, "/bin/assie", a.log)
 		if err := b.Recover(stopped); err != nil {
 			t.Fatal(err)
 		}

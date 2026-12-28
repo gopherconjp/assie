@@ -1,5 +1,7 @@
 package limit
 
+//go:generate go tool mimic gen -o machine_mock_test.go -pkg limit -skip-ensure . Machine
+
 import (
 	"bytes"
 	"errors"
@@ -16,27 +18,16 @@ import (
 	"github.com/gopherconjp/assie/internal/app/config"
 )
 
-type fakeMachine struct {
-	dir, limits               string
-	ask, deny                 []string
-	dirErr, limitErr, hideErr error
+func newMachine(configDir string) *MachineMock {
+	return &MachineMock{
+		ConfigDirFunc:        func() (string, error) { return configDir, nil },
+		LimitsOnlyFunc:       func(dir string) (string, error) { return "limits of " + dir, nil },
+		LimitRulesFunc:       func(string) ([]string, []string, error) { return nil, nil, nil },
+		WriteHideAccountFunc: func(dir string) (string, error) { return filepath.Join(dir, "hide"), nil },
+	}
 }
 
-func (m *fakeMachine) ConfigDir() (string, error) { return m.dir, m.dirErr }
-
-func (m *fakeMachine) LimitsOnly(dir string) (string, error) {
-	return strings.ReplaceAll(m.limits, "DIR", dir), m.limitErr
-}
-
-func (m *fakeMachine) LimitRules(string) (ask, deny []string, err error) {
-	return m.ask, m.deny, m.limitErr
-}
-
-func (m *fakeMachine) WriteHideAccount(dir string) (string, error) {
-	return filepath.Join(dir, "hide"), m.hideErr
-}
-
-func newLimits(t *testing.T, m *fakeMachine) *Limits {
+func newLimits(t *testing.T, m *MachineMock) *Limits {
 	t.Helper()
 	dir := t.TempDir()
 	return &Limits{
@@ -76,20 +67,23 @@ func TestLimits_ToRequester(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMPDIR", parent)
-	m := &fakeMachine{limitErr: errors.New("broken")}
+	m := newMachine("/claude")
+	limitsOnly, hide := m.LimitsOnlyFunc, m.WriteHideAccountFunc
+	m.LimitsOnlyFunc = func(string) (string, error) { return "", errors.New("broken") }
 	l := newLimits(t, m)
 	logs := logOf(l)
 	if _, err := l.ToRequester(&ai.Request{}); err == nil || err.Error() != "設定ファイルの拒否の規則を読めないので、メンバーの依頼を動かしません: broken" {
 		t.Errorf("err=%v", err)
 	}
-	m.limitErr, m.hideErr = nil, errors.New("full")
-	if _, err := l.ToRequester(&ai.Request{}); !errors.Is(err, m.hideErr) {
+	full := errors.New("full")
+	m.LimitsOnlyFunc, m.WriteHideAccountFunc = limitsOnly, func(string) (string, error) { return "", full }
+	if _, err := l.ToRequester(&ai.Request{}); !errors.Is(err, full) {
 		t.Errorf("the account must be hidden: %v", err)
 	}
 	if left, err := os.ReadDir(parent); err != nil || len(left) != 0 {
 		t.Errorf("left=%v err=%v", left, err)
 	}
-	m.hideErr = nil
+	m.WriteHideAccountFunc = hide
 	for _, broken := range []bool{false, true} {
 		cleanUp, err := l.ToRequester(&ai.Request{})
 		if err != nil {
@@ -111,7 +105,7 @@ func TestLimits_ToRequester(t *testing.T) {
 
 func TestLimits_ToMember(t *testing.T) {
 	const configDir = "/moved/claude"
-	m := &fakeMachine{dir: configDir, limits: "limits of DIR"}
+	m := newMachine(configDir)
 	t.Setenv("GH_CONFIG_DIR", "/moved/gh")
 	t.Setenv("XDG_CONFIG_HOME", "/moved/config")
 	l := newLimits(t, m)
@@ -164,7 +158,7 @@ func TestLimits_ToMember(t *testing.T) {
 	if _, err := l.ToMember(&ai.Request{}); err == nil || !strings.HasPrefix(err.Error(), "メンバーの依頼の一時ディレクトリを作れません: ") {
 		t.Errorf("err=%v", err)
 	}
-	m.dirErr = errors.New("unknown")
+	m.ConfigDirFunc = func() (string, error) { return "", errors.New("unknown") }
 	if _, err := l.ToMember(&ai.Request{}); err == nil || err.Error() != "会話の記録の場所が分からないので、メンバーの依頼を動かしません: unknown" {
 		t.Errorf("err=%v", err)
 	}
@@ -172,7 +166,7 @@ func TestLimits_ToMember(t *testing.T) {
 
 //nolint:paralleltest // t.Setenv を繰り返しの中で使う
 func TestLimits_privateDirs(t *testing.T) {
-	l := Limits{Machine: &fakeMachine{dir: "/claude"}, Config: config.Limits{Paths: config.Paths{StateDir: "/s"}}}
+	l := Limits{Machine: newMachine("/claude"), Config: config.Limits{Paths: config.Paths{StateDir: "/s"}}}
 	uid := fmt.Sprintf("/claude-%d", os.Getuid())
 	for shared, want := range map[string][]string{"": {"/s", "/claude", "/tmp" + uid, "/private/tmp" + uid}, "/shared": {"/s", "/claude", "/tmp" + uid, "/private/tmp" + uid, "/shared" + uid}} {
 		t.Setenv("CLAUDE_CODE_TMPDIR", shared)

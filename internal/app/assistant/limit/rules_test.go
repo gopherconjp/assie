@@ -7,7 +7,7 @@ import (
 
 func TestLimits_dangerousRules(t *testing.T) {
 	t.Parallel()
-	l := newLimits(t, &fakeMachine{dir: "/claude"})
+	l := newLimits(t, newMachine("/claude"))
 	own := []string{"Bash(/bin/assie deploy*)", "Bash(/bin/assie daemon*)", "Bash(/bin/assie watch*)"}
 	with := l.dangerousRules("/w")
 	l.Self = ""

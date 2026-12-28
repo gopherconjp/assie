@@ -51,8 +51,47 @@ func stages(t *testing.T, out prompt.ReaderOutput, reflectorErr func() error) *R
 	}}
 }
 
-func TestAssistant_recordOutage(t *testing.T) {
+func Test_digest_recordOutage(t *testing.T) {
 	t.Parallel()
+	t.Run("noticed outage keeps its start", func(t *testing.T) {
+		t.Parallel()
+		since := time.Now().Add(-48 * time.Hour)
+		a, st, _ := newAgent(t, &RunnerMock{})
+		update(t, st, func(s *store.State) {
+			s.Outage = &store.Outage{Since: since, Last: since.Add(time.Hour), Notified: true}
+		})
+		a.digest.recordOutage(t.Context(), errors.New("down"), false)
+		if o := outageOf(st); !o.Since.Equal(since) || !o.Notified {
+			t.Errorf("outage=%+v", o)
+		}
+	})
+
+	t.Run("failures are logged", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		long := func() {
+			t.Helper()
+			update(t, st, func(s *store.State) {
+				s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Failures: 9}
+			})
+		}
+		long()
+		a.digest.recordOutage(t.Context(), errors.New("down"), false)
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
+		long()
+		unblock := blockSaves(t, a)
+		a.digest.recordOutage(t.Context(), errors.New("down"), false)
+		unblock()
+		hasLog(t, log, `level=ERROR msg="record outage" err=`, `level=ERROR msg="record outage notice" err=`)
+		long()
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("closed") }
+		a.digest.recordOutage(t.Context(), errors.New("down"), false)
+		hasLog(t, log, `level=ERROR msg="send outage notice" err=closed`)
+	})
+
 	t.Run("long outage is noticed once and recovery once", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -153,7 +192,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 				s.Outage = &store.Outage{Since: now.Add(-c.since), Last: now.Add(-c.last), Failures: c.failures}
 			})
 			enqueue(t, a, event("1", "x"))
-			if err := a.Reflect(t.Context()); err == nil {
+			if err := a.digest.run(t.Context()); err == nil {
 				t.Fatal("reflect passed")
 			}
 			if got := sent(chat); len(got) != c.want {
@@ -204,7 +243,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 		enqueue(t, a, event("1", "x"))
 		blockSaves(t, a)
 		for range 3 {
-			if err := a.Reflect(t.Context()); err == nil {
+			if err := a.digest.run(t.Context()); err == nil {
 				t.Fatal("reflect passed")
 			}
 		}
@@ -219,7 +258,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 		a, st, chat := newAgent(t, replies(claude.Result{}, errors.New("down")))
 		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: since, Last: time.Now(), Failures: 9} })
 		enqueue(t, a, event("1", "x"))
-		if err := a.Reflect(t.Context()); err == nil {
+		if err := a.digest.run(t.Context()); err == nil {
 			t.Fatal("reflect passed")
 		}
 		if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], prompt.LocalTime(since)) {
@@ -236,7 +275,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 		if got := sent(chat); len(got) != 1 {
 			t.Errorf("noticed again after restart: %q", got[1:])
 		}
-		b.llm = replies(structured(t, prompt.ReaderOutput{}), nil)
+		b.digest.llm = replies(structured(t, prompt.ReaderOutput{}), nil)
 		if err := b.Reflect(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -306,7 +345,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 			s.Outage = &store.Outage{Since: long, Last: a.now(), Failures: outageMinFailures}
 		})
 		enqueue(t, a, event("1", "x"))
-		if err := a.Reflect(ctx); err == nil {
+		if err := a.digest.run(ctx); err == nil {
 			t.Fatal("want error")
 		}
 		if o := outageOf(st); o == nil || !o.Notified {
@@ -322,7 +361,7 @@ func TestAssistant_recordOutage(t *testing.T) {
 			s.Outage = &store.Outage{Since: a.now().Add(-2 * outageNotifyAfter), Last: last, Failures: outageMinFailures, Reflector: true}
 		})
 		enqueue(t, a, event("1", "x"))
-		if err := a.Reflect(ctx); err != nil {
+		if err := a.digest.run(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if o := outageOf(st); o == nil || !o.Notified {
@@ -331,8 +370,19 @@ func TestAssistant_recordOutage(t *testing.T) {
 	})
 }
 
-func TestAssistant_reflectorPasses(t *testing.T) {
+func Test_digest_reflectorPasses(t *testing.T) {
 	t.Parallel()
+	t.Run("failed probe is logged", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: time.Now(), Reflector: true} })
+		if a.digest.reflectorPasses(t.Context(), t.Context(), func() error { return errors.New("down") }) {
+			t.Error("passed")
+		}
+		hasLog(t, log, `level=ERROR msg="reflector still down" err=down`)
+	})
+
 	t.Run("reflector outage ends only when reflector passes", func(t *testing.T) {
 		t.Parallel()
 		now := time.Now().Round(0)
@@ -349,18 +399,18 @@ func TestAssistant_reflectorPasses(t *testing.T) {
 			s.Outage = &store.Outage{Since: now.Add(-time.Hour), Last: now.Add(-5 * time.Minute), Reflector: true, Notified: true}
 		})
 		enqueue(t, a, event("1", "雑談"))
-		if err := a.Reflect(t.Context()); err != nil {
+		if err := a.digest.run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if o := outageOf(st); len(sent(chat)) != 0 || o == nil || !o.Until.IsZero() || len(inbox(st)) != 0 {
 			t.Fatalf("chatter ended the outage: sent=%q outage=%+v", sent(chat), o)
 		}
 		enqueue(t, a, event("2", "依頼"))
-		if err := a.Reflect(t.Context()); err == nil || !outageOf(st).Reflector {
+		if err := a.digest.run(t.Context()); err == nil || !outageOf(st).Reflector {
 			t.Fatalf("err=%v outage=%+v", err, outageOf(st))
 		}
 		reflectorDown = false
-		if err := a.Reflect(t.Context()); err != nil {
+		if err := a.digest.run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "再開しました") || outageOf(st) != nil {
@@ -377,7 +427,7 @@ func TestAssistant_reflectorPasses(t *testing.T) {
 		})
 		for _, id := range []string{"1", "2"} {
 			enqueue(t, a, event(id, "雑談"))
-			if err := a.Reflect(t.Context()); err != nil {
+			if err := a.digest.run(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -390,8 +440,42 @@ func TestAssistant_reflectorPasses(t *testing.T) {
 	})
 }
 
-func TestAssistant_notifyRecovery(t *testing.T) {
+func Test_digest_endOutage(t *testing.T) {
 	t.Parallel()
+	a, st, _ := newAgent(t, &RunnerMock{})
+	log := logOf(a)
+	noticed := func(s *store.State) { s.Outage = &store.Outage{Since: time.Now(), Notified: true} }
+	update(t, st, noticed)
+	a.digest.endOutage(t.Context())
+	if o := savedState(t, a).Outage; o != nil || log.Len() != 0 {
+		t.Errorf("outage=%+v log=%s", o, log)
+	}
+	update(t, st, noticed)
+	defer blockSaves(t, a)()
+	a.digest.endOutage(t.Context())
+	hasLog(t, log, `level=ERROR msg="record recovery" err=`, `level=ERROR msg="clear outage" err=`)
+}
+
+func Test_digest_notifyRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("notice is a new message and is sent again until it arrives", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		update(t, st, func(s *store.State) {
+			s.Outage = &store.Outage{Since: time.Now(), Notified: true, Until: time.Now()}
+		})
+		deliver := chat.SendFunc
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("closed") }
+		a.digest.notifyRecovery(t.Context())
+		hasLog(t, log, `level=ERROR msg="send recovery notice" err=closed`)
+		chat.SendFunc = deliver
+		a.digest.notifyRecovery(t.Context())
+		if got := chat.SendCalls(); len(got) != 2 || got[1].ReplyTo != "" || outageOf(st) != nil {
+			t.Errorf("sent=%+v outage=%+v", got, outageOf(st))
+		}
+	})
+
 	t.Run("recovery is not noticed until state is saved", func(t *testing.T) {
 		t.Parallel()
 		a, st, chat := newAgent(t, replies(structured(t, prompt.ReaderOutput{}), nil))
@@ -400,12 +484,12 @@ func TestAssistant_notifyRecovery(t *testing.T) {
 		})
 		enqueue(t, a, event("1", "x"))
 		unblock := blockSaves(t, a)
-		if err := a.Reflect(t.Context()); err == nil || len(sent(chat)) != 0 {
+		if err := a.digest.run(t.Context()); err == nil || len(sent(chat)) != 0 {
 			t.Fatalf("err=%v sent=%q", err, sent(chat))
 		}
 		unblock()
 		enqueue(t, a, event("2", "y"))
-		if err := a.Reflect(t.Context()); err != nil || len(sent(chat)) != 1 {
+		if err := a.digest.run(t.Context()); err != nil || len(sent(chat)) != 1 {
 			t.Errorf("err=%v sent=%q", err, sent(chat))
 		}
 	})
@@ -418,10 +502,10 @@ func TestAssistant_notifyRecovery(t *testing.T) {
 			s.Outage = &store.Outage{Since: now.Add(-time.Hour), Last: now.Add(-2 * time.Minute), Notified: true, Until: now.Add(-time.Minute)}
 		})
 		enqueue(t, a, event("1", "x"))
-		if err := a.Reflect(t.Context()); err == nil {
+		if err := a.digest.run(t.Context()); err == nil {
 			t.Fatal("reflect passed")
 		}
-		a.notifyRecovery(t.Context())
+		a.digest.notifyRecovery(t.Context())
 		if o := outageOf(st); len(sent(chat)) != 0 || o == nil || !o.Until.IsZero() || !o.Notified {
 			t.Errorf("sent=%q outage=%+v", sent(chat), o)
 		}

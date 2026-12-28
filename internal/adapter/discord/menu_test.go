@@ -23,9 +23,9 @@ func dmFrom(user, text string) *discordgo.MessageCreate {
 	return &discordgo.MessageCreate{Message: &discordgo.Message{ID: "1", ChannelID: "dm", Content: text, Author: &discordgo.User{ID: user}}}
 }
 
-func selectOn(user, customID, value string) *discordgo.InteractionCreate {
+func selectOn(user, customID string, values ...string) *discordgo.InteractionCreate {
 	i := press(user, customID)
-	i.Data = discordgo.MessageComponentInteractionData{CustomID: customID, Values: []string{value}}
+	i.Data = discordgo.MessageComponentInteractionData{CustomID: customID, Values: values}
 	return i
 }
 
@@ -68,10 +68,16 @@ func TestBot_pick(t *testing.T) {
 			id := openModePicker(t, b, api)
 			interact(b, selectOn("alice", id, "1"))
 			only(t, api, respond, `"flags":64`, "オーナーだけ")
-			elsewhere := selectOn("owner", id, "1")
-			elsewhere.Message.ChannelID = "500"
-			interact(b, elsewhere)
-			only(t, api, respond, `"type":6`)
+			for _, channelID := range []string{"500", "zz"} {
+				elsewhere := selectOn("owner", id, "1")
+				elsewhere.Message.ChannelID = channelID
+				interact(b, elsewhere)
+				only(t, api, respond, `"type":6`)
+			}
+			for _, values := range [][]string{nil, {"1", "2"}} {
+				interact(b, selectOn("owner", id, values...))
+				only(t, api, respond, `"type":6`)
+			}
 			for _, bad := range []string{"x", "9"} {
 				interact(b, selectOn("owner", id, bad))
 				only(t, api, respond, `"flags":64`)
@@ -183,10 +189,13 @@ func TestBot_pressMenu(t *testing.T) {
 					}
 					interact(b, press("alice", id))
 					only(t, api, respond, "オーナーだけ")
-					elsewhere := press("owner", id)
-					elsewhere.Message.ChannelID = "500"
-					interact(b, elsewhere)
-					only(t, api, respond, `"type":6`)
+					for _, channelID := range []string{"500", "zz"} {
+						elsewhere := press("owner", id)
+						elsewhere.Message.ChannelID = channelID
+						interact(b, elsewhere)
+						only(t, api, respond, `"type":6`)
+						time.Sleep(pressAgainAfter)
+					}
 				})
 			})
 		}

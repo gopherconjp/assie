@@ -27,7 +27,7 @@ const ghOptions = `(?: --?\S+(?: [^\s-]\S*)?)*`
 var ownerOnlyGH = regexp.MustCompile(`\bgh` + ghOptions + ` (?:api\b|pr` + ghOptions + ` merge\b|release` + ghOptions + ` (?:create|edit|upload|delete)\b)`)
 
 func (a *Assistant) PermissionPlace(turnKey, tool string, input []byte) (to talk.Place, requestID string) {
-	t := a.turns.of(turnKey)
+	t := a.talks.turns.of(turnKey)
 	place := t.request.Place
 	if t.key != turnKey || place.Guest() || t.request.ID == "" || !slices.Contains(a.cfg.Discord.MemberIDs, place.Member()) || a.onlyOwnerAllows(tool, input) {
 		return talk.OwnerDM, ""
@@ -48,7 +48,7 @@ func (a *Assistant) onlyOwnerAllows(tool string, input []byte) bool {
 }
 
 func (a *Assistant) showsAccount(text string) bool {
-	return a.accountHider(talk.Place{})(text) != text
+	return a.talks.accountHider(talk.Place{})(text) != text
 }
 
 var spaces = regexp.MustCompile(`(?:\\\n|\s)+`)

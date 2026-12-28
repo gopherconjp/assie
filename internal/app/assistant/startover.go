@@ -19,10 +19,10 @@ const (
 	staleHandoff = "\n前の会話の始めに渡した引き継ぎ（古い）:\n"
 )
 
-func (a *Assistant) dropIfBroken(where talk.Place, cause claude.Cause) (continues bool) {
+func (tk *talks) dropIfBroken(where talk.Place, cause claude.Cause) (continues bool) {
 	key := where.Key()
 	dropped := false
-	a.updateSession(func(s *store.State) bool {
+	tk.updateSession(func(s *store.State) bool {
 		continues = s.Sessions[key] != ""
 		if !continues || cause == claude.CauseElsewhere {
 			return false
@@ -38,7 +38,7 @@ func (a *Assistant) dropIfBroken(where talk.Place, cause claude.Cause) (continue
 		return true
 	})
 	if dropped {
-		a.log.Warn("dropped a conversation that cannot continue", "where", key)
+		tk.log.Warn("dropped a conversation that cannot continue", "where", key)
 	}
 	return continues
 }
@@ -48,9 +48,9 @@ func brokeBeforeActing(err error) bool {
 	return f.Cause == claude.CauseConversation && !f.Acted
 }
 
-func (a *Assistant) forgetLost(where talk.Place) {
+func (tk *talks) forgetLost(where talk.Place) {
 	key := where.Key()
-	a.updateSession(func(s *store.State) bool {
+	tk.updateSession(func(s *store.State) bool {
 		told := s.Lost[key]
 		delete(s.Lost, key)
 		return told

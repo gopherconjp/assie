@@ -68,7 +68,7 @@ git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go
 '''
 
 [tasks."mutation:package"]
-description = "Run mutation testing on the changed files of one package: mise run mutation:package internal/pkg/chars"
+description = "Run mutation testing on the changed lines of one package: mise run mutation:package internal/pkg/chars"
 usage = 'arg "<package>"'
 run = '''
 #!/usr/bin/env bash
@@ -80,20 +80,16 @@ mkdir -p "$out"
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
 rm -f mutation-report.json
 home=$(mktemp -d)
-only=$package/.gomuignore
-if [ -e "$only" ]; then
-  echo "$only already exists" >&2
+skip=$package/.gomuignore
+if [ -e "$skip" ]; then
+  echo "$skip already exists" >&2
   exit 1
 fi
-trap 'rm -rf "$home" "$only"' EXIT
-{
-  echo '*.go'
-  git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go' | sed -n "s|^$package/\([^/]*\)$|!\1|p"
-  find "$package" -mindepth 1 -maxdepth 1 -type d | sed 's|.*/||; s|$|/|'
-} > "$only"
+trap 'rm -rf "$home" "$skip"' EXIT
+git diff -M100% --name-only --diff-filter=R "$base" HEAD -- '*.go' | sed -n "s|^$package/\([^/]*\)$|\1|p" > "$skip"
 GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE) GOPATH=$(go env GOPATH) \
   HOME=$home XDG_CONFIG_HOME=$home/.config ASSIE_STATE_DIR=$home/state DISCORD_TOKEN= ASSIE_E2E= \
-  go tool gomu run "./$package" --base-sha "$base" --fail-on-gate=false --output json
+  go tool gomu run "./$package" --changed-lines --base-sha "$base" --fail-on-gate=false --output json
 if [ -f mutation-report.json ]; then
   go tool gomu survivors --format json |
     jq --arg package "$package/" 'map(select(.file | startswith($package)))' > "$out/survivors.json"

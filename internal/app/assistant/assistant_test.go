@@ -4,6 +4,7 @@ package assistant
 //go:generate go tool mimic gen -o runner_mock_test.go -pkg assistant github.com/gopherconjp/assie/internal/adapter/claude Runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
@@ -100,8 +100,8 @@ func newAgent(t *testing.T, llm claude.Runner) (*Assistant, *store.Store, *ChatM
 	}
 	chat := newChat()
 	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
-	a.accountEmail = func() (string, error) { return "", nil }
-	a.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
+	a.process.accountEmail = func() (string, error) { return "", nil }
+	a.process.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 	return a, st, chat
 }
 
@@ -126,9 +126,9 @@ func writeFile(t *testing.T, path, body string) {
 func runJobs(a *Assistant) {
 	for {
 		select {
-		case job := <-a.jobs:
+		case job := <-a.work.jobs:
 			job(context.Background())
-		case job := <-a.guestJobs:
+		case job := <-a.work.guestJobs:
 			job(context.Background())
 		default:
 			return
@@ -160,6 +160,13 @@ func messageIDs(st *store.Store) []string {
 		}
 	})
 	return out
+}
+
+func logOf(a *Assistant) *bytes.Buffer {
+	var out bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&out, nil))
+	a.digest.log, a.posts.cards.log, a.settings.log, a.talks.log = a.log, a.log, a.log, a.log
+	return &out
 }
 
 func blockSaves(t *testing.T, a *Assistant) (unblock func()) {
@@ -241,8 +248,8 @@ func TestAssistant_Recover(t *testing.T) {
 				t.Errorf("status=%s", s.Item(id).Status)
 			}
 		})
-		b.syncItems(context.Background())
-		b.syncItems(context.Background())
+		b.posts.cards.syncItems(context.Background())
+		b.posts.cards.syncItems(context.Background())
 		if got := updated(chat); len(got) != 1 || got[0].Status != store.StatusFailed {
 			t.Errorf("updated=%v", got)
 		}
@@ -256,8 +263,8 @@ func TestAssistant_Recover(t *testing.T) {
 		if err := a.Recover(t.Context()); err == nil {
 			t.Error("want the save error")
 		}
-		if len(a.jobs) != 0 {
-			t.Errorf("jobs=%d", len(a.jobs))
+		if len(a.work.jobs) != 0 {
+			t.Errorf("jobs=%d", len(a.work.jobs))
 		}
 		st.View(func(s store.State) {
 			if s.Questions[0].Delivered {
@@ -292,8 +299,11 @@ func TestNew(t *testing.T) {
 	if got := itemOf(st, id).Status; got != store.StatusRunning {
 		t.Errorf("status=%s", got)
 	}
-	if len(b.jobs) != 0 || len(b.queue.waiting) != 0 {
-		t.Errorf("jobs=%d waiting=%v", len(b.jobs), b.queue.waiting)
+	if len(b.work.jobs) != 0 || len(b.talks.queue.waiting) != 0 {
+		t.Errorf("jobs=%d waiting=%v", len(b.work.jobs), b.talks.queue.waiting)
+	}
+	if owners, guests := cap(b.work.jobs), cap(b.work.guestJobs); owners != 100 || guests != 130 {
+		t.Errorf("room for %d jobs and %d guest jobs", owners, guests)
 	}
 }
 
@@ -321,9 +331,9 @@ func TestAssistant_runAgent(t *testing.T) {
 			return claude.Result{}, nil
 		}}
 		a, _, _ := newAgent(t, llm)
-		a.self = "/opt/assie"
+		a.process.self = "/opt/assie"
 		a.cfg.Claude.AskPermission = new(false)
-		a.permissions.mode = "plan"
+		a.settings.permissions.mode = "plan"
 		if _, err := a.runAgent(t.Context(), "依頼", "s1"); err != nil {
 			t.Fatal(err)
 		}
@@ -340,12 +350,19 @@ func TestAssistant_runAgent(t *testing.T) {
 		if left := time.Until(deadline); left <= 0 || left > a.cfg.Claude.Timeout {
 			t.Errorf("deadline in %v", left)
 		}
-		a.self, a.cfg.Claude.AskPermission = "", new(true)
+		a.process.self, a.cfg.Claude.AskPermission = "", new(true)
 		if _, err := a.runAgent(t.Context(), "依頼", ""); err != nil {
 			t.Fatal(err)
 		}
 		if req := reqs(llm)[1]; req.PermissionTool != "" || req.AllowedTools != nil {
 			t.Errorf("cannot ask without the binary: %+v", req)
+		}
+		a.cfg.Claude.AskPermission = new(false)
+		if _, err := a.runAgent(t.Context(), "依頼", ""); err != nil {
+			t.Fatal(err)
+		}
+		if req := reqs(llm)[2]; req.PermissionTool != "" {
+			t.Errorf("neither wants to ask nor can: %+v", req)
 		}
 	})
 
@@ -353,7 +370,7 @@ func TestAssistant_runAgent(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		a, _, _ := newAgent(t, llm)
-		a.self = "/opt/assie"
+		a.process.self = "/opt/assie"
 		if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -374,7 +391,7 @@ func TestAssistant_runAgent(t *testing.T) {
 		cfg := *base.cfg
 		cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
 		a := New(&cfg, st, llm, chat, "/bin/assie", base.log)
-		a.self = ""
+		a.process.self = ""
 		write := func(body string) {
 			t.Helper()
 			if err := os.WriteFile(a.cfg.Path, []byte(body), 0o600); err != nil {
@@ -427,7 +444,7 @@ func TestAssistant_runAgent(t *testing.T) {
 		if got[0].AppendSystem != got[1].AppendSystem {
 			t.Error("system prompt must stay the same")
 		}
-		if !strings.Contains(got[0].AppendSystem, a.self+" --help") {
+		if !strings.Contains(got[0].AppendSystem, a.process.self+" --help") {
 			t.Errorf("system prompt must point to the help: %s", got[0].AppendSystem)
 		}
 	})
@@ -438,27 +455,6 @@ func wallClock(t *testing.T, at time.Time) {
 	if at.IsZero() || at != at.Round(0) {
 		t.Errorf("at=%v", at)
 	}
-}
-
-func TestAssistant_submit(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		a, _, _ := newAgent(t, &RunnerMock{})
-		job := func(context.Context) {}
-		for range cap(a.jobs) {
-			if !a.submit(t.Context(), a.jobs, job) {
-				t.Fatal("refused while there was room")
-			}
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		defer cancel()
-		if a.submit(ctx, a.jobs, job) {
-			t.Error("accepted into a full queue")
-		}
-		if h := a.health(); h.Waiting != cap(a.jobs) {
-			t.Errorf("waiting=%d", h.Waiting)
-		}
-	})
 }
 
 func TestAssistant_SetCursor(t *testing.T) {
@@ -540,38 +536,13 @@ func TestAssistant_Take(t *testing.T) {
 	}
 }
 
-func TestAssistant_purpose(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	for _, c := range []struct{ given, want string }{{"", prompt.DefaultPurpose}, {" \n", prompt.DefaultPurpose}, {"目的", "目的"}} {
-		a.cfg.Purpose = c.given
-		if got := a.purpose(); got != c.want {
-			t.Errorf("%q: purpose=%q", c.given, got)
-		}
-	}
-}
-
-func TestAssistant_principles(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newAgent(t, &RunnerMock{})
-	if got := a.principles(); got != prompt.DefaultPrinciples {
-		t.Errorf("no file: principles=%q", got)
-	}
-	for _, c := range []struct{ given, want string }{{" \n", prompt.DefaultPrinciples}, {"原則", "原則"}} {
-		writeFile(t, a.principlesPath, c.given)
-		if got := a.principles(); got != c.want {
-			t.Errorf("%q: principles=%q", c.given, got)
-		}
-	}
-}
-
 func TestAssistant_runTurn(t *testing.T) {
 	t.Parallel()
 	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, _, _ := newAgent(t, llm)
 	var dirs []string
 	var failure error
-	a.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
+	a.process.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
 		dirs = append(dirs, dir)
 		if failure != nil {
 			return nil, failure
@@ -583,11 +554,11 @@ func TestAssistant_runTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []kind{inDM, inChannel} {
-		running := a.turns.begin(p, "")
+		running := a.talks.turns.begin(p, "")
 		if _, err := a.runTurn(t.Context(), running, nil, "依頼", ""); err != nil {
 			t.Fatal(err)
 		}
-		a.turns.end(running)
+		a.talks.turns.end(running)
 	}
 	failure = errors.New("使えない")
 	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})

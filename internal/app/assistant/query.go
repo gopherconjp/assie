@@ -48,7 +48,7 @@ func (a *Assistant) answer(ctx context.Context, q query.Query) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 	}
-	return answer(context.WithoutCancel(ctx), a, a.turns.of(q.Turn), q)
+	return answer(context.WithoutCancel(ctx), a, a.talks.turns.of(q.Turn), q)
 }
 
 func withArgs[T any](answer func(*Assistant, context.Context, *turn, T) (string, error)) answerFunc {
@@ -138,44 +138,18 @@ func (a *Assistant) requestDeploy(t *turn) (string, error) {
 	if t.key != "" && t.member() != "" {
 		return "", errors.New("オーナーではない人の依頼からは、常駐プロセスを入れ替えられません")
 	}
-	if a.link == nil {
-		return "", errors.New("入れ替えを受け付けられません。launchd から再起動してください")
-	}
-	if err := a.link.RequestDeploy(); err != nil {
-		return "", fmt.Errorf("入れ替えを受け付けられません: %w", err)
-	}
-	return deployAccepted, nil
-}
-
-func (a *Assistant) deploy() *handover.Status {
-	if a.link == nil {
-		return nil
-	}
-	d := a.link.Deploy()
-	if d == nil {
-		return nil
-	}
-	shown := *d
-	shown.At = localSecond(d.At)
-	return &shown
-}
-
-func (a *Assistant) supervisorVersion() string {
-	if a.link == nil {
-		return ""
-	}
-	return a.link.SupervisorVersion()
+	return a.process.requestDeploy()
 }
 
 func (a *Assistant) status() statusView {
-	allowed, mode := a.permissions.last()
+	allowed, mode := a.settings.permissions.last()
 	d := a.cfg.Discord
-	model, modelSwitched := a.effective(settingModel, a.cfg.Claude.AgentModel)
-	mode, modeSwitched := a.effective(settingMode, mode)
+	model, modelSwitched := a.settings.effective(settingModel, a.cfg.Claude.AgentModel)
+	mode, modeSwitched := a.settings.effective(settingMode, mode)
 	return statusView{
 		Version:           Version(),
-		SupervisorVersion: a.supervisorVersion(),
-		StartedAt:         localSecond(a.startedAt),
+		SupervisorVersion: a.process.supervisorVersion(),
+		StartedAt:         localSecond(a.process.startedAt),
 		AgentModel:        model,
 		ModelSwitched:     modelSwitched,
 		PermissionMode:    mode,
@@ -183,7 +157,7 @@ func (a *Assistant) status() statusView {
 		AllowedTools:      a.agentTools(allowed),
 		ContextCommands:   contextCommandNames(a.cfg.ContextCommands),
 		Watch:             watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},
-		Deploy:            a.deploy(),
+		Deploy:            a.process.deploy(),
 	}
 }
 

@@ -35,7 +35,7 @@ func Test_materialCommands_run(t *testing.T) {
 		cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"cat", "f"}}}
 		writeFile(t, filepath.Join(cfg.Claude.Workdir, "f"), "課題の一覧")
 		a := New(&cfg, st, llm, chat, "/bin/assie", base.log)
-		if _, err := a.reflect(t.Context(), "", nil, nil); err != nil {
+		if _, err := a.digest.reflect(t.Context(), "", nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if p := reqs(llm)[0].Prompt; !strings.Contains(p, "issues") || !strings.Contains(p, "課題の一覧") {

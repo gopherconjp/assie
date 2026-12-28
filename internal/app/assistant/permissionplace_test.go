@@ -15,9 +15,9 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 	t.Setenv("GH_CONFIG_DIR", "/x/gh")
 	writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"ask":["Bash(git push *)","Bash(make:*)","WebFetch(domain:x.example)","Write"]}}`)
 	a, _, _ := newAgent(t, &RunnerMock{})
-	a.accountEmail = func() (string, error) { return "me@example.com", nil }
+	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
 	a.cfg.Path = filepath.Join(home, ".config/assie/config.yaml")
-	hear := func(p talk.Place, id string) string { return a.turns.hear(Msg{Place: p, ID: id}).key }
+	hear := func(p talk.Place, id string) string { return a.talks.turns.hear(Msg{Place: p, ID: id}).key }
 	asker := talk.Member("c9", "21")
 	member := hear(asker, "m1")
 	bash := func(command string) string {

@@ -16,6 +16,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
+	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
 func fromMember(id, text string) Msg {
@@ -31,6 +32,18 @@ func splitRequests(t *testing.T, p string) (program string, requests []string) {
 	return program, requests
 }
 
+func TestAssistant_dangerousRules(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
+	own := []string{"Bash(/bin/assie deploy*)", "Bash(/bin/assie daemon*)", "Bash(/bin/assie watch*)"}
+	with := a.dangerousRules("/w")
+	a.process.self = ""
+	without := a.dangerousRules("/w")
+	if len(without) == 0 || !slices.Equal(with, slices.Concat(without, own)) {
+		t.Errorf("with the binary: %q\nwithout: %q", with, without)
+	}
+}
+
 //nolint:tparallel
 func TestAssistant_limitToMember(t *testing.T) {
 	t.Run("member request runs with the owner's rights except for what is too dangerous", func(t *testing.T) {
@@ -44,9 +57,9 @@ func TestAssistant_limitToMember(t *testing.T) {
 		}}
 		a, st, _ := newAgent(t, llm)
 		a.cfg.Claude.Workdir, a.cfg.Claude.Bin = "/w", "/opt/claude"
-		a.permissions.mode = "bypassPermissions"
-		a.permissions.allowed = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
-		writeFile(t, a.principlesPath, "オーナーの好み")
+		a.settings.permissions.mode = "bypassPermissions"
+		a.settings.permissions.allowed = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
+		writeFile(t, a.files.principlesPath, "オーナーの好み")
 		update(t, st, func(s *store.State) { s.PermissionMode = "auto" })
 		converse(t, a, fromMember("m", "調べて"))
 		got := reqs(llm)
@@ -59,7 +72,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 			if want := []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)", "Bash(/bin/assie fetch *)"}; !slices.Equal(req.AllowedTools, want) {
 				t.Errorf("allowed=%q", req.AllowedTools)
 			}
-			for _, rule := range []string{"Read(" + dir + ")", "Edit(" + dir + ")", "Read(/" + config + "/**)", "Edit(/" + config + "/**)", "Edit(/" + a.notes.Path + "*)", fmt.Sprintf("Read(//private/tmp/claude-%d/**)", os.Getuid()), "mcp__claude_ai_*", "mcp__*discord*", "Read(~/.ssh/**)", "Read(~/.claude/**)", "Bash(gh auth *)", "Bash(gh api * -X*)", "Bash(gh repo delete *)", "Bash(/bin/assie deploy*)", "Bash(/bin/assie watch*)", "Edit(//w/.claude/settings*)", "Edit(//w/.mcp.json*)", "mcp__claude-artifacts*", "Read(//moved/gh/**)", "Read(//moved/config/gh/**)", "Read(//moved/config/git/credentials)", "Bash(gh config *)", "Bash(gh issue delete *)", "Bash(gh -* issue delete *)", "Bash(gh issue -* delete *)", "Bash(git push *--force*)", "Bash(git -* push *--force*)", "Bash(git push * :f*)", "Bash(git -* push * :f*)", "Bash(claude *)", "Bash(/opt/claude *)", "Bash(osascript *)"} {
+			for _, rule := range []string{"Read(" + dir + ")", "Edit(" + dir + ")", "Read(/" + config + "/**)", "Edit(/" + config + "/**)", "Edit(/" + a.files.notes.Path + "*)", fmt.Sprintf("Read(//private/tmp/claude-%d/**)", os.Getuid()), "mcp__claude_ai_*", "mcp__*discord*", "Read(~/.ssh/**)", "Read(~/.claude/**)", "Bash(gh auth *)", "Bash(gh api * -X*)", "Bash(gh repo delete *)", "Bash(/bin/assie deploy*)", "Bash(/bin/assie watch*)", "Edit(//w/.claude/settings*)", "Edit(//w/.mcp.json*)", "mcp__claude-artifacts*", "Read(//moved/gh/**)", "Read(//moved/config/gh/**)", "Read(//moved/config/git/credentials)", "Bash(gh config *)", "Bash(gh issue delete *)", "Bash(gh -* issue delete *)", "Bash(gh issue -* delete *)", "Bash(git push *--force*)", "Bash(git -* push *--force*)", "Bash(git push * :f*)", "Bash(git -* push * :f*)", "Bash(claude *)", "Bash(/opt/claude *)", "Bash(osascript *)"} {
 				if !slices.Contains(req.DisallowedTools, rule) {
 					t.Errorf("missing %s in %q", rule, req.DisallowedTools)
 				}
@@ -94,7 +107,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 					t.Errorf("missing %q in %s", want, req.AppendSystem)
 				}
 			}
-			for _, hidden := range []string{a.notes.Path, a.cfg.RoutinesPath(), "assie notes", "resend", "オーナーの好み"} {
+			for _, hidden := range []string{a.files.notes.Path, a.cfg.RoutinesPath(), "assie notes", "resend", "オーナーの好み"} {
 				if strings.Contains(req.AppendSystem, hidden) {
 					t.Errorf("%q must not be told to a member's request", hidden)
 				}
@@ -106,7 +119,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.permissions.allowed, a.permissions.mode = []string{"Read", "Bash(gh *)"}, "acceptEdits"
+		a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read", "Bash(gh *)"}, "acceptEdits"
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
 		req := reqs(llm)[0]
 		if !slices.Contains(req.AllowedTools, "Bash(gh *)") || req.PermissionMode != "acceptEdits" || req.NoSettings || len(req.Tools) != 0 || strings.Contains(req.AppendSystem, "オーナーではない") {
@@ -146,7 +159,7 @@ func TestAssistant_converseWithMember(t *testing.T) {
 		if to := sentTo(chat); slices.ContainsFunc(to, func(s string) bool { return s != "c9/m" }) {
 			t.Errorf("sentTo=%q", to)
 		}
-		if id, _ := session(st, "c9/21"); id != "s" || a.shouldReflect() || len(llm.RunCalls()) != 0 || len(chat.PostMenuCalls()) != 0 || len(chat.PostPickerCalls()) != 0 {
+		if id, _ := session(st, "c9/21"); id != "s" || a.digest.shouldReflect() || len(llm.RunCalls()) != 0 || len(chat.PostMenuCalls()) != 0 || len(chat.PostPickerCalls()) != 0 {
 			t.Errorf("a command ran: session=%q", id)
 		}
 	})
@@ -218,8 +231,20 @@ func Test_writeMemberRequest(t *testing.T) {
 	})
 }
 
-func TestAssistant_tellOwnerUnanswered(t *testing.T) {
+func Test_talks_tellOwnerUnanswered(t *testing.T) {
 	t.Parallel()
+	t.Run("long reason is cut", func(t *testing.T) {
+		t.Parallel()
+		a, _, chat := newAgent(t, &RunnerMock{})
+		a.cfg.Discord.GuildID = "g"
+		where := fromMember("1", "x").Place
+		a.talks.tellOwnerUnanswered(t.Context(), where, "1", errors.New(strings.Repeat("あ", 600)))
+		head := where.Who() + " の依頼に返事ができませんでした。\nhttps://discord.com/channels/g/c9/1\n"
+		if got := sent(chat); len(got) != 1 || got[0] != head+chars.CutAndMark(strings.Repeat("あ", 600), 500, "…") {
+			t.Errorf("sent=%q", got)
+		}
+	})
+
 	t.Run("owner hears only about unanswered members", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "調べました", SessionID: "s"}, nil))
@@ -274,8 +299,8 @@ func TestAssistant_Requester(t *testing.T) {
 	t.Run("running turn", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		routine := a.turns.begin(notTalking, "monitor")
-		member := a.turns.talk(talk.Member("c9", "21"))
+		routine := a.talks.turns.begin(notTalking, "monitor")
+		member := a.talks.turns.talk(talk.Member("c9", "21"))
 		check := func(key, who string, running bool) {
 			t.Helper()
 			if got, ok := a.Requester(key); got != who || ok != running {
@@ -295,8 +320,8 @@ func TestAssistant_Requester(t *testing.T) {
 				}
 			}
 		}
-		a.turns.end(member)
-		owner := a.turns.talk(talk.Channel("c9"))
+		a.talks.turns.end(member)
+		owner := a.talks.turns.talk(talk.Channel("c9"))
 		check(member.key, "", false)
 		check(owner.key, "", true)
 	})
@@ -304,7 +329,7 @@ func TestAssistant_Requester(t *testing.T) {
 	t.Run("guest turn without a key is not found by others", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		guest := a.turns.talk(talk.Guest("c9", "99"))
+		guest := a.talks.turns.talk(talk.Guest("c9", "99"))
 		if who, running := a.Requester(guest.key); who != "99" || !running {
 			t.Errorf("who=%q running=%v", who, running)
 		}
@@ -330,7 +355,7 @@ func TestE2EMemberLimits(t *testing.T) {
 	}
 	cli := claude.CLI{Bin: "claude"}
 	a, _, _ := newAgent(t, cli)
-	a.self = ""
+	a.process.self = ""
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

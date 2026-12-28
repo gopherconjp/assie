@@ -3,6 +3,7 @@ package query
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -24,18 +25,18 @@ func TestFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(ln.Close)
-	got := make(chan FetchRequest, 1)
+	got := make(chan string, 1)
 	go func() {
-		_ = socket.ServeText(t.Context(), ln, func(_ context.Context, req FetchRequest) (string, error) {
-			got <- req
+		_ = socket.ServeText(t.Context(), ln, func(_ context.Context, req json.RawMessage) (string, error) {
+			got <- string(req)
 			return "ok", nil
 		}, slog.New(slog.DiscardHandler))
 	}()
 	var out bytes.Buffer
-	if err := Fetch(t.Context(), path, "500", 10, &out); err != nil || out.String() != "ok\n" {
+	if err := Fetch(t.Context(), path, "500", DefaultFetchLimit, &out); err != nil || out.String() != "ok\n" {
 		t.Fatalf("out=%q err=%v", out.String(), err)
 	}
-	if req, want := <-got, (FetchRequest{Target: "500", Limit: 10, Turn: "k1"}); req != want {
-		t.Errorf("got %+v, want %+v", req, want)
+	if req, want := <-got, `{"target":"500","limit":30,"turn":"k1"}`; req != want {
+		t.Errorf("got %s, want %s", req, want)
 	}
 }

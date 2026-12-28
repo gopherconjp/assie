@@ -54,7 +54,7 @@ type Gateway interface {
 	Close() error
 }
 
-type Adapters struct {
+type WorkerAdapters struct {
 	Connect         func(cfg config.Discord, token string, log *slog.Logger) (Gateway, error)
 	Runner          func(bin string) ai.Runner
 	Machine         assistant.Machine
@@ -80,7 +80,7 @@ func lockState(ctx context.Context, dir string) error {
 	}
 }
 
-func RunWorker(ctx context.Context, opts WorkerOptions, adapters Adapters) error {
+func RunWorker(ctx context.Context, opts WorkerOptions, adapters WorkerAdapters) error {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -127,7 +127,7 @@ func prepare(opts WorkerOptions) (cfg *config.Config, token string, err error) {
 	return cfg, token, nil
 }
 
-func serve(ctx context.Context, cfg *config.Config, token string, opts WorkerOptions, adapters Adapters, link *handover.Link, log *slog.Logger, failures *health.FailureLog) error {
+func serve(ctx context.Context, cfg *config.Config, token string, opts WorkerOptions, adapters WorkerAdapters, link *handover.Link, log *slog.Logger, failures *health.FailureLog) error {
 	if _, err := store.Open(cfg.StateDir); err != nil {
 		return err
 	}

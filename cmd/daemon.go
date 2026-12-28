@@ -85,15 +85,15 @@ func workerCommand() *cobra.Command {
 		Short: "常駐の仕事をする子プロセス（daemon が起動する）",
 		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return daemon.RunWorker(cmd.Context(), opts, newAdapters())
+			return daemon.RunWorker(cmd.Context(), opts, newWorkerAdapters())
 		},
 	}
 	opts.Bind(cmd.Flags())
 	return cmd
 }
 
-func newAdapters() daemon.Adapters {
-	return daemon.Adapters{
+func newWorkerAdapters() daemon.WorkerAdapters {
+	return daemon.WorkerAdapters{
 		Connect: func(cfg config.Discord, token string, log *slog.Logger) (daemon.Gateway, error) {
 			return discord.New(cfg, token, log)
 		},

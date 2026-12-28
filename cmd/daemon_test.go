@@ -28,9 +28,9 @@ func Test_watchCommand(t *testing.T) {
 	}
 }
 
-func Test_newAdapters(t *testing.T) {
+func Test_newWorkerAdapters(t *testing.T) {
 	t.Parallel()
-	a := newAdapters()
+	a := newWorkerAdapters()
 	if bot, err := a.Connect(config.Discord{}, "dummy", slog.New(slog.DiscardHandler)); err != nil || bot == nil {
 		t.Errorf("bot=%v err=%v", bot, err)
 	}

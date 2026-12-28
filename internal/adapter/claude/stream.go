@@ -4,28 +4,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"syscall"
 	"time"
 	"uuid"
 )
 
-func userLine(key, text string) []byte {
-	b, err := json.Marshal(map[string]any{
-		"type": "user", "uuid": key, "parent_tool_use_id": nil,
-		"message": map[string]string{"role": "user", "content": text},
-	})
-	if err != nil {
-		panic(fmt.Sprintf("claude: marshal strings: %v", err))
+func userMessage(h Handover) map[string]any {
+	return map[string]any{
+		"type": "user", "uuid": h.Key, "parent_tool_use_id": nil,
+		"message": map[string]string{"role": "user", "content": h.Text},
 	}
-	return append(b, '\n')
 }
 
 func sendMessages(w io.Writer, prompt string, live *Live) {
+	lines := json.NewEncoder(w)
 	h, ok := Handover{uuid.New().String(), prompt}, true
 	for ok {
-		if _, err := w.Write(userLine(h.Key, h.Text)); err != nil {
+		if err := lines.Encode(userMessage(h)); err != nil {
 			return
 		}
 		h, ok = live.Next()
@@ -116,11 +112,11 @@ func (c CLI) execLive(ctx context.Context, req Request, argv []string) (stdout [
 	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000), next: func() { limit.Reset(req.Live.Timeout) }, stop: cancel}
 	cmd.Stdout = out
 	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, false, wrapFailure(err, stderr)
+	if err == nil {
+		err = cmd.Start()
 	}
-	if err = cmd.Start(); err != nil {
-		return nil, false, wrapFailure(err, stderr)
+	if err != nil {
+		return nil, out.acted, wrapFailure(err, stderr)
 	}
 	go func() {
 		defer func() { _ = stdin.Close() }()

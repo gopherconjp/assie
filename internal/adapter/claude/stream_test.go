@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -186,16 +187,20 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 		}
 	})
 
-	t.Run("waits for the last callback", func(t *testing.T) {
+	t.Run("keeps the answer when stopped during the last callback", func(t *testing.T) {
 		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 		l := NewLive(20 * time.Second)
 		var done atomic.Bool
 		l.OnResult = func(Result, error, bool) {
-			time.Sleep(300 * time.Millisecond)
+			time.Sleep(time.Second)
+			cancel()
 			done.Store(true)
 		}
-		if _, _, err := runLive(t, `result 完了; cat >/dev/null`, l); err != nil || !done.Load() {
-			t.Errorf("done=%v err=%v", done.Load(), err)
+		res, err := stub(t, fakeClaude+`result 完了; cat >/dev/null`).Run(ctx, Request{Prompt: "x", Dir: t.TempDir(), Live: l})
+		if err != nil || res.Text != "完了" || !done.Load() {
+			t.Errorf("res=%+v done=%v err=%v", res, done.Load(), err)
 		}
 	})
 
@@ -251,11 +256,11 @@ func (l *Live) isClosed() bool {
 	return l.closed
 }
 
-func Test_userLine(t *testing.T) {
+func Test_userMessage(t *testing.T) {
 	t.Parallel()
-	want := `{"message":{"content":"一行目\n二行目","role":"user"},"parent_tool_use_id":null,"type":"user","uuid":"k"}` + "\n"
-	if got := string(userLine("k", "一行目\n二行目")); got != want {
-		t.Errorf("got %s", got)
+	got, err := json.Marshal(userMessage(Handover{"k", "一行目\n二行目"}))
+	if want := `{"message":{"content":"一行目\n二行目","role":"user"},"parent_tool_use_id":null,"type":"user","uuid":"k"}`; err != nil || string(got) != want {
+		t.Errorf("got %s err=%v", got, err)
 	}
 }
 
@@ -283,6 +288,7 @@ func Test_liveOutput_handle(t *testing.T) {
 	const (
 		assistant = `{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}`
 		result    = `{"type":"result","result":"完了"}`
+		odd       = `{"type":"result","result":"完了","uuid":5}`
 	)
 	cases := []struct {
 		name, line string
@@ -306,6 +312,9 @@ func Test_liveOutput_handle(t *testing.T) {
 		{"tool use after breaking", assistant, true, false, nil},
 		{"result after breaking", result, true, false, nil},
 		{"noise", `noise`, false, false, nil},
+		{"result of another shape", odd, false, false, nil},
+		{"result of another shape after breaking", odd, true, false, nil},
+		{"tool use in a list of another shape", `{"type":"assistant","message":{"content":[{"type":"tool_use"},5]}}`, false, false, nil},
 	}
 	t.Run("gives the next answer its own time", func(t *testing.T) {
 		t.Parallel()

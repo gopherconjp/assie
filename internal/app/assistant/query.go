@@ -23,7 +23,7 @@ func (a *Assistant) ServeQueries(ctx context.Context, l *socket.Listener) error 
 type answerFunc func(ctx context.Context, a *Assistant, t *turn, q query.Query) (string, error)
 
 var answerers = map[string]answerFunc{
-	query.Routines:  withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.routineList()) }),
+	query.Routines:  withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.routines.list()) }),
 	query.Status:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.status()) }),
 	query.Health:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.health()) }),
 	query.Deploy:    withoutArgs((*Assistant).requestDeploy),
@@ -41,11 +41,11 @@ var answerers = map[string]answerFunc{
 	query.RemoveMember: withArgs((*Assistant).proposeRemoving),
 
 	query.Notes:         showFile((*Assistant).showNotes),
-	query.RoutineItems:  showFile((*Assistant).showRoutineItems),
+	query.RoutineItems:  showFile(func(a *Assistant) (string, error) { return a.routines.showItems() }),
 	query.EditNotes:     editFile((*Assistant).editNotes),
-	query.AddRoutine:    editFile((*Assistant).addRoutine),
-	query.ChangeRoutine: editFile((*Assistant).changeRoutine),
-	query.RemoveRoutine: editFile((*Assistant).removeRoutine),
+	query.AddRoutine:    editRoutines((*routines).add),
+	query.ChangeRoutine: editRoutines((*routines).change),
+	query.RemoveRoutine: editRoutines((*routines).remove),
 }
 
 func (a *Assistant) answer(ctx context.Context, q query.Query) (string, error) {
@@ -102,10 +102,10 @@ type routineList struct {
 	Skipped  []string      `json:"skipped,omitempty"`
 }
 
-func (a *Assistant) routineList() routineList {
-	rs, skipped := a.routines()
+func (rt *routines) list() routineList {
+	rs, skipped := rt.load()
 	views := make([]routineView, len(rs))
-	a.st.View(func(s store.State) {
+	rt.st.View(func(s store.State) {
 		for i, r := range rs {
 			v := routineView{Name: r.Name, At: r.At, Days: r.Days, Last: localSecond(s.RoutineLast[r.Key()]), Source: r.source}
 			if r.Every > 0 {

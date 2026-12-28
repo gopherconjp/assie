@@ -31,7 +31,7 @@ func takes(m *machine, d map[string]time.Duration) (started func() []string) {
 	return func() []string { return log }
 }
 
-func TestAssistant_runRoutines(t *testing.T) {
+func Test_routines_runDue(t *testing.T) {
 	t.Parallel()
 	t.Run("last is when each routine started", func(t *testing.T) {
 		t.Parallel()
@@ -40,7 +40,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 			config.Routine{Name: "b", Every: 4 * time.Hour, Prompt: "p"})
 		start := m.now
 		takes(m, map[string]time.Duration{"a": 20 * time.Minute, "b": 20 * time.Minute})
-		m.runRoutines(t.Context(), t.Context())
+		m.routines.runDue(t.Context(), t.Context())
 		m.st.View(func(s store.State) {
 			a, b := s.RoutineLast["every=4h0m0s a"], s.RoutineLast["every=4h0m0s b"]
 			if !a.Equal(start) || !b.Equal(start.Add(20*time.Minute)) {
@@ -65,7 +65,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 			m := newMachine(t, c.routines...)
 			m.now = c.now
 			started := takes(m, c.takes)
-			m.runRoutines(t.Context(), t.Context())
+			m.routines.runDue(t.Context(), t.Context())
 			if got := started(); !slices.Equal(got, c.want) {
 				t.Errorf("started=%q want %q", got, c.want)
 			}
@@ -82,12 +82,12 @@ func TestAssistant_runRoutines(t *testing.T) {
 			stop()
 			return claude.Result{Text: prompt.NoReport}, nil
 		}
-		m.runRoutines(untilStop, t.Context())
-		m.runRoutines(untilStop, t.Context())
+		m.routines.runDue(untilStop, t.Context())
+		m.routines.runDue(untilStop, t.Context())
 		if n := len(m.llm.RunCalls()); n != 1 {
 			t.Errorf("ran %d times", n)
 		}
-		m.runRoutines(t.Context(), t.Context())
+		m.routines.runDue(t.Context(), t.Context())
 		if got := prompts(m.llm); len(got) != 2 || !strings.Contains(got[1], "「b」") {
 			t.Errorf("the rest must run after a restart: %q", got)
 		}
@@ -97,10 +97,10 @@ func TestAssistant_runRoutines(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
+		a.routines.fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
 		blockSaves(t, a)
-		a.runRoutines(t.Context(), t.Context())
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		if n := len(llm.RunCalls()); n != 1 {
 			t.Errorf("routine ran %d times", n)
 		}
@@ -112,9 +112,9 @@ func TestAssistant_runRoutines(t *testing.T) {
 			return claude.Result{Text: prompt.NoReport}, nil
 		}}
 		a, st, chat := newAgent(t, llm)
-		a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
-		a.runRoutines(context.Background(), context.Background())
-		a.runRoutines(context.Background(), context.Background())
+		a.routines.fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
+		a.routines.runDue(context.Background(), context.Background())
+		a.routines.runDue(context.Background(), context.Background())
 		if len(llm.RunCalls()) != 1 {
 			t.Errorf("routine ran %d times", len(llm.RunCalls()))
 		}
@@ -134,13 +134,13 @@ func TestAssistant_runRoutines(t *testing.T) {
 			return claude.Result{Text: prompt.NoReport}, nil
 		}}
 		a, _, _ := newAgent(t, llm)
-		a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
-		a.runRoutines(context.Background(), context.Background())
+		a.routines.fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "メールを見る"}}
+		a.routines.runDue(context.Background(), context.Background())
 		yaml := "- name: 朝の確認\n  every: 1h\n  prompt: 予定を見る\n- name: mail\n  every: 1h\n  prompt: 重複\n- name: 壊れた\n  every: 1m\n  prompt: x\n"
 		if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		a.runRoutines(context.Background(), context.Background())
+		a.routines.runDue(context.Background(), context.Background())
 		var prompts []string
 		for _, r := range reqs(llm) {
 			prompts = append(prompts, r.Prompt)
@@ -154,14 +154,14 @@ func TestAssistant_runRoutines(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.cfg.Routines = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
+		a.routines.runDue(t.Context(), t.Context())
 		yaml := "- {name: broken, every: 1m, prompt: x}\n- {name: mail, every: 1h, prompt: dup}\n- {name: a, every: 1h, prompt: first}\n- {name: z, every: 1h, prompt: last}\n"
 		writeRoutines(t, a, yaml, time.Now().Add(-time.Hour))
-		if _, skipped := a.routines(); len(skipped) != 2 {
+		if _, skipped := a.routines.load(); len(skipped) != 2 {
 			t.Errorf("skipped=%v", skipped)
 		}
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		if n := len(llm.RunCalls()); n != 3 {
 			t.Errorf("runs=%d", n)
 		}
@@ -171,8 +171,8 @@ func TestAssistant_runRoutines(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, _, chat := newAgent(t, llm)
-		a.cfg.Routines = []config.Routine{{Name: "too often", Every: time.Minute, Prompt: "p1"}, {Name: "Sunday as 7", At: "09:00", Days: []int{7}, Prompt: "p2"}, {Name: "mail", Every: time.Hour, Prompt: "p3"}}
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.fixed = []config.Routine{{Name: "too often", Every: time.Minute, Prompt: "p1"}, {Name: "Sunday as 7", At: "09:00", Days: []int{7}, Prompt: "p2"}, {Name: "mail", Every: time.Hour, Prompt: "p3"}}
+		a.routines.runDue(t.Context(), t.Context())
 		if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "p3") {
 			t.Errorf("ran %q", got)
 		}
@@ -193,9 +193,9 @@ func TestAssistant_runRoutines(t *testing.T) {
 		a, _, chat := newAgent(t, llm)
 		yaml := "- {name: often, every: 30min, prompt: p1}\n- {name: mail, every: 1h, prompt: p2}\n"
 		writeFile(t, a.cfg.RoutinesPath(), yaml)
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		writeFile(t, a.cfg.RoutinesPath(), "\n"+yaml)
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		if got := prompts(llm); len(got) != 1 || !strings.Contains(got[0], "p2") {
 			t.Errorf("ran %q", got)
 		}
@@ -215,7 +215,7 @@ func TestAssistant_runRoutines(t *testing.T) {
 			write(first + "- {name: c, every: 1h, prompt: 直した}\n")
 			return claude.Result{Text: prompt.NoReport}, nil
 		}
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "一") || !strings.Contains(got[1], "直した") {
 			t.Errorf("prompts=%q", got)
 		}
@@ -224,14 +224,14 @@ func TestAssistant_runRoutines(t *testing.T) {
 	t.Run("saves the wall clock", func(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
-		a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
+		a.routines.fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "p"}}
 		a.beat()
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		st.View(func(s store.State) { wallClock(t, s.RoutineLast["every=4h0m0s mail"]) })
 	})
 }
 
-func TestAssistant_runRoutine(t *testing.T) {
+func Test_routines_run(t *testing.T) {
 	t.Parallel()
 	t.Run("reports", func(t *testing.T) {
 		t.Parallel()
@@ -255,7 +255,7 @@ func TestAssistant_runRoutine(t *testing.T) {
 		for _, c := range cases {
 			llm := replies(claude.Result{Text: c.text}, c.err)
 			a, _, chat := newAgent(t, llm)
-			a.runRoutine(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"})
+			a.routines.run(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"})
 			if got := sent(chat); !slices.Equal(got, c.want) {
 				t.Errorf("%q: sent=%q", c.text, got)
 			}
@@ -276,7 +276,7 @@ func TestAssistant_runRoutine(t *testing.T) {
 		} {
 			a, _, _ := newAgent(t, replies(claude.Result{Text: text}, nil))
 			log := logOf(a)
-			a.runRoutine(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"})
+			a.routines.run(t.Context(), config.Routine{Name: "mail", Prompt: "メールを見る"})
 			if got := log.String(); !strings.Contains(got, want) || strings.Contains(got, "routine not reported") != (want != "") {
 				t.Errorf("%q: log=%q", text, got)
 			}
@@ -288,7 +288,7 @@ func TestAssistant_runRoutine(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := &RunnerMock{}
 			ctx, a, st, chat := stoppedByPosts(t, llm)
-			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
+			a.routines.fixed = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
 			llm.RunFunc = func(runCtx context.Context, req claude.Request) (claude.Result, error) {
 				if _, err := a.answer(ctx, from(req, mergeQuery("x"))); err != nil {
 					t.Error(err)
@@ -306,14 +306,14 @@ func TestAssistant_runRoutine(t *testing.T) {
 	})
 }
 
-func TestAssistant_workRoutines(t *testing.T) {
+func Test_routines_work(t *testing.T) {
 	t.Parallel()
 	t.Run("conversation does not wait for a routine", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, slowRoutine(10*time.Minute))
 			a.agent.cfg.Timeout = 20 * time.Minute
-			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
+			a.routines.fixed = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
 			time.Sleep(routineCheckEvery + time.Second)
 			if err := a.Converse(t.Context(), Msg{Place: talk.OwnerDM, ID: "m", Text: "調べて"}); err != nil {
@@ -335,7 +335,7 @@ func TestAssistant_workRoutines(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := slowRoutine(10 * time.Minute)
 			a, _, _ := newAgent(t, llm)
-			a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Hour, Prompt: "p"}, {Name: "b", Every: time.Hour, Prompt: "p"}}
+			a.routines.fixed = []config.Routine{{Name: "a", Every: time.Hour, Prompt: "p"}, {Name: "b", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
 			defer stop()
 			time.Sleep(routineCheckEvery + 9*time.Minute)
@@ -350,19 +350,19 @@ func TestAssistant_workRoutines(t *testing.T) {
 	})
 }
 
-func TestAssistant_routinesChanging(t *testing.T) {
+func Test_routines_changing(t *testing.T) {
 	t.Parallel()
 	t.Run("boundaries", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		if a.routinesChanging() {
+		if a.routines.changing() {
 			t.Error("no file must not hold routines back")
 		}
 		edited := time.Date(2026, 12, 23, 20, 0, 0, 0, time.UTC)
 		writeRoutines(t, a, "", edited)
 		for age, want := range map[time.Duration]bool{-time.Second: false, 0: true, routineSettle - time.Second: true, routineSettle: false} {
 			a.now = func() time.Time { return edited.Add(age) }
-			if got := a.routinesChanging(); got != want {
+			if got := a.routines.changing(); got != want {
 				t.Errorf("age=%v got=%v", age, got)
 			}
 		}
@@ -397,53 +397,54 @@ func TestAssistant_routinesChanging(t *testing.T) {
 			writeRoutines(t, a, both, time.Now())
 			return claude.Result{Text: prompt.NoReport}, nil
 		}
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		if got := prompts(llm); len(got) != 1 {
 			t.Errorf("ran while the file was being edited: %q", got)
 		}
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		if got := prompts(llm); len(got) != 2 || !strings.Contains(got[1], "二") {
 			t.Errorf("the rest must run later: %q", got)
 		}
 	})
 }
 
-func TestAssistant_reportSkipped(t *testing.T) {
+func Test_routines_reportSkipped(t *testing.T) {
 	t.Parallel()
 	t.Run("skipped routines are told once", func(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, st, chat := newAgent(t, llm)
-		a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, Prompt: "p"}}
+		a.routines.fixed = []config.Routine{{Name: "a", Every: time.Minute, Prompt: "p"}}
 		var failing error
 		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return failing }
 		failing = errors.New("discord is down")
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		failing = nil
 		if len(sent(chat)) != 1 {
 			t.Fatalf("sent=%q", sent(chat))
 		}
-		a.runRoutines(t.Context(), t.Context())
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		if got := sent(chat); len(got) != 2 {
 			t.Fatalf("a failed notice is sent again, a delivered one is not: %q", got)
 		}
 		b := New(a.cfg, st, llm, chat, "/bin/assie", a.log)
-		b.runRoutines(t.Context(), t.Context())
+		b.routines.fixed = a.routines.fixed
+		b.routines.runDue(t.Context(), t.Context())
 		if got := sent(chat); len(got) != 2 {
 			t.Errorf("told again after a restart: %q", got)
 		}
 		writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
-		b.runRoutines(t.Context(), t.Context())
-		b.runRoutines(t.Context(), t.Context())
+		b.routines.runDue(t.Context(), t.Context())
+		b.routines.runDue(t.Context(), t.Context())
 		got := sent(chat)
 		if len(got) != 3 || !strings.Contains(got[2], "routines.yaml") || strings.Contains(got[2], "at least 5m") {
 			t.Fatalf("only the new reason is told: %q", got)
 		}
 		writeFile(t, a.cfg.RoutinesPath(), "[]\n")
-		b.runRoutines(t.Context(), t.Context())
+		b.routines.runDue(t.Context(), t.Context())
 		writeFile(t, a.cfg.RoutinesPath(), "- name: a: b\n")
-		b.runRoutines(t.Context(), t.Context())
+		b.routines.runDue(t.Context(), t.Context())
 		if got := sent(chat); len(got) != 4 {
 			t.Errorf("a mistake that came back is told again: %q", got)
 		}
@@ -455,10 +456,10 @@ func TestAssistant_reportSkipped(t *testing.T) {
 		a, _, chat := newAgent(t, llm)
 		broken := "- {name: 確認, at: \"12:30\", days: [7], prompt: 昼}\n"
 		writeFile(t, a.cfg.RoutinesPath(), broken)
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		writeFile(t, a.cfg.RoutinesPath(), broken+"- {name: 確認, at: \"21:00\", days: [7], prompt: 夜}\n")
-		a.runRoutines(t.Context(), t.Context())
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		got := sent(chat)
 		if len(got) != 2 || strings.Count(got[1], "\n- ") != 1 || !strings.Contains(got[1], "got 7") {
 			t.Errorf("the second routine is told once, without the first: %q", got)
@@ -480,8 +481,8 @@ func Test_registered_Key(t *testing.T) {
 	}
 	for _, c := range cases {
 		c.r.Prompt = "p"
-		a.cfg.Routines = []config.Routine{c.r}
-		rs, skipped := a.routines()
+		a.routines.fixed = []config.Routine{c.r}
+		rs, skipped := a.routines.load()
 		if len(rs) != 1 || len(skipped) != 0 {
 			t.Errorf("%+v: routines=%+v skipped=%v", c.r, rs, skipped)
 			continue
@@ -492,21 +493,21 @@ func Test_registered_Key(t *testing.T) {
 	}
 }
 
-func TestAssistant_routines(t *testing.T) {
+func Test_routines_load(t *testing.T) {
 	t.Parallel()
 	t.Run("routines are told apart by name and schedule", func(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 		a, st, _ := newAgent(t, llm)
 		a.now = func() time.Time { return time.Date(2026, 12, 23, 21, 30, 0, 0, time.Local) }
-		a.cfg.Routines = []config.Routine{{Name: "確認", At: "12:30", Prompt: "昼"}, {Name: "確認", At: "21:00", Prompt: "夜"}, {Name: "確認", At: "21:00", Prompt: "夜の重なり"}}
+		a.routines.fixed = []config.Routine{{Name: "確認", At: "12:30", Prompt: "昼"}, {Name: "確認", At: "21:00", Prompt: "夜"}, {Name: "確認", At: "21:00", Prompt: "夜の重なり"}}
 		writeFile(t, a.cfg.RoutinesPath(), "- {name: 確認, at: \"21:00\", days: [6, 5, 4, 3, 2, 1, 0], prompt: ファイルの重なり}\n- {name: 確認, every: 1h, prompt: 毎時}\n")
-		rs, skipped := a.routines()
+		rs, skipped := a.routines.load()
 		if len(rs) != 3 || len(skipped) != 2 || !strings.Contains(skipped[0].Error(), "config.yaml") || !strings.Contains(skipped[1].Error(), "routines.yaml") {
 			t.Fatalf("routines=%+v skipped=%v", rs, skipped)
 		}
-		a.runRoutines(t.Context(), t.Context())
-		a.runRoutines(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
+		a.routines.runDue(t.Context(), t.Context())
 		if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "夜") || strings.Contains(got[0], "重なり") || !strings.Contains(got[1], "毎時") {
 			t.Errorf("ran %q", got)
 		}
@@ -520,14 +521,14 @@ func TestAssistant_routines(t *testing.T) {
 	t.Run("skipped reason lists every mistake", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, replies(claude.Result{Text: prompt.NoReport}, nil))
-		a.cfg.Routines = []config.Routine{{Name: "a", Every: time.Minute, At: "later", Days: []int{7, -1}}}
+		a.routines.fixed = []config.Routine{{Name: "a", Every: time.Minute, At: "later", Days: []int{7, -1}}}
 		want := `config.yaml: routine "a": name and prompt are required
 routine "a": set exactly one of every, at or after_gap
 routine "a": every must be at least 5m
 routine "a": at must be HH:MM
 routine "a": days must be 0 (Sunday) to 6 (Saturday), got 7
 routine "a": days must be 0 (Sunday) to 6 (Saturday), got -1`
-		rs, skipped := a.routines()
+		rs, skipped := a.routines.load()
 		if len(rs) != 0 || len(skipped) != 1 || skipped[0].Error() != want {
 			t.Errorf("routines=%+v skipped=%v\nwant %s", rs, skipped, want)
 		}

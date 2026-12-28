@@ -16,11 +16,11 @@ const (
 )
 
 func (a *Assistant) MarkBehind() {
-	a.caughtUp.Store(false)
+	a.routines.caughtUp.Store(false)
 }
 
 func (a *Assistant) MarkCaughtUp() {
-	a.caughtUp.Store(true)
+	a.routines.caughtUp.Store(true)
 }
 
 func (a *Assistant) keepAlive(ctx context.Context) (stop func()) {
@@ -69,8 +69,8 @@ func (a *Assistant) beat() {
 	}
 }
 
-func (a *Assistant) settled(s *store.State) bool {
-	if !a.caughtUp.Load() || len(s.Gaps) == 0 {
+func (rt *routines) settled(s *store.State) bool {
+	if !rt.caughtUp.Load() || len(s.Gaps) == 0 {
 		return false
 	}
 	until := s.Gaps[len(s.Gaps)-1].Until
@@ -78,9 +78,9 @@ func (a *Assistant) settled(s *store.State) bool {
 		!slices.ContainsFunc(s.Inbox, func(ev store.Event) bool { return ev.Attempts == 0 && !ev.Timestamp.After(until) })
 }
 
-func (a *Assistant) shareGaps(rs []registered) {
-	if err := a.st.Update(func(s *store.State) bool {
-		if !a.settled(s) {
+func (rt *routines) shareGaps(rs []registered) {
+	if err := rt.st.Update(func(s *store.State) bool {
+		if !rt.settled(s) {
 			return false
 		}
 		owed := map[string][]store.Gap{}
@@ -97,6 +97,6 @@ func (a *Assistant) shareGaps(rs []registered) {
 		s.OwedGaps, s.Gaps = owed, nil
 		return true
 	}); err != nil {
-		a.log.Error("share gaps", "err", err)
+		rt.log.Error("share gaps", "err", err)
 	}
 }

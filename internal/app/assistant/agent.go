@@ -25,6 +25,8 @@ type agent struct {
 	settings *settings
 }
 
+type turnRunner func(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error)
+
 func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc

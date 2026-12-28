@@ -87,7 +87,7 @@ func TestAssistant_health(t *testing.T) {
 			running = m.health().Running
 			return claude.Result{Text: prompt.NoReport}, nil
 		}
-		m.runRoutines(t.Context(), t.Context())
+		m.routines.runDue(t.Context(), t.Context())
 		if after := m.health().Running; running != 1 || after != 0 {
 			t.Errorf("running=%d after=%d", running, after)
 		}

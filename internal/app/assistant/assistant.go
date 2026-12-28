@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
@@ -54,7 +53,7 @@ type Assistant struct {
 	guests   guestLimit
 	settings settings
 	posts    posts
-	caughtUp atomic.Bool
+	routines routines
 }
 
 type posts struct {
@@ -112,6 +111,18 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		questions: &a.posts.questions,
 		syncItems: a.posts.cards.syncItems,
 		isMember:  a.IsMember,
+		runTurn:   a.agent.runTurn,
+	}
+	a.routines = routines{
+		fixed:     cfg.Routines,
+		file:      &a.files.routines,
+		st:        st,
+		chat:      chat,
+		log:       log,
+		now:       now,
+		workload:  &a.work,
+		turns:     &a.talks.turns,
+		questions: &a.posts.questions,
 		runTurn:   a.agent.runTurn,
 	}
 	a.settings = settings{

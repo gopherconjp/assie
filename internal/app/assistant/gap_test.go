@@ -25,7 +25,7 @@ func newMachine(t *testing.T, rs ...config.Routine) *machine {
 	t.Helper()
 	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 	a, st, _ := newAgent(t, llm)
-	a.cfg.Routines = rs
+	a.routines.fixed = rs
 	m := &machine{Assistant: a, st: st, llm: llm, now: time.Date(2026, 12, 23, 23, 0, 0, 0, time.Local)}
 	a.now = func() time.Time { return m.now }
 	a.MarkCaughtUp()
@@ -37,7 +37,7 @@ func (m *machine) awake(t *testing.T, d time.Duration) {
 	for end := m.now.Add(d); m.now.Before(end); {
 		m.now = m.now.Add(aliveEvery)
 		m.beat()
-		m.runRoutines(t.Context(), t.Context())
+		m.routines.runDue(t.Context(), t.Context())
 	}
 }
 
@@ -72,7 +72,7 @@ func TestAssistant_beat(t *testing.T) {
 		from := m.now
 		m.asleep(8 * time.Hour)
 		until := m.now
-		m.runRoutines(t.Context(), t.Context())
+		m.routines.runDue(t.Context(), t.Context())
 		m.awake(t, settleAfter-aliveEvery)
 		if n := len(m.llm.RunCalls()); n != 0 {
 			t.Fatalf("ran %d times before the machine settled", n)
@@ -213,7 +213,7 @@ func TestAssistant_beat(t *testing.T) {
 		m.beat()
 		m.asleep(8 * time.Hour)
 		m.awake(t, 10*time.Minute)
-		m.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
+		m.routines.fixed = []config.Routine{afterGap("復帰", 30*time.Minute)}
 		m.awake(t, 10*time.Minute)
 		if n := len(m.llm.RunCalls()); n != 0 {
 			t.Errorf("ran %d times", n)
@@ -271,7 +271,7 @@ func TestAssistant_beat(t *testing.T) {
 		t.Parallel()
 		m := newMachine(t, afterGap("復帰", 30*time.Minute))
 		m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
-			m.cfg.Routines = []config.Routine{afterGap("復帰", time.Hour)}
+			m.routines.fixed = []config.Routine{afterGap("復帰", time.Hour)}
 			return claude.Result{Text: prompt.NoReport}, nil
 		}
 		m.beat()
@@ -349,7 +349,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 			a, st, _ := newAgent(t, llm)
 			a.MarkCaughtUp()
 			a.agent.cfg.Timeout = 2 * time.Hour
-			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}, afterGap("復帰", 5*time.Minute)}
+			a.routines.fixed = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}, afterGap("復帰", 5*time.Minute)}
 			stop := running(t.Context(), a)
 			time.Sleep(90 * time.Minute)
 			stop()
@@ -369,7 +369,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 			a, _, chat := newAgent(t, llm)
-			a.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
+			a.routines.fixed = []config.Routine{afterGap("復帰", 30*time.Minute)}
 			running(t.Context(), a)()
 			from := time.Now()
 			time.Sleep(8 * time.Hour)
@@ -391,7 +391,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := replies(claude.Result{Text: prompt.NoReport}, nil)
 			a, _, chat := newAgent(t, llm)
-			a.cfg.Routines = []config.Routine{afterGap("復帰", 30*time.Minute)}
+			a.routines.fixed = []config.Routine{afterGap("復帰", 30*time.Minute)}
 			running(t.Context(), a)()
 			from := time.Now()
 			time.Sleep(8 * time.Hour)
@@ -432,7 +432,7 @@ func TestAssistant_keepAlive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, st, _ := newAgent(t, slowRoutine(time.Hour+30*time.Second))
 		a.agent.cfg.Timeout = 2 * time.Hour
-		a.cfg.Routines = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}}
+		a.routines.fixed = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}}
 		stop := running(t.Context(), a)
 		time.Sleep(routineCheckEvery + time.Second)
 		stop()

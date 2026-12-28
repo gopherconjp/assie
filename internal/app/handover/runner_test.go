@@ -422,3 +422,21 @@ func (f *fakeWorkers) waitGone(file string) {
 		}
 	}
 }
+
+func Test_copyInto(t *testing.T) {
+	t.Parallel()
+	source := filepath.Join(t.TempDir(), "assie")
+	if err := os.WriteFile(source, []byte("binary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin, err := copyInto(filepath.Join(t.TempDir(), "copies"), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(bin); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("only the owner may run the copy: %v err=%v", info, err)
+	}
+	if b, err := os.ReadFile(bin); err != nil || string(b) != "binary" {
+		t.Errorf("copied %q err=%v", b, err)
+	}
+}

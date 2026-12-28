@@ -87,7 +87,7 @@ func (ag *agent) limitToRequester(req *claude.Request) (cleanUp func(), err erro
 		cleanUp()
 		return nil, err
 	}
-	for _, private := range []string{ag.cfg.StateDir, dir} {
+	for _, private := range []string{ag.cfg.paths.StateDir, dir} {
 		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
 	}
 	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
@@ -128,7 +128,7 @@ func (ag *agent) dangerousRules(dir string) []string {
 	for _, command := range slices.Concat(dangerousCommands, optionsFirst()) {
 		rules = append(rules, "Bash("+command+")")
 	}
-	if bin := ag.cfg.Claude.Bin; bin != "" {
+	if bin := ag.cfg.bin; bin != "" {
 		rules = append(rules, "Bash("+bin+" *)")
 	}
 	if ag.process.self != "" {

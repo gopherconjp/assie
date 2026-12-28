@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
@@ -15,8 +16,28 @@ import (
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
 )
 
+type agentConfig struct {
+	bin            string
+	workdir        string
+	timeout        time.Duration
+	asksPermission bool
+	configFile     string
+	paths          config.Paths
+}
+
+func newAgentConfig(cfg *config.Config) agentConfig {
+	return agentConfig{
+		bin:            cfg.Claude.Bin,
+		workdir:        cfg.Claude.Workdir,
+		timeout:        cfg.Claude.Timeout,
+		asksPermission: cfg.Claude.AsksPermission(),
+		configFile:     cfg.Path,
+		paths:          cfg.Paths,
+	}
+}
+
 type agent struct {
-	cfg      *config.Config
+	cfg      agentConfig
 	llm      claude.Runner
 	log      *slog.Logger
 	files    *files
@@ -31,7 +52,7 @@ func (ag *agent) run(ctx context.Context, text string) (claude.Result, error) {
 func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc
-		timeout := ag.cfg.Claude.Timeout
+		timeout := ag.cfg.timeout
 		if t.request.Place.Guest() {
 			timeout = min(timeout, guestTimeout)
 		}
@@ -41,13 +62,13 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 	use := ag.settings.reload()
 	req := claude.Request{
 		Model:           use.model,
-		AppendSystem:    prompt.AgentSystem(ag.files.principles(), ag.files.notes.Path, ag.cfg.RoutinesPath(), ag.process.self),
+		AppendSystem:    prompt.AgentSystem(ag.files.principles(), ag.files.notes.Path, ag.files.routines.Path, ag.process.self),
 		Prompt:          text,
 		AllowedTools:    ag.tools(use.allowed),
 		PermissionMode:  use.mode,
 		Resume:          resume,
 		Persist:         true,
-		Dir:             ag.cfg.Claude.Workdir,
+		Dir:             ag.cfg.workdir,
 		DisallowedTools: ag.denyRules(),
 		Env:             []string{query.TurnEnv + "=" + t.key},
 		Live:            live,
@@ -72,8 +93,8 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 		servers[DMMCPServer] = ag.turnServer(DMMCPCommand, t.key)
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
-	if ag.cfg.Claude.AsksPermission() && ag.process.self != "" {
-		servers[permission.ServerName] = permission.MCPServer(ag.process.binary(), ag.cfg.PermissionSocket(), t.name())
+	if ag.cfg.asksPermission && ag.process.self != "" {
+		servers[permission.ServerName] = permission.MCPServer(ag.process.binary(), ag.cfg.paths.PermissionSocket(), t.name())
 		req.PermissionTool = permission.PromptTool
 	}
 	if len(servers) > 0 {
@@ -91,13 +112,13 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 
 func (ag *agent) denyRules() []string {
 	var rules []string
-	for _, path := range []string{filepath.Join(ag.cfg.StateDir, store.FileName), ag.files.notes.Path, ag.files.routines.Path} {
+	for _, path := range []string{filepath.Join(ag.cfg.paths.StateDir, store.FileName), ag.files.notes.Path, ag.files.routines.Path} {
 		rules = append(rules, denyEdit(path))
 	}
-	if ag.cfg.Path == "" {
+	if ag.cfg.configFile == "" {
 		return rules
 	}
-	return append(rules, denyDir(filepath.Dir(ag.cfg.Path))...)
+	return append(rules, denyDir(filepath.Dir(ag.cfg.configFile))...)
 }
 
 func (ag *agent) tools(allowed []string) []string {

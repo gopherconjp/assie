@@ -101,7 +101,7 @@ func (ag *agent) limitToGuest(req *claude.Request, turnKey string) (cleanUp func
 	if err != nil {
 		return nil, err
 	}
-	req.Dir = filepath.Join(ag.cfg.StateDir, "guest")
+	req.Dir = filepath.Join(ag.cfg.paths.StateDir, "guest")
 	if err := os.MkdirAll(req.Dir, 0o700); err != nil {
 		cleanUp()
 		return nil, fmt.Errorf("一覧にない人の依頼の作業ディレクトリを作れません: %w", err)
@@ -124,7 +124,7 @@ func (ag *agent) turnServer(command, turnKey string) mcp.ServerCommand {
 	return mcp.ServerCommand{
 		Command: ag.process.binary(),
 		Args:    []string{command},
-		Env:     map[string]string{query.TurnEnv: turnKey, config.StateDirEnv: ag.cfg.StateDir},
+		Env:     map[string]string{query.TurnEnv: turnKey, config.StateDirEnv: ag.cfg.paths.StateDir},
 	}
 }
 

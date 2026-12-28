@@ -28,7 +28,7 @@ func Test_agent_run(t *testing.T) {
 		}}
 		a, _, _ := newAgent(t, llm)
 		a.process.self = "/opt/assie"
-		a.cfg.Claude.AskPermission = new(false)
+		a.agent.cfg.asksPermission = false
 		a.settings.permissions.mode = "plan"
 		if _, err := a.agent.run(t.Context(), "依頼"); err != nil {
 			t.Fatal(err)
@@ -46,14 +46,14 @@ func Test_agent_run(t *testing.T) {
 		if left := time.Until(deadline); left <= 0 || left > a.cfg.Claude.Timeout {
 			t.Errorf("deadline in %v", left)
 		}
-		a.process.self, a.cfg.Claude.AskPermission = "", new(true)
+		a.process.self, a.agent.cfg.asksPermission = "", true
 		if _, err := a.agent.run(t.Context(), "依頼"); err != nil {
 			t.Fatal(err)
 		}
 		if req := reqs(llm)[1]; req.PermissionTool != "" || req.AllowedTools != nil {
 			t.Errorf("cannot ask without the binary: %+v", req)
 		}
-		a.cfg.Claude.AskPermission = new(false)
+		a.agent.cfg.asksPermission = false
 		if _, err := a.agent.run(t.Context(), "依頼"); err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +113,7 @@ func Test_agent_run(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.cfg.Path = "/home/u/.config/assie/config.yaml"
+		a.agent.cfg.configFile = "/home/u/.config/assie/config.yaml"
 		if _, err := a.agent.run(context.Background(), "x"); err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func Test_agent_runTurn(t *testing.T) {
 				left = time.Until(until)
 				return claude.Result{}, nil
 			}})
-			a.cfg.Claude.Timeout = time.Hour
+			a.agent.cfg.timeout = time.Hour
 			if _, err := a.agent.runTurn(t.Context(), a.talks.turns.talk(talk.OwnerDM), tt.live, "依頼", ""); err != nil {
 				t.Fatal(err)
 			}

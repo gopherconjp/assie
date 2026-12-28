@@ -158,7 +158,7 @@ func TestBot_receive(t *testing.T) {
 		if _, ok := held[1].event.Struct.(*discordgo.InteractionCreate); !ok {
 			t.Error("presses must stay")
 		}
-		if last := held[len(held)-1].event.Struct.(*discordgo.MessageCreate); last.ID != strconv.Itoa(1000+maxHeld+9) {
+		if last := as[*discordgo.MessageCreate](t, held[len(held)-1].event.Struct); last.ID != strconv.Itoa(1000+maxHeld+9) {
 			t.Errorf("last=%s", last.ID)
 		}
 	})
@@ -180,7 +180,7 @@ func TestBot_receive(t *testing.T) {
 			}
 			both(pressed(t, "i1", "item:1:reject"))
 			only(t, oldAPI, callback("i1"))
-			old.owner.(*assistant.Assistant).LeaveWhenIdle(func() {})
+			as[*assistant.Assistant](t, old.owner).LeaveWhenIdle(func() {})
 			both(said(t, "30", "dm", "", "進めて"))
 			both(created(message("41", "500", "alice")))
 			both(pressed(t, "i2", "item:1:reject"))
@@ -229,7 +229,7 @@ func TestBot_receive(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					old, oldAPI, oldState := newMemberBot(t)
 					old.openGate(t)
-					old.owner.(*assistant.Assistant).LeaveWhenIdle(func() {})
+					as[*assistant.Assistant](t, old.owner).LeaveWhenIdle(func() {})
 					old.receive(memberAsked(t))
 					if n := answers(oldAPI); n != 0 || len(takenBy(oldState)) != 0 {
 						t.Errorf("the closed version answered %d times", n)

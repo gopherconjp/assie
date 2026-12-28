@@ -61,16 +61,16 @@ func Test_msgQueue_take(t *testing.T) {
 		const senders = 40
 		llm := &RunnerMock{}
 		a, _, _ := newAgent(t, llm)
+		send := func(i int) { say(t, a, dm(strconv.Itoa(100+i), fmt.Sprintf("依頼%d。", i))) }
 		var sending sync.WaitGroup
 		llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if req.Prompt == "直して" {
 				var half sync.WaitGroup
 				for i := range senders {
-					send := func() { say(t, a, dm(strconv.Itoa(100+i), fmt.Sprintf("依頼%d。", i))) }
 					if i%2 == 0 {
-						half.Go(send)
+						half.Go(func() { send(i) })
 					} else {
-						sending.Go(send)
+						sending.Go(func() { send(i) })
 					}
 				}
 				half.Wait()

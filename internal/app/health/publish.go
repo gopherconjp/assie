@@ -27,14 +27,14 @@ func (p Page) Publish(ctx context.Context, r Report) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.URL, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return fmt.Errorf("prepare the report: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("CF-Access-Client-Id", p.ID)
 	req.Header.Set("CF-Access-Client-Secret", p.Secret)
 	res, err := pageClient.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("send the report: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusNoContent {

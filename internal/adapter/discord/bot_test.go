@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,13 +58,13 @@ type apiCall struct{ route, query, body string }
 
 func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := r.Context().Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("round trip: %w", err)
 	}
 	c := apiCall{route: r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v"+discordgo.APIVersion), query: r.URL.RawQuery}
 	if r.Body != nil {
 		b, err := io.ReadAll(r.Body)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read the request: %w", err)
 		}
 		c.body = string(b)
 	}
@@ -71,7 +72,7 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		select {
 		case <-wait:
 		case <-r.Context().Done():
-			return nil, r.Context().Err()
+			return nil, fmt.Errorf("round trip: %w", r.Context().Err())
 		}
 	}
 	f.mu.Lock()
@@ -190,6 +191,15 @@ func newBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 	a := assistant.New(&config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 2, Total: 3}}, Board: config.Board{ExpireAfter: time.Hour}}, st, nil, &MachineMock{}, b, "", b.log)
 	b.inbox, b.owner = a, a
 	return b, api, st
+}
+
+func as[T any](t *testing.T, v any) T {
+	t.Helper()
+	got, ok := v.(T)
+	if !ok {
+		t.Fatalf("%T is not %s", v, reflect.TypeFor[T]())
+	}
+	return got
 }
 
 func mockOwner(b *Bot) *OwnerActionsMock {
@@ -744,7 +754,7 @@ func TestBot_ingestLoop(t *testing.T) {
 			b, api, in := newInboxBot(t, "", nil)
 			api.replies["GET /guilds/g/channels"] = `[]`
 			api.replies["GET /channels/500"] = coreChannel
-			a := b.owner.(*assistant.Assistant)
+			a := as[*assistant.Assistant](t, b.owner)
 			left := false
 			in.LastSeenFunc = func() string {
 				a.LeaveWhenIdle(func() { left = true })
@@ -909,7 +919,7 @@ func TestBot_backfillChannel(t *testing.T) {
 		b, api, in := newInboxBot(t, "", map[string]string{"500": "10"})
 		api.replies["GET /channels/500/messages"] = messagesJSON("42", "41")
 		core := &discordgo.Channel{ID: "500", Name: "core", LastMessageID: "42"}
-		b.onMessage(t.Context(), b.s, said(t, "41", "500", "g", "!menu").Struct.(*discordgo.MessageCreate))
+		b.onMessage(t.Context(), b.s, as[*discordgo.MessageCreate](t, said(t, "41", "500", "g", "!menu").Struct))
 		if err := b.backfillChannel(core, "", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -1404,7 +1414,7 @@ func TestBot_onMessage(t *testing.T) {
 		b.onMessage(t.Context(), b.s, &discordgo.MessageCreate{Message: help})
 		b.onMessage(t.Context(), b.s, dmFrom("owner", assistant.CommandMenu))
 		left := false
-		b.owner.(*assistant.Assistant).LeaveWhenIdle(func() { left = true })
+		as[*assistant.Assistant](t, b.owner).LeaveWhenIdle(func() { left = true })
 		if !left {
 			t.Error("a message that was already answered keeps the agent")
 		}
@@ -1417,7 +1427,7 @@ func TestBot_onMessage(t *testing.T) {
 			addItem(t, st)
 			addQuestion(t, st)
 			left := false
-			b.owner.(*assistant.Assistant).LeaveWhenIdle(func() { left = true })
+			as[*assistant.Assistant](t, b.owner).LeaveWhenIdle(func() { left = true })
 			if !left {
 				t.Fatal("the agent must be idle")
 			}

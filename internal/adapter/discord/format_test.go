@@ -293,8 +293,8 @@ func jsonTokens(t *testing.T, s string) []json.Token {
 func Test_permissionComponents(t *testing.T) {
 	t.Parallel()
 	var got []string
-	for _, c := range permissionComponents("k")[0].(discordgo.ActionsRow).Components {
-		btn := c.(discordgo.Button)
+	for _, c := range as[discordgo.ActionsRow](t, permissionComponents("k")[0]).Components {
+		btn := as[discordgo.Button](t, c)
 		got = append(got, btn.Label+"="+btn.CustomID)
 	}
 	if !slices.Equal(got, []string{"許可=perm:k:allow", "断る=perm:k:deny"}) {

@@ -184,7 +184,7 @@ func TestBot_onInteraction(t *testing.T) {
 				t.Fatal("must accept")
 			}
 			left := false
-			b.owner.(*assistant.Assistant).LeaveWhenIdle(func() {
+			as[*assistant.Assistant](t, b.owner).LeaveWhenIdle(func() {
 				left = true
 				if it := firstItem(st); it.Status != store.StatusDone {
 					t.Errorf("left before the decision was saved: %+v", it)
@@ -255,7 +255,7 @@ func TestBot_onInteraction(t *testing.T) {
 				t.Errorf("question=%+v", q)
 			}
 			left := false
-			b.owner.(*assistant.Assistant).LeaveWhenIdle(func() { left = true })
+			as[*assistant.Assistant](t, b.owner).LeaveWhenIdle(func() { left = true })
 			if left {
 				t.Error("left before the answer was worked on")
 			}
@@ -274,7 +274,7 @@ func TestBot_onInteraction(t *testing.T) {
 					if takenBefore {
 						old.owner.Take("i1")
 					}
-					old.owner.(*assistant.Assistant).LeaveWhenIdle(func() {})
+					as[*assistant.Assistant](t, old.owner).LeaveWhenIdle(func() {})
 					old.receive(pressedInChannel(t, "i0", "22"))
 					old.receive(pressedInChannel(t, "i1", "21"))
 					synctest.Wait()

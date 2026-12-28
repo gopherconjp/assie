@@ -5,30 +5,42 @@ import (
 	"encoding/json"
 )
 
-type Request struct { //nolint:structsize // claude コマンドのフラグと並べている
-	Model           string
-	System          string
-	AppendSystem    string
-	Prompt          string
-	Schema          json.RawMessage
+type Request struct {
+	Model        string
+	System       string
+	AppendSystem string
+	Prompt       string
+	Schema       json.RawMessage
+	Resume       string
+	Persist      bool
+	Live         *Live
+	Rights
+	Sources
+	Process
+}
+
+type Rights struct {
 	NoTools         bool
 	Tools           []string
-	NoSettings      bool
 	AllowedTools    []string
 	DisallowedTools []string
 	PermissionMode  string
-	Resume          string
-	Persist         bool
-	Dir             string
-	MCPConfig       string
-	OnlyMCPConfig   bool
-	PluginDir       string
 	PermissionTool  string
-	Env             []string
-	KeepEnv         []string
-	Settings        string
-	Wrap            []string
-	Live            *Live
+}
+
+type Sources struct {
+	NoSettings    bool
+	Settings      string
+	MCPConfig     string
+	OnlyMCPConfig bool
+	PluginDir     string
+}
+
+type Process struct {
+	Dir     string
+	Env     []string
+	KeepEnv []string
+	Wrap    []string
 }
 
 type Result struct {

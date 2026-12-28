@@ -148,7 +148,7 @@ func Test_newServer(t *testing.T) {
 		t.Parallel()
 		const bash = `{"tool_name":"Bash","input":{}}`
 		down := answer(t, filepath.Join(t.TempDir(), "none"), bash)
-		if down.Behavior != "deny" || !strings.Contains(down.Message, "オーナーに確認できませんでした") {
+		if down.Behavior != "deny" || !strings.Contains(down.Message, "許可を確認できませんでした") {
 			t.Errorf("socket down: %+v", down)
 		}
 		if text, isError := mcptest.Call(t, newServer("", ""), ToolName, `{"tool_name":"Bash","input":"ls"}`); !isError {

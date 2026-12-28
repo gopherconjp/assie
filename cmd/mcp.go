@@ -17,7 +17,7 @@ func permissionMCPCommand() *cobra.Command {
 	var socket string
 	cmd := &cobra.Command{
 		Use:   permission.MCPCommand + " --socket PATH",
-		Short: "道具の許可をオーナーに尋ねる MCP サーバー（daemon が起動した claude が使う）",
+		Short: "道具の許可をオーナーか依頼した人に尋ねる MCP サーバー（daemon が起動した claude が使う）",
 		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return permission.ServeMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), socket, os.Getenv(query.TurnEnv))

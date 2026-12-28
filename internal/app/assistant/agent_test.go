@@ -131,7 +131,7 @@ func Test_agent_runTurn(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.agent.cfg.Path = "/home/u/.config/assie/config.yaml"
+		a.agent.limits.Config.Path = "/home/u/.config/assie/config.yaml"
 		runTurn(t, a, "x", "")
 		want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)", "Edit(/" + a.cfg.StateDir + "/notes.md*)", "Edit(/" + a.cfg.StateDir + "/routines.yaml*)", "Read(//home/u/.config/assie/**)", "Edit(//home/u/.config/assie/**)"}
 		if got := reqs(llm)[0].DisallowedTools; !slices.Equal(got, want) {

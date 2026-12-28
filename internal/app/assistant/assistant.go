@@ -11,6 +11,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/digest"
+	"github.com/gopherconjp/assie/internal/app/assistant/limit"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
@@ -103,6 +104,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		files:    &a.files,
 		process:  &a.process,
 		settings: &a.settings.Settings,
+		limits:   limit.Limits{Config: cfg.Limits(), Self: self, Log: log, Account: a.process.accountPattern},
 	}
 	a.talks = talks{
 		cfg:       cfg.Talks(),

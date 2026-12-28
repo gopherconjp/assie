@@ -12,10 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
-	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/approval"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
@@ -45,21 +43,22 @@ func (o *WorkerOptions) Bind(flags flagSet) {
 	flags.BoolVar(&o.Debug, debugFlag, false, "詳しいログを出す")
 }
 
-type gateway interface {
+type Gateway interface {
 	assistant.Chat
 	approval.Asker
 	StandBy(ctx context.Context) error
-	Start(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
+	Start(ctx context.Context, inbox assistant.Inbox, owner assistant.OwnerActions) error
 	CatchUp(ctx context.Context)
 	ServeFetch(ctx context.Context, l *socket.Listener) error
 	ChannelName(channelID string) string
 	Close() error
 }
 
-type newGateway func(cfg config.Discord, token string, log *slog.Logger) (gateway, error)
-
-func newBot(cfg config.Discord, token string, log *slog.Logger) (gateway, error) {
-	return discord.New(cfg, token, log)
+type Adapters struct {
+	Connect         func(cfg config.Discord, token string, log *slog.Logger) (Gateway, error)
+	Runner          func(bin string) ai.Runner
+	Machine         assistant.Machine
+	ServePermission func(ctx context.Context, l *socket.Listener, asker approval.Asker, log *slog.Logger) error
 }
 
 const (
@@ -81,11 +80,7 @@ func lockState(ctx context.Context, dir string) error {
 	}
 }
 
-func RunWorker(ctx context.Context, opts WorkerOptions) error {
-	return runWorker(ctx, opts, newBot)
-}
-
-func runWorker(ctx context.Context, opts WorkerOptions, connect newGateway) error {
+func RunWorker(ctx context.Context, opts WorkerOptions, adapters Adapters) error {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -100,7 +95,7 @@ func runWorker(ctx context.Context, opts WorkerOptions, connect newGateway) erro
 	}()
 	cfg, token, err := prepare(opts)
 	if err == nil {
-		err = serve(ctx, cfg, opts, func() (gateway, error) { return connect(cfg.Discord, token, log) }, link, log, failures)
+		err = serve(ctx, cfg, token, opts, adapters, link, log, failures)
 	}
 	if err != nil {
 		if failErr := link.Fail(err, errors.Is(err, store.ErrUnreadable)); failErr != nil {
@@ -132,11 +127,11 @@ func prepare(opts WorkerOptions) (cfg *config.Config, token string, err error) {
 	return cfg, token, nil
 }
 
-func serve(ctx context.Context, cfg *config.Config, opts WorkerOptions, connect func() (gateway, error), link *handover.Link, log *slog.Logger, failures *health.FailureLog) error {
+func serve(ctx context.Context, cfg *config.Config, token string, opts WorkerOptions, adapters Adapters, link *handover.Link, log *slog.Logger, failures *health.FailureLog) error {
 	if _, err := store.Open(cfg.StateDir); err != nil {
 		return err
 	}
-	bot, err := connect()
+	bot, err := adapters.Connect(cfg.Discord, token, log)
 	if err != nil {
 		return err
 	}
@@ -170,7 +165,7 @@ func serve(ctx context.Context, cfg *config.Config, opts WorkerOptions, connect 
 	if err != nil {
 		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
 	}
-	a := assistant.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, claude.Machine{}, bot, opts.Self, log)
+	a := assistant.New(cfg, st, adapters.Runner(cfg.Claude.Bin), adapters.Machine, bot, opts.Self, log)
 	a.RunUnder(link, copied)
 	a.ShowHealth(assistant.HealthSources{Failures: failures.Failures, ChannelName: bot.ChannelName})
 	if err = a.Recover(ctx); err != nil {
@@ -182,7 +177,7 @@ func serve(ctx context.Context, cfg *config.Config, opts WorkerOptions, connect 
 	}
 	if cfg.Claude.AsksPermission() {
 		endpoints = append(endpoints, endpoint{"permission", cfg.PermissionSocket(), func(ctx context.Context, ln *socket.Listener) error {
-			return permission.Serve(ctx, ln, a.AskFromTurns(bot), log)
+			return adapters.ServePermission(ctx, ln, a.AskFromTurns(bot), log)
 		}})
 	}
 	socks, err := openSockets(ctx, endpoints)
@@ -204,7 +199,7 @@ func serve(ctx context.Context, cfg *config.Config, opts WorkerOptions, connect 
 	return errors.Join(err, st.Flush())
 }
 
-func leaveWhenAsked(ctx context.Context, link *handover.Link, a *assistant.Assistant, bot gateway, stop func(), log *slog.Logger) {
+func leaveWhenAsked(ctx context.Context, link *handover.Link, a *assistant.Assistant, bot Gateway, stop func(), log *slog.Logger) {
 	for {
 		select {
 		case <-ctx.Done():

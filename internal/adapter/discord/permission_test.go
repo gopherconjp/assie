@@ -1,7 +1,5 @@
 package discord
 
-//go:generate go tool mimic gen -o inbox_mock_test.go -pkg discord -skip-ensure . Inbox
-
 import (
 	"context"
 	"strings"

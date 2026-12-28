@@ -270,6 +270,24 @@ func TestOpen(t *testing.T) {
 		})
 	})
 
+	t.Run("reads the marks of errors", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"error_marks":[{"at":"2026-12-24T09:00:00Z","kind":"send","status":"fixing"}]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []ErrorMark{{At: time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC), Kind: "send", Status: "fixing"}}
+		s.View(func(st State) {
+			if diff := cmp.Diff(want, st.ErrorMarks); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
+	})
+
 	t.Run("keeps saved maps", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()

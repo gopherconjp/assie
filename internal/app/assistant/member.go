@@ -46,7 +46,7 @@ var (
 	dangerousPushes = []string{"*--force*", "*--delete*", "*--mirror*", "*--prune*", "-f*", "* -f*", "-uf*", "* -uf*", "-d *", "* -d *", "* +*"}
 )
 
-const branchInitials = "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+const branchInitials = "$_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 var harmlessEnv = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
@@ -54,19 +54,19 @@ var harmlessEnv = []string{
 	"CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR", "GH_HOST", config.StateDirEnv,
 }
 
-func (a *Assistant) limitToMember(req *claude.Request) (cleanUp func(), err error) {
-	cleanUp, err = a.limitToRequester(req)
+func (ag *agent) limitToMember(req *claude.Request) (cleanUp func(), err error) {
+	cleanUp, err = ag.limitToRequester(req)
 	if err != nil {
 		return nil, err
 	}
-	req.AppendSystem = prompt.MemberSystem(a.process.self)
+	req.AppendSystem = prompt.MemberSystem(ag.process.self)
 	req.Tools = memberTools
-	req.DisallowedTools = append(req.DisallowedTools, a.dangerousRules(req.Dir)...)
+	req.DisallowedTools = append(req.DisallowedTools, ag.dangerousRules(req.Dir)...)
 	return cleanUp, nil
 }
 
-func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err error) {
-	dir, err := claude.ConfigDir()
+func (ag *agent) limitToRequester(req *claude.Request) (cleanUp func(), err error) {
+	private, err := ag.privateDirs()
 	if err != nil {
 		return nil, fmt.Errorf("会話の記録の場所が分からないので、メンバーの依頼を動かしません: %w", err)
 	}
@@ -80,25 +80,34 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 	}
 	cleanUp = func() {
 		if removeErr := os.RemoveAll(tmp); removeErr != nil {
-			a.log.Warn("remove the temporary directory of a member's request", "err", removeErr)
+			ag.log.Warn("remove the temporary directory of a member's request", "err", removeErr)
 		}
 	}
 	if req.PluginDir, err = claude.WriteHideAccount(tmp); err != nil {
 		cleanUp()
 		return nil, err
 	}
-	for _, private := range []string{a.cfg.StateDir, dir} {
-		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
-	}
-	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
-		if shared != "" {
-			req.DisallowedTools = append(req.DisallowedTools, denyDir(filepath.Join(shared, fmt.Sprintf("claude-%d", os.Getuid())))...)
-		}
+	for _, dir := range private {
+		req.DisallowedTools = append(req.DisallowedTools, denyDir(dir)...)
 	}
 	req.NoSettings, req.Settings = true, limits
 	req.KeepEnv = harmlessEnv
 	req.Env = append(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_TMPDIR="+tmp)
 	return cleanUp, nil
+}
+
+func (ag *agent) privateDirs() ([]string, error) {
+	claudeDir, err := claude.ConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	dirs := []string{ag.cfg.StateDir, claudeDir}
+	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
+		if shared != "" {
+			dirs = append(dirs, filepath.Join(shared, fmt.Sprintf("claude-%d", os.Getuid())))
+		}
+	}
+	return dirs, nil
 }
 
 func denyEdit(path string) string {
@@ -114,7 +123,7 @@ func denyDir(dir string) []string {
 	return []string{"Read(" + path + ")", "Edit(" + path + ")"}
 }
 
-func (a *Assistant) dangerousRules(dir string) []string {
+func (ag *agent) dangerousRules(dir string) []string {
 	var rules []string
 	for _, file := range []string{".claude/settings", ".mcp.json"} {
 		rules = append(rules, denyEdit(filepath.Join(dir, file)))
@@ -125,16 +134,21 @@ func (a *Assistant) dangerousRules(dir string) []string {
 	for _, path := range slices.Concat(secretFiles, movedSecretFiles()) {
 		rules = append(rules, "Read("+path+")", "Edit("+path+")")
 	}
-	for _, command := range slices.Concat(dangerousCommands, optionsFirst()) {
+	for _, command := range ag.deniedCommands() {
 		rules = append(rules, "Bash("+command+")")
 	}
-	if bin := a.cfg.Claude.Bin; bin != "" {
-		rules = append(rules, "Bash("+bin+" *)")
-	}
-	if a.process.self != "" {
-		rules = append(rules, "Bash("+a.process.self+" deploy*)", "Bash("+a.process.self+" daemon*)", "Bash("+a.process.self+" watch*)")
-	}
 	return rules
+}
+
+func (ag *agent) deniedCommands() []string {
+	denied := slices.Concat(dangerousCommands, optionsFirst())
+	if bin := ag.cfg.Bin; bin != "" {
+		denied = append(denied, bin+" *")
+	}
+	if self := ag.process.self; self != "" {
+		denied = append(denied, self+" deploy*", self+" daemon*", self+" watch*")
+	}
+	return denied
 }
 
 func movedSecretFiles() []string {

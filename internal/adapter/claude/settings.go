@@ -37,9 +37,23 @@ func ConfigDir() (string, error) {
 }
 
 func LimitsOnly(dir string) (string, error) {
-	configDir, err := ConfigDir()
+	kept, err := readLimits(dir)
 	if err != nil {
 		return "", err
+	}
+	b, err := json.Marshal(kept)
+	return string(b), err
+}
+
+func LimitRules(dir string) (ask, deny []string, err error) {
+	kept, err := readLimits(dir)
+	return kept.Permissions.Ask, kept.Permissions.Deny, err
+}
+
+func readLimits(dir string) (settings, error) {
+	configDir, err := ConfigDir()
+	if err != nil {
+		return settings{}, err
 	}
 	var kept settings
 	for _, f := range []struct{ path, root string }{
@@ -52,17 +66,16 @@ func LimitsOnly(dir string) (string, error) {
 			continue
 		}
 		if readErr != nil {
-			return "", readErr
+			return settings{}, readErr
 		}
 		var s settings
 		if err = json.Unmarshal(file, &s); err != nil {
-			return "", fmt.Errorf("%s: %w", f.path, err)
+			return settings{}, fmt.Errorf("%s: %w", f.path, err)
 		}
 		kept.Permissions.Deny = append(kept.Permissions.Deny, absoluteRules(s.Permissions.Deny, f.root)...)
 		kept.Permissions.Ask = append(kept.Permissions.Ask, absoluteRules(s.Permissions.Ask, f.root)...)
 	}
-	b, err := json.Marshal(kept)
-	return string(b), err
+	return kept, nil
 }
 
 func absoluteRules(rules []string, root string) []string {

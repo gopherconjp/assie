@@ -294,7 +294,7 @@ func (c *cards) decide(ctx context.Context, id int, act Action, reason string) (
 
 func (a *Assistant) execute(ctx context.Context, it store.Item) {
 	t := a.talks.turns.beginItem(it)
-	res, err := a.runTurn(ctx, t, nil, prompt.Execute(it), "")
+	res, err := a.agent.runTurn(ctx, t, nil, prompt.Execute(it), "")
 	a.talks.turns.end(t)
 	status, text := store.StatusDone, strings.TrimSpace(res.Text)
 	if err != nil {

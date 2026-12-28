@@ -22,7 +22,7 @@ func (a *Assistant) health() health.Health {
 		StartedAt:         localSecond(a.process.startedAt),
 		Running:           len(work.running),
 		Waiting:           work.waiting,
-		Permissions:       work.asking,
+		Permissions:       work.askingOwner,
 		Works:             a.works(work.running),
 	}
 	if d := a.process.deploy(); d != nil {
@@ -51,7 +51,7 @@ func (a *Assistant) works(running []runningWork) []health.Work {
 	works := make([]health.Work, len(running))
 	for i, r := range running {
 		w := a.workIn(r.lane)
-		w.StartedAt, w.Asking = localSecond(r.progress.startedAt), r.progress.asking > 0
+		w.StartedAt, w.Asking = localSecond(r.progress.startedAt), r.progress.askingOwner > 0
 		works[i] = w
 	}
 	return works

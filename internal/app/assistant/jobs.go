@@ -48,12 +48,14 @@ type jobs struct {
 	mu      sync.Mutex
 	waiting []job
 	running map[lane]*progress
-	asking  int
+
+	askingOwner int
 }
 
 type progress struct {
-	startedAt time.Time
-	asking    int
+	startedAt   time.Time
+	asking      int
+	askingOwner int
 }
 
 func newJobs(parallel int) *jobs {
@@ -121,20 +123,25 @@ func (j *jobs) wait(untilStop context.Context) (job, bool) {
 	return job{}, false
 }
 
-func (j *jobs) giveRoomWhileAsking(l lane) (answered func()) {
+func (j *jobs) giveRoomWhileAsking(l lane, owner bool) (answered func()) {
+	asked := 0
+	if owner {
+		asked = 1
+	}
 	var r *progress
 	j.change(func() {
-		j.asking++
-		if r = j.running[l]; r != nil {
-			r.asking++
+		if r = j.running[l]; r == nil {
+			r = &progress{}
 		}
+		r.asking++
+		r.askingOwner += asked
+		j.askingOwner += asked
 	})
 	return func() {
 		j.change(func() {
-			j.asking--
-			if r != nil {
-				r.asking--
-			}
+			r.asking--
+			r.askingOwner -= asked
+			j.askingOwner -= asked
 		})
 	}
 }
@@ -145,15 +152,15 @@ type runningWork struct {
 }
 
 type jobsView struct {
-	running []runningWork
-	waiting int
-	asking  int
+	running     []runningWork
+	waiting     int
+	askingOwner int
 }
 
 func (j *jobs) view() jobsView {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	v := jobsView{waiting: len(j.waiting), asking: j.asking}
+	v := jobsView{waiting: len(j.waiting), askingOwner: j.askingOwner}
 	for l, p := range j.running {
 		v.running = append(v.running, runningWork{l, *p})
 	}

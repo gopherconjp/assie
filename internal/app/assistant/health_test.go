@@ -43,7 +43,7 @@ func TestAssistant_health(t *testing.T) {
 			s.Questions = []store.Question{{ID: 1, Text: "秘密の質問"}, {ID: 2, Expired: true}, {ID: 4, Text: "秘密の質問"}, {ID: 3, ChannelID: "c", RequestID: "r", Member: "21"}}
 		})
 		a.ShowHealth(HealthSources{Failures: func() []health.Failure { return []health.Failure{{Kind: "reflect"}} }})
-		defer a.work.jobs.giveRoomWhileAsking(lane{})()
+		defer a.work.jobs.giveRoomWhileAsking(lane{}, true)()
 		h, out := healthOf(t, a)
 		if h.Unanswered != 5 || h.Permissions != 1 || h.Questions != 2 || h.Items != 2 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
 			t.Errorf("health=%+v", h)
@@ -90,7 +90,7 @@ func TestAssistant_health(t *testing.T) {
 				a.work.jobs.start(l)
 				time.Sleep(time.Minute)
 			}
-			first, second := a.work.jobs.giveRoomWhileAsking(lanes[1]), a.work.jobs.giveRoomWhileAsking(lanes[1])
+			first, second := a.work.jobs.giveRoomWhileAsking(lanes[1], true), a.work.jobs.giveRoomWhileAsking(lanes[1], true)
 			h, out := healthOf(t, a)
 			want := []health.Work{{Kind: health.RoutineWork, Name: "a"}, {Kind: health.ItemWork, Item: 1, Asking: true}, {Kind: health.ChannelWork, Name: "name of c9"}, {Kind: health.DMWork}}
 			if len(h.Works) != len(want) || h.Running != len(want) || h.Permissions != 2 {
@@ -113,10 +113,12 @@ func TestAssistant_health(t *testing.T) {
 			if h = a.health(); !h.Works[1].Asking || h.Permissions != 1 {
 				t.Errorf("health=%+v", h)
 			}
+			member := a.work.jobs.giveRoomWhileAsking(lanes[2], false)
 			second()
-			if h = a.health(); h.Works[1].Asking || h.Permissions != 0 {
-				t.Errorf("health=%+v", h)
+			if h = a.health(); h.Works[1].Asking || h.Works[2].Asking || h.Permissions != 0 {
+				t.Errorf("only what the owner answers counts: %+v", h)
 			}
+			member()
 		})
 	})
 
@@ -151,7 +153,7 @@ func TestAssistant_health(t *testing.T) {
 			wg.Add(1)
 			a.work.submit(t.Context(), lane{item: i + 1}, func(context.Context) {
 				defer wg.Done()
-				a.work.jobs.giveRoomWhileAsking(lane{item: i + 1})()
+				a.work.jobs.giveRoomWhileAsking(lane{item: i + 1}, true)()
 			})
 		}
 		for range 200 {

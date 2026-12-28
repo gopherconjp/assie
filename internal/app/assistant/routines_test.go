@@ -312,7 +312,7 @@ func TestAssistant_workRoutines(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, slowRoutine(10*time.Minute))
-			a.cfg.Claude.Timeout = 20 * time.Minute
+			a.agent.cfg.Timeout = 20 * time.Minute
 			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
 			time.Sleep(routineCheckEvery + time.Second)

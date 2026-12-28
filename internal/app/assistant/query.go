@@ -166,19 +166,16 @@ func (a *Assistant) requestDeploy(t *turn) (string, error) {
 }
 
 func (a *Assistant) status() statusView {
-	allowed, mode := a.settings.permissions.last()
-	d := a.cfg.Discord
-	model, modelSwitched := a.settings.effective(settingModel, a.cfg.Claude.AgentModel)
-	mode, modeSwitched := a.settings.effective(settingMode, mode)
+	use, d := a.settings.last(), a.cfg.Discord
 	return statusView{
 		Version:           Version(),
 		SupervisorVersion: a.process.supervisorVersion(),
 		StartedAt:         localSecond(a.process.startedAt),
-		AgentModel:        model,
-		ModelSwitched:     modelSwitched,
-		PermissionMode:    mode,
-		ModeSwitched:      modeSwitched,
-		AllowedTools:      a.agentTools(allowed),
+		AgentModel:        use.model,
+		ModelSwitched:     use.modelSwitched,
+		PermissionMode:    use.mode,
+		ModeSwitched:      use.modeSwitched,
+		AllowedTools:      a.agent.tools(use.allowed),
 		ContextCommands:   contextCommandNames(a.cfg.ContextCommands),
 		Watch:             watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},
 		Deploy:            a.process.deploy(),

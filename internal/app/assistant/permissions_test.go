@@ -13,6 +13,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -115,4 +116,42 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 			t.Error("a finished execution must lose its key")
 		}
 	})
+}
+
+func Test_turnAsker_AskPermission(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("HOME", home)
+	a, _, _ := newAgent(t, &RunnerMock{})
+	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
+	a.process.self = "/opt/assie"
+	a.agent.cfg.Bin, a.agent.cfg.Workdir = "/opt/claude-cli", filepath.Join(home, "work")
+	a.agent.cfg.Path = filepath.Join(home, ".config/assie/config.yaml")
+	requester := lane{place: talk.Member("c9", "21")}
+	a.work.jobs.start(requester)
+	turn := a.talks.turns.hear(Msg{Place: requester.place, ID: "m1"}).key
+	for _, c := range []struct {
+		name, turn, tool string
+		asking           bool
+		permissions      int
+	}{
+		{"the requester answers", turn, "Bash", false, 0},
+		{"the owner answers for the member", turn, "mcp__x__y", true, 1},
+		{"unknown work", "unknown", "Bash", false, 1},
+	} {
+		asked := false
+		asker := a.AskFromTurns(askFunc(func(permission.Request) permission.Decision {
+			asked = true
+			if h := a.health(); h.Permissions != c.permissions || h.Works[0].Asking != c.asking {
+				t.Errorf("%s: health=%+v", c.name, h)
+			}
+			return permission.Decision{}
+		}))
+		if _, err := asker.AskPermission(t.Context(), permission.Request{Turn: c.turn, ToolName: c.tool, Input: ls}); err != nil || !asked {
+			t.Errorf("%s: asked=%v err=%v", c.name, asked, err)
+		}
+		if h := a.health(); h.Permissions != 0 || h.Works[0].Asking {
+			t.Errorf("%s: health=%+v after the answer", c.name, h)
+		}
+	}
 }

@@ -1,5 +1,20 @@
 # Changelog
 
+## [v0.7.8](https://github.com/gopherconjp/assie/compare/v0.7.7...v0.7.8) - 2026-12-28
+
+- exchange から、返事の届け先と途中で届いた DM を分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/204
+- Assistant のフィールドを役割ごとの型に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/205
+- mutation testing で、変わった行だけを試す by @rin2yh in https://github.com/gopherconjp/assie/pull/213
+- 発言の消化を、Assistant から digest に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/214
+- 項目のカードの処理を、Assistant から cards に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/215
+- 設定の切り替えを、Assistant から settings に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/216
+- 会話の処理を、Assistant から talks に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/217
+- 会話を場所ごと、承認後の実行を項目ごとに並行で動かす by @rin2yh in https://github.com/gopherconjp/assie/pull/209
+- 運営メンバーを、オーナーの DM のボタンで足し外しできるようにする by @rin2yh in https://github.com/gopherconjp/assie/pull/206
+- オーナーの対応が要るものを、種類ごとに数えて画面に送る by @rin2yh in https://github.com/gopherconjp/assie/pull/208
+- 作業を動かす処理を、Assistant から agent に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/218
+- メンバーの依頼で要る許可を、頼んだ本人にチャンネルのボタンで尋ねる by @rin2yh in https://github.com/gopherconjp/assie/pull/210
+
 ## [v0.7.7](https://github.com/gopherconjp/assie/compare/v0.7.6...v0.7.7) - 2026-12-27
 
 - struct のフィールドを 15 個までにするリンターを足す by @rin2yh in https://github.com/gopherconjp/assie/pull/201

@@ -52,7 +52,7 @@ func Test_process_requestDeploy(t *testing.T) {
 	}
 	_ = parent.Close()
 	runTurn(t, a, "p", "")
-	req := reqs(a.llm.(*RunnerMock))[0]
+	req := reqs(a.agent.llm.(*RunnerMock))[0]
 	if !strings.Contains(req.MCPConfig, "/copy/assie") || strings.Contains(req.AppendSystem, "/copy/assie") {
 		t.Errorf("the permission prompt runs from the copy, and the commands do not: %s", req.MCPConfig)
 	}

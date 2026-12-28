@@ -91,11 +91,11 @@ func newServer(path, turn string) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: ServerName, Version: "1"}, nil)
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        ToolName,
-		Description: "道具を使う許可をオーナーに尋ねる",
+		Description: "道具を使う許可を、オーナーか依頼した人に尋ねる",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name","input"]}`),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, req Request) (*sdk.CallToolResult, any, error) {
 		req.Turn = turn
-		text, err := json.Marshal(askOwner(ctx, path, req))
+		text, err := json.Marshal(ask(ctx, path, req))
 		if err != nil {
 			return nil, nil, fmt.Errorf("encode the decision: %w", err)
 		}
@@ -104,10 +104,10 @@ func newServer(path, turn string) *sdk.Server {
 	return server
 }
 
-func askOwner(ctx context.Context, path string, req Request) response {
+func ask(ctx context.Context, path string, req Request) response {
 	res, err := socket.Call[Request, response](ctx, path, req)
 	if err != nil {
-		return response{Behavior: "deny", Message: "オーナーに確認できませんでした: " + err.Error()}
+		return response{Behavior: "deny", Message: "許可を確認できませんでした: " + err.Error()}
 	}
 	return res
 }

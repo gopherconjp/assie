@@ -41,6 +41,9 @@ func (a *Assistant) answerers() map[string]answerFunc {
 		query.AddMember:    withArgs(a.settings.proposeAdding),
 		query.RemoveMember: withArgs(a.settings.proposeRemoving),
 
+		query.Errors:     privately(errorsInChannel, withoutArgs(a.process.troubles.list)),
+		query.MarkErrors: privately(errorsInChannel, withArgs(a.process.troubles.mark)),
+
 		query.Notes:         showFile(a.files.showNotes),
 		query.RoutineItems:  showFile(a.routines.showItems),
 		query.EditNotes:     editFile(a.files.editNotes),

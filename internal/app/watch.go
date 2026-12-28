@@ -63,7 +63,7 @@ func runWatch(ctx context.Context, path string, debug bool) error {
 		return err
 	}
 	w := health.Watcher{
-		Path:     filepath.Join(cfg.StateDir, "watch.json"),
+		Path:     filepath.Join(cfg.StateDir, health.RecordName),
 		Probe:    func(ctx context.Context) (*health.Health, error) { return askHealth(ctx, cfg.QuerySocket()) },
 		Restart:  health.Launchd{Label: cfg.Watch.Label, Plist: cfg.Watch.Plist}.Restart,
 		Swapping: func() bool { return handover.Swapping(filepath.Join(cfg.StateDir, store.FileName)) },

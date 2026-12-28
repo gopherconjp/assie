@@ -19,8 +19,9 @@ type process struct {
 	copied    string
 	link      *handover.Link
 	startedAt time.Time
-	sources   HealthSources
+	troubles  troubles
 
+	channelName   func(channelID string) string
 	accountEmail  func() (string, error)
 	keepCheckouts func(ctx context.Context, dir string) ([]string, error)
 }

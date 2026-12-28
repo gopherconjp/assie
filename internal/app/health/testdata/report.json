@@ -44,8 +44,24 @@
   },
   "errors": [
     {
+      "at": "2026-12-24T17:40:00+09:00",
+      "kind": "send",
+      "status": "resolved"
+    },
+    {
+      "at": "2026-12-24T17:55:00+09:00",
+      "kind": "常駐プロセスの停止",
+      "status": "fixing"
+    },
+    {
+      "at": "2026-12-24T18:10:00+09:00",
+      "kind": "update proposal",
+      "status": "investigating"
+    },
+    {
       "at": "2026-12-24T18:30:00+09:00",
-      "kind": "reflect"
+      "kind": "reflect",
+      "status": "unchecked"
     }
   ]
 }

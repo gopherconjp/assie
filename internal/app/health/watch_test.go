@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 var errDown = errors.New("dial: connection refused")
@@ -352,6 +354,30 @@ func TestWatcher_Run(t *testing.T) {
 		}
 	})
 
+	t.Run("updates the status of a recorded error", func(t *testing.T) {
+		t.Parallel()
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		d := &daemon{health: &Health{Errors: []Failure{{At: at, Kind: "send"}}}}
+		shows := func(want FailureStatus) {
+			t.Helper()
+			if errs := d.reports[len(d.reports)-1].Errors; len(errs) != 1 || errs[0].Kind != "send" || errs[0].Status != want {
+				t.Errorf("errors=%+v, want one %s", errs, want)
+			}
+		}
+		watching(t, d, func(_ string, restart func()) {
+			shows(Unchecked)
+			for _, s := range []FailureStatus{Investigating, Fixing, Resolved} {
+				d.health = &Health{Errors: []Failure{{At: at, Kind: "send", Status: s}}}
+				d.pass(2 * time.Minute)
+				shows(s)
+			}
+			d.health = &Health{}
+			restart()
+			d.pass(2 * time.Minute)
+			shows(Resolved)
+		})
+	})
+
 	t.Run("counts the silence whatever the probe takes", func(t *testing.T) {
 		t.Parallel()
 		d := &daemon{revives: true, takes: 7 * time.Second}
@@ -474,6 +500,37 @@ func TestWatcher_load(t *testing.T) {
 	}
 	if err := (&daemon{}).watcher(t.TempDir()).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "read the watch record") {
 		t.Errorf("an unreadable record must stop the watch: %v", err)
+	}
+}
+
+func TestRecordedFailures(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name, record, err string
+		want              []Failure
+	}{
+		{"no record", "", "", nil},
+		{"record without the status", `{"errors":[{"at":"2026-12-24T18:00:00+09:00","kind":"send"}]}`, "", []Failure{{At: at, Kind: "send"}}},
+		{"record with the status", `{"errors":[{"at":"2026-12-24T09:00:00Z","kind":"send","status":"fixing"}]}`, "", []Failure{{At: at, Kind: "send", Status: Fixing}}},
+		{"broken record", `{`, "parse the watch record", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), RecordName)
+			if c.record != "" {
+				if err := os.WriteFile(path, []byte(c.record), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := RecordedFailures(path)
+			if diff := cmp.Diff(c.want, got); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+			if (err != nil) != (c.err != "") || err != nil && !strings.Contains(err.Error(), c.err) {
+				t.Errorf("err=%v", err)
+			}
+		})
 	}
 }
 

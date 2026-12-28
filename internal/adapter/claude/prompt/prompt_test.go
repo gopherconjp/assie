@@ -153,7 +153,7 @@ func TestAgentSystem(t *testing.T) {
 				t.Errorf("missing %q", want)
 			}
 		}
-		for _, want := range []string{"--help", "<コマンド> --help", "ask", "ask list", "ask withdraw <番号>...", "board resend <番号>...", "notes", "members", "members add <user ID>", "members remove <user ID>", "members find '<名前の始まり>'", "routines file", "routines add --version <版>", "routines change <番号> --version <版> --current '<今の名前>'", "routines remove <番号> --version <版> --current '<今の名前>'"} {
+		for _, want := range []string{"--help", "<コマンド> --help", "ask", "ask list", "ask withdraw <番号>...", "board resend <番号>...", "notes", "members", "members add <user ID>", "members remove <user ID>", "members find '<名前の始まり>'", "errors", "errors mark <状態> <ID>...", "routines file", "routines add --version <版>", "routines change <番号> --version <版> --current '<今の名前>'", "routines remove <番号> --version <版> --current '<今の名前>'"} {
 			if !strings.Contains(with, "`/bin/assie "+want+"`") {
 				t.Errorf("missing %q", want)
 			}

@@ -24,8 +24,8 @@ def row($name):
     ($mutants | row("**合計**")),
     ($mutants | group_by(.file)[] | row("`\(.[0].file)`")),
     if $todo == [] then empty else
-      "\n見逃しは、テストを足す場所の手がかりです。必要なものにだけ足してください。残っていてもマージできます。\n",
-      "<details><summary>テストが気づかなかった書き換え（\($todo | length) 件）</summary>\n",
+      "\nコードをわざと壊しても、テストが通ったところです。必要なものにだけテストを足してください。残っていてもマージできます。\n",
+      "<details><summary>テストを足せそうなところ（\($todo | length) 件）</summary>\n",
       $todo[:100][],
       if ($todo | length) > 100 then "- ほか \(($todo | length) - 100) 件" else empty end,
       "\n</details>"

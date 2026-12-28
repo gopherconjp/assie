@@ -177,7 +177,7 @@ func messageIDs(st *store.Store) []string {
 func logOf(a *Assistant) *bytes.Buffer {
 	var out bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&out, nil))
-	a.agent.log, a.digest.log, a.posts.cards.log, a.routines.log, a.settings.log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log
+	a.agent.log, a.digest.log, a.posts.cards.log, a.routines.log, a.settings.log, a.settings.roster.log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log
 	return &out
 }
 

@@ -44,7 +44,7 @@ func decide(t *testing.T, a *Assistant, chat *ChatMock, p Proposal, accept bool)
 	return last.P.Result
 }
 
-func TestAssistant_propose(t *testing.T) {
+func Test_roster_propose(t *testing.T) {
 	t.Parallel()
 	t.Run("only the DM conversation proposes", func(t *testing.T) {
 		t.Parallel()
@@ -74,7 +74,7 @@ func TestAssistant_propose(t *testing.T) {
 	t.Run("refuses people who cannot be members", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, &RunnerMock{})
-		a.cfg.Discord.OwnerID = "1"
+		a.settings.roster.cfg.OwnerID = "1"
 		chat.LookUpPersonFunc = func(_ context.Context, id string) (Person, error) {
 			if id == "40" {
 				return Person{}, ErrNotInServer
@@ -134,7 +134,7 @@ func TestAssistant_propose(t *testing.T) {
 		if remove.Person.Name != "name21" || !remove.Remove || !strings.Contains(remove.Effect, "検索だけ") {
 			t.Errorf("remove=%+v", remove)
 		}
-		a.cfg.Discord.Guests.Answer = new(false)
+		a.settings.roster.cfg.GuestsAnswered = false
 		if p := proposed(t, a, chat, query.RemoveMember, "21"); !strings.Contains(p.Effect, "返事をしません") {
 			t.Errorf("effect=%q", p.Effect)
 		}
@@ -159,6 +159,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, &RunnerMock{})
+			log := logOf(a)
 			add, remove := proposed(t, a, chat, query.AddMember, "30"), proposed(t, a, chat, query.RemoveMember, "21")
 			for want, p := range map[string]Proposal{"足しました": add, "外しました": remove} {
 				if got := decide(t, a, chat, p, true); !strings.Contains(got, want) {
@@ -168,6 +169,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 			if got := sent(chat); len(got) != 0 {
 				t.Errorf("the card tells the result: %q", got)
 			}
+			hasLog(t, log, `level=INFO msg="change members" user=30 remove=false`, `level=INFO msg="change members" user=21 remove=true`)
 			waiting := proposed(t, a, chat, query.RemoveMember, "22")
 			reopened, err := store.Open(a.cfg.StateDir)
 			if err != nil {
@@ -217,7 +219,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 			if err := a.settings.roster.save("22", false); err != nil {
 				t.Fatal(err)
 			}
-			unblock := blockSaves(t, a)
+			log, unblock := logOf(a), blockSaves(t, a)
 			chat.UpdateProposalFunc = func(context.Context, string, Proposal) error { return errors.New("gone") }
 			for _, p := range []Proposal{add, remove} {
 				if got := decide(t, a, chat, p, true); !strings.Contains(got, "保存できませんでした") {
@@ -231,9 +233,10 @@ func TestAssistant_DecideMember(t *testing.T) {
 			if a.IsMember("30") || !a.IsMember("21") || a.IsMember("22") || len(savedState(t, a).MemberChanges) != 1 {
 				t.Errorf("changes=%v", savedState(t, a).MemberChanges)
 			}
-			if got := sent(chat); len(got) != 2 || !strings.Contains(got[0], "<@30>") {
-				t.Errorf("the result must reach the owner: %q", got)
+			if got := chat.SendCalls(); len(got) != 2 || got[0].ReplyTo != "" || !strings.Contains(got[0].Text, "<@30>") {
+				t.Errorf("the result must reach the owner: %+v", got)
 			}
+			hasLog(t, log, `level=ERROR msg="change members" user=30 remove=false err=`, `level=ERROR msg="update proposal" err=gone`)
 		})
 	})
 
@@ -304,7 +307,7 @@ func Test_roster_save(t *testing.T) {
 	}
 }
 
-func TestAssistant_listMembers(t *testing.T) {
+func Test_roster_list(t *testing.T) {
 	t.Parallel()
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) {
@@ -338,7 +341,7 @@ func TestAssistant_listMembers(t *testing.T) {
 	}
 }
 
-func TestAssistant_findPeople(t *testing.T) {
+func Test_roster_findPeople(t *testing.T) {
 	t.Parallel()
 	a, _, chat := newAgent(t, &RunnerMock{})
 	find := func(name string) (string, error) {

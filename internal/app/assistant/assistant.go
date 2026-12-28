@@ -133,7 +133,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:         log,
 		onSwitch:    a.talks.queue.stopJoining,
 		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
-		roster:      roster{cfg: &cfg.Discord, st: st},
+		roster:      roster{cfg: cfg.Roster(), st: st, chat: chat, log: log, start: a.work.start, send: a.talks.send},
 	}
 	a.digest = digest{
 		cfg:       cfg.Digest(),

@@ -10,16 +10,12 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
-	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
-	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/store"
-	"github.com/gopherconjp/assie/internal/pkg/mcp"
 )
 
 type Chat interface {
@@ -45,7 +41,6 @@ type Chat interface {
 type Assistant struct {
 	cfg  *config.Config
 	st   *store.Store
-	llm  claude.Runner
 	chat Chat
 	log  *slog.Logger
 	now  func() time.Time
@@ -53,6 +48,7 @@ type Assistant struct {
 	files    files
 	work     workload
 	process  process
+	agent    agent
 	digest   digest
 	talks    talks
 	guests   guestLimit
@@ -70,7 +66,6 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 	a := &Assistant{
 		cfg:  cfg,
 		st:   st,
-		llm:  llm,
 		chat: chat,
 		log:  log,
 		now:  func() time.Time { return time.Now().Round(0) },
@@ -99,6 +94,14 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		Board:   &cfg.Board,
 		Syncing: &a.posts.cards.syncing,
 	}
+	a.agent = agent{
+		cfg:      cfg.Agent(),
+		llm:      llm,
+		log:      log,
+		files:    &a.files,
+		process:  &a.process,
+		settings: &a.settings,
+	}
 	a.talks = talks{
 		cfg:       cfg,
 		st:        st,
@@ -109,7 +112,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		questions: &a.posts.questions,
 		syncItems: a.posts.cards.syncItems,
 		isMember:  a.IsMember,
-		runTurn:   a.runTurn,
+		runTurn:   a.agent.runTurn,
 	}
 	a.settings = settings{
 		cfg:         cfg,
@@ -230,85 +233,4 @@ func (a *Assistant) Enqueue(evs ...store.Event) error {
 		}
 		return changed
 	})
-}
-
-func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
-	if live == nil {
-		var cancel context.CancelFunc
-		timeout := a.cfg.Claude.Timeout
-		if t.request.Place.Guest() {
-			timeout = min(timeout, guestTimeout)
-		}
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
-	allowed, mode := a.settings.permissions.reload()
-	model, _ := a.settings.effective(settingModel, a.cfg.Claude.AgentModel)
-	mode, _ = a.settings.effective(settingMode, mode)
-	req := claude.Request{
-		Model:           model,
-		AppendSystem:    prompt.AgentSystem(a.files.principles(), a.files.notes.Path, a.cfg.RoutinesPath(), a.process.self),
-		Prompt:          text,
-		AllowedTools:    a.agentTools(allowed),
-		PermissionMode:  mode,
-		Resume:          resume,
-		Persist:         true,
-		Dir:             a.cfg.Claude.Workdir,
-		DisallowedTools: a.denyRules(),
-		Env:             []string{query.TurnEnv + "=" + t.key},
-		Live:            live,
-	}
-	if t.request.Place.Guest() {
-		cleanUp, err := a.limitToGuest(&req, t.key)
-		if err != nil {
-			return claude.Result{}, err
-		}
-		defer cleanUp()
-		return a.llm.Run(ctx, req)
-	}
-	if t.member() != "" {
-		cleanUp, err := a.limitToMember(&req)
-		if err != nil {
-			return claude.Result{}, err
-		}
-		defer cleanUp()
-	}
-	servers := map[string]mcp.ServerCommand{}
-	if live != nil {
-		servers[DMMCPServer] = a.turnServer(t.key, DMMCPCommand)
-		req.AllowedTools = append(req.AllowedTools, replyTool)
-	}
-	if a.cfg.Claude.AsksPermission() && a.process.self != "" {
-		servers[permission.ServerName] = a.turnServer(t.key, permission.MCPCommand, "--"+permission.SocketFlag, a.cfg.PermissionSocket())
-		req.PermissionTool = permission.PromptTool
-	}
-	if len(servers) > 0 {
-		req.MCPConfig = mcp.Config(servers)
-	}
-	if t.lane.place != talk.OwnerDM {
-		wrap, err := a.process.keepCheckouts(ctx, req.Dir)
-		if err != nil {
-			a.log.Warn("shared checkouts are not protected", "from", t.name, "err", err)
-		}
-		req.Wrap = wrap
-	}
-	return a.llm.Run(ctx, req)
-}
-
-func (a *Assistant) denyRules() []string {
-	var rules []string
-	for _, path := range []string{filepath.Join(a.cfg.StateDir, store.FileName), a.files.notes.Path, a.files.routines.Path} {
-		rules = append(rules, denyEdit(path))
-	}
-	if a.cfg.Path == "" {
-		return rules
-	}
-	return append(rules, denyDir(filepath.Dir(a.cfg.Path))...)
-}
-
-func (a *Assistant) agentTools(allowed []string) []string {
-	if a.process.self == "" {
-		return allowed
-	}
-	return append(slices.Clone(allowed), "Bash("+a.process.self+" fetch *)")
 }

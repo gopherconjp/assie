@@ -268,7 +268,7 @@ func Test_digest_recordOutage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b := New(a.cfg, reopened, a.llm, chat, "/bin/assie", a.log)
+		b := New(a.cfg, reopened, a.agent.llm, chat, "/bin/assie", a.log)
 		if err := b.Reflect(t.Context()); err == nil {
 			t.Fatal("reflect passed")
 		}

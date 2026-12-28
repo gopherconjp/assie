@@ -348,7 +348,7 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 			llm := slowRoutine(time.Hour)
 			a, st, _ := newAgent(t, llm)
 			a.MarkCaughtUp()
-			a.cfg.Claude.Timeout = 2 * time.Hour
+			a.agent.cfg.Timeout = 2 * time.Hour
 			a.cfg.Routines = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}, afterGap("復帰", 5*time.Minute)}
 			stop := running(t.Context(), a)
 			time.Sleep(90 * time.Minute)
@@ -431,7 +431,7 @@ func TestAssistant_keepAlive(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a, st, _ := newAgent(t, slowRoutine(time.Hour+30*time.Second))
-		a.cfg.Claude.Timeout = 2 * time.Hour
+		a.agent.cfg.Timeout = 2 * time.Hour
 		a.cfg.Routines = []config.Routine{{Name: "monitor", Every: 24 * time.Hour, Prompt: "p"}}
 		stop := running(t.Context(), a)
 		time.Sleep(routineCheckEvery + time.Second)

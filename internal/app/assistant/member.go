@@ -54,18 +54,18 @@ var harmlessEnv = []string{
 	"CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR", "GH_HOST", config.StateDirEnv,
 }
 
-func (a *Assistant) limitToMember(req *claude.Request) (cleanUp func(), err error) {
-	cleanUp, err = a.limitToRequester(req)
+func (ag *agent) limitToMember(req *claude.Request) (cleanUp func(), err error) {
+	cleanUp, err = ag.limitToRequester(req)
 	if err != nil {
 		return nil, err
 	}
-	req.AppendSystem = prompt.MemberSystem(a.process.self)
+	req.AppendSystem = prompt.MemberSystem(ag.process.self)
 	req.Tools = memberTools
-	req.DisallowedTools = append(req.DisallowedTools, a.dangerousRules(req.Dir)...)
+	req.DisallowedTools = append(req.DisallowedTools, ag.dangerousRules(req.Dir)...)
 	return cleanUp, nil
 }
 
-func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err error) {
+func (ag *agent) limitToRequester(req *claude.Request) (cleanUp func(), err error) {
 	dir, err := claude.ConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("会話の記録の場所が分からないので、メンバーの依頼を動かしません: %w", err)
@@ -80,14 +80,14 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 	}
 	cleanUp = func() {
 		if removeErr := os.RemoveAll(tmp); removeErr != nil {
-			a.log.Warn("remove the temporary directory of a member's request", "err", removeErr)
+			ag.log.Warn("remove the temporary directory of a member's request", "err", removeErr)
 		}
 	}
 	if req.PluginDir, err = claude.WriteHideAccount(tmp); err != nil {
 		cleanUp()
 		return nil, err
 	}
-	for _, private := range []string{a.cfg.StateDir, dir} {
+	for _, private := range []string{ag.cfg.StateDir, dir} {
 		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
 	}
 	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
@@ -114,7 +114,7 @@ func denyDir(dir string) []string {
 	return []string{"Read(" + path + ")", "Edit(" + path + ")"}
 }
 
-func (a *Assistant) dangerousRules(dir string) []string {
+func (ag *agent) dangerousRules(dir string) []string {
 	var rules []string
 	for _, file := range []string{".claude/settings", ".mcp.json"} {
 		rules = append(rules, denyEdit(filepath.Join(dir, file)))
@@ -128,11 +128,11 @@ func (a *Assistant) dangerousRules(dir string) []string {
 	for _, command := range slices.Concat(dangerousCommands, optionsFirst()) {
 		rules = append(rules, "Bash("+command+")")
 	}
-	if bin := a.cfg.Claude.Bin; bin != "" {
+	if bin := ag.cfg.Bin; bin != "" {
 		rules = append(rules, "Bash("+bin+" *)")
 	}
-	if a.process.self != "" {
-		rules = append(rules, "Bash("+a.process.self+" deploy*)", "Bash("+a.process.self+" daemon*)", "Bash("+a.process.self+" watch*)")
+	if ag.process.self != "" {
+		rules = append(rules, "Bash("+ag.process.self+" deploy*)", "Bash("+ag.process.self+" daemon*)", "Bash("+ag.process.self+" watch*)")
 	}
 	return rules
 }

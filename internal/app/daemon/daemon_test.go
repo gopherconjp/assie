@@ -1,4 +1,4 @@
-package app
+package daemon
 
 import (
 	"bytes"
@@ -65,7 +65,7 @@ func runAsDaemon(command string, args []string) error {
 	bot.StartFunc = func(ctx context.Context, _ assistant.Inbox, owner assistant.OwnerActions) error {
 		return owner.Converse(ctx, assistant.Msg{Place: talk.OwnerDM, ID: "50", Text: firstDM})
 	}
-	return RunWorker(context.Background(), opts, newAdapters(bot, newRunner(filepath.Dir(opts.Config))))
+	return RunWorker(context.Background(), opts, newWorkerAdapters(bot, newRunner(filepath.Dir(opts.Config))))
 }
 
 func (e *daemonEnv) launch(t *testing.T) *process {

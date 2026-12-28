@@ -1,8 +1,8 @@
-package app
+package daemon
 
-//go:generate go tool mimic gen -o gateway_mock_test.go -pkg app -skip-ensure . Gateway
-//go:generate go tool mimic gen -o runner_mock_test.go -pkg app github.com/gopherconjp/assie/internal/app/assistant/ai Runner
-//go:generate go tool mimic gen -o machine_mock_test.go -pkg app github.com/gopherconjp/assie/internal/app/assistant Machine
+//go:generate go tool mimic gen -o gateway_mock_test.go -pkg daemon -skip-ensure . Gateway
+//go:generate go tool mimic gen -o runner_mock_test.go -pkg daemon github.com/gopherconjp/assie/internal/app/assistant/ai Runner
+//go:generate go tool mimic gen -o machine_mock_test.go -pkg daemon github.com/gopherconjp/assie/internal/app/assistant Machine
 
 import (
 	"bufio"
@@ -170,8 +170,8 @@ func newMachine() *MachineMock {
 	}
 }
 
-func newAdapters(bot Gateway, llm ai.Runner) Adapters {
-	return Adapters{
+func newWorkerAdapters(bot Gateway, llm ai.Runner) WorkerAdapters {
+	return WorkerAdapters{
 		Connect: func(config.Discord, string, *slog.Logger) (Gateway, error) { return bot, nil },
 		Runner:  func(string) ai.Runner { return llm },
 		Machine: newMachine(),
@@ -229,7 +229,7 @@ func (e *daemonEnv) serve(t *testing.T, bot *GatewayMock, check bool) *served {
 	failures := &health.FailureLog{}
 	opts := WorkerOptions{Config: e.config, StateDir: e.state, Self: e.bin, Check: check}
 	go func() {
-		err := serve(ctx, cfg, "dummy", opts, newAdapters(bot, e.runner), link, slog.New(failures), failures)
+		err := serve(ctx, cfg, "dummy", opts, newWorkerAdapters(bot, e.runner), link, slog.New(failures), failures)
 		_ = out.Close()
 		w.done <- err
 	}()
@@ -364,7 +364,7 @@ func Test_serve(t *testing.T) {
 		t.Parallel()
 		e := newDaemonEnv(t)
 		e.writeState(t, "{")
-		adapters := Adapters{Connect: func(config.Discord, string, *slog.Logger) (Gateway, error) {
+		adapters := WorkerAdapters{Connect: func(config.Discord, string, *slog.Logger) (Gateway, error) {
 			t.Error("connected")
 			return nil, errors.New("connected")
 		}}

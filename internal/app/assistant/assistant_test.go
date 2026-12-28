@@ -98,6 +98,26 @@ func structured(t *testing.T, v any) ai.Result {
 	return ai.Result{Structured: b}
 }
 
+type fakeMachine struct {
+	limits string
+	err    error
+}
+
+func (m fakeMachine) ConfigDir() (string, error) { return "/claude", m.err }
+
+func (m fakeMachine) LimitsOnly(string) (string, error) { return m.limits, nil }
+
+func (fakeMachine) LimitRules(string) (ask, deny []string, err error) { return nil, nil, nil }
+
+func (fakeMachine) WriteHideAccount(dir string) (string, error) {
+	plugin := filepath.Join(dir, "hide")
+	return plugin, os.Mkdir(plugin, 0o700)
+}
+
+func (fakeMachine) AccountEmail() (string, error) { return "", nil }
+
+func (fakeMachine) KeepCheckouts(context.Context, string) ([]string, error) { return nil, nil }
+
 func newAgent(t *testing.T, llm ai.Runner) (*Assistant, *store.Store, *ChatMock) {
 	t.Helper()
 	dir := t.TempDir()
@@ -107,9 +127,7 @@ func newAgent(t *testing.T, llm ai.Runner) (*Assistant, *store.Store, *ChatMock)
 		t.Fatal(err)
 	}
 	chat := newChat()
-	a := New(cfg, st, llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
-	a.process.accountEmail = func() (string, error) { return "", nil }
-	a.process.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
+	a := New(cfg, st, llm, fakeMachine{}, chat, "/bin/assie", slog.New(slog.DiscardHandler))
 	return a, st, chat
 }
 
@@ -330,7 +348,7 @@ func TestNew(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, st, a.agent.llm, chat, "/bin/assie", a.log)
+	b := New(a.cfg, st, a.agent.llm, fakeMachine{}, chat, "/bin/assie", a.log)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("state.json was written: %v", err)
 	}
@@ -428,7 +446,7 @@ func TestAssistant_Take(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return New(&config.Config{StateDir: dir}, st, nil, nil, "", slog.New(slog.DiscardHandler))
+		return New(&config.Config{StateDir: dir}, st, nil, fakeMachine{}, nil, "", slog.New(slog.DiscardHandler))
 	}
 	a := open()
 	for i := range keepTaken + 1 {
@@ -448,7 +466,7 @@ func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New(a.cfg, st, a.agent.llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
+	b := New(a.cfg, st, a.agent.llm, fakeMachine{}, chat, "/bin/assie", slog.New(slog.DiscardHandler))
 	b.routines.Fixed = a.routines.Fixed
 	b.process.keepCheckouts, b.process.accountEmail = a.process.keepCheckouts, a.process.accountEmail
 	if err := b.Recover(t.Context()); err != nil {

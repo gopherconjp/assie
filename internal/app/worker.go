@@ -170,7 +170,7 @@ func serve(ctx context.Context, cfg *config.Config, opts WorkerOptions, connect 
 	if err != nil {
 		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
 	}
-	a := assistant.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, bot, opts.Self, log)
+	a := assistant.New(cfg, st, claude.CLI{Bin: cfg.Claude.Bin}, claude.Machine{}, bot, opts.Self, log)
 	a.RunUnder(link, copied)
 	a.ShowHealth(assistant.HealthSources{Failures: failures.Failures, ChannelName: bot.ChannelName})
 	if err = a.Recover(ctx); err != nil {

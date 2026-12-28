@@ -10,23 +10,23 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 )
 
-func TestAccountEmail(t *testing.T) {
+func TestMachine_AccountEmail(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
-	if _, err := AccountEmail(); err == nil {
+	if _, err := (Machine{}).AccountEmail(); err == nil {
 		t.Error("a missing file must be reported")
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"a@example.com"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := AccountEmail(); got != "a@example.com" || err != nil {
+	if got, err := (Machine{}).AccountEmail(); got != "a@example.com" || err != nil {
 		t.Errorf("email=%q err=%v", got, err)
 	}
 }
 
-func TestWriteHideAccount(t *testing.T) {
+func TestMachine_WriteHideAccount(t *testing.T) {
 	t.Parallel()
-	dir, err := WriteHideAccount(t.TempDir())
+	dir, err := (Machine{}).WriteHideAccount(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

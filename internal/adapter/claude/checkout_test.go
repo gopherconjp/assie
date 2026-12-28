@@ -60,7 +60,7 @@ func keep(t *testing.T, dir string) []string {
 	if err := exec.CommandContext(t.Context(), sandboxExec, "-p", "(version 1)(allow default)", "/usr/bin/true").Run(); err != nil {
 		t.Skipf("sandbox-exec を使えない環境: %v", err)
 	}
-	wrap, err := KeepCheckouts(t.Context(), dir)
+	wrap, err := (Machine{}).KeepCheckouts(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func keep(t *testing.T, dir string) []string {
 }
 
 //nolint:tparallel
-func TestKeepCheckouts(t *testing.T) {
+func TestMachine_KeepCheckouts(t *testing.T) {
 	t.Run("stops git in shared checkouts", func(t *testing.T) {
 		t.Parallel()
 		parent := filepath.Join(t.TempDir(), `仕事 (x) "q"`)
@@ -188,7 +188,7 @@ func TestKeepCheckouts(t *testing.T) {
 
 	t.Run("fails without workdir", func(t *testing.T) {
 		t.Parallel()
-		if wrap, err := KeepCheckouts(t.Context(), filepath.Join(t.TempDir(), "gone")); err == nil || wrap != nil {
+		if wrap, err := (Machine{}).KeepCheckouts(t.Context(), filepath.Join(t.TempDir(), "gone")); err == nil || wrap != nil {
 			t.Errorf("wrap=%q err=%v", wrap, err)
 		}
 	})

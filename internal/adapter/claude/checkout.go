@@ -46,7 +46,7 @@ const gitDirRule = `(deny file-write*
   (subpath (string-append (param "%[1]s") "/sequencer")))
 `
 
-func KeepCheckouts(ctx context.Context, dir string) ([]string, error) {
+func (Machine) KeepCheckouts(ctx context.Context, dir string) ([]string, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err

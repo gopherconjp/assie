@@ -131,6 +131,25 @@ func (s *settings) effective(k setting, configured string) (value string, switch
 	return cmp.Or(v, configured), v != ""
 }
 
+type agentSettings struct {
+	allowed       []string
+	model         string
+	modelSwitched bool
+	mode          string
+	modeSwitched  bool
+}
+
+func (s *settings) reload() agentSettings { return s.resolve(s.permissions.reload()) }
+
+func (s *settings) last() agentSettings { return s.resolve(s.permissions.last()) }
+
+func (s *settings) resolve(allowed []string, mode string) agentSettings {
+	use := agentSettings{allowed: allowed}
+	use.model, use.modelSwitched = s.effective(settingModel, s.cfg.Claude.AgentModel)
+	use.mode, use.modeSwitched = s.effective(settingMode, mode)
+	return use
+}
+
 func (s *settings) offer(untilStop, ctx context.Context, k setting) error {
 	s.pickers.offering.Lock()
 	defer s.pickers.offering.Unlock()

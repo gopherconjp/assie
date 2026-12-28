@@ -201,6 +201,26 @@ func (c Claude) AsksPermission() bool {
 	return c.AskPermission == nil || *c.AskPermission
 }
 
+type Agent struct {
+	Paths
+	Path           string
+	Bin            string
+	Workdir        string
+	Timeout        time.Duration
+	AsksPermission bool
+}
+
+func (c *Config) Agent() Agent {
+	return Agent{
+		Paths:          c.Paths,
+		Path:           c.Path,
+		Bin:            c.Claude.Bin,
+		Workdir:        c.Claude.Workdir,
+		Timeout:        c.Claude.Timeout,
+		AsksPermission: c.Claude.AsksPermission(),
+	}
+}
+
 func (c *Config) validate() error {
 	var errs []error
 	if c.Discord.GuildID == "" {

@@ -1,0 +1,105 @@
+package assistant
+
+import (
+	"context"
+	"log/slog"
+	"path/filepath"
+	"slices"
+
+	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/config"
+	"github.com/gopherconjp/assie/internal/app/store"
+	"github.com/gopherconjp/assie/internal/pkg/mcp"
+)
+
+type agent struct {
+	cfg      config.Agent
+	llm      claude.Runner
+	log      *slog.Logger
+	files    *files
+	process  *process
+	settings *settings
+}
+
+func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
+	if live == nil {
+		var cancel context.CancelFunc
+		timeout := ag.cfg.Timeout
+		if t.request.Place.Guest() {
+			timeout = min(timeout, guestTimeout)
+		}
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	use := ag.settings.reload()
+	req := claude.Request{
+		Model:           use.model,
+		AppendSystem:    prompt.AgentSystem(ag.files.principles(), ag.files.notes.Path, ag.files.routines.Path, ag.process.self),
+		Prompt:          text,
+		AllowedTools:    ag.tools(use.allowed),
+		PermissionMode:  use.mode,
+		Resume:          resume,
+		Persist:         true,
+		Dir:             ag.cfg.Workdir,
+		DisallowedTools: ag.denyRules(),
+		Env:             []string{query.TurnEnv + "=" + t.key},
+		Live:            live,
+	}
+	if t.request.Place.Guest() {
+		cleanUp, err := ag.limitToGuest(&req, t.key)
+		if err != nil {
+			return claude.Result{}, err
+		}
+		defer cleanUp()
+		return ag.llm.Run(ctx, req)
+	}
+	if t.member() != "" {
+		cleanUp, err := ag.limitToMember(&req)
+		if err != nil {
+			return claude.Result{}, err
+		}
+		defer cleanUp()
+	}
+	servers := map[string]mcp.ServerCommand{}
+	if live != nil {
+		servers[DMMCPServer] = ag.turnServer(t.key, DMMCPCommand)
+		req.AllowedTools = append(req.AllowedTools, replyTool)
+	}
+	if ag.cfg.AsksPermission && ag.process.self != "" {
+		servers[permission.ServerName] = ag.turnServer(t.key, permission.MCPCommand, "--"+permission.SocketFlag, ag.cfg.PermissionSocket())
+		req.PermissionTool = permission.PromptTool
+	}
+	if len(servers) > 0 {
+		req.MCPConfig = mcp.Config(servers)
+	}
+	if t.lane.place != talk.OwnerDM {
+		wrap, err := ag.process.keepCheckouts(ctx, req.Dir)
+		if err != nil {
+			ag.log.Warn("shared checkouts are not protected", "from", t.name, "err", err)
+		}
+		req.Wrap = wrap
+	}
+	return ag.llm.Run(ctx, req)
+}
+
+func (ag *agent) denyRules() []string {
+	var rules []string
+	for _, path := range []string{filepath.Join(ag.cfg.StateDir, store.FileName), ag.files.notes.Path, ag.files.routines.Path} {
+		rules = append(rules, denyEdit(path))
+	}
+	if ag.cfg.Path == "" {
+		return rules
+	}
+	return append(rules, denyDir(filepath.Dir(ag.cfg.Path))...)
+}
+
+func (ag *agent) tools(allowed []string) []string {
+	if ag.process.self == "" {
+		return allowed
+	}
+	return append(slices.Clone(allowed), "Bash("+ag.process.self+" fetch *)")
+}

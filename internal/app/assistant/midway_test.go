@@ -69,7 +69,7 @@ func finishWith(l *claude.Live, text string, more bool) (string, error) {
 
 func reply(t *testing.T, a *Assistant, id, text string) error {
 	t.Helper()
-	_, err := a.answer(t.Context(), from(lastReq(a.llm.(*RunnerMock)), queryOf(query.Reply, query.ReplyArgs{MessageID: id, Text: text})))
+	_, err := a.answer(t.Context(), from(lastReq(a.agent.llm.(*RunnerMock)), queryOf(query.Reply, query.ReplyArgs{MessageID: id, Text: text})))
 	return err
 }
 
@@ -653,10 +653,9 @@ func answerDuringRealWork(t *testing.T, model string) {
 		t.Fatal(err)
 	}
 	a, _, chat := newAgent(t, claude.CLI{Bin: bin})
-	a.process.self, a.cfg.StateDir = self, dir
-	a.cfg.Claude.AskPermission = new(false)
-	a.cfg.Claude.AgentModel, a.cfg.Claude.AllowedTools = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
-	a.settings.permissions.allowed = a.cfg.Claude.AllowedTools
+	a.process.self, a.cfg.StateDir, a.agent.cfg.StateDir = self, dir, dir
+	a.agent.cfg.AsksPermission = false
+	a.cfg.Claude.AgentModel, a.settings.permissions.allowed = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
 	ln, err := socket.Listen(t.Context(), a.cfg.QuerySocket())
 	if err != nil {
 		t.Fatal(err)

@@ -31,8 +31,8 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
 	a.process.self = "/opt/assie"
-	a.cfg.Claude.Bin, a.cfg.Claude.Workdir = "/opt/claude-cli", filepath.Join(home, "work/w")
-	a.cfg.Path = filepath.Join(home, ".config/assie/config.yaml")
+	a.agent.cfg.Bin, a.agent.cfg.Workdir = "/opt/claude-cli", filepath.Join(home, "work/w")
+	a.agent.cfg.Path = filepath.Join(home, ".config/assie/config.yaml")
 	hear := func(p talk.Place, id string) string { return a.talks.turns.hear(Msg{Place: p, ID: id}).key }
 	asker := talk.Member("c9", "21")
 	member := hear(asker, "m1")
@@ -164,7 +164,7 @@ func Test_guard_ownerLimits(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	a, _, _ := newAgent(t, &RunnerMock{})
-	a.cfg.Claude.Workdir = "/w"
+	a.agent.cfg.Workdir = "/w"
 	for _, c := range []struct {
 		rule, tool, text string
 		want             bool
@@ -192,7 +192,7 @@ func Test_guard_ownerLimits(t *testing.T) {
 		{"Bash(npm run *:prod)", "Bash", "npm run x:prod", true},
 	} {
 		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"ask":["`+c.rule+`"]}}`)
-		g, err := a.newGuard()
+		g, err := a.agent.newGuard()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -209,7 +209,7 @@ func Test_guard_ownerLimits(t *testing.T) {
 func TestAssistant_onlyOwnerAllows(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	a, _, _ := newAgent(t, &RunnerMock{})
-	a.cfg.Claude.Workdir = "/w"
+	a.agent.cfg.Workdir = "/w"
 	if a.onlyOwnerAllows("Bash", ls) {
 		t.Error("nothing private is named")
 	}

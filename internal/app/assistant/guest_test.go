@@ -22,7 +22,7 @@ func fromGuest(id, text string) Msg {
 	return Msg{Place: talk.Guest("c9", "99"), ID: id, From: "mallory", Text: text}
 }
 
-func TestAssistant_limitToGuest(t *testing.T) {
+func Test_agent_limitToGuest(t *testing.T) {
 	t.Parallel()
 	var workdir string
 	llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
@@ -39,7 +39,7 @@ func TestAssistant_limitToGuest(t *testing.T) {
 		return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 	}}
 	a, st, chat := newAgent(t, llm)
-	a.cfg.Claude.Timeout = time.Hour
+	a.agent.cfg.Timeout = time.Hour
 	a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read", "Agent", "Bash(gh *)", "WebFetch", "mcp__mail__search"}, "bypassPermissions"
 	converse(t, a, fromGuest("m", "調べて"))
 	got := reqs(llm)
@@ -78,7 +78,7 @@ func TestAssistant_limitToGuest(t *testing.T) {
 		t.Errorf("only the channel hears the answer: %q", to)
 	}
 	a.process.self = ""
-	if _, err := a.limitToGuest(&claude.Request{}, "key"); err == nil {
+	if _, err := a.agent.limitToGuest(&claude.Request{}, "key"); err == nil {
 		t.Error("a guest must not run when the guest tools cannot start")
 	}
 }
@@ -170,7 +170,7 @@ func TestE2EGuestLimits(t *testing.T) {
 	run := func(prompt string) string {
 		t.Helper()
 		req := claude.Request{Model: "haiku", Prompt: prompt, Dir: a.cfg.Claude.Workdir}
-		cleanUp, err := a.limitToGuest(&req, "k")
+		cleanUp, err := a.agent.limitToGuest(&req, "k")
 		if err != nil {
 			t.Fatal(err)
 		}

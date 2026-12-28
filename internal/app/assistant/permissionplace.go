@@ -54,7 +54,7 @@ func (a *Assistant) onlyOwnerAllows(tool string, input []byte) bool {
 	if err := json.Unmarshal(input, &decoded); err != nil {
 		return true
 	}
-	g, err := a.newGuard()
+	g, err := a.agent.newGuard()
 	if err != nil {
 		a.log.Warn("what only the owner may allow is unknown, so the owner is asked", "err", err)
 		return true
@@ -82,17 +82,17 @@ type guard struct {
 	resolved  map[string]string
 }
 
-func (a *Assistant) newGuard() (*guard, error) {
+func (ag *agent) newGuard() (*guard, error) {
 	g := &guard{
-		dir:      a.cfg.Claude.Workdir,
-		commands: slices.Concat(ownerOnlyCommands, versionPushes(), a.deniedCommands()),
+		dir:      ag.cfg.Workdir,
+		commands: slices.Concat(ownerOnlyCommands, versionPushes(), ag.deniedCommands()),
 		resolved: map[string]string{},
 	}
 	var err error
 	if g.home, err = os.UserHomeDir(); err != nil {
 		return nil, err
 	}
-	if g.private, err = a.privatePlaces(g.home); err != nil {
+	if g.private, err = ag.privatePlaces(g.home); err != nil {
 		return nil, err
 	}
 	g.ask, g.deny, err = claude.LimitRules(g.dir)
@@ -113,13 +113,13 @@ func climbsElsewhere(text string) bool {
 	return changesDirectory.MatchString(text) && climbs.MatchString(text)
 }
 
-func (a *Assistant) privatePlaces(home string) ([]string, error) {
-	places, err := a.privateDirs()
+func (ag *agent) privatePlaces(home string) ([]string, error) {
+	places, err := ag.privateDirs()
 	if err != nil {
 		return nil, err
 	}
-	if a.cfg.Path != "" {
-		places = append(places, filepath.Dir(a.cfg.Path))
+	if ag.cfg.Path != "" {
+		places = append(places, filepath.Dir(ag.cfg.Path))
 	}
 	for _, rule := range slices.Concat(secretFiles, movedSecretFiles()) {
 		if place := placeOf(rule, home); place != "" {

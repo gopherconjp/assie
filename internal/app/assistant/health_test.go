@@ -46,7 +46,7 @@ func TestAssistant_health(t *testing.T) {
 			Permissions: func() int { return 1 },
 		})
 		h, out := healthOf(t, a)
-		if h.Unanswered != 5 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
+		if h.Unanswered != 5 || h.Permissions != 1 || h.Questions != 2 || h.Items != 2 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
 			t.Errorf("health=%+v", h)
 		}
 		if strings.Contains(out, "秘密") {

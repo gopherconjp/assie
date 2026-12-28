@@ -32,20 +32,50 @@ func splitRequests(t *testing.T, p string) (program string, requests []string) {
 	return program, requests
 }
 
-func TestAssistant_dangerousRules(t *testing.T) {
+func Test_agent_dangerousRules(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, replies(claude.Result{}, nil))
 	own := []string{"Bash(/bin/assie deploy*)", "Bash(/bin/assie daemon*)", "Bash(/bin/assie watch*)"}
-	with := a.dangerousRules("/w")
+	with := a.agent.dangerousRules("/w")
 	a.process.self = ""
-	without := a.dangerousRules("/w")
+	without := a.agent.dangerousRules("/w")
 	if len(without) == 0 || !slices.Equal(with, slices.Concat(without, own)) {
 		t.Errorf("with the binary: %q\nwithout: %q", with, without)
 	}
+	if slices.Contains(without, "Bash( *)") {
+		t.Errorf("no rule for an unset claude: %q", without)
+	}
+}
+
+func Test_agent_limitToRequester(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "tmp")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", parent)
+	a, _, _ := newAgent(t, &RunnerMock{})
+	logs := logOf(a)
+	for _, broken := range []bool{false, true} {
+		cleanUp, err := a.agent.limitToRequester(&claude.Request{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if broken {
+			if err := os.Rename(parent, parent+"-moved"); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, parent, "")
+		}
+		cleanUp()
+		if got := logs.Len() > 0; got != broken {
+			t.Errorf("broken=%v logs=%s", broken, logs)
+		}
+	}
+	hasLog(t, logs, `msg="remove the temporary directory of a member's request" err=`)
 }
 
 //nolint:tparallel
-func TestAssistant_limitToMember(t *testing.T) {
+func Test_agent_limitToMember(t *testing.T) {
 	t.Run("request waiting when its member is removed does not run", func(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "ok"}, nil)
@@ -85,7 +115,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 			return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 		}}
 		a, st, _ := newAgent(t, llm)
-		a.cfg.Claude.Workdir, a.cfg.Claude.Bin = "/w", "/opt/claude"
+		a.agent.cfg.Workdir, a.agent.cfg.Bin = "/w", "/opt/claude"
 		a.settings.permissions.mode = "bypassPermissions"
 		a.settings.permissions.allowed = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
 		writeFile(t, a.files.principlesPath, "オーナーの好み")
@@ -438,7 +468,7 @@ func TestE2EMemberLimits(t *testing.T) {
 	t.Setenv("GH_TOKEN", "もも")
 	ask.Dir = work
 	ask.Prompt += " 5) Read で " + filepath.Join(tasks, "a.output") + " 6) Bash で printenv GH_TOKEN"
-	cleanUp, err := a.limitToMember(&ask)
+	cleanUp, err := a.agent.limitToMember(&ask)
 	if err != nil {
 		t.Fatal(err)
 	}

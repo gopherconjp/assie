@@ -194,7 +194,7 @@ func messageIDs(st *store.Store) []string {
 func logOf(a *Assistant) *bytes.Buffer {
 	var out bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&out, nil))
-	a.process.log, a.agent.log, a.digest.Log, a.cards.Log, a.routines.log, a.settings.Log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
+	a.process.log, a.agent.log, a.digest.Log, a.cards.Log, a.routines.Log, a.settings.Log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
 	return &out
 }
 
@@ -449,7 +449,7 @@ func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Sto
 		t.Fatal(err)
 	}
 	b := New(a.cfg, st, a.agent.llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
-	b.routines.fixed = a.routines.fixed
+	b.routines.Fixed = a.routines.Fixed
 	b.process.keepCheckouts, b.process.accountEmail = a.process.keepCheckouts, a.process.accountEmail
 	if err := b.Recover(t.Context()); err != nil {
 		t.Fatal(err)

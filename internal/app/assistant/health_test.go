@@ -175,20 +175,26 @@ func TestAssistant_health(t *testing.T) {
 
 	t.Run("counts the running routine", func(t *testing.T) {
 		t.Parallel()
-		m := newMachine(t, config.Routine{Name: "a", Every: 4 * time.Hour, Prompt: "p"})
-		running := -1
-		m.llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
-			h := m.health()
-			running = h.Running
-			if len(h.Works) != 1 || h.Works[0].Kind != health.RoutineWork || h.Works[0].Name != "a" {
-				t.Errorf("works=%+v", h.Works)
+		synctest.Test(t, func(t *testing.T) {
+			llm := &RunnerMock{}
+			a, _, _ := newAgent(t, llm)
+			a.routines.Fixed = []config.Routine{{Name: "a", Every: 4 * time.Hour, Prompt: "p"}}
+			count := -1
+			llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+				h := a.health()
+				count = h.Running
+				if len(h.Works) != 1 || h.Works[0].Kind != health.RoutineWork || h.Works[0].Name != "a" {
+					t.Errorf("works=%+v", h.Works)
+				}
+				return claude.Result{Text: prompt.NoReport}, nil
 			}
-			return claude.Result{Text: prompt.NoReport}, nil
-		}
-		m.routines.runDue(t.Context(), t.Context())
-		if after := m.health().Running; running != 1 || after != 0 {
-			t.Errorf("running=%d after=%d", running, after)
-		}
+			stop := running(t.Context(), a)
+			time.Sleep(time.Minute + time.Second)
+			stop()
+			if after := a.health().Running; count != 1 || after != 0 {
+				t.Errorf("running=%d after=%d", count, after)
+			}
+		})
 	})
 
 	t.Run("shows the deploy without the reason", func(t *testing.T) {

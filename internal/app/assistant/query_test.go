@@ -72,7 +72,7 @@ func Test_routines_list(t *testing.T) {
 	if got := ask(t, a, query.Query{Name: query.Routines}); got != "{\n \"routines\": []\n}" {
 		t.Errorf("empty list: %s", got)
 	}
-	a.routines.fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
+	a.routines.Fixed = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "メールを見る"}}
 	yaml := "- name: 朝の確認\n  at: \"09:00\"\n  days: [1, 5]\n  prompt: 予定を見る\n- name: mail\n  every: 4h\n  prompt: x\n- name: 復帰\n  after_gap: 30m\n  prompt: x\n"
 	if err := os.WriteFile(a.cfg.RoutinesPath(), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)

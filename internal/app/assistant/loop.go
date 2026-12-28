@@ -17,10 +17,10 @@ func (a *Assistant) Reflect(untilStop context.Context) error { return a.digest.R
 
 func (a *Assistant) Run(untilStop context.Context) {
 	ctx := context.WithoutCancel(untilStop)
-	defer a.routines.keepAlive(ctx)()
+	defer a.routines.KeepAlive(ctx)()
 	var wg sync.WaitGroup
 	wg.Go(func() { a.work.Run(untilStop, ctx) })
-	wg.Go(func() { a.routines.work(untilStop, ctx) })
+	wg.Go(func() { a.routines.Watch(untilStop, ctx) })
 	defer wg.Wait()
 	tick := time.NewTicker(reflectCheckEvery)
 	defer tick.Stop()

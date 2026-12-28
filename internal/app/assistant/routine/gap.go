@@ -1,4 +1,4 @@
-package assistant
+package routine
 
 import (
 	"context"
@@ -15,15 +15,15 @@ const (
 	settleAfter  = 5 * time.Minute
 )
 
-func (a *Assistant) MarkBehind() {
-	a.routines.caughtUp.Store(false)
+func (rt *Routines) MarkBehind() {
+	rt.caughtUp.Store(false)
 }
 
-func (a *Assistant) MarkCaughtUp() {
-	a.routines.caughtUp.Store(true)
+func (rt *Routines) MarkCaughtUp() {
+	rt.caughtUp.Store(true)
 }
 
-func (rt *routines) keepAlive(ctx context.Context) (stop func()) {
+func (rt *Routines) KeepAlive(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	rt.beat()
 	var wg sync.WaitGroup
@@ -46,9 +46,9 @@ func (rt *routines) keepAlive(ctx context.Context) (stop func()) {
 	}
 }
 
-func (rt *routines) beat() {
-	now := rt.now()
-	if err := rt.st.Update(func(s *store.State) bool {
+func (rt *Routines) beat() {
+	now := rt.Now()
+	if err := rt.Store.Update(func(s *store.State) bool {
 		last := s.AliveAt
 		s.AliveAt = now
 		s.Gaps = slices.DeleteFunc(s.Gaps, func(g store.Gap) bool { return g.From.After(now) })
@@ -65,11 +65,11 @@ func (rt *routines) beat() {
 		}
 		return true
 	}); err != nil {
-		rt.log.Error("save alive time", "err", err)
+		rt.Log.Error("save alive time", "err", err)
 	}
 }
 
-func (rt *routines) settled(s *store.State) bool {
+func (rt *Routines) settled(s *store.State) bool {
 	if !rt.caughtUp.Load() || len(s.Gaps) == 0 {
 		return false
 	}
@@ -78,8 +78,8 @@ func (rt *routines) settled(s *store.State) bool {
 		!slices.ContainsFunc(s.Inbox, func(ev store.Event) bool { return ev.Attempts == 0 && !ev.Timestamp.After(until) })
 }
 
-func (rt *routines) shareGaps(rs []registered) {
-	if err := rt.st.Update(func(s *store.State) bool {
+func (rt *Routines) shareGaps(rs []registered) {
+	if err := rt.Store.Update(func(s *store.State) bool {
 		if !rt.settled(s) {
 			return false
 		}
@@ -97,6 +97,6 @@ func (rt *routines) shareGaps(rs []registered) {
 		s.OwedGaps, s.Gaps = owed, nil
 		return true
 	}); err != nil {
-		rt.log.Error("share gaps", "err", err)
+		rt.Log.Error("share gaps", "err", err)
 	}
 }

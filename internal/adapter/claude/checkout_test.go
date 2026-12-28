@@ -67,8 +67,8 @@ func keep(t *testing.T, dir string) []string {
 	return wrap
 }
 
-//nolint:tparallel
 func TestKeepCheckouts(t *testing.T) {
+	t.Parallel()
 	t.Run("stops git in shared checkouts", func(t *testing.T) {
 		t.Parallel()
 		parent := filepath.Join(t.TempDir(), `仕事 (x) "q"`)
@@ -178,10 +178,18 @@ func TestKeepCheckouts(t *testing.T) {
 	})
 
 	t.Run("takes a relative workdir", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
-		repo(t, filepath.Join(dir, "work", "a"))
-		t.Chdir(dir)
-		if out, err := tryGit(t, keep(t, "work"), filepath.Join(dir, "work", "a"), "add", "."); err == nil {
+		repo(t, filepath.Join(dir, "a"))
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		workdir, err := filepath.Rel(cwd, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := tryGit(t, keep(t, workdir), filepath.Join(dir, "a"), "add", "."); err == nil {
 			t.Errorf("add passed: %s", out)
 		}
 	})

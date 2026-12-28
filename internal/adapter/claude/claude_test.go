@@ -144,8 +144,8 @@ func stub(t *testing.T, script string) CLI {
 	return CLI{Bin: p}
 }
 
-//nolint:tparallel
 func TestCLI_Run(t *testing.T) {
+	t.Parallel()
 	t.Run("passes prompt, dir and args", func(t *testing.T) {
 		t.Parallel()
 		dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -165,11 +165,10 @@ func TestCLI_Run(t *testing.T) {
 	})
 
 	t.Run("adds env", func(t *testing.T) {
-		t.Setenv("ASSIE_TEST_KEPT", "kept")
-		t.Setenv("ASSIE_TEST_REPLACED", "old")
-		cli := stub(t, `cat > /dev/null; echo "{\"result\":\"$ASSIE_TEST_KEPT $ASSIE_TEST_REPLACED\"}"`)
-		res, err := cli.Run(t.Context(), ai.Request{Dir: t.TempDir(), Env: []string{"ASSIE_TEST_REPLACED=new"}})
-		if err != nil || res.Text != "kept new" {
+		t.Parallel()
+		cli := stub(t, `cat > /dev/null; echo "{\"result\":\"$PATH $HOME\"}"`)
+		res, err := cli.Run(t.Context(), ai.Request{Dir: t.TempDir(), Env: []string{"HOME=new"}})
+		if err != nil || res.Text != os.Getenv("PATH")+" new" {
 			t.Errorf("res=%+v err=%v", res, err)
 		}
 	})

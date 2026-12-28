@@ -8,8 +8,8 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant"
 )
 
-//nolint:paralleltest
 func Test_versionCommand(t *testing.T) {
+	t.Parallel()
 	if out, err := execute(t, "version"); err != nil || out != assistant.Version()+"\n" {
 		t.Errorf("out=%q err=%v, want %q", out, err, assistant.Version())
 	}

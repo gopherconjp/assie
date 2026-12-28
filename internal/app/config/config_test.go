@@ -25,8 +25,8 @@ func write(t *testing.T, body string) string {
 	return p
 }
 
-//nolint:tparallel
 func TestLoad(t *testing.T) {
+	t.Parallel()
 	t.Run("fills defaults", func(t *testing.T) {
 		t.Parallel()
 		c, err := Load(write(t, `
@@ -111,8 +111,7 @@ routines:
 	})
 
 	t.Run("makes state dir absolute", func(t *testing.T) {
-		cwd := t.TempDir()
-		t.Chdir(cwd)
+		t.Parallel()
 		c, err := Load(write(t, `
 discord: {guild_id: "1", owner_id: "2"}
 claude: {workdir: /tmp/w}
@@ -127,10 +126,6 @@ state_dir: state
 		}
 		if c.StateDir != want {
 			t.Errorf("state dir: got %s, want %s", c.StateDir, want)
-		}
-		t.Setenv(StateDirEnv, "state")
-		if got := ForClient().StateDir; got != want {
-			t.Errorf("client state dir: got %s, want %s", got, want)
 		}
 	})
 
@@ -153,12 +148,16 @@ state_dir: state
 	})
 
 	t.Run("reads watch", func(t *testing.T) {
-		t.Setenv("HOME", "/home/x")
+		t.Parallel()
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
 		c, err := Load(write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w}\nwatch: {url: 'https://x.test/', label: l, plist: ~/l.plist}\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := (Watch{URL: "https://x.test/", Label: "l", Plist: "/home/x/l.plist"}); c.Watch != want {
+		if want := (Watch{URL: "https://x.test/", Label: "l", Plist: filepath.Join(home, "l.plist")}); c.Watch != want {
 			t.Errorf("watch=%+v", c.Watch)
 		}
 	})
@@ -174,14 +173,22 @@ state_dir: state
 	})
 
 	t.Run("remembers absolute path", func(t *testing.T) {
+		t.Parallel()
 		p := write(t, "discord: {guild_id: g, owner_id: o}\nclaude: {workdir: /w, parallel: 5}\n")
-		t.Chdir(filepath.Dir(p))
-		c, err := Load(filepath.Base(p))
+		cwd, err := os.Getwd()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !filepath.IsAbs(c.Path) || filepath.Base(c.Path) != filepath.Base(p) {
-			t.Errorf("path=%q", c.Path)
+		relative, err := filepath.Rel(cwd, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(relative)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Path != p {
+			t.Errorf("path=%q, want %q", c.Path, p)
 		}
 		if c.Claude.Parallel != 5 {
 			t.Errorf("parallel=%d", c.Claude.Parallel)
@@ -239,6 +246,14 @@ func TestForClient(t *testing.T) {
 	t.Setenv(StateDirEnv, "/state")
 	if got := ForClient().FetchSocket(); got != "/state/fetch.sock" {
 		t.Errorf("env: got %q", got)
+	}
+	want, err := filepath.Abs("state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(StateDirEnv, "state")
+	if got := ForClient().StateDir; got != want {
+		t.Errorf("relative: got %q, want %q", got, want)
 	}
 }
 

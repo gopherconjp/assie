@@ -38,7 +38,6 @@ func runIsolated(m *testing.M) int {
 
 func execute(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	t.Setenv(config.StateDirEnv, t.TempDir())
 	root := newRoot()
 	var out bytes.Buffer
 	root.SetOut(&out)
@@ -67,9 +66,10 @@ func shortDir(t *testing.T) string {
 	return dir
 }
 
-//nolint:paralleltest
 func Test_newRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("help shows every command in its group", func(t *testing.T) {
+		t.Parallel()
 		help, err := execute(t, "--help")
 		if err != nil {
 			t.Fatal(err)
@@ -110,6 +110,7 @@ func Test_newRoot(t *testing.T) {
 	})
 
 	t.Run("every command has its own help", func(t *testing.T) {
+		t.Parallel()
 		top, err := execute(t, "--help")
 		if err != nil {
 			t.Fatal(err)
@@ -149,6 +150,7 @@ func Test_newRoot(t *testing.T) {
 	})
 
 	t.Run("command help does not run the command", func(t *testing.T) {
+		t.Parallel()
 		for _, args := range [][]string{
 			{"board", "close", "3", "--help"},
 			{"board", "close", "3", "-h"},
@@ -163,6 +165,7 @@ func Test_newRoot(t *testing.T) {
 	})
 
 	t.Run("invalid arguments", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			want string
 			args []string

@@ -26,6 +26,11 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
+func TestMain(m *testing.M) {
+	time.Local = time.FixedZone("JST", 9*60*60)
+	m.Run()
+}
+
 func pluck[C, T any](calls []C, f func(C) T) []T {
 	out := make([]T, len(calls))
 	for i, c := range calls {

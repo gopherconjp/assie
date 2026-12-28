@@ -63,11 +63,8 @@ func ask(t *testing.T, a *Assistant, q query.Query) string {
 	return out
 }
 
-//nolint:paralleltest
 func Test_routines_list(t *testing.T) {
-	old := time.Local
-	time.Local = time.FixedZone("JST", 9*60*60)
-	t.Cleanup(func() { time.Local = old })
+	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
 	if got := ask(t, a, query.Query{Name: query.Routines}); got != "{\n \"routines\": []\n}" {
 		t.Errorf("empty list: %s", got)

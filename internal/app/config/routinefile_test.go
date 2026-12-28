@@ -36,6 +36,15 @@ func names(t *testing.T, b []byte) []string {
 	return out
 }
 
+const brokenYAML = "- {name: a\n"
+
+func TestParseRoutines(t *testing.T) {
+	t.Parallel()
+	if rs, err := ParseRoutines([]byte(brokenYAML)); err == nil || !strings.HasPrefix(err.Error(), "ルーティンを読めません: yaml: ") || rs != nil {
+		t.Errorf("rs=%+v err=%v", rs, err)
+	}
+}
+
 func TestAddRoutine(t *testing.T) {
 	t.Parallel()
 	t.Run("keeps what is written", func(t *testing.T) {
@@ -171,6 +180,9 @@ func TestRoutineItems(t *testing.T) {
 		t.Errorf("items=%q err=%v", items, err)
 	}
 	if items, err := RoutineItems(nil); err != nil || len(items) != 0 {
+		t.Errorf("items=%q err=%v", items, err)
+	}
+	if items, err := RoutineItems([]byte(brokenYAML)); err == nil || !strings.HasPrefix(err.Error(), "ルーティンを読めません: yaml: ") || items != nil {
 		t.Errorf("items=%q err=%v", items, err)
 	}
 }

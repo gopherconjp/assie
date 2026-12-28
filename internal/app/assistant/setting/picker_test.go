@@ -450,6 +450,20 @@ func TestSettings_applyChoice(t *testing.T) {
 	})
 }
 
+func Test_pickers_take(t *testing.T) {
+	t.Parallel()
+	var p pickers
+	p.open(Picker{Key: "b", kind: Mode, Choices: modes})
+	for _, c := range []struct {
+		key string
+		ok  bool
+	}{{"a", false}, {"c", false}, {"b", true}, {"b", false}, {"a", false}, {"c", false}} {
+		if got, ok := p.take(c.key, 0); ok != c.ok || ok && got.Key != c.key {
+			t.Errorf("%s: got=%+v ok=%v", c.key, got, ok)
+		}
+	}
+}
+
 func Test_pickers_runIfLatest(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"a", "c"} {

@@ -109,13 +109,13 @@ func TestBot_LookUpPerson(t *testing.T) {
 	}
 	for _, reply := range []string{`{}`, `{"user":{"id":"29"}}`, `{"user":{"id":"31"}}`} {
 		api.replies[getPerson] = reply
-		if got, err := b.LookUpPerson(t.Context(), "30"); err == nil || got != (member.Person{}) {
+		if got, err := b.LookUpPerson(t.Context(), "30"); err == nil || err.Error() != "確かめた人の user ID が合いません" || got != (member.Person{}) {
 			t.Errorf("%s: got=%+v err=%v", reply, got, err)
 		}
 	}
 	for reply, gone := range map[string]bool{`{"code":10007}`: true, `{"code":10013}`: true, `{"code":0}`: false} {
 		api.failed = map[string]string{getPerson: reply}
-		if _, err := b.LookUpPerson(t.Context(), "30"); err == nil || errors.Is(err, member.ErrNotInServer) != gone {
+		if _, err := b.LookUpPerson(t.Context(), "30"); err == nil || errors.Is(err, member.ErrNotInServer) != gone || strings.HasPrefix(err.Error(), "サーバーにいるかを Discord に確かめられませんでした: ") == gone {
 			t.Errorf("%s: err=%v", reply, err)
 		}
 	}

@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.7.9](https://github.com/gopherconjp/assie/compare/v0.7.8...v0.7.9) - 2026-12-28
+
+- talks・settings・digest にも、設定のうち使う値だけを渡す by @rin2yh in https://github.com/gopherconjp/assie/pull/219
+- 動いている作業の種類と名前を、画面に送る by @rin2yh in https://github.com/gopherconjp/assie/pull/220
+
 ## [v0.7.8](https://github.com/gopherconjp/assie/compare/v0.7.7...v0.7.8) - 2026-12-28
 
 - exchange から、返事の届け先と途中で届いた DM を分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/204

@@ -19,7 +19,25 @@ type Health struct {
 	Permissions       int       `json:"permissions"`
 	Questions         int       `json:"questions"`
 	Items             int       `json:"items"`
+	Works             []Work    `json:"works,omitempty"`
 	Errors            []Failure `json:"errors,omitempty"`
+}
+
+type WorkKind string
+
+const (
+	DMWork      WorkKind = "dm"
+	ChannelWork WorkKind = "channel"
+	RoutineWork WorkKind = "routine"
+	ItemWork    WorkKind = "item"
+)
+
+type Work struct {
+	Kind      WorkKind  `json:"kind"`
+	Name      string    `json:"name,omitempty"`
+	Item      int       `json:"item,omitempty"`
+	StartedAt time.Time `json:"started_at"`
+	Asking    bool      `json:"asking"`
 }
 
 type Deploy struct {

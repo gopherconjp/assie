@@ -128,11 +128,11 @@ func waitJob(t *testing.T, prompts func() string) {
 
 func newGatewayMock() *gatewayMock {
 	return &gatewayMock{
-		StandByFunc:            func(context.Context) error { return nil },
-		StartFunc:              func(context.Context, discord.Inbox, discord.OwnerActions) error { return nil },
-		CatchUpFunc:            func(context.Context) {},
-		CloseFunc:              func() error { return nil },
-		WaitingPermissionsFunc: func() int { return 0 },
+		StandByFunc:     func(context.Context) error { return nil },
+		StartFunc:       func(context.Context, discord.Inbox, discord.OwnerActions) error { return nil },
+		CatchUpFunc:     func(context.Context) {},
+		CloseFunc:       func() error { return nil },
+		ChannelNameFunc: func(string) string { return "" },
 		ServeFetchFunc: func(ctx context.Context, l *socket.Listener) error {
 			return socket.ServeText(ctx, l, func(context.Context, map[string]any) (string, error) { return "", nil }, slog.New(slog.DiscardHandler))
 		},

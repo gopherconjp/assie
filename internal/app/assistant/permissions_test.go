@@ -83,7 +83,6 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 
 func Test_turnAsker_AskPermission(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("HOME", home)
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }
@@ -121,7 +120,6 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 var ls = []byte(`{"command":"ls"}`)
 
 func TestAssistant_PermissionPlace(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	a, _, _ := newAgent(t, &RunnerMock{})
 	a.process.accountEmail = func() (string, error) { return "me@example.com", nil }

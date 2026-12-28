@@ -22,7 +22,9 @@ type settings struct {
 
 var rootedPath = regexp.MustCompile(`^(Read|Edit|Write|Grep|Glob|NotebookEdit)\(/([^/].*)$`)
 
-func ConfigDir() (string, error) {
+type Machine struct{}
+
+func (Machine) ConfigDir() (string, error) {
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
 		if !filepath.IsAbs(dir) {
 			return "", fmt.Errorf("CLAUDE_CONFIG_DIR is not an absolute path: %q", dir)
@@ -36,8 +38,8 @@ func ConfigDir() (string, error) {
 	return filepath.Join(home, ".claude"), nil
 }
 
-func LimitsOnly(dir string) (string, error) {
-	kept, err := readLimits(dir)
+func (m Machine) LimitsOnly(dir string) (string, error) {
+	kept, err := m.readLimits(dir)
 	if err != nil {
 		return "", err
 	}
@@ -45,13 +47,13 @@ func LimitsOnly(dir string) (string, error) {
 	return string(b), err
 }
 
-func LimitRules(dir string) (ask, deny []string, err error) {
-	kept, err := readLimits(dir)
+func (m Machine) LimitRules(dir string) (ask, deny []string, err error) {
+	kept, err := m.readLimits(dir)
 	return kept.Permissions.Ask, kept.Permissions.Deny, err
 }
 
-func readLimits(dir string) (settings, error) {
-	configDir, err := ConfigDir()
+func (m Machine) readLimits(dir string) (settings, error) {
+	configDir, err := m.ConfigDir()
 	if err != nil {
 		return settings{}, err
 	}

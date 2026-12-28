@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -83,7 +82,7 @@ func (l *Limits) newGuard() (*guard, error) {
 	if g.private, err = l.privatePlaces(g.home); err != nil {
 		return nil, err
 	}
-	g.ask, g.deny, err = claude.LimitRules(g.dir)
+	g.ask, g.deny, err = l.Machine.LimitRules(g.dir)
 	return g, err
 }
 

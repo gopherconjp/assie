@@ -7,14 +7,21 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
+type Machine interface {
+	ConfigDir() (string, error)
+	LimitsOnly(dir string) (string, error)
+	LimitRules(dir string) (ask, deny []string, err error)
+	WriteHideAccount(dir string) (string, error)
+}
+
 type Limits struct {
 	Config  config.Limits
+	Machine Machine
 	Self    string
 	Log     *slog.Logger
 	Account func() *regexp.Regexp
@@ -41,7 +48,7 @@ func (l *Limits) ToRequester(req *ai.Request) (cleanUp func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("会話の記録の場所が分からないので、メンバーの依頼を動かしません: %w", err)
 	}
-	limits, err := claude.LimitsOnly(req.Dir)
+	limits, err := l.Machine.LimitsOnly(req.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("設定ファイルの拒否の規則を読めないので、メンバーの依頼を動かしません: %w", err)
 	}
@@ -54,7 +61,7 @@ func (l *Limits) ToRequester(req *ai.Request) (cleanUp func(), err error) {
 			l.Log.Warn("remove the temporary directory of a member's request", "err", removeErr)
 		}
 	}
-	if req.PluginDir, err = claude.WriteHideAccount(tmp); err != nil {
+	if req.PluginDir, err = l.Machine.WriteHideAccount(tmp); err != nil {
 		cleanUp()
 		return nil, err
 	}
@@ -68,7 +75,7 @@ func (l *Limits) ToRequester(req *ai.Request) (cleanUp func(), err error) {
 }
 
 func (l *Limits) privateDirs() ([]string, error) {
-	claudeDir, err := claude.ConfigDir()
+	claudeDir, err := l.Machine.ConfigDir()
 	if err != nil {
 		return nil, err
 	}

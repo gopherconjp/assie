@@ -203,7 +203,7 @@ func (r runner) eval(ctx context.Context, path string) (verdict, string, error) 
 	}
 	rec := &recorder{CLI: r.cli}
 	ch := &chat{before: before}
-	a := assistant.New(cfg, st, rec, ch, "", slog.New(slog.DiscardHandler))
+	a := assistant.New(cfg, st, rec, claude.Machine{}, ch, "", slog.New(slog.DiscardHandler))
 	if err = a.Enqueue(msgs...); err != nil {
 		return verdict{}, "", err
 	}

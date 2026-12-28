@@ -97,7 +97,6 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 			from := time.Now()
 			time.Sleep(8 * time.Hour)
 			b, _ := restart(t, a, chat)
-			b.process.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 			b.MarkCaughtUp()
 			stop := running(t.Context(), b)
 			until := time.Now()
@@ -120,7 +119,6 @@ func TestAssistant_MarkCaughtUp(t *testing.T) {
 			time.Sleep(8 * time.Hour)
 			next := func() (*Assistant, *store.Store) {
 				b, st := restart(t, a, chat)
-				b.process.keepCheckouts = func(context.Context, string) ([]string, error) { return nil, nil }
 				b.MarkCaughtUp()
 				return b, st
 			}

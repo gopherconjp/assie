@@ -1,6 +1,7 @@
 package discord
 
 //go:generate go tool mimic gen -o inbox_mock_test.go -pkg discord -skip-ensure . Inbox
+//go:generate go tool mimic gen -o machine_mock_test.go -pkg discord github.com/gopherconjp/assie/internal/app/assistant Machine
 
 import (
 	"bytes"
@@ -185,7 +186,7 @@ func newBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := assistant.New(&config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 2, Total: 3}}, Board: config.Board{ExpireAfter: time.Hour}}, st, nil, b, "", b.log)
+	a := assistant.New(&config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 2, Total: 3}}, Board: config.Board{ExpireAfter: time.Hour}}, st, nil, &MachineMock{}, b, "", b.log)
 	b.inbox, b.owner = a, a
 	return b, api, st
 }

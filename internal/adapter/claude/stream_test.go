@@ -236,3 +236,59 @@ func (l *Live) isClosed() bool {
 	defer l.mu.Unlock()
 	return l.closed
 }
+
+func Test_userLine(t *testing.T) {
+	t.Parallel()
+	want := `{"message":{"content":"一行目\n二行目","role":"user"},"parent_tool_use_id":null,"type":"user","uuid":"k"}` + "\n"
+	if got := string(userLine("k", "一行目\n二行目")); got != want {
+		t.Errorf("got %s", got)
+	}
+}
+
+func Test_liveOutput_handle(t *testing.T) {
+	t.Parallel()
+	const (
+		assistant = `{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}`
+		result    = `{"type":"result","result":"完了"}`
+	)
+	cases := []struct {
+		name, line string
+		broken     bool
+		acted      bool
+		told       []string
+	}{
+		{"taken message", `{"type":"user","isReplay":true,"uuid":"KEY"}`, false, true, []string{"taken 7"}},
+		{"someone else's message", `{"type":"user","isReplay":true,"uuid":"other"}`, false, false, nil},
+		{"tool result", `{"type":"user","uuid":"KEY"}`, false, false, nil},
+		{"replay of another type", `{"type":"system","isReplay":true,"uuid":"KEY"}`, false, false, nil},
+		{"replay of a later type", `{"type":"zzz","isReplay":true,"uuid":"KEY"}`, false, false, nil},
+		{"tool use", assistant, false, true, nil},
+		{"tool use of a subagent", `{"type":"assistant","parent_tool_use_id":"p","message":{"content":[{"type":"tool_use"}]}}`, false, false, nil},
+		{"tool use of another type", `{"type":"aaa","message":{"content":[{"type":"tool_use"}]}}`, false, false, nil},
+		{"text", `{"type":"assistant","message":{"content":[{"type":"text"},{"type":"zzz"}]}}`, false, false, nil},
+		{"content that is not a list", `{"type":"assistant","message":{"content":"x"}}`, false, false, nil},
+		{"result", result, false, true, []string{"result 完了 <nil> true"}},
+		{"failed result", `{"type":"result","is_error":true,"subtype":"limit","result":"wait"}`, false, true, []string{"result wait claude: limit: wait true"}},
+		{"tool use after breaking", assistant, true, false, nil},
+		{"result after breaking", result, true, false, nil},
+		{"noise", `noise`, false, false, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			l := NewLive(time.Minute)
+			told := record(l)
+			l.Push("7", "x")
+			h, _ := l.Next()
+			o := &liveOutput{live: l, tell: make(chan func(), 1), next: func() {}, stop: func() { t.Error("must go on") }, broken: c.broken}
+			o.handle([]byte(strings.ReplaceAll(c.line, "KEY", h.Key)))
+			close(o.tell)
+			for tell := range o.tell {
+				tell()
+			}
+			if o.acted != c.acted || !slices.Equal(*told, c.told) {
+				t.Errorf("acted=%v told=%q", o.acted, *told)
+			}
+		})
+	}
+}

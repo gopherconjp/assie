@@ -134,16 +134,13 @@ description = "Regenerate mocks with mimic"
 run = "go generate ./..."
 
 [tasks.graph]
-description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg and those inside internal/app/assistant to docs/packages-assistant.svg, without those of internal/pkg, tools and test helpers"
+description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg, with internal/app/assistant as one box and without internal/pkg, tools and test helpers"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p bin
-all=$(go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2)
-for graph in packages packages-assistant; do
-  jq -Rn --arg graph "$graph" -f tools/split-graph.jq <<< "$all" > bin/graph.json
-  go tool -modfile=tools/dev/go.mod go-arch-lint graph --arch-file bin/graph.json --out "docs/$graph.svg"
-done
+go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2 | jq -Rn -f tools/package-graph.jq > bin/graph.json
+go tool -modfile=tools/dev/go.mod go-arch-lint graph --arch-file bin/graph.json --out docs/packages.svg
 '''
 
 [tasks.lint]
@@ -167,15 +164,12 @@ depends = ["arch-build"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-all=$(go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2)
-for graph in packages packages-assistant; do
-  want=$(jq -Rn --arg graph "$graph" -f tools/split-graph.jq <<< "$all" | jq -r '.deps | to_entries[] | "\(.key) -> \(.value.mayDependOn[])"' | sort)
-  drawn=$({ grep -oE '[^"]*\([^"]+ -&gt; [^")]+' "docs/$graph.svg" || true; } | sed -E 's/(.*)\((.*)-&gt; /\1\2-> \1/' | sort)
-  if ! diff <(echo "$drawn") <(echo "$want"); then
-    echo "docs/$graph.svg is out of date: run \"mise run graph\"" >&2
-    exit 1
-  fi
-done
+want=$(go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2 | jq -Rn -f tools/package-graph.jq | jq -r '.deps | to_entries[] | "\(.key) -> \(.value.mayDependOn[])"' | sort)
+drawn=$({ grep -oE '[^"]*\([^"]+ -&gt; [^")]+' docs/packages.svg || true; } | sed -E 's/(.*)\((.*)-&gt; /\1\2-> \1/' | sort)
+if ! diff <(echo "$drawn") <(echo "$want"); then
+  echo 'docs/packages.svg is out of date: run "mise run graph"' >&2
+  exit 1
+fi
 '''
 
 [tasks."lint:fix"]

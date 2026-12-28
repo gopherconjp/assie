@@ -286,6 +286,19 @@ func TestClaude_AsksPermission(t *testing.T) {
 	}
 }
 
+func TestConfig_Agent(t *testing.T) {
+	t.Parallel()
+	c := Config{Claude: Claude{Bin: "claude", Workdir: "/w", Timeout: time.Hour, AskPermission: new(false)}, StateDir: "/s", Path: "/c/config.yaml"}
+	want := Agent{StateDir: "/s", Path: "/c/config.yaml", Bin: "claude", Workdir: "/w", Timeout: time.Hour}
+	if got := c.Agent(); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	c.Claude.AskPermission = nil
+	if !c.Agent().AsksPermission {
+		t.Error("asks unless told otherwise")
+	}
+}
+
 func TestPaths_RoutinesPath(t *testing.T) {
 	t.Parallel()
 	if got := (Paths{StateDir: "/s"}).RoutinesPath(); got != "/s/routines.yaml" {

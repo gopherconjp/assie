@@ -95,7 +95,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		Syncing: &a.posts.cards.syncing,
 	}
 	a.agent = agent{
-		cfg:      newAgentConfig(cfg),
+		cfg:      cfg.Agent(),
 		llm:      llm,
 		log:      log,
 		files:    &a.files,

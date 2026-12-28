@@ -115,7 +115,7 @@ func Test_agent_limitToMember(t *testing.T) {
 			return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 		}}
 		a, st, _ := newAgent(t, llm)
-		a.agent.cfg.workdir, a.agent.cfg.bin = "/w", "/opt/claude"
+		a.agent.cfg.Workdir, a.agent.cfg.Bin = "/w", "/opt/claude"
 		a.settings.permissions.mode = "bypassPermissions"
 		a.settings.permissions.allowed = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
 		writeFile(t, a.files.principlesPath, "オーナーの好み")

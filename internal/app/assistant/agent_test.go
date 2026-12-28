@@ -58,7 +58,7 @@ func Test_agent_runTurn(t *testing.T) {
 		}}
 		a, _, _ := newAgent(t, llm)
 		a.process.self = "/opt/assie"
-		a.agent.cfg.asksPermission = false
+		a.agent.cfg.AsksPermission = false
 		a.settings.permissions.mode = "plan"
 		runTurn(t, a, "依頼", "s1")
 		req := reqs(llm)[0]
@@ -74,12 +74,12 @@ func Test_agent_runTurn(t *testing.T) {
 		if left := time.Until(deadline); left <= 0 || left > a.cfg.Claude.Timeout {
 			t.Errorf("deadline in %v", left)
 		}
-		a.process.self, a.agent.cfg.asksPermission = "", true
+		a.process.self, a.agent.cfg.AsksPermission = "", true
 		runTurn(t, a, "依頼", "")
 		if req := reqs(llm)[1]; req.PermissionTool != "" || req.AllowedTools != nil {
 			t.Errorf("cannot ask without the binary: %+v", req)
 		}
-		a.agent.cfg.asksPermission = false
+		a.agent.cfg.AsksPermission = false
 		runTurn(t, a, "依頼", "")
 		if req := reqs(llm)[2]; req.PermissionTool != "" {
 			t.Errorf("neither wants to ask nor can: %+v", req)
@@ -131,7 +131,7 @@ func Test_agent_runTurn(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.agent.cfg.configFile = "/home/u/.config/assie/config.yaml"
+		a.agent.cfg.Path = "/home/u/.config/assie/config.yaml"
 		runTurn(t, a, "x", "")
 		want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)", "Edit(/" + a.cfg.StateDir + "/notes.md*)", "Edit(/" + a.cfg.StateDir + "/routines.yaml*)", "Read(//home/u/.config/assie/**)", "Edit(//home/u/.config/assie/**)"}
 		if got := reqs(llm)[0].DisallowedTools; !slices.Equal(got, want) {
@@ -177,7 +177,7 @@ func Test_agent_runTurn(t *testing.T) {
 				left = time.Until(until)
 				return claude.Result{}, nil
 			}})
-			a.agent.cfg.timeout = time.Hour
+			a.agent.cfg.Timeout = time.Hour
 			if _, err := a.agent.runTurn(t.Context(), a.talks.turns.talk(talk.OwnerDM), tt.live, "依頼", ""); err != nil {
 				t.Fatal(err)
 			}

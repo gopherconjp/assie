@@ -653,8 +653,8 @@ func answerDuringRealWork(t *testing.T, model string) {
 		t.Fatal(err)
 	}
 	a, _, chat := newAgent(t, claude.CLI{Bin: bin})
-	a.process.self, a.cfg.StateDir, a.agent.cfg.paths.StateDir = self, dir, dir
-	a.agent.cfg.asksPermission = false
+	a.process.self, a.cfg.StateDir, a.agent.cfg.StateDir = self, dir, dir
+	a.agent.cfg.AsksPermission = false
 	a.cfg.Claude.AgentModel, a.settings.permissions.allowed = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
 	ln, err := socket.Listen(t.Context(), a.cfg.QuerySocket())
 	if err != nil {

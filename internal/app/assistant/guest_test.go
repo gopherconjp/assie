@@ -39,7 +39,7 @@ func Test_agent_limitToGuest(t *testing.T) {
 		return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 	}}
 	a, st, chat := newAgent(t, llm)
-	a.agent.cfg.timeout = time.Hour
+	a.agent.cfg.Timeout = time.Hour
 	a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read", "Agent", "Bash(gh *)", "WebFetch", "mcp__mail__search"}, "bypassPermissions"
 	converse(t, a, fromGuest("m", "調べて"))
 	got := reqs(llm)

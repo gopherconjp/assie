@@ -18,9 +18,9 @@ type Lane struct {
 type pool int
 
 const (
-	forOthers pool = iota
-	forOwnerDM
+	forOwnerDM pool = iota
 	forGuests
+	forOthers
 	forRoutines
 )
 

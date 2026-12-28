@@ -23,6 +23,7 @@ func Test_jobs_take(t *testing.T) {
 		{"up to the limit", []Lane{channel("a"), {Item: 1}, {Item: 2}}, []Lane{channel("a"), {Item: 1}}},
 		{"owners DM is not held back by the limit", []Lane{channel("a"), channel("b"), channel("c"), ownerDM}, []Lane{channel("a"), channel("b"), ownerDM}},
 		{"guests run one at a time", []Lane{guest, otherGuest, channel("a"), channel("b")}, []Lane{guest, channel("a"), channel("b")}},
+		{"routines run one at a time", []Lane{{Routine: "b"}, channel("a")}, []Lane{channel("a")}},
 		{"people in one channel are apart", []Lane{channel("a"), {Place: talk.Member("a", "21")}}, []Lane{channel("a"), {Place: talk.Member("a", "21")}}},
 	} {
 		j := newJobs(2)
@@ -77,6 +78,22 @@ func Test_jobs_GiveRoomWhileAsking(t *testing.T) {
 	j.add(job{lane: second})
 	takes(Lane{})
 	j.GiveRoomWhileAsking(Lane{Item: 9}, true)()
+	j.Finish(first)
+	guest := Lane{Place: talk.Guest("c", "99")}
+	j.Begin(guest)
+	defer j.GiveRoomWhileAsking(guest, true)()
+	takes(second)
+}
+
+func Test_jobs_add(t *testing.T) {
+	t.Parallel()
+	j := newJobs(1)
+	for range 2 {
+		j.add(job{})
+	}
+	if n := len(j.added); n != 1 {
+		t.Errorf("told %d times that jobs were added, want once", n)
+	}
 }
 
 func Test_jobs_View(t *testing.T) {
@@ -84,6 +101,9 @@ func Test_jobs_View(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		j, began := newJobs(1), time.Now()
 		lanes := []Lane{{Routine: "a"}, {Item: 1}, {Place: talk.Channel("c9")}, {Place: talk.OwnerDM}}
+		for _, l := range slices.Backward(lanes) {
+			j.Begin(l)
+		}
 		for _, l := range lanes {
 			j.Begin(l)
 			time.Sleep(time.Minute)

@@ -43,6 +43,7 @@ func Test_load_CloseWhenIdle(t *testing.T) {
 	if asked != 2 || l.Enter() {
 		t.Errorf("asked=%d: must close once it left", asked)
 	}
+	l.CloseWhenIdle(nil)
 	l.CloseWhenIdle(idle)
 	if asked != 2 {
 		t.Error("must leave only once")

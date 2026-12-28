@@ -62,10 +62,10 @@ func (a *Assistant) workIn(l workload.Lane) health.Work {
 	switch {
 	case l.Routine != "":
 		return health.Work{Kind: health.RoutineWork, Name: l.Routine}
-	case l.Item != 0:
-		return health.Work{Kind: health.ItemWork, Item: l.Item}
 	case l.Place == talk.OwnerDM:
 		return health.Work{Kind: health.DMWork}
+	case l.Place == talk.Place{}:
+		return health.Work{Kind: health.ItemWork, Item: l.Item}
 	}
 	w := health.Work{Kind: health.ChannelWork}
 	if a.process.sources.ChannelName != nil {

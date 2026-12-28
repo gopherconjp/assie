@@ -120,14 +120,15 @@ func TestWorkload_Start(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := New(1)
 		end := make(chan struct{})
-		w.Start(func() { <-end })
+		ran := false
+		w.Start(func() { <-end; ran = true })
 		left := leaving(w)
 		if left() {
 			t.Error("left while the work was running")
 		}
 		close(end)
 		synctest.Wait()
-		if !left() {
+		if !left() || !ran {
 			t.Error("did not leave after the work")
 		}
 		w.Start(func() { t.Error("nothing may start after leaving") })

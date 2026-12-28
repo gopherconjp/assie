@@ -63,7 +63,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 base=$(git merge-base "${MUTATION_BASE:-origin/main}" HEAD)
-git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go' ':!tools/' ':!main.go' |
+git diff -M100% --name-only --diff-filter=dr "$base" HEAD -- '*.go' ':!*_test.go' ':!*test/*' ':!tools/' ':!main.go' |
   jq -Rnc '[inputs | sub("/[^/]*$"; "")] | unique'
 '''
 

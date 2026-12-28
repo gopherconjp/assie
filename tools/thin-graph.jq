@@ -5,7 +5,7 @@ def graph:
   elif all(.[]; startswith("app.assistant.")) then "packages-assistant"
   else "packages" end;
 
-[inputs | select(. != "") | split(" -> ") | {from: .[0], to: .[1]} | select(.from != .to)]
+[inputs | select(. != "") | split(" -> ") | {from: .[0], to: .[1]} | select(.from != .to and all(.[]; endswith("test") | not))]
 | reduce .[] as $e (group_by(.from) | map({(.[0].from): map(.to)}) | add;
     (.[$e.from] -= [$e.to]) as $rest
     | if $e.from | reaches($rest; $e.to) then $rest else . end)

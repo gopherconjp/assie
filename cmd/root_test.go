@@ -2,9 +2,7 @@ package cmd
 
 import (
 	"bytes"
-	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,28 +10,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gopherconjp/assie/internal/app/config"
+	"github.com/gopherconjp/assie/cmd/cmdtest"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(runIsolated(m))
-}
-
-func runIsolated(m *testing.M) int {
-	home, err := os.MkdirTemp("", "assie-home")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	defer func() { _ = os.RemoveAll(home) }()
-	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), config.StateDirEnv: filepath.Join(home, "state")} {
-		if err := os.Setenv(k, v); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-	}
-	return m.Run()
+	os.Exit(cmdtest.Isolate(m))
 }
 
 func execute(t *testing.T, args ...string) (string, error) {

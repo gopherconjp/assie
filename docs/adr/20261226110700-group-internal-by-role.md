@@ -1,6 +1,6 @@
 # internal を app・adapter・pkg に分け、役割の分かる名前にする
 
-状態: 採用（`app` の直下のファイルと、`daemon` → `app` の改名は [20261228200814](20261228200814-app-daemon-package.md) で変えた）
+状態: 採用（`app` の直下のファイルと、`daemon` → `app` の改名は [20261228200814](outdated/20261228200814-app-daemon-package.md) で変えた）
 
 ## 状況
 

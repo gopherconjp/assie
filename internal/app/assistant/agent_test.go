@@ -59,7 +59,7 @@ func Test_agent_runTurn(t *testing.T) {
 		a, _, _ := newAgent(t, llm)
 		a.process.self = "/opt/assie"
 		a.agent.cfg.AsksPermission = false
-		a.settings.permissions.mode = "plan"
+		a.settings.Config.PermissionMode = "plan"
 		runTurn(t, a, "依頼", "s1")
 		req := reqs(llm)[0]
 		if req.Prompt != "依頼" || req.Resume != "s1" || !req.Persist || req.Dir != a.cfg.Claude.Workdir || req.PermissionMode != "plan" {

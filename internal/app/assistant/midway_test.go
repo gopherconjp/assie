@@ -593,9 +593,7 @@ func Test_talks_newExchange(t *testing.T) {
 	t.Run("DM after a switch waits for the next run", func(t *testing.T) {
 		t.Parallel()
 		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
-			if err := a.settings.saveSetting(settingMode, "default"); err != nil {
-				t.Error(err)
-			}
+			switchMode(t, a, "default")
 			say(t, a, dm("2", "次"))
 			if pushed := pushedTo(l); pushed != "" {
 				t.Errorf("joined the work of the old setting: %s", pushed)
@@ -655,7 +653,7 @@ func answerDuringRealWork(t *testing.T, model string) {
 	a, _, chat := newAgent(t, claude.CLI{Bin: bin})
 	a.process.self, a.cfg.StateDir, a.agent.cfg.StateDir = self, dir, dir
 	a.agent.cfg.AsksPermission = false
-	a.settings.cfg.AgentModel, a.settings.permissions.allowed = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
+	a.settings.Config.AgentModel, a.settings.Config.AllowedTools = model, []string{"Bash(sleep *)", "Bash(date)", "Bash(uname)"}
 	ln, err := socket.Listen(t.Context(), a.cfg.QuerySocket())
 	if err != nil {
 		t.Fatal(err)

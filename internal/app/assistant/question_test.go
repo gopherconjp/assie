@@ -141,7 +141,7 @@ func Test_questionBook_postQuestion(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "進めます", SessionID: "next"}, nil)
 		a, st, chat := newAgent(t, llm)
-		a.settings.permissions.allowed = []string{"Bash(gh *)"}
+		a.settings.Config.AllowedTools = []string{"Bash(gh *)"}
 		out := asking(t, a, llm, fromMember("m1", "名札を調べて"), mergeQuery("はいなら下書きを書く"))
 		if strings.Contains(out, "DM") || !strings.Contains(out, "答えを待たずに") {
 			t.Errorf("out=%q", out)
@@ -401,7 +401,7 @@ func TestAssistant_Answer(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, st, _ := newAgent(t, llm)
-		a.settings.permissions.mode = "acceptEdits"
+		a.settings.Config.PermissionMode = "acceptEdits"
 		asking(t, a, llm, fromMember("m1", "調べて"), mergeQuery(""))
 		if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "question", 1); err != nil {
 			t.Fatal(err)

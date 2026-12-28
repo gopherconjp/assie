@@ -310,9 +310,9 @@ func TestConfig_Talks(t *testing.T) {
 
 func TestConfig_Settings(t *testing.T) {
 	t.Parallel()
-	c := Config{Claude: Claude{AgentModel: "opus"}, StateDir: "/s"}
-	if got, want := c.Settings(), (Settings{StateDir: "/s", AgentModel: "opus"}); got != want {
-		t.Errorf("got %+v, want %+v", got, want)
+	c := Config{Claude: Claude{AgentModel: "opus", AllowedTools: []string{"Read"}, PermissionMode: "plan"}, StateDir: "/s", Path: "/c.yaml"}
+	if diff := cmp.Diff(Settings{StateDir: "/s", AgentModel: "opus", Path: "/c.yaml", AllowedTools: []string{"Read"}, PermissionMode: "plan"}, c.Settings()); diff != "" {
+		t.Error(diff)
 	}
 }
 

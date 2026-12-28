@@ -1,9 +1,13 @@
-package assistant
+package setting
+
+//go:generate go tool mimic gen -o chat_mock_test.go -pkg setting -skip-ensure . Chat
+//go:generate go tool mimic gen -o runner_mock_test.go -pkg setting github.com/gopherconjp/assie/internal/adapter/claude Runner
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,8 +17,8 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
-	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -29,18 +33,93 @@ func withModels() *RunnerMock {
 	}
 }
 
-func shown(t *testing.T, a *Assistant, chat *ChatMock, command string) Picker {
+func newSettings(t *testing.T, llm claude.Runner) (*Settings, *store.Store, *ChatMock) {
 	t.Helper()
-	converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: command})
-	synctest.Wait()
-	calls := chat.PostPickerCalls()
-	if len(calls) == 0 {
-		t.Fatalf("%s: no picker", command)
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
+	chat := &ChatMock{
+		PostPickerFunc:   func(context.Context, Picker) error { return nil },
+		UpdatePickerFunc: func(context.Context, string, Picker) error { return nil },
+		SendFunc:         func(context.Context, talk.Place, string, string) error { return nil },
+	}
+	return &Settings{
+		Config:   config.Settings{StateDir: dir, AgentModel: "opus", PermissionMode: "default"},
+		Store:    st,
+		LLM:      llm,
+		Chat:     chat,
+		Log:      slog.New(slog.DiscardHandler),
+		Start:    func(fn func()) { go fn() },
+		OnSwitch: func() {},
+	}, st, chat
+}
+
+func logOf(a *Settings) *bytes.Buffer {
+	var out bytes.Buffer
+	a.Log = slog.New(slog.NewTextHandler(&out, nil))
+	return &out
+}
+
+func pluck[C, T any](calls []C, f func(C) T) []T {
+	out := make([]T, len(calls))
+	for i, c := range calls {
+		out[i] = f(c)
+	}
+	return out
+}
+
+func reqs(m *RunnerMock) []claude.Request {
+	return pluck(m.RunCalls(), func(c RunnerMockRunCall) claude.Request { return c.Req })
+}
+
+func lastReq(m *RunnerMock) claude.Request {
+	all := reqs(m)
+	return all[len(all)-1]
+}
+
+func sent(c *ChatMock) []string {
+	return pluck(c.SendCalls(), func(c ChatMockSendCall) string { return c.Text })
+}
+
+func replies(res claude.Result, err error) *RunnerMock {
+	return &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return res, err }}
+}
+
+func update(t *testing.T, st *store.Store, fn func(*store.State)) {
+	t.Helper()
+	if err := st.Update(func(s *store.State) bool { fn(s); return true }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hasLog(t *testing.T, out *bytes.Buffer, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("missing %q in %s", line, out)
+		}
+	}
+}
+
+func shown(t *testing.T, a *Settings, chat *ChatMock, k Kind) Picker {
+	t.Helper()
+	if err := a.Offer(t.Context(), t.Context(), k); err != nil {
+		t.Fatal(err)
+	}
+	calls := chat.PostPickerCalls()
 	return calls[len(calls)-1].P
 }
 
-func choose(t *testing.T, a *Assistant, chat *ChatMock, p Picker, value string) string {
+func choose(t *testing.T, a *Settings, chat *ChatMock, p Picker, value string) string {
 	t.Helper()
 	n := slices.IndexFunc(p.Choices, func(c Choice) bool { return c.value == value })
 	if err := a.Pick(t.Context(), "card", p.Key, n); err != nil {
@@ -55,6 +134,10 @@ func choose(t *testing.T, a *Assistant, chat *ChatMock, p Picker, value string) 
 	return last.P.Result
 }
 
+func values(p Picker) []string {
+	return pluck(p.Choices, func(c Choice) string { return c.value })
+}
+
 func current(p Picker) []string {
 	var out []string
 	for _, c := range p.Choices {
@@ -65,22 +148,15 @@ func current(p Picker) []string {
 	return out
 }
 
-func lastRun(t *testing.T, a *Assistant, llm *RunnerMock) claude.Request {
-	t.Helper()
-	runTurn(t, a, "x", "")
-	return lastReq(llm)
-}
-
-func TestAssistant_Pick(t *testing.T) {
+func TestSettings_Pick(t *testing.T) {
 	t.Parallel()
 	t.Run("owner switches model until reset", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
-			a, _, chat := newAgent(t, llm)
-			p := shown(t, a, chat, "!model")
-			values := pluck(p.Choices, func(c Choice) string { return c.value })
-			if !slices.Equal(values, []string{"opus", "haiku", ""}) || !slices.Equal(current(p), []string{"opus"}) || !strings.Contains(p.Text, "opus（設定ファイルの値）") {
+			a, _, chat := newSettings(t, llm)
+			p := shown(t, a, chat, Model)
+			if !slices.Equal(values(p), []string{"opus", "haiku", ""}) || !slices.Equal(current(p), []string{"opus"}) || !strings.Contains(p.Text, "opus（設定ファイルの値）") {
 				t.Errorf("picker=%+v", p)
 			}
 			if got := p.Choices[2].Description; !strings.Contains(got, "起動時に config.yaml から読んだ opus") {
@@ -92,23 +168,20 @@ func TestAssistant_Pick(t *testing.T) {
 			if got := choose(t, a, chat, p, "haiku"); !strings.Contains(got, "Haiku 1 に切り替えました") {
 				t.Errorf("result=%q", got)
 			}
-			if probe := reqs(llm)[0]; probe.Model != "haiku" || !probe.NoTools || probe.Persist {
+			if probe := reqs(llm)[0]; probe.Model != "haiku" || !probe.NoTools || probe.Persist || probe.Dir != a.Config.StateDir {
 				t.Errorf("probe=%+v", probe)
 			}
-			if got := lastRun(t, a, llm); got.Model != "haiku" {
+			if got := a.Last(); got.Model != "haiku" {
 				t.Errorf("model=%q", got.Model)
 			}
-			if a.digest.Config.ReaderModel != "haiku" || a.digest.Config.ReflectorModel != "sonnet" {
-				t.Error("the reader and the reflector must not change")
-			}
-			p = shown(t, a, chat, "!model")
+			p = shown(t, a, chat, Model)
 			if !slices.Equal(current(p), []string{"haiku"}) || !strings.Contains(p.Text, "haiku（DM で切り替えた値）") {
 				t.Errorf("picker=%+v", p)
 			}
 			if got := choose(t, a, chat, p, ""); !strings.Contains(got, "設定ファイルの値に戻しました") {
 				t.Errorf("result=%q", got)
 			}
-			if got := lastRun(t, a, llm); got.Model != "opus" {
+			if got := a.Last(); got.Model != "opus" {
 				t.Errorf("model=%q", got.Model)
 			}
 		})
@@ -130,12 +203,12 @@ func TestAssistant_Pick(t *testing.T) {
 				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					llm := withModels()
-					a, st, chat := newAgent(t, llm)
+					a, st, chat := newSettings(t, llm)
 					update(t, st, func(s *store.State) { s.AgentModel = "opus" })
 					llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) { return c.res, c.err }
-					got := choose(t, a, chat, shown(t, a, chat, "!model"), "haiku")
-					if !strings.Contains(got, "切り替えませんでした") || !strings.Contains(got, c.want) || a.settings.switched(settingModel) != "opus" {
-						t.Errorf("result=%q model=%q", got, a.settings.switched(settingModel))
+					got := choose(t, a, chat, shown(t, a, chat, Model), "haiku")
+					if !strings.Contains(got, "切り替えませんでした") || !strings.Contains(got, c.want) || a.switched(Model) != "opus" {
+						t.Errorf("result=%q model=%q", got, a.switched(Model))
 					}
 				})
 			})
@@ -146,31 +219,32 @@ func TestAssistant_Pick(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
-			a, st, chat := newAgent(t, llm)
+			a, st, chat := newSettings(t, llm)
 			update(t, st, func(s *store.State) { s.AgentModel = "gone" })
 			llm.ModelsFunc = func(context.Context, string) ([]claude.Model, error) { return nil, errors.New("no list") }
 			log := logOf(a)
-			p := shown(t, a, chat, "!model")
+			p := shown(t, a, chat, Model)
 			hasLog(t, log, `level=ERROR msg="list models" err="no list"`)
 			if len(p.Choices) != 1 || p.Title != "本体のモデル" || current(p) != nil || !strings.Contains(p.Text, "no list") {
 				t.Fatalf("picker=%+v", p)
 			}
 			choose(t, a, chat, p, "")
-			if a.settings.switched(settingModel) != "" || len(llm.RunCalls()) != 0 {
-				t.Errorf("model=%q", a.settings.switched(settingModel))
+			if a.switched(Model) != "" || len(llm.RunCalls()) != 0 {
+				t.Errorf("model=%q", a.switched(Model))
 			}
 		})
 	})
 
-	t.Run("owner switches mode across restart", func(t *testing.T) {
+	t.Run("owner switches mode", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
-			a, _, chat := newAgent(t, llm)
-			a.settings.permissions.mode = "bypassPermissions"
-			p := shown(t, a, chat, "!mode")
-			values := pluck(p.Choices, func(c Choice) string { return c.value })
-			if !slices.Equal(values, []string{"default", "acceptEdits", "auto", ""}) || !slices.Equal(current(p), []string{""}) || !strings.Contains(p.Text, "bypassPermissions（設定ファイルの値）") {
+			a, _, chat := newSettings(t, llm)
+			a.Config.PermissionMode = "bypassPermissions"
+			switches := 0
+			a.OnSwitch = func() { switches++ }
+			p := shown(t, a, chat, Mode)
+			if p.Title != "本体の権限モード" || !slices.Equal(values(p), []string{"default", "acceptEdits", "auto", ""}) || !slices.Equal(current(p), []string{""}) || !strings.Contains(p.Text, "bypassPermissions（設定ファイルの値）") {
 				t.Errorf("picker=%+v", p)
 			}
 			for _, c := range p.Choices {
@@ -179,19 +253,8 @@ func TestAssistant_Pick(t *testing.T) {
 				}
 			}
 			choose(t, a, chat, p, "acceptEdits")
-			if n := len(llm.RunCalls()); n != 0 {
-				t.Errorf("a mode needs no trial run: %d", n)
-			}
-			reopened, err := store.Open(a.cfg.StateDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			again := New(a.cfg, reopened, llm, chat, "/bin/assie", a.log)
-			if got := lastRun(t, again, llm); got.PermissionMode != "acceptEdits" {
-				t.Errorf("mode=%q", got.PermissionMode)
-			}
-			if err := again.Pick(t.Context(), "card", p.Key, 0); !errors.Is(err, ErrPickerClosed) {
-				t.Errorf("a picker from before the restart: %v", err)
+			if got := a.Last().Mode; got != "acceptEdits" || switches != 1 || len(llm.RunCalls()) != 0 {
+				t.Errorf("mode=%q switches=%d trials=%d", got, switches, len(llm.RunCalls()))
 			}
 		})
 	})
@@ -199,9 +262,9 @@ func TestAssistant_Pick(t *testing.T) {
 	t.Run("only the newest picker works once", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			a, _, chat := newAgent(t, withModels())
-			old, model := shown(t, a, chat, "!mode"), shown(t, a, chat, "!model")
-			p := shown(t, a, chat, "!mode")
+			a, _, chat := newSettings(t, withModels())
+			old, model := shown(t, a, chat, Mode), shown(t, a, chat, Model)
+			p := shown(t, a, chat, Mode)
 			for _, c := range []struct {
 				key string
 				n   int
@@ -215,11 +278,11 @@ func TestAssistant_Pick(t *testing.T) {
 				t.Errorf("second pick: %v", err)
 			}
 			synctest.Wait()
-			if got := a.settings.switched(settingMode); got != "acceptEdits" {
+			if got := a.switched(Mode); got != "acceptEdits" {
 				t.Errorf("mode=%q", got)
 			}
 			choose(t, a, chat, model, "haiku")
-			if got := a.settings.switched(settingModel); got != "haiku" {
+			if got := a.switched(Model); got != "haiku" {
 				t.Errorf("the other setting has its own picker: %q", got)
 			}
 		})
@@ -229,8 +292,8 @@ func TestAssistant_Pick(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
-			a, _, chat := newAgent(t, llm)
-			p := shown(t, a, chat, "!model")
+			a, _, chat := newSettings(t, llm)
+			p := shown(t, a, chat, Model)
 			llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
 				time.Sleep(10 * time.Second)
 				return claude.Result{Models: []string{"h1"}}, nil
@@ -238,11 +301,11 @@ func TestAssistant_Pick(t *testing.T) {
 			if err := a.Pick(t.Context(), "card", p.Key, 1); err != nil {
 				t.Fatal(err)
 			}
-			shown(t, a, chat, "!model")
+			shown(t, a, chat, Model)
 			time.Sleep(11 * time.Second)
 			synctest.Wait()
-			if calls := chat.UpdatePickerCalls(); len(calls) != 2 || !strings.Contains(calls[0].P.Result, "確かめています") || !strings.Contains(calls[1].P.Result, "新しい選択肢") || a.settings.switched(settingModel) != "" {
-				t.Errorf("calls=%+v model=%q", calls, a.settings.switched(settingModel))
+			if calls := chat.UpdatePickerCalls(); len(calls) != 2 || !strings.Contains(calls[0].P.Result, "確かめています") || !strings.Contains(calls[1].P.Result, "新しい選択肢") || a.switched(Model) != "" {
+				t.Errorf("calls=%+v model=%q", calls, a.switched(Model))
 			}
 		})
 	})
@@ -250,15 +313,15 @@ func TestAssistant_Pick(t *testing.T) {
 	t.Run("failed save keeps the old value", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			a, st, chat := newAgent(t, withModels())
+			a, st, chat := newSettings(t, withModels())
 			update(t, st, func(s *store.State) { s.PermissionMode = "acceptEdits" })
-			p := shown(t, a, chat, "!mode")
-			if err := os.RemoveAll(a.cfg.StateDir); err != nil {
+			p := shown(t, a, chat, Mode)
+			if err := os.RemoveAll(a.Config.StateDir); err != nil {
 				t.Fatal(err)
 			}
 			chat.UpdatePickerFunc = func(context.Context, string, Picker) error { return errors.New("gone") }
-			if got := choose(t, a, chat, p, "auto"); !strings.Contains(got, "保存できませんでした") || a.settings.switched(settingMode) != "acceptEdits" {
-				t.Errorf("result=%q mode=%q", got, a.settings.switched(settingMode))
+			if got := choose(t, a, chat, p, "auto"); !strings.Contains(got, "保存できませんでした") || a.switched(Mode) != "acceptEdits" {
+				t.Errorf("result=%q mode=%q", got, a.switched(Mode))
 			}
 			if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], "切り替えませんでした") {
 				t.Errorf("the result must reach the owner: %q", got)
@@ -270,8 +333,8 @@ func TestAssistant_Pick(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
-			a, _, chat := newAgent(t, llm)
-			p := shown(t, a, chat, "!model")
+			a, _, chat := newSettings(t, llm)
+			p := shown(t, a, chat, Model)
 			llm.ModelsFunc = func(ctx context.Context, _ string) ([]claude.Model, error) {
 				<-ctx.Done()
 				return nil, ctx.Err()
@@ -289,17 +352,16 @@ func TestAssistant_Pick(t *testing.T) {
 			synctest.Wait()
 			stop()
 			synctest.Wait()
-			if err := a.Converse(ctx, dm("2", "!model")); err != nil {
-				t.Fatal(err)
+			if err := a.Offer(ctx, t.Context(), Model); err != nil {
+				t.Error(err)
 			}
-			synctest.Wait()
 			if got := chat.UpdatePickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Result, "切り替えませんでした") {
 				t.Errorf("updated=%+v", got)
 			}
 			if got := chat.PostPickerCalls(); len(got) != 2 || !strings.Contains(got[1].P.Text, "取れませんでした") {
 				t.Errorf("posted=%+v", got)
 			}
-			if got := a.settings.switched(settingModel); got != "" {
+			if got := a.switched(Model); got != "" {
 				t.Errorf("model=%q", got)
 			}
 			if got := sent(chat); len(got) != 0 {
@@ -309,9 +371,9 @@ func TestAssistant_Pick(t *testing.T) {
 	})
 }
 
-func Test_settings_applyChoice(t *testing.T) {
+func TestSettings_applyChoice(t *testing.T) {
 	t.Parallel()
-	mode, model := Picker{Key: "k", setting: settingMode}, Picker{Key: "k", setting: settingModel}
+	mode, model := Picker{Key: "k", kind: Mode}, Picker{Key: "k", kind: Model}
 	haiku := Choice{Label: "Haiku", value: "haiku"}
 	for _, c := range []struct {
 		name   string
@@ -326,10 +388,10 @@ func Test_settings_applyChoice(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			a, _, chat := newAgent(t, withModels())
+			a, _, chat := newSettings(t, withModels())
 			log := logOf(a)
-			a.settings.pickers.open(c.picker)
-			a.settings.applyChoice(t.Context(), "card", c.picker, c.choice)
+			a.pickers.open(c.picker)
+			a.applyChoice(t.Context(), "card", c.picker, c.choice)
 			if n := len(chat.UpdatePickerCalls()); n != c.shown || len(sent(chat)) != 0 || strings.Contains(log.String(), "level=ERROR") {
 				t.Errorf("shown=%d sent=%q log=%s", n, sent(chat), log)
 			}
@@ -338,18 +400,18 @@ func Test_settings_applyChoice(t *testing.T) {
 
 	t.Run("result falls back to a new message", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat := newAgent(t, withModels())
-		a.settings.pickers.open(mode)
+		a, _, chat := newSettings(t, withModels())
+		a.pickers.open(mode)
 		chat.UpdatePickerFunc = func(context.Context, string, Picker) error { return errors.New("gone") }
 		log := logOf(a)
-		a.settings.applyChoice(t.Context(), "card", mode, Choice{value: "auto"})
+		a.applyChoice(t.Context(), "card", mode, Choice{value: "auto"})
 		if got := chat.SendCalls(); len(got) != 1 || got[0].To != talk.OwnerDM || got[0].ReplyTo != "" || strings.Contains(log.String(), "msg=send") {
 			t.Errorf("sent=%+v log=%s", got, log)
 		}
 		hasLog(t, log, `level=ERROR msg="update picker" err=gone`)
 		log = logOf(a)
 		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("closed") }
-		a.settings.applyChoice(t.Context(), "card", model, haiku)
+		a.applyChoice(t.Context(), "card", model, haiku)
 		hasLog(t, log, "level=ERROR msg=send err=closed")
 		if n := strings.Count(log.String(), `level=ERROR msg="update picker" err=gone`); n != 2 {
 			t.Errorf("the trial notice and the result both failed: %s", log)
@@ -357,34 +419,34 @@ func Test_settings_applyChoice(t *testing.T) {
 	})
 }
 
-func Test_settings_pick(t *testing.T) {
+func TestSettings_pick(t *testing.T) {
 	t.Parallel()
 	llm := withModels()
-	a, _, _ := newAgent(t, llm)
+	a, _, _ := newSettings(t, llm)
 	log := logOf(a)
-	p := Picker{Key: "k", setting: settingModel}
-	a.settings.pickers.open(p)
-	a.settings.pick(t.Context(), p, Choice{Label: "Haiku", value: "haiku"})
+	p := Picker{Key: "k", kind: Model}
+	a.pickers.open(p)
+	a.pick(t.Context(), p, Choice{Label: "Haiku", value: "haiku"})
 	hasLog(t, log, "level=INFO msg=switch setting=agent_model value=haiku")
 	if got := lastReq(llm); got.System != "短く答える。" || got.Prompt != "OK とだけ返す。" {
 		t.Errorf("trial=%+v", got)
 	}
 	llm.RunFunc = replies(claude.Result{}, errors.New("down")).RunFunc
-	a.settings.pick(t.Context(), p, Choice{Label: "Opus", value: "opus"})
+	a.pick(t.Context(), p, Choice{Label: "Opus", value: "opus"})
 	hasLog(t, log, "level=WARN msg=switch setting=agent_model value=opus err=")
 }
 
-func Test_settings_newPicker(t *testing.T) {
+func TestSettings_newPicker(t *testing.T) {
 	t.Parallel()
 	t.Run("picker fits in one select", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
-			a, _, chat := newAgent(t, llm)
+			a, _, chat := newSettings(t, llm)
 			llm.ModelsFunc = func(context.Context, string) ([]claude.Model, error) {
 				return slices.Repeat([]claude.Model{{Value: "x"}}, 30), nil
 			}
-			p := shown(t, a, chat, "!model")
+			p := shown(t, a, chat, Model)
 			if len(p.Choices) != maxChoices || p.Choices[maxChoices-1].value != "" || !p.Choices[maxChoices-1].Current || p.Choices[0].Label != "x" {
 				t.Errorf("choices=%d %+v", len(p.Choices), p.Choices[maxChoices-1])
 			}
@@ -394,77 +456,25 @@ func Test_settings_newPicker(t *testing.T) {
 	t.Run("picker shows the mode now in the config file", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			a, _, chat := newAgent(t, withModels())
-			a.settings.permissions.path = filepath.Join(t.TempDir(), "config.yaml")
-			writeFile(t, a.settings.permissions.path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  permission_mode: auto\n")
-			if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) {
+			a, _, chat := newSettings(t, withModels())
+			a.Config.Path = filepath.Join(t.TempDir(), "config.yaml")
+			writeFile(t, a.Config.Path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  permission_mode: auto\n")
+			if p := shown(t, a, chat, Mode); !slices.Equal(current(p), []string{"auto"}) {
 				t.Errorf("picker=%+v", p)
 			}
-			writeFile(t, a.settings.permissions.path, "discord: [broken")
-			if p := shown(t, a, chat, "!mode"); !slices.Equal(current(p), []string{"auto"}) {
+			writeFile(t, a.Config.Path, "discord: [broken")
+			if p := shown(t, a, chat, Mode); !slices.Equal(current(p), []string{"auto"}) {
 				t.Errorf("a broken file keeps the last value: %+v", p)
 			}
 		})
 	})
 }
 
-func Test_settings_offer(t *testing.T) {
+func TestSettings_Offer(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		a, _, chat := newAgent(t, withModels())
-		log := logOf(a)
-		shown(t, a, chat, "!mode")
-		if log.Len() != 0 {
-			t.Errorf("log=%s", log)
-		}
-		chat.PostPickerFunc = func(context.Context, Picker) error { return errors.New("closed") }
-		shown(t, a, chat, "!mode")
-		hasLog(t, log, "level=ERROR msg=offer setting=permission_mode err=closed")
-	})
-}
-
-func Test_settings_effective(t *testing.T) {
-	t.Parallel()
-	t.Run("saved mode outside the choices is ignored", func(t *testing.T) {
-		t.Parallel()
-		for _, bad := range []string{"bypassPermissions", "dontAsk", "plan", "x"} {
-			llm := withModels()
-			a, st, _ := newAgent(t, llm)
-			a.settings.permissions.mode = "plan"
-			update(t, st, func(s *store.State) { s.PermissionMode = bad })
-			if got := lastRun(t, a, llm); got.PermissionMode != "plan" {
-				t.Errorf("%s: mode=%q", bad, got.PermissionMode)
-			}
-		}
-		llm := withModels()
-		a, _, _ := newAgent(t, llm)
-		a.settings.permissions.mode = "bypassPermissions"
-		if got := lastRun(t, a, llm); got.PermissionMode != "bypassPermissions" {
-			t.Errorf("the config file is trusted as before: %q", got.PermissionMode)
-		}
-	})
-
-	t.Run("status tells switched values", func(t *testing.T) {
-		t.Parallel()
-		a, st, _ := newAgent(t, &RunnerMock{})
-		a.settings.permissions.mode = "default"
-		status := func() string {
-			var got map[string]any
-			if err := json.Unmarshal([]byte(ask(t, a, query.Query{Name: query.Status})), &got); err != nil {
-				t.Fatal(err)
-			}
-			b, err := json.Marshal([]any{got["agent_model"], got["agent_model_switched"], got["permission_mode"], got["permission_mode_switched"]})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return string(b)
-		}
-		if got := status(); got != `["opus",false,"default",false]` {
-			t.Errorf("status=%s", got)
-		}
-		update(t, st, func(s *store.State) { s.AgentModel, s.PermissionMode = "haiku", "auto" })
-		if got := status(); got != `["haiku",true,"auto",true]` {
-			t.Errorf("status=%s", got)
-		}
-	})
+	a, _, chat := newSettings(t, withModels())
+	chat.PostPickerFunc = func(context.Context, Picker) error { return errors.New("closed") }
+	if err := a.Offer(t.Context(), t.Context(), Mode); err == nil || err.Error() != "closed" {
+		t.Errorf("err=%v", err)
+	}
 }

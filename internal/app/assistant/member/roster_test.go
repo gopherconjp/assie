@@ -46,7 +46,7 @@ func (f *fixture) reopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Roster = &Roster{
-		Config:    config.Roster{OwnerID: "1", MemberIDs: []string{"21", "22"}, GuestsAnswered: true},
+		Config:    config.Roster{OwnerID: "25", MemberIDs: []string{"21", "22"}, GuestsAnswered: true},
 		Store:     st,
 		Chat:      f.chat,
 		Log:       slog.New(slog.NewTextHandler(&f.log, nil)),
@@ -108,8 +108,8 @@ func TestRoster_Propose(t *testing.T) {
 			remove bool
 			want   string
 		}{
-			{"1", false, "オーナー自身"},
-			{"1", true, "オーナー自身"},
+			{"25", false, "オーナー自身"},
+			{"25", true, "オーナー自身"},
 			{"21", false, "もう運営メンバー"},
 			{"30", true, "運営メンバーではない"},
 			{"40", false, "サーバーにいません"},
@@ -169,7 +169,7 @@ func TestRoster_Propose(t *testing.T) {
 		t.Parallel()
 		f := newRoster(t)
 		f.chat.PostProposalFunc = func(context.Context, Proposal) error { return errors.New("down") }
-		if out, err := f.Propose(t.Context(), "30", false); out != "" || err == nil || !strings.Contains(err.Error(), "down") {
+		if out, err := f.Propose(t.Context(), "30", false); out != "" || err == nil || err.Error() != "提案を出せませんでした: down" {
 			t.Errorf("out=%q err=%v", out, err)
 		}
 	})
@@ -238,7 +238,7 @@ func TestRoster_Decide(t *testing.T) {
 			t.Errorf("result=%q", got)
 		}
 		for _, key := range []string{old.Key, last.Key, "", "x"} {
-			if err := f.Decide(t.Context(), "card", key, true); !errors.Is(err, ErrProposalClosed) {
+			if err := f.Decide(t.Context(), "card", key, true); !errors.Is(err, ErrProposalClosed) || !strings.Contains(err.Error(), "もう一度頼んで") {
 				t.Errorf("%q: %v", key, err)
 			}
 		}
@@ -367,7 +367,7 @@ func TestRoster_List(t *testing.T) {
 func TestRoster_FindPeople(t *testing.T) {
 	t.Parallel()
 	f := newRoster(t)
-	if out, err := f.FindPeople(t.Context(), " "); out != "" || err == nil {
+	if out, err := f.FindPeople(t.Context(), " "); out != "" || err == nil || !strings.Contains(err.Error(), "名前がありません") {
 		t.Errorf("out=%q err=%v", out, err)
 	}
 	if out, err := f.FindPeople(t.Context(), "bob"); err != nil || !strings.Contains(out, "author_id") {
@@ -377,7 +377,7 @@ func TestRoster_FindPeople(t *testing.T) {
 		return []Person{{ID: "21", Name: name, Username: "alice1"}, {ID: "30", Name: name, Bot: true}}, nil
 	}
 	out, err := f.FindPeople(t.Context(), " alice ")
-	if err != nil || strings.Count(out, `"name": "alice"`) != 2 || strings.Count(out, `"member": true`) != 1 || strings.Count(out, `"bot": true`) != 1 || !strings.Contains(out, `"username": "alice1"`) {
+	if err != nil || strings.Count(out, `"name": "alice"`) != 2 || !strings.Contains(out, `"user_id": "21"`) || strings.Count(out, `"member": true`) != 1 || strings.Count(out, `"bot": true`) != 1 || !strings.Contains(out, `"username": "alice1"`) {
 		t.Errorf("out=%s err=%v", out, err)
 	}
 	f.chat.FindPeopleFunc = func(context.Context, string) ([]Person, error) { return nil, errors.New("down") }

@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -73,8 +74,9 @@ func TestAssistant_DecideMember(t *testing.T) {
 			if !a.IsMember("30") || a.IsMember("21") {
 				t.Error("members did not change")
 			}
-			if n, got := len(chat.UpdateProposalCalls()), sent(chat); n != 2 || len(got) != 0 {
-				t.Errorf("the card tells the result: updated=%d sent=%q", n, got)
+			cards := pluck(chat.UpdateProposalCalls(), func(c ChatMockUpdateProposalCall) string { return c.MessageID })
+			if got := sent(chat); !slices.Equal(cards, []string{"card", "card"}) || len(got) != 0 {
+				t.Errorf("the card tells the result: updated=%q sent=%q", cards, got)
 			}
 		})
 	})

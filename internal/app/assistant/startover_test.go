@@ -147,6 +147,46 @@ func Test_talks_dropIfBroken(t *testing.T) {
 		}
 	})
 
+	t.Run("broken conversation is dropped even after an unknown failure", func(t *testing.T) {
+		t.Parallel()
+		llm := failsWhileResuming(failure(ai.CauseConversation, true))
+		a, st, _ := newAgent(t, llm)
+		update(t, st, func(s *store.State) { s.Sessions[""], s.Failures[""] = "old", maxUnknownFailures-1 })
+		converse(t, a, dm("1", "調べて"))
+		converse(t, a, dm("2", "調べて"))
+		if got := resumed(llm); !slices.Equal(got, []string{"old", ""}) {
+			t.Errorf("resumed=%q", got)
+		}
+	})
+
+	t.Run("failed first request leaves nothing to forget", func(t *testing.T) {
+		t.Parallel()
+		for _, cause := range []ai.Cause{ai.CauseConversation, ai.CauseUnknown} {
+			failing := true
+			llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) {
+				if failing {
+					return ai.Result{}, failure(cause, false)
+				}
+				return ai.Result{Text: "答え", SessionID: "new"}, nil
+			}}
+			a, st, chat := newAgent(t, llm)
+			for range maxUnknownFailures {
+				converse(t, a, dm("1", "調べて"))
+			}
+			if s := savedState(t, a); s.Failures[""] != 0 || s.Lost[""] {
+				t.Errorf("%d: failures=%v lost=%v", cause, s.Failures, s.Lost)
+			}
+			failing = false
+			converse(t, a, dm("2", "調べて"))
+			if got := sent(chat); got[len(got)-1] != "答え" {
+				t.Errorf("%d: there was no earlier conversation: %q", cause, got)
+			}
+			if id, _ := session(st, ""); id != "new" {
+				t.Errorf("%d: session=%q", cause, id)
+			}
+		}
+	})
+
 	t.Run("an answer forgets earlier unknown failures", func(t *testing.T) {
 		t.Parallel()
 		fails := true

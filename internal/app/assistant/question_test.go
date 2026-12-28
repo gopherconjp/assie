@@ -58,7 +58,7 @@ func prompts(m *RunnerMock) []string {
 	return pluck(reqs(m), func(r claude.Request) string { return r.Prompt })
 }
 
-func TestAssistant_postQuestion(t *testing.T) {
+func Test_questionBook_postQuestion(t *testing.T) {
 	t.Parallel()
 	t.Run("ask only in DM and routines", func(t *testing.T) {
 		t.Parallel()
@@ -240,7 +240,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 		}
 		runJobs(a)
 		now = now.Add(a.cfg.Board.ExpireAfter - time.Second)
-		a.posts.questions.Expire()
+		a.questions.Expire()
 		a.SyncQuestions(t.Context())
 		if p := runMonitor(t, a, llm, idle); !strings.Contains(p, `"answer": "いいえ"`) {
 			t.Errorf("the answer must stay visible: %s", p)
@@ -462,7 +462,7 @@ func TestAssistant_Answer(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "進めます", SessionID: "next"}, nil)
 		a, st, chat := newAgent(t, llm)
-		a.cfg.Discord.Guests.PerPerson = 1
+		a.talks.guests.limits.PerPerson = 1
 		asking(t, a, llm, fromGuest("m1", "名札を調べて"), mergeQuery(""))
 		q := postedQuestions(chat)[0]
 		if question.PlaceOf(q) != talk.Guest("c9", "99") || q.RequestID != "m1" {
@@ -473,16 +473,16 @@ func TestAssistant_Answer(t *testing.T) {
 				t.Errorf("%q: err=%v", user, err)
 			}
 		}
-		a.cfg.Discord.Guests.Answer = new(false)
+		a.talks.guests.limits.Answer = new(false)
 		if err := a.Answer(t.Context(), "99", q.ID, "question", 0); !errors.Is(err, ErrNotAsked) {
 			t.Errorf("turned off: err=%v", err)
 		}
-		a.cfg.Discord.Guests.Answer = nil
-		a.guests.take("99", a.now(), a.cfg.Discord.Guests)
+		a.talks.guests.limits.Answer = nil
+		a.talks.guests.take("99")
 		if err := a.Answer(t.Context(), "99", q.ID, "question", 0); !errors.Is(err, ErrGuestsBusy) || questions(st)[0].Closed() {
 			t.Errorf("over the limit: err=%v", err)
 		}
-		a.guests = guestLimit{}
+		a.talks.guests.used = nil
 		if err := a.Answer(t.Context(), "99", q.ID, "question", 0); err != nil {
 			t.Fatal(err)
 		}
@@ -696,7 +696,7 @@ func TestAssistant_SyncQuestions(t *testing.T) {
 		if got := questions(st); !got[1].Expired || got[2].Expired {
 			t.Errorf("questions=%+v", got)
 		}
-		a.posts.questions.Expire()
+		a.questions.Expire()
 		if got := questions(st); len(got) != 3 || got[0].Expired || !got[2].Expired {
 			t.Errorf("questions=%+v", got)
 		}
@@ -786,7 +786,7 @@ func Test_talks_answerByReply(t *testing.T) {
 					t.Fatal(err)
 				}
 				synctest.Wait()
-				if got := question.ViewBefore(a.posts.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "" {
+				if got := question.ViewBefore(a.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "" {
 					t.Errorf("an answer not yet handed over must look unanswered: %+v", got)
 				}
 				runJobs(a)
@@ -803,7 +803,7 @@ func Test_talks_answerByReply(t *testing.T) {
 				if !c.want {
 					continue
 				}
-				if got := question.ViewBefore(a.posts.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "来週まで待って" {
+				if got := question.ViewBefore(a.questions.AskedBy("monitor")); len(got) != 1 || got[0].Answer != "来週まで待って" {
 					t.Errorf("asked=%+v", got)
 				}
 				converse(t, a, Msg{Place: talk.OwnerDM, ID: "n", Text: "ありがとう", ReplyTo: &reply})
@@ -865,7 +865,7 @@ func withdraw(a *Assistant, ids ...int) (string, error) {
 	return a.answer(context.Background(), in(dm, queryOf(query.Withdraw, query.WithdrawArgs{QuestionIDs: ids})))
 }
 
-func TestAssistant_withdraw(t *testing.T) {
+func Test_questionBook_withdraw(t *testing.T) {
 	t.Parallel()
 	t.Run("withdrawn question is never answered", func(t *testing.T) {
 		t.Parallel()
@@ -1035,7 +1035,7 @@ func TestAssistant_withdraw(t *testing.T) {
 	})
 }
 
-func TestAssistant_waitingQuestions(t *testing.T) {
+func Test_questionBook_waitingQuestions(t *testing.T) {
 	t.Parallel()
 	a, st, _ := newAgent(t, &RunnerMock{})
 	list := query.Query{Name: query.Questions}

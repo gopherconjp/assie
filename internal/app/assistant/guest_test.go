@@ -85,18 +85,25 @@ func Test_agent_limitToGuest(t *testing.T) {
 
 func Test_guestLimit_tellOnce(t *testing.T) {
 	t.Parallel()
-	now := time.Now()
-	var l guestLimit
-	if !l.tellOnce("a", now) || l.tellOnce("a", now.Add(time.Minute)) || !l.tellOnce("b", now) || !l.tellOnce("a", now.Add(guestWindow)) {
-		t.Error("each person is told once in a window")
+	start := time.Now()
+	var after time.Duration
+	l := guestLimit{now: func() time.Time { return start.Add(after) }}
+	if !l.tellOnce("a") || !l.tellOnce("b") {
+		t.Error("each person is told")
+	}
+	if after = time.Minute; l.tellOnce("a") {
+		t.Error("told twice in a window")
+	}
+	if after = guestWindow; !l.tellOnce("a") {
+		t.Error("told again in the next window")
 	}
 }
 
 func Test_guestLimit_take(t *testing.T) {
 	t.Parallel()
-	limits := config.Guests{PerPerson: 2, Total: 3}
-	now := time.Now()
-	var l guestLimit
+	start := time.Now()
+	var after time.Duration
+	l := guestLimit{limits: config.Guests{PerPerson: 2, Total: 3}, now: func() time.Time { return start.Add(after) }}
 	for i, c := range []struct {
 		user  string
 		after time.Duration
@@ -112,7 +119,8 @@ func Test_guestLimit_take(t *testing.T) {
 		{"a", guestWindow, false},
 		{"a", guestWindow + time.Minute, true},
 	} {
-		if got := l.take(c.user, now.Add(c.after), limits); got != c.want {
+		after = c.after
+		if got := l.take(c.user); got != c.want {
 			t.Errorf("%d: %s after %s: %v", i, c.user, c.after, got)
 		}
 	}
@@ -193,7 +201,7 @@ func TestE2EGuestLimits(t *testing.T) {
 func TestAssistant_AdmitGuest(t *testing.T) {
 	t.Parallel()
 	a, _, chat := newAgent(t, &RunnerMock{})
-	a.cfg.Discord.Guests = config.Guests{}
+	a.talks.guests.limits = config.Guests{}
 	chat.SendFunc = func(ctx context.Context, _ talk.Place, _, _ string) error {
 		if err := ctx.Err(); err != nil {
 			t.Error(err)

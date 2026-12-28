@@ -56,8 +56,9 @@ type talks struct {
 	isMember  func(userID string) bool
 	runTurn   turnRunner
 
-	queue msgQueue
-	turns turns
+	queue  msgQueue
+	turns  turns
+	guests guestLimit
 }
 
 func (m Msg) finish(answered bool) {

@@ -184,7 +184,7 @@ func (a *Assistant) Requester(key string) (userID string, running bool) {
 }
 
 func (tk *talks) tellOwnerUnanswered(ctx context.Context, to talk.Place, messageID string, reason error) {
-	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", tk.cfg.Discord.GuildID, to.Channel(), messageID)
+	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", tk.cfg.GuildID, to.Channel(), messageID)
 	tk.send(ctx, talk.OwnerDM, "", fmt.Sprintf("%s の依頼に返事ができませんでした。\n%s\n%s", to.Who(), link, chars.CutAndMark(reason.Error(), 500, "…")))
 }
 

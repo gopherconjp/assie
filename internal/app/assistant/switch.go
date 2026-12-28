@@ -67,7 +67,7 @@ var modes = []Choice{
 var ErrPickerClosed = errors.New("この選択肢は、もう選んだか、古くなっています。結果が出たあとに変えるなら、`!menu` から出し直してください。")
 
 type settings struct {
-	cfg      *config.Config
+	cfg      config.Settings
 	st       *store.Store
 	llm      claude.Runner
 	chat     Chat
@@ -145,7 +145,7 @@ func (s *settings) last() agentSettings { return s.resolve(s.permissions.last())
 
 func (s *settings) resolve(allowed []string, mode string) agentSettings {
 	use := agentSettings{allowed: allowed}
-	use.model, use.modelSwitched = s.effective(settingModel, s.cfg.Claude.AgentModel)
+	use.model, use.modelSwitched = s.effective(settingModel, s.cfg.AgentModel)
 	use.mode, use.modeSwitched = s.effective(settingMode, mode)
 	return use
 }
@@ -164,7 +164,7 @@ func (s *settings) newPicker(untilStop context.Context, k setting) Picker {
 	var configured string
 	var listErr error
 	if k == settingModel {
-		p.Title, configured = "本体のモデル", s.cfg.Claude.AgentModel
+		p.Title, configured = "本体のモデル", s.cfg.AgentModel
 		reset.Description = "起動時に config.yaml から読んだ " + configured + " を使う"
 		p.Choices, listErr = s.modelChoices(untilStop)
 	} else {

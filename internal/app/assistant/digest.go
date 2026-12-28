@@ -35,7 +35,7 @@ var errEvents = errors.New("発言のせいで消化に失敗しました")
 var probe = store.Event{ID: "1", ChannelName: "probe", AuthorName: "probe", Content: "おはようございます"}
 
 type digest struct {
-	cfg   *config.Config
+	cfg   config.Digest
 	st    *store.Store
 	llm   claude.Runner
 	chat  Chat
@@ -91,7 +91,7 @@ func (d *digest) nextBatch(inbox []store.Event, now time.Time) (batch []store.Ev
 		}
 	}
 	if n := len(fresh); n > 0 {
-		ready = now.Sub(fresh[n-1].EnqueuedAt) >= d.cfg.Reflect.Quiet || now.Sub(fresh[0].EnqueuedAt) >= d.cfg.Reflect.MaxWait
+		ready = now.Sub(fresh[n-1].EnqueuedAt) >= d.cfg.Quiet || now.Sub(fresh[0].EnqueuedAt) >= d.cfg.MaxWait
 	}
 	if !ready && retry != nil {
 		return retry, true
@@ -106,7 +106,7 @@ func (d *digest) reflectIfDue(untilStop context.Context) {
 	if err := d.run(untilStop); err != nil {
 		d.log.Error("reflect", "err", err)
 		if !errors.Is(err, errEvents) || d.keepsFailing() {
-			d.trigger.waitUntil(d.now().Add(d.cfg.Reflect.MaxWait))
+			d.trigger.waitUntil(d.now().Add(d.cfg.MaxWait))
 		}
 	}
 }
@@ -191,7 +191,7 @@ func (d *digest) read(untilStop context.Context, notes string, open []store.Item
 	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
 	res, err := d.llm.Run(untilStop, claude.Request{
-		Model:   d.cfg.Claude.ReaderModel,
+		Model:   d.cfg.ReaderModel,
 		System:  prompt.ReaderSystem,
 		Prompt:  prompt.Reader(d.purpose(), notes, open, before, batch),
 		Schema:  prompt.ReaderSchema(),
@@ -240,7 +240,7 @@ func (d *digest) reflect(untilStop context.Context, notes string, board []store.
 	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
 	res, err := d.llm.Run(untilStop, claude.Request{
-		Model:   d.cfg.Claude.ReflectorModel,
+		Model:   d.cfg.ReflectorModel,
 		System:  prompt.ReflectorSystem,
 		Prompt:  prompt.Reflector(d.purpose(), notes, board, d.materials.run(untilStop), sums),
 		Schema:  prompt.ReflectorSchema(),
@@ -296,7 +296,7 @@ func (d *digest) handleFailure(untilStop, ctx context.Context, err error, batch 
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.ID == ev.ID {
 				if e.RetryAt = d.now(); e.Attempts > 0 {
-					e.RetryAt = e.RetryAt.Add(d.cfg.Reflect.MaxWait << min(e.Attempts-1, maxBackoff))
+					e.RetryAt = e.RetryAt.Add(d.cfg.MaxWait << min(e.Attempts-1, maxBackoff))
 				}
 				if e.Attempts++; e.OthersPassed {
 					e.Blamed++

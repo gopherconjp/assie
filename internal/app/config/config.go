@@ -221,6 +221,43 @@ func (c *Config) Agent() Agent {
 	}
 }
 
+type Talks struct {
+	GuildID  string
+	Timeout  time.Duration
+	RotateAt float64
+}
+
+func (c *Config) Talks() Talks {
+	return Talks{GuildID: c.Discord.GuildID, Timeout: c.Claude.Timeout, RotateAt: c.Claude.RotateAt}
+}
+
+type Settings struct {
+	StateDir   string
+	AgentModel string
+}
+
+func (c *Config) Settings() Settings {
+	return Settings{StateDir: c.StateDir, AgentModel: c.Claude.AgentModel}
+}
+
+type Digest struct {
+	Reflect
+	StateDir       string
+	ReaderModel    string
+	ReflectorModel string
+	Purpose        string
+}
+
+func (c *Config) Digest() Digest {
+	return Digest{
+		Reflect:        c.Reflect,
+		StateDir:       c.StateDir,
+		ReaderModel:    c.Claude.ReaderModel,
+		ReflectorModel: c.Claude.ReflectorModel,
+		Purpose:        c.Purpose,
+	}
+}
+
 func (c *Config) validate() error {
 	var errs []error
 	if c.Discord.GuildID == "" {

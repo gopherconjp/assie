@@ -295,7 +295,7 @@ func Test_talks_tellOwnerUnanswered(t *testing.T) {
 	t.Run("long reason is cut", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, &RunnerMock{})
-		a.cfg.Discord.GuildID = "g"
+		a.talks.cfg.GuildID = "g"
 		where := fromMember("1", "x").Place
 		a.talks.tellOwnerUnanswered(t.Context(), where, "1", errors.New(strings.Repeat("あ", 600)))
 		head := where.Who() + " の依頼に返事ができませんでした。\nhttps://discord.com/channels/g/c9/1\n"
@@ -307,7 +307,7 @@ func Test_talks_tellOwnerUnanswered(t *testing.T) {
 	t.Run("owner hears only about unanswered members", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, replies(claude.Result{Text: "調べました", SessionID: "s"}, nil))
-		a.cfg.Discord.GuildID = "g"
+		a.talks.cfg.GuildID = "g"
 		converse(t, a, fromMember("1", "調べて"))
 		if got := sentTo(chat); !slices.Equal(got, []string{"c9/1"}) {
 			t.Errorf("an answer belongs only to the channel: %q", got)

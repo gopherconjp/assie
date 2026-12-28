@@ -299,6 +299,30 @@ func TestConfig_Agent(t *testing.T) {
 	}
 }
 
+func TestConfig_Talks(t *testing.T) {
+	t.Parallel()
+	c := Config{Discord: Discord{GuildID: "g"}, Claude: Claude{Timeout: time.Hour, RotateAt: 0.5}}
+	if got, want := c.Talks(), (Talks{GuildID: "g", Timeout: time.Hour, RotateAt: 0.5}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestConfig_Settings(t *testing.T) {
+	t.Parallel()
+	c := Config{Claude: Claude{AgentModel: "opus"}, StateDir: "/s"}
+	if got, want := c.Settings(), (Settings{StateDir: "/s", AgentModel: "opus"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestConfig_Digest(t *testing.T) {
+	t.Parallel()
+	c := Config{Claude: Claude{ReaderModel: "haiku", ReflectorModel: "sonnet"}, Reflect: Reflect{Quiet: time.Second, MaxWait: time.Minute}, Purpose: "目的", StateDir: "/s"}
+	if got, want := c.Digest(), (Digest{StateDir: "/s", Quiet: time.Second, MaxWait: time.Minute, ReaderModel: "haiku", ReflectorModel: "sonnet", Purpose: "目的"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestPaths_RoutinesPath(t *testing.T) {
 	t.Parallel()
 	if got := (Paths{StateDir: "/s"}).RoutinesPath(); got != "/s/routines.yaml" {

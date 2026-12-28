@@ -32,7 +32,7 @@ var loginErrors = []string{
 var secretLike = regexp.MustCompile(`[A-Za-z0-9_\-.=+/~:%@]{32,}|[A-Za-z0-9_\-.=+/~:%@]+…`)
 
 func (d *digest) outageGap() time.Duration {
-	return 2 * (d.cfg.Reflect.MaxWait + 2*stageTimeout)
+	return 2 * (d.cfg.MaxWait + 2*stageTimeout)
 }
 
 func notRunnable(err error) bool {
@@ -99,7 +99,7 @@ func (d *digest) reflectorPasses(untilStop, ctx context.Context, try func() erro
 	if !o.Reflector || !o.Until.IsZero() {
 		return true
 	}
-	if d.now().Sub(o.Last) < d.cfg.Reflect.MaxWait {
+	if d.now().Sub(o.Last) < d.cfg.MaxWait {
 		return false
 	}
 	err := try()

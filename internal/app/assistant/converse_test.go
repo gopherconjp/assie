@@ -551,7 +551,6 @@ func Test_talks_rotate(t *testing.T) {
 			return res, nil
 		}
 		a, st, _ := newAgent(t, llm)
-		a.cfg.Claude.RotateAt = 0.5
 		for _, text := range []string{"長い作業", "続き"} {
 			if err := a.Converse(context.Background(), Msg{Place: talk.OwnerDM, ID: "m", Text: text}); err != nil {
 				t.Fatal(err)

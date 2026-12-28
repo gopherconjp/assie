@@ -46,39 +46,28 @@ type Deploy struct {
 	At      time.Time `json:"at"`
 }
 
-type failures struct {
+type FailureLog struct {
 	mu   sync.Mutex
 	kept []Failure
 }
 
-type FailureLog struct {
-	slog.Handler
-	failures *failures
+func (l *FailureLog) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.LevelError
 }
 
-func NewFailureLog(next slog.Handler) *FailureLog {
-	return &FailureLog{Handler: next, failures: &failures{}}
+func (l *FailureLog) Handle(_ context.Context, r slog.Record) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.kept = latest(append(l.kept, Failure{At: r.Time.Round(0), Kind: r.Message}))
+	return nil
 }
 
-func (l *FailureLog) Handle(ctx context.Context, r slog.Record) error {
-	if r.Level >= slog.LevelError {
-		l.failures.mu.Lock()
-		l.failures.kept = latest(append(l.failures.kept, Failure{At: r.Time.Round(0), Kind: r.Message}))
-		l.failures.mu.Unlock()
-	}
-	return l.Handler.Handle(ctx, r) //nolint:wrapcheck
-}
+func (l *FailureLog) WithAttrs([]slog.Attr) slog.Handler { return l }
 
-func (l *FailureLog) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &FailureLog{Handler: l.Handler.WithAttrs(attrs), failures: l.failures}
-}
-
-func (l *FailureLog) WithGroup(name string) slog.Handler {
-	return &FailureLog{Handler: l.Handler.WithGroup(name), failures: l.failures}
-}
+func (l *FailureLog) WithGroup(string) slog.Handler { return l }
 
 func (l *FailureLog) Failures() []Failure {
-	l.failures.mu.Lock()
-	defer l.failures.mu.Unlock()
-	return slices.Clone(l.failures.kept)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.kept)
 }

@@ -389,7 +389,7 @@ func LoadRoutines(path string) ([]Routine, error) {
 
 const (
 	WatchClientIDEnv     = "ASSIE_WATCH_CLIENT_ID"
-	WatchClientSecretEnv = "ASSIE_WATCH_CLIENT_SECRET" //nolint:gosec
+	WatchClientSecretEnv = "ASSIE_WATCH_CLIENT_SECRET"
 )
 
 const (

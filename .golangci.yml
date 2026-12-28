@@ -68,6 +68,8 @@ linters:
       testpair:
         type: module
         description: "requires x.go next to every x_test.go (docs/adr/20261225211959-test-file-per-source-file.md)"
+    errchkjson:
+      check-error-free-encoding: true
     exhaustive:
       ignore-types:
         - ^reflect\.Kind$
@@ -78,6 +80,8 @@ linters:
         - G304
         - G702
         - G703
+      config:
+        G302: "0700"
     govet:
       enable-all: true
       disable:
@@ -113,6 +117,10 @@ linters:
           - funcname
           - gosec
           - wrapcheck
+      - text: G101
+        source: 'Env\s+= "[A-Z_]+"$'
+        linters:
+          - gosec
 formatters:
   enable:
     - gofumpt

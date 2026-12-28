@@ -8,7 +8,7 @@ import (
 
 func TestFailureLog_Failures(t *testing.T) {
 	t.Parallel()
-	l := NewFailureLog(slog.NewTextHandler(t.Output(), nil))
+	l := &FailureLog{}
 	log := slog.New(l)
 	log.Warn("ack")
 	log.With("a", 1).WithGroup("g").Error("reflect", "err", "依頼の本文")

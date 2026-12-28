@@ -166,7 +166,7 @@ func copyInto(dir, source string) (bin string, err error) {
 		}
 	}()
 	bin = filepath.Join(sub, filepath.Base(source))
-	dst, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o700) //nolint:gosec
+	dst, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o700)
 	if err != nil {
 		return "", err
 	}

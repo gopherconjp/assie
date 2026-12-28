@@ -43,8 +43,8 @@ func (m Machine) LimitsOnly(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := json.Marshal(kept)
-	return string(b), err
+	b, _ := json.Marshal(kept)
+	return string(b), nil
 }
 
 func (m Machine) LimitRules(dir string) (ask, deny []string, err error) {

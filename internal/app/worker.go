@@ -89,8 +89,8 @@ func runWorker(ctx context.Context, opts WorkerOptions, connect newGateway) erro
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	failures := health.NewFailureLog(newLogger(opts.Debug).Handler())
-	log := slog.New(failures)
+	failures := &health.FailureLog{}
+	log := slog.New(slog.NewMultiHandler(newLogger(opts.Debug).Handler(), failures))
 	link, ctx := handover.Connect(ctx, os.Stdin, os.Stdout)
 	go func() {
 		<-link.Orphaned()

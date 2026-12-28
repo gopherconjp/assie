@@ -9,8 +9,12 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+type config struct {
+	MCPServers map[string]ServerCommand `json:"mcpServers"`
+}
+
 func Config(servers map[string]ServerCommand) string {
-	b, _ := json.Marshal(map[string]any{"mcpServers": servers}) //nolint:errchkjson
+	b, _ := json.Marshal(config{MCPServers: servers})
 	return string(b)
 }
 

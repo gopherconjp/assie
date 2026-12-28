@@ -17,3 +17,11 @@ func TestServe(t *testing.T) {
 		}
 	}
 }
+
+func TestConfig(t *testing.T) {
+	t.Parallel()
+	got := Config(map[string]ServerCommand{"s": {Args: []string{"a"}, Command: "/bin/x", Env: map[string]string{"K": "v"}}})
+	if want := `{"mcpServers":{"s":{"args":["a"],"command":"/bin/x","env":{"K":"v"}}}}`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

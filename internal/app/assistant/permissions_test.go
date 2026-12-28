@@ -9,6 +9,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/assistant/workload"
@@ -58,7 +59,7 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 		var ids []int
 		for _, action := range []string{"尋ねる作業", "ほかの作業"} {
 			ids = append(ids, addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "${HOME}\n`x` **y**", Action: action}))
-			if err := a.Decide(t.Context(), ids[len(ids)-1], ActionApprove, ""); err != nil {
+			if err := a.Decide(t.Context(), ids[len(ids)-1], board.Approve, ""); err != nil {
 				t.Fatal(err)
 			}
 		}

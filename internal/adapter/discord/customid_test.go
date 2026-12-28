@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/board"
 )
 
 func Test_parseCustomID(t *testing.T) {
@@ -15,10 +16,10 @@ func Test_parseCustomID(t *testing.T) {
 			id   fmt.Stringer
 			want string
 		}{
-			{itemID{42, assistant.ActionApprove}, "item:42:approve"},
-			{itemID{42, assistant.ActionReject}, "item:42:reject"},
-			{itemID{42, assistant.ActionAck}, "item:42:ack"},
-			{itemID{42, assistant.ActionDismiss}, "item:42:dismiss"},
+			{itemID{42, board.Approve}, "item:42:approve"},
+			{itemID{42, board.Reject}, "item:42:reject"},
+			{itemID{42, board.Ack}, "item:42:ack"},
+			{itemID{42, board.Dismiss}, "item:42:dismiss"},
 			{permissionID{"k1", true}, "perm:k1:allow"},
 			{permissionID{"k1", false}, "perm:k1:deny"},
 			{questionID{7, 0}, "ask:7:0"},

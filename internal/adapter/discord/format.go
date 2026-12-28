@@ -9,7 +9,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
-	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
@@ -53,7 +53,7 @@ func itemTitle(it store.Item) string {
 	return chars.Fit(fmt.Sprintf("#%d %s", it.ID, it.Title), 256)
 }
 
-func button(id int, act assistant.Action, label string, style discordgo.ButtonStyle) discordgo.Button {
+func button(id int, act board.Action, label string, style discordgo.ButtonStyle) discordgo.Button {
 	return discordgo.Button{CustomID: itemID{id, act}.String(), Label: label, Style: style}
 }
 
@@ -62,20 +62,20 @@ func itemComponents(it store.Item) []discordgo.MessageComponent {
 	switch {
 	case it.Status == store.StatusFailed:
 		btns = []discordgo.MessageComponent{
-			button(it.ID, assistant.ActionApprove, "もう一度", discordgo.PrimaryButton),
-			button(it.ID, assistant.ActionReject, "しない", discordgo.SecondaryButton),
+			button(it.ID, board.Approve, "もう一度", discordgo.PrimaryButton),
+			button(it.ID, board.Reject, "しない", discordgo.SecondaryButton),
 		}
 	case it.Status != store.StatusOpen:
 		return []discordgo.MessageComponent{}
 	case it.Kind == store.KindInfo:
 		btns = []discordgo.MessageComponent{
-			button(it.ID, assistant.ActionAck, "既読", discordgo.PrimaryButton),
-			button(it.ID, assistant.ActionDismiss, "不要", discordgo.SecondaryButton),
+			button(it.ID, board.Ack, "既読", discordgo.PrimaryButton),
+			button(it.ID, board.Dismiss, "不要", discordgo.SecondaryButton),
 		}
 	default:
 		btns = []discordgo.MessageComponent{
-			button(it.ID, assistant.ActionApprove, "する", discordgo.SuccessButton),
-			button(it.ID, assistant.ActionReject, "しない", discordgo.DangerButton),
+			button(it.ID, board.Approve, "する", discordgo.SuccessButton),
+			button(it.ID, board.Reject, "しない", discordgo.DangerButton),
 		}
 	}
 	return row(btns...)

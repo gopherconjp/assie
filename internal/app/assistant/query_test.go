@@ -211,7 +211,7 @@ func TestAssistant_answer(t *testing.T) {
 			t.Errorf("%s: err=%v", q.Name, err)
 		}
 	}
-	if len(a.cards.openItems()) != 1 || versionIn(t, ask(t, a, in(dm, query.Query{Name: query.Notes}))) != v {
+	if len(a.cards.OpenItems()) != 1 || versionIn(t, ask(t, a, in(dm, query.Query{Name: query.Notes}))) != v {
 		t.Error("a refused query changed something")
 	}
 }

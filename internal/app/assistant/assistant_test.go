@@ -194,7 +194,7 @@ func messageIDs(st *store.Store) []string {
 func logOf(a *Assistant) *bytes.Buffer {
 	var out bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&out, nil))
-	a.process.log, a.agent.log, a.digest.Log, a.cards.log, a.routines.log, a.settings.Log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
+	a.process.log, a.agent.log, a.digest.Log, a.cards.Log, a.routines.log, a.settings.Log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
 	return &out
 }
 
@@ -286,8 +286,8 @@ func TestAssistant_Recover(t *testing.T) {
 				t.Errorf("status=%s", s.Item(id).Status)
 			}
 		})
-		b.cards.syncItems(context.Background())
-		b.cards.syncItems(context.Background())
+		b.cards.Sync(context.Background())
+		b.cards.Sync(context.Background())
 		if got := updated(chat); len(got) != 1 || got[0].Status != store.StatusFailed {
 			t.Errorf("updated=%v", got)
 		}
@@ -440,4 +440,19 @@ func TestAssistant_Take(t *testing.T) {
 	if next.Take(strconv.Itoa(keepTaken)) || next.Take("1") || !next.Take("0") {
 		t.Error("the next version must know the latest ones")
 	}
+}
+
+func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Store) {
+	t.Helper()
+	st, err := store.Open(a.cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := New(a.cfg, st, a.agent.llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
+	b.routines.fixed = a.routines.fixed
+	b.process.keepCheckouts, b.process.accountEmail = a.process.keepCheckouts, a.process.accountEmail
+	if err := b.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return b, st
 }

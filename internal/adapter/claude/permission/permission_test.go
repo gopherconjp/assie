@@ -34,12 +34,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func askWith(answer func(context.Context, approval.Request) (approval.Decision, error)) *AskerMock {
-	return &AskerMock{AskPermissionFunc: answer}
-}
-
 func decide(d approval.Decision) *AskerMock {
-	return askWith(func(context.Context, approval.Request) (approval.Decision, error) { return d, nil })
+	return &AskerMock{AskPermissionFunc: func(context.Context, approval.Request) (approval.Decision, error) { return d, nil }}
 }
 
 func listen(t *testing.T, asker approval.Asker) string {
@@ -114,12 +110,12 @@ func Test_newServer(t *testing.T) {
 	t.Run("stops asking when the call is canceled", func(t *testing.T) {
 		t.Parallel()
 		asked, ended := make(chan struct{}), make(chan struct{})
-		client := mcptest.Connect(t, newServer(listen(t, askWith(func(ctx context.Context, _ approval.Request) (approval.Decision, error) {
+		client := mcptest.Connect(t, newServer(listen(t, &AskerMock{AskPermissionFunc: func(ctx context.Context, _ approval.Request) (approval.Decision, error) {
 			close(asked)
 			<-ctx.Done()
 			close(ended)
 			return approval.Decision{}, ctx.Err()
-		})), ""))
+		}}), ""))
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go func() {
@@ -146,9 +142,9 @@ func Test_newServer(t *testing.T) {
 		if text, isError := mcptest.Call(t, newServer("", ""), approval.Tool, `{"tool_name":"Bash","input":"ls"}`); !isError {
 			t.Errorf("bad params: %s", text)
 		}
-		socket := listen(t, askWith(func(context.Context, approval.Request) (approval.Decision, error) {
+		socket := listen(t, &AskerMock{AskPermissionFunc: func(context.Context, approval.Request) (approval.Decision, error) {
 			return approval.Decision{Allow: true}, errors.New("discord is down")
-		}))
+		}})
 		failed := answer(t, socket, bash)
 		if failed.Behavior != "deny" || failed.Message != "確認できませんでした: discord is down" {
 			t.Errorf("asker failed: %+v", failed)
@@ -216,12 +212,12 @@ func TestE2EClaudeAsksThroughTool(t *testing.T) {
 func TestServe(t *testing.T) {
 	t.Parallel()
 	asked, ended := make(chan struct{}), make(chan struct{})
-	socket := listen(t, askWith(func(ctx context.Context, _ approval.Request) (approval.Decision, error) {
+	socket := listen(t, &AskerMock{AskPermissionFunc: func(ctx context.Context, _ approval.Request) (approval.Decision, error) {
 		close(asked)
 		<-ctx.Done()
 		close(ended)
 		return approval.Decision{}, ctx.Err()
-	}))
+	}})
 	conn, err := new(net.Dialer).DialContext(t.Context(), "unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -247,12 +243,12 @@ func Test_handle(t *testing.T) {
 	t.Parallel()
 	for _, leaves := range []bool{false, true} {
 		client, conn := net.Pipe()
-		asker := askWith(func(context.Context, approval.Request) (approval.Decision, error) {
+		asker := &AskerMock{AskPermissionFunc: func(context.Context, approval.Request) (approval.Decision, error) {
 			if leaves {
 				_ = client.Close()
 			}
 			return approval.Decision{Allow: true}, nil
-		})
+		}}
 		go func() {
 			_, _ = io.WriteString(client, "{}\n")
 			_, _ = io.Copy(io.Discard, client)

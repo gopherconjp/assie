@@ -1,7 +1,5 @@
 package a
 
-import "github.com/gopherconjp/assie/b"
-
 type chat interface {
 	Send(text string)
 	Close()
@@ -18,5 +16,3 @@ type real struct{}
 func (real) Send(string) {}
 
 func (real) Close() {}
-
-var _ b.Asker

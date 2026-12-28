@@ -100,16 +100,14 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 		{"the owner answers for the member", turn, "mcp__x__y", true, 1},
 		{"unknown work", "unknown", "Bash", false, 1},
 	} {
-		asked := false
-		asker := a.AskFromTurns(askWith(func(approval.Request) approval.Decision {
-			asked = true
+		owner := askWith(func(approval.Request) approval.Decision {
 			if h := a.health(); h.Permissions != c.permissions || h.Works[0].Asking != c.asking {
 				t.Errorf("%s: health=%+v", c.name, h)
 			}
 			return approval.Decision{}
-		}))
-		if _, err := asker.AskPermission(t.Context(), approval.Request{Turn: c.turn, ToolName: c.tool, Input: ls}); err != nil || !asked {
-			t.Errorf("%s: asked=%v err=%v", c.name, asked, err)
+		})
+		if _, err := a.AskFromTurns(owner).AskPermission(t.Context(), approval.Request{Turn: c.turn, ToolName: c.tool, Input: ls}); err != nil || len(owner.AskPermissionCalls()) != 1 {
+			t.Errorf("%s: asked=%v err=%v", c.name, owner.AskPermissionCalls(), err)
 		}
 		if h := a.health(); h.Permissions != 0 || h.Works[0].Asking {
 			t.Errorf("%s: health=%+v after the answer", c.name, h)

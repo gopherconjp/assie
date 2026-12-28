@@ -26,7 +26,7 @@ var Analyzer = &analysis.Analyzer{
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	ours := interfaces(pass.Pkg)
+	ours := contracts(pass.Pkg)
 	for _, f := range pass.Files {
 		if _, isTest := syntax.SourceOfTest(pass.Fset, f); !isTest || ast.IsGenerated(f) {
 			continue
@@ -46,16 +46,21 @@ func run(pass *analysis.Pass) (any, error) {
 			default:
 				continue
 			}
-			if i := slices.IndexFunc(ours, func(i *types.TypeName) bool { return implements(double, i) }); i >= 0 {
-				pass.Reportf(n.Pos(), "%s の代役を手で書いている。//go:generate go tool mimic gen でモックを作る", ours[i].Name())
+			if i := slices.IndexFunc(ours, func(c contract) bool { return c.isMetBy(double) }); i >= 0 {
+				pass.Reportf(n.Pos(), "%s の代役を手で書いている。//go:generate go tool mimic gen でモックを作る", ours[i].name)
 			}
 		}
 	}
 	return nil, nil
 }
 
-func interfaces(pkg *types.Package) []*types.TypeName {
-	var found []*types.TypeName
+type contract struct {
+	name    string
+	methods *types.Interface
+}
+
+func contracts(pkg *types.Package) []contract {
+	var found []contract
 	for _, p := range append([]*types.Package{pkg}, pkg.Imports()...) {
 		if !strings.HasPrefix(p.Path(), module) {
 			continue
@@ -70,17 +75,13 @@ func interfaces(pkg *types.Package) []*types.TypeName {
 				continue
 			}
 			if i, ok := named.Underlying().(*types.Interface); ok && i.NumMethods() > 0 && i.IsMethodSet() {
-				found = append(found, obj)
+				found = append(found, contract{name, i})
 			}
 		}
 	}
 	return found
 }
 
-func implements(double types.Type, name *types.TypeName) bool {
-	if types.IsInterface(double) {
-		return false
-	}
-	i, ok := name.Type().Underlying().(*types.Interface)
-	return ok && (types.Implements(double, i) || types.Implements(types.NewPointer(double), i))
+func (c contract) isMetBy(double types.Type) bool {
+	return !types.IsInterface(double) && types.Implements(types.NewPointer(double), c.methods)
 }

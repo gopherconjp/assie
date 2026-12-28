@@ -14,16 +14,6 @@ import (
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-type heldRequests struct {
-	OwnerActions
-	msgs map[string]assistant.Msg
-}
-
-func (h heldRequests) Converse(_ context.Context, m assistant.Msg) error {
-	h.msgs[m.ID] = m
-	return nil
-}
-
 func newRequestBot(t *testing.T, ids ...string) (*Bot, *fakeDiscord, *store.Store, map[string]assistant.Msg) {
 	t.Helper()
 	b, api, st := newBot(t)
@@ -31,9 +21,12 @@ func newRequestBot(t *testing.T, ids ...string) (*Bot, *fakeDiscord, *store.Stor
 		t.Fatal(err)
 	}
 	api.setHistory("500", ids...)
-	held := heldRequests{b.owner, map[string]assistant.Msg{}}
-	b.owner = held
-	return b, api, st, held.msgs
+	held := map[string]assistant.Msg{}
+	mockOwner(b).ConverseFunc = func(_ context.Context, m assistant.Msg) error {
+		held[m.ID] = m
+		return nil
+	}
+	return b, api, st, held
 }
 
 func (b *Bot) ask(t *testing.T, ids ...string) {

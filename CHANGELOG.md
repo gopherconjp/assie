@@ -1,5 +1,25 @@
 # Changelog
 
+## [v0.7.12](https://github.com/gopherconjp/assie/compare/v0.7.11...v0.7.12) - 2026-12-28
+
+- 設定の切り替えを assistant/setting に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/235
+- ボードの項目とカードを assistant/board に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/238
+- モデルに渡す文を作る prompt を、assistant の下に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/237
+- ルーティンの予定と編集を assistant/routine に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/241
+- オーナー以外の依頼への制限を assistant/limit に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/243
+- 許可を尋ねる型を app に移し、assistant と discord を permission から切り離す by @rin2yh in https://github.com/gopherconjp/assie/pull/242
+- Live を、DM を預かる役と claude に送る役に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/244
+- claude に頼む型を app/assistant/ai に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/246
+- claude の設定とアカウントを、app が宣言する Machine で読む by @rin2yh in https://github.com/gopherconjp/assie/pull/247
+- テストを並列に動かせるようにし、nolint を 15 か所なくす by @rin2yh in https://github.com/gopherconjp/assie/pull/251
+- 大きい struct を役割ごとに分け、structsize の nolint をなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/253
+- 小さく直せる nolint を 6 か所なくす by @rin2yh in https://github.com/gopherconjp/assie/pull/250
+- リンターの例外のうち、直せる 10 件をなくす by @rin2yh in https://github.com/gopherconjp/assie/pull/255
+- adapter の部品を cmd で作り、app に渡す by @rin2yh in https://github.com/gopherconjp/assie/pull/254
+- 常駐プロセスの動かし方を internal/app/daemon に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/256
+- 起動と終了の手順を cmd の下に、コマンドごとに置く by @rin2yh in https://github.com/gopherconjp/assie/pull/257
+- 二重起動を断る文を store に移す by @rin2yh in https://github.com/gopherconjp/assie/pull/258
+
 ## [v0.7.11](https://github.com/gopherconjp/assie/compare/v0.7.10...v0.7.11) - 2026-12-28
 
 - 同時に動かす数と、終わるのを待つ仕組みを assistant/workload に分ける by @rin2yh in https://github.com/gopherconjp/assie/pull/229

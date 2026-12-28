@@ -135,17 +135,12 @@ run = "go generate ./..."
 
 [tasks.graph]
 description = "Draw the package dependencies in .go-arch-lint.yml to docs/packages.svg, without those that other paths imply"
-depends = ["thin-graph"]
-run = "go tool -modfile=tools/dev/go.mod go-arch-lint graph --arch-file bin/graph.json --out docs/packages.svg"
-
-[tasks.thin-graph]
-description = "Write bin/graph.json, .go-arch-lint.yml without the dependencies that other paths imply"
-depends = ["arch-build"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p bin
 go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2 | jq -Rn -f tools/thin-graph.jq > bin/graph.json
+go tool -modfile=tools/dev/go.mod go-arch-lint graph --arch-file bin/graph.json --out docs/packages.svg
 '''
 
 [tasks.lint]
@@ -157,7 +152,7 @@ depends = ["lint-build"]
 run = "bin/golangci-lint-custom run"
 
 [tasks.arch-build]
-description = "Build go-arch-lint once before lint:arch and thin-graph run it in parallel"
+description = "Build go-arch-lint once before lint:arch and lint:graph run it in parallel"
 run = "go tool -n -modfile=tools/dev/go.mod go-arch-lint"
 
 [tasks."lint:arch"]
@@ -165,11 +160,11 @@ depends = ["arch-build"]
 run = "go tool -modfile=tools/dev/go.mod go-arch-lint check"
 
 [tasks."lint:graph"]
-depends = ["thin-graph"]
+depends = ["arch-build"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-want=$(go tool -modfile=tools/dev/go.mod go-arch-lint graph --arch-file bin/graph.json --d2 | sed '/^$/d' | sort)
+want=$(go tool -modfile=tools/dev/go.mod go-arch-lint graph --d2 | jq -Rn -f tools/thin-graph.jq | jq -r '.deps | to_entries[] | "\(.key) -> \(.value.mayDependOn[])"' | sort)
 drawn=$({ grep -oE '[^"]*\([^"]+ -&gt; [^")]+' docs/packages.svg || true; } | sed -E 's/(.*)\((.*)-&gt; /\1\2-> \1/' | sort)
 if ! diff <(echo "$drawn") <(echo "$want"); then
   echo 'docs/packages.svg is out of date: run "mise run graph"' >&2

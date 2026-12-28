@@ -13,7 +13,7 @@
 ## 判断
 
 - ほかの経路でたどれる依存は描かない。`cmd → app → store` とたどれれば、`cmd → store` は省く。同じ部品の中の依存も省く。
-- `tools/thin-graph.jq` で依存を間引いた設定を `bin/graph.json` に書き、`go-arch-lint graph --arch-file` に渡して描く。描く道具は変えない。jq は、ほかのタスクでも使っている。
+- `mise run graph` は、`tools/thin-graph.jq` で依存を間引いた設定を `bin/graph.json` に書き、`go-arch-lint graph --arch-file` に渡して描く。すべての依存を描くタスクは残さない。描く道具は変えない。jq は、ほかのタスクでも使っている。
 - `lint:graph` は、図の矢印を間引いたあとの依存と比べる。
 - `go-arch-lint check` は、これまでどおり `.go-arch-lint.yml` のすべての依存で検査する。
 

@@ -229,6 +229,25 @@ func Test_routines_runDue(t *testing.T) {
 		a.routines.runDue(t.Context(), t.Context())
 		st.View(func(s store.State) { wallClock(t, s.RoutineLast["every=4h0m0s mail"]) })
 	})
+
+	t.Run("logs a start it could not save", func(t *testing.T) {
+		t.Parallel()
+		llm := replies(claude.Result{Text: prompt.NoReport}, nil)
+		a, st, _ := newAgent(t, llm)
+		log := logOf(a)
+		a.routines.fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
+		a.routines.runDue(t.Context(), t.Context())
+		if strings.Contains(log.String(), "level=ERROR") {
+			t.Errorf("log=%s", log)
+		}
+		update(t, st, func(s *store.State) { clear(s.RoutineLast) })
+		defer blockSaves(t, a)()
+		a.routines.runDue(t.Context(), t.Context())
+		hasLog(t, log, `level=ERROR msg=routine name=mail err=`)
+		if n := len(llm.RunCalls()); n != 2 {
+			t.Errorf("ran %d times", n)
+		}
+	})
 }
 
 func Test_routines_run(t *testing.T) {
@@ -271,7 +290,7 @@ func Test_routines_run(t *testing.T) {
 	t.Run("routine logs what it did not send", func(t *testing.T) {
 		t.Parallel()
 		for text, want := range map[string]string{
-			"まだ決まっていない\n" + prompt.NoReport: "text=まだ決まっていない",
+			"まだ決まっていない\n" + prompt.NoReport: `msg="routine not reported" name=mail text=まだ決まっていない`,
 			prompt.NoReport: "",
 		} {
 			a, _, _ := newAgent(t, replies(claude.Result{Text: text}, nil))
@@ -303,6 +322,20 @@ func Test_routines_run(t *testing.T) {
 				t.Errorf("sent=%q", got)
 			}
 		})
+	})
+
+	t.Run("logs a report it could not send", func(t *testing.T) {
+		t.Parallel()
+		a, _, chat := newAgent(t, replies(claude.Result{Text: "2 件あります"}, nil))
+		log := logOf(a)
+		r := config.Routine{Name: "mail", Prompt: "メールを見る"}
+		a.routines.run(t.Context(), r)
+		if got := chat.SendCalls(); len(got) != 1 || got[0].ReplyTo != "" || log.Len() != 0 {
+			t.Errorf("sent=%+v log=%s", got, log)
+		}
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("closed") }
+		a.routines.run(t.Context(), r)
+		hasLog(t, log, `level=ERROR msg="routine send" name=mail err=closed`)
 	})
 }
 
@@ -464,6 +497,28 @@ func Test_routines_reportSkipped(t *testing.T) {
 		if len(got) != 2 || strings.Count(got[1], "\n- ") != 1 || !strings.Contains(got[1], "got 7") {
 			t.Errorf("the second routine is told once, without the first: %q", got)
 		}
+	})
+
+	t.Run("logs what it could not tell or save", func(t *testing.T) {
+		t.Parallel()
+		a, _, chat := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		a.routines.reportSkipped(t.Context(), []error{errors.New("typo")})
+		if got := chat.SendCalls(); len(got) != 1 || got[0].ReplyTo != "" {
+			t.Errorf("sent=%+v", got)
+		}
+		if saved := savedState(t, a).RoutineSkip; !slices.Equal(saved, []string{"typo"}) {
+			t.Errorf("saved=%q", saved)
+		}
+		hasLog(t, log, `level=WARN msg="skipped routine" reason=typo`)
+		if strings.Contains(log.String(), "level=ERROR") {
+			t.Errorf("log=%s", log)
+		}
+		defer blockSaves(t, a)()
+		a.routines.reportSkipped(t.Context(), nil)
+		chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("closed") }
+		a.routines.reportSkipped(t.Context(), []error{errors.New("typo")})
+		hasLog(t, log, `level=ERROR msg="save skipped routines" err=`, `level=ERROR msg="send skipped routines" err=closed`)
 	})
 }
 

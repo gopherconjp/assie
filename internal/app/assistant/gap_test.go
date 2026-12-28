@@ -460,3 +460,23 @@ func TestAssistant_MarkBehind(t *testing.T) {
 		t.Errorf("ran %d times", n)
 	}
 }
+
+func Test_routines_shareGaps(t *testing.T) {
+	t.Parallel()
+	a, st, _ := newAgent(t, &RunnerMock{})
+	log := logOf(a)
+	a.MarkCaughtUp()
+	stopped := func(s *store.State) {
+		until := time.Now().Add(-settleAfter)
+		s.AliveAt, s.Gaps = time.Now(), []store.Gap{{From: until.Add(-time.Hour), Until: until}}
+	}
+	update(t, st, stopped)
+	a.routines.shareGaps(nil)
+	if gaps := savedState(t, a).Gaps; len(gaps) != 0 || log.Len() != 0 {
+		t.Errorf("gaps=%v log=%s", gaps, log)
+	}
+	update(t, st, stopped)
+	defer blockSaves(t, a)()
+	a.routines.shareGaps(nil)
+	hasLog(t, log, `level=ERROR msg="share gaps" err=`)
+}

@@ -118,7 +118,7 @@ var ErrPartlySent = errors.New("一部だけが届きました")
 
 var errNotMidway = errors.New("この DM には返事を送れません。送れるのは、オーナーとの DM の作業中に、その作業へ途中で届いた DM の ID を渡したときだけです")
 
-func (a *Assistant) replyMidway(_ context.Context, t *turn, args query.ReplyArgs) (string, error) {
+func replyMidway(_ context.Context, t *turn, args query.ReplyArgs) (string, error) {
 	text := strings.TrimSpace(args.Text)
 	if text == "" {
 		return "", errors.New("返事が空です")

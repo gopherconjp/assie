@@ -454,7 +454,7 @@ func Test_boardNotice(t *testing.T) {
 	}
 }
 
-func TestAssistant_resendFromAgent(t *testing.T) {
+func Test_cards_resendFromAgent(t *testing.T) {
 	t.Parallel()
 	t.Run("board and items", func(t *testing.T) {
 		t.Parallel()

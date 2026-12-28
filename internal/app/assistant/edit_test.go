@@ -36,7 +36,7 @@ func readBack(t *testing.T, path string) string {
 	return string(b)
 }
 
-func TestAssistant_editNotes(t *testing.T) {
+func Test_files_editNotes(t *testing.T) {
 	t.Parallel()
 	t.Run("adds and replaces", func(t *testing.T) {
 		t.Parallel()

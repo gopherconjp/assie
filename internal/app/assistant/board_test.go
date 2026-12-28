@@ -45,7 +45,7 @@ func itemOf(st *store.Store, id int) store.Item {
 	return it
 }
 
-func TestAssistant_closeFromDM(t *testing.T) {
+func Test_cards_closeFromDM(t *testing.T) {
 	t.Parallel()
 	t.Run("close during DM", func(t *testing.T) {
 		t.Parallel()
@@ -136,11 +136,13 @@ func TestAssistant_closeFromDM(t *testing.T) {
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 		dm := a.talks.turns.begin(inDM, "")
+		log := logOf(a)
 		unblock := blockSaves(t, a)
 		_, err := a.answer(t.Context(), in(dm, queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "送った"})))
 		if err == nil || !strings.Contains(err.Error(), "まだ保存できていません") {
 			t.Errorf("err=%v", err)
 		}
+		hasLog(t, log, `level=ERROR msg="close from conversation" item=1 err=`)
 		if closed := a.talks.turns.end(dm); len(closed) != 1 {
 			t.Errorf("the owner must hear about the closed item: %+v", closed)
 		}
@@ -156,13 +158,15 @@ func TestAssistant_closeFromDM(t *testing.T) {
 		a, st, _ := newAgent(t, &RunnerMock{})
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "外部の題名"})
 		dm := a.talks.turns.begin(inDM, "")
+		log := logOf(a)
 		if out := ask(t, a, in(dm, queryOf(query.Close, query.CloseArgs{ItemID: 1, Reason: "送った"}))); strings.Contains(out, "外部の題名") {
 			t.Errorf("out=%s", out)
 		}
+		hasLog(t, log, `level=INFO msg="close from conversation" item=1 reason=送った`)
 	})
 }
 
-func TestAssistant_openBoard(t *testing.T) {
+func Test_cards_openBoard(t *testing.T) {
 	t.Parallel()
 	t.Run("lists open items as external data", func(t *testing.T) {
 		t.Parallel()

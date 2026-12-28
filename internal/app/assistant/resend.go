@@ -106,7 +106,7 @@ func boardNotice(done int, left []store.Item) string {
 	return b.String()
 }
 
-func (a *Assistant) resendFromAgent(ctx context.Context, t *turn, args query.ResendArgs) (string, error) {
+func (c *cards) resendFromAgent(ctx context.Context, t *turn, args query.ResendArgs) (string, error) {
 	if _, ok := t.withOwner(); !ok {
 		return "", errors.New("項目を出し直せるのは、オーナーとの DM の会話中と、ルーティンの実行中だけです")
 	}
@@ -117,14 +117,14 @@ func (a *Assistant) resendFromAgent(ctx context.Context, t *turn, args query.Res
 	var left []store.Item
 	var err error
 	if args.All {
-		done, left, err = a.posts.cards.resendBoard(ctx)
+		done, left, err = c.resendBoard(ctx)
 	} else {
 		slices.Sort(args.ItemIDs)
 		ids := slices.Compact(args.ItemIDs)
 		if len(ids) > maxResend {
 			return "", fmt.Errorf("一度に出し直せるのは %d 件までです（%d 件ありました）", maxResend, len(ids))
 		}
-		done, err = a.posts.cards.resend(ctx, ids)
+		done, err = c.resend(ctx, ids)
 	}
 	var b strings.Builder
 	if len(done) > 0 {

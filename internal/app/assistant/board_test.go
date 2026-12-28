@@ -45,7 +45,7 @@ func itemOf(st *store.Store, id int) store.Item {
 	return it
 }
 
-func TestAssistant_closeFromDM(t *testing.T) {
+func Test_cards_closeFromDM(t *testing.T) {
 	t.Parallel()
 	t.Run("close during DM", func(t *testing.T) {
 		t.Parallel()
@@ -162,7 +162,7 @@ func TestAssistant_closeFromDM(t *testing.T) {
 	})
 }
 
-func TestAssistant_openBoard(t *testing.T) {
+func Test_cards_openBoard(t *testing.T) {
 	t.Parallel()
 	t.Run("lists open items as external data", func(t *testing.T) {
 		t.Parallel()

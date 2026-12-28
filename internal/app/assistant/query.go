@@ -20,63 +20,65 @@ func (a *Assistant) ServeQueries(ctx context.Context, l *socket.Listener) error 
 	return socket.ServeText(ctx, l, a.answer, a.log)
 }
 
-type answerFunc func(ctx context.Context, a *Assistant, t *turn, q query.Query) (string, error)
+type answerFunc func(ctx context.Context, t *turn, q query.Query) (string, error)
 
-var answerers = map[string]answerFunc{
-	query.Routines:  withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.routines.list()) }),
-	query.Status:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.status()) }),
-	query.Health:    withoutArgs(func(a *Assistant, _ *turn) (string, error) { return indented(a.health()) }),
-	query.Deploy:    withoutArgs((*Assistant).requestDeploy),
-	query.Board:     withoutArgs((*Assistant).openBoard),
-	query.Questions: withoutArgs((*Assistant).waitingQuestions),
-	query.Resend:    withArgs((*Assistant).resendFromAgent),
-	query.Close:     withArgs((*Assistant).closeFromDM),
-	query.Ask:       withArgs((*Assistant).postQuestion),
-	query.Withdraw:  withArgs((*Assistant).withdraw),
-	query.Reply:     withArgs((*Assistant).replyMidway),
+func (a *Assistant) answerers() map[string]answerFunc {
+	return map[string]answerFunc{
+		query.Routines:  withoutArgs(func(*turn) (string, error) { return indented(a.routines.list()) }),
+		query.Status:    withoutArgs(func(*turn) (string, error) { return indented(a.status()) }),
+		query.Health:    withoutArgs(func(*turn) (string, error) { return indented(a.health()) }),
+		query.Deploy:    withoutArgs(a.process.deployFor),
+		query.Board:     withoutArgs(a.posts.cards.openBoard),
+		query.Questions: withoutArgs(a.waitingQuestions),
+		query.Resend:    withArgs(a.posts.cards.resendFromAgent),
+		query.Close:     withArgs(a.posts.cards.closeFromDM),
+		query.Ask:       withArgs(a.postQuestion),
+		query.Withdraw:  withArgs(a.withdraw),
+		query.Reply:     withArgs(replyMidway),
 
-	query.Members:      privately(membersInChannel, withArgs((*Assistant).listMembers)),
-	query.FindPeople:   privately(membersInChannel, withArgs((*Assistant).findPeople)),
-	query.AddMember:    withArgs((*Assistant).proposeAdding),
-	query.RemoveMember: withArgs((*Assistant).proposeRemoving),
+		query.Members:      privately(membersInChannel, withArgs(a.listMembers)),
+		query.FindPeople:   privately(membersInChannel, withArgs(a.findPeople)),
+		query.AddMember:    withArgs(a.proposeAdding),
+		query.RemoveMember: withArgs(a.proposeRemoving),
 
-	query.Notes:         showFile((*Assistant).showNotes),
-	query.RoutineItems:  showFile(func(a *Assistant) (string, error) { return a.routines.showItems() }),
-	query.EditNotes:     editFile((*Assistant).editNotes),
-	query.AddRoutine:    editRoutines((*routines).add),
-	query.ChangeRoutine: editRoutines((*routines).change),
-	query.RemoveRoutine: editRoutines((*routines).remove),
+		query.Notes:         showFile(a.files.showNotes),
+		query.RoutineItems:  showFile(a.routines.showItems),
+		query.EditNotes:     editFile(a.files.editNotes),
+		query.AddRoutine:    editFile(a.routines.add),
+		query.ChangeRoutine: editFile(a.routines.change),
+		query.RemoveRoutine: editFile(a.routines.remove),
+	}
 }
 
 func (a *Assistant) answer(ctx context.Context, q query.Query) (string, error) {
-	answer, ok := answerers[q.Name]
+	answer, ok := a.answerers()[q.Name]
 	if !ok {
 		return "", fmt.Errorf("常駐プロセスが知らない問い合わせです: %q", q.Name)
 	}
-	return answer(context.WithoutCancel(ctx), a, a.talks.turns.of(q.Turn), q)
+	return answer(context.WithoutCancel(ctx), a.talks.turns.of(q.Turn), q)
 }
 
 func privately(refusal string, answer answerFunc) answerFunc {
-	return func(ctx context.Context, a *Assistant, t *turn, q query.Query) (string, error) {
+	return func(ctx context.Context, t *turn, q query.Query) (string, error) {
 		if t.readByOthers() || t.key != q.Turn {
 			return "", errors.New(refusal)
 		}
-		return answer(ctx, a, t, q)
+		return answer(ctx, t, q)
 	}
 }
 
-func withArgs[T any](answer func(*Assistant, context.Context, *turn, T) (string, error)) answerFunc {
-	return func(ctx context.Context, a *Assistant, t *turn, q query.Query) (string, error) {
+func withArgs[T any](answer func(context.Context, *turn, T) (string, error)) answerFunc {
+	return func(ctx context.Context, t *turn, q query.Query) (string, error) {
 		args, err := query.ReadArgs[T](q)
 		if err != nil {
 			return "", err
 		}
-		return answer(a, ctx, t, args)
+		return answer(ctx, t, args)
 	}
 }
 
-func withoutArgs(answer func(*Assistant, *turn) (string, error)) answerFunc {
-	return withArgs(func(a *Assistant, _ context.Context, t *turn, _ struct{}) (string, error) { return answer(a, t) })
+func withoutArgs(answer func(*turn) (string, error)) answerFunc {
+	return withArgs(func(_ context.Context, t *turn, _ struct{}) (string, error) { return answer(t) })
 }
 
 func indented(v any) (string, error) {
@@ -144,15 +146,6 @@ type watchView struct {
 	Channels       []string `json:"channels"`
 	IgnoreChannels []string `json:"ignore_channels"`
 	IgnoreAuthors  []string `json:"ignore_authors"`
-}
-
-const deployAccepted = "入れ替えを受け付けました。新しい版の準備ができて、動いている作業と待っている依頼がなくなったら切り替わります。待たずに続けてかまいません。進み具合と失敗の理由は assie status の deploy に出ます。"
-
-func (a *Assistant) requestDeploy(t *turn) (string, error) {
-	if t.key != "" && t.member() != "" {
-		return "", errors.New("オーナーではない人の依頼からは、常駐プロセスを入れ替えられません")
-	}
-	return a.process.requestDeploy()
 }
 
 func (a *Assistant) status() statusView {

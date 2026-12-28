@@ -84,7 +84,7 @@ func replied(chat *ChatMock) []string {
 	return pluck(chat.SendCalls(), func(c ChatMockSendCall) string { return c.ReplyTo + ": " + c.Text })
 }
 
-func TestAssistant_replyMidway(t *testing.T) {
+func Test_replyMidway(t *testing.T) {
 	t.Parallel()
 	t.Run("DM during work is answered before the work ends", func(t *testing.T) {
 		t.Parallel()

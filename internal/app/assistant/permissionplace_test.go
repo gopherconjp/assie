@@ -142,3 +142,74 @@ func TestAssistant_ownerAsksFirst(t *testing.T) {
 		t.Error("unreadable rules must go to the owner")
 	}
 }
+
+func TestAssistant_touchesOwnerOnly(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	a, _, _ := newAgent(t, &RunnerMock{})
+	if a.touchesOwnerOnly("Bash", "ls") {
+		t.Error("nothing private is named")
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "relative")
+	if !a.touchesOwnerOnly("Bash", "ls") {
+		t.Error("an unknown place must go to the owner")
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "/x")
+	t.Setenv("HOME", "")
+	if !a.touchesOwnerOnly("Bash", "ls") || !a.ownerAsksFirst("Bash", "ls") {
+		t.Error("an unknown home must go to the owner")
+	}
+}
+
+func Test_touches(t *testing.T) {
+	t.Parallel()
+	const home, dotted, plain = "/users/x", "/Users/x/.config/gh", "/Users/x/Library"
+	for _, c := range []struct {
+		tool, text, place string
+		want              bool
+	}{
+		{"Bash", "cat .config/gh/hosts", dotted, true},
+		{"Bash", "cat ~/library/a", plain, true},
+		{"Bash", "go library", plain, false},
+		{"Bash", "ls ~", dotted, true},
+		{"Bash", "ls ~/", dotted, true},
+		{"Bash", "ls ~/.config/*", dotted, true},
+		{"Bash", "ls ${home}/.config", dotted, true},
+		{"Bash", "ls --dir=$home", dotted, true},
+		{"Bash", "ls /", dotted, true},
+		{"Bash", "ls ~other/.config", dotted, false},
+		{"Bash", "ls ~/.conf", dotted, false},
+		{"Bash", "ls users/x", dotted, false},
+		{"Bash", "echo // x", dotted, false},
+		{"Read", "/users/x", dotted, true},
+		{"Grep", "/users/x", dotted, true},
+		{"Glob", "/users/x", dotted, true},
+		{"Edit", "/users/x", dotted, false},
+	} {
+		if got := touches(c.tool, c.text, c.place, home); got != c.want {
+			t.Errorf("%s %q: got %v", c.tool, c.text, got)
+		}
+	}
+}
+
+func Test_commandPattern(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		command, text string
+		want          bool
+	}{
+		{"gh repo delete *", "GH repo delete x", true},
+		{"gh repo delete *", "gh -R o/r repo --yes delete x", true},
+		{"gh repo delete *", "gh repo view delete", false},
+		{"make all", "make -j all", false},
+		{"make:*", "maker", false},
+		{"rm*", "rmdir x", true},
+		{"claude *", "claude -p", true},
+		{"claude *", "by Claude x", false},
+		{"env", "sudo /usr/bin/env", true},
+		{"env", "environment", false},
+	} {
+		if got := commandPattern(c.command).MatchString(c.text); got != c.want {
+			t.Errorf("%s for %q: got %v", c.command, c.text, got)
+		}
+	}
+}

@@ -47,7 +47,7 @@ func TestWorkload_Submit(t *testing.T) {
 func TestWorkload_Take(t *testing.T) {
 	t.Parallel()
 	w := New(1)
-	if _, ok := w.Take(); ok {
+	if run, ok := w.Take(); ok || run != nil {
 		t.Error("nothing waits")
 	}
 	ran := false

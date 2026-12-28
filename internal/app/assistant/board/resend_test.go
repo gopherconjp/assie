@@ -164,12 +164,49 @@ func TestBoard_resendItem(t *testing.T) {
 			setStatus(t, st, i+1, s)
 		}
 		for id := range 5 {
-			if err := a.resendItem(t.Context(), id); err == nil {
+			if err := a.resendItem(t.Context(), id); err == nil || err.Error() != "開いている項目か失敗した項目の番号ではありません" {
 				t.Errorf("#%d must be refused", id)
 			}
 		}
 		if n := len(chat.PostPlaceholderCalls()); n != 0 {
 			t.Errorf("posted %d times", n)
+		}
+	})
+
+	t.Run("tells which step failed", func(t *testing.T) {
+		t.Parallel()
+		for _, call := range []string{"placeholder", "update"} {
+			a, st, _, dm := boardOf(t, 1)
+			before, down := itemOf(st, 1).MessageID, errors.New("down")
+			dm.fail = func(c string, _ int) error {
+				if c == call {
+					return down
+				}
+				return nil
+			}
+			if err := a.resendItem(t.Context(), 1); !errors.Is(err, down) {
+				t.Errorf("%s: err=%v", call, err)
+			}
+			if it := itemOf(st, 1); (it.MessageID == before) != (call == "placeholder") || (it.OldMessageID == "") != (call == "placeholder") {
+				t.Errorf("%s: item=%+v", call, it)
+			}
+		}
+	})
+
+	t.Run("first clears the message left from before", func(t *testing.T) {
+		t.Parallel()
+		for _, shown := range []bool{true, false} {
+			a, st, chat, dm := boardOf(t, 1)
+			update(t, st, func(s *store.State) {
+				s.Item(1).OldMessageID = "9"
+				if !shown {
+					s.Item(1).MessageID = ""
+				}
+			})
+			err := a.resendItem(t.Context(), 1)
+			if got := len(chat.PostPlaceholderCalls()) == 1; err != nil || got != shown || chat.DeleteMessageCalls()[0].MessageID != "9" || itemOf(st, 1).OldMessageID != "" {
+				t.Errorf("shown=%v err=%v item=%+v order=%v", shown, err, itemOf(st, 1), dm.order())
+			}
 		}
 	})
 
@@ -281,7 +318,7 @@ func TestBoard_resendItem(t *testing.T) {
 		if err := a.resendItem(t.Context(), 1); err != nil {
 			t.Errorf("the new message already works: %v", err)
 		}
-		if err := a.resendItem(t.Context(), 1); err == nil {
+		if err := a.resendItem(t.Context(), 1); err == nil || err.Error() != "前に出し直したときの古いメッセージを、まだ消せていません" {
 			t.Error("the message that could not be deleted must not be forgotten")
 		}
 		if n := len(chat.PostPlaceholderCalls()); n != 1 {
@@ -308,7 +345,7 @@ func TestBoard_resendItem(t *testing.T) {
 		t.Parallel()
 		a, _, chat, dm := boardOf(t, 1)
 		unblock := blockSaves(t, a)
-		if err := a.resendItem(t.Context(), 1); err == nil {
+		if err := a.resendItem(t.Context(), 1); err == nil || len(updated(chat)) != 0 {
 			t.Error("want the save error")
 		}
 		a.Sync(t.Context())
@@ -323,6 +360,25 @@ func TestBoard_resendItem(t *testing.T) {
 			t.Errorf("buttons=%v item=%+v", got, itemOf(st, 1))
 		}
 	})
+}
+
+func TestBoard_Superseded(t *testing.T) {
+	t.Parallel()
+	a, st, _ := newBoard(t)
+	update(t, st, func(s *store.State) {
+		s.AddItem(store.Item{}, time.Now()).MessageID = "20"
+		p := s.AddItem(store.Item{}, time.Now())
+		p.MessageID, p.SyncedAt = "20", p.UpdatedAt
+	})
+	for _, c := range []struct {
+		id        int
+		messageID string
+		want      bool
+	}{{1, "9", false}, {1, "20", false}, {1, "21", false}, {2, "9", true}, {2, "20", false}, {2, "21", false}, {3, "9", false}} {
+		if got := a.Superseded(c.id, c.messageID); got != c.want {
+			t.Errorf("#%d %s: %v", c.id, c.messageID, got)
+		}
+	}
 }
 
 func TestBoard_Resend(t *testing.T) {

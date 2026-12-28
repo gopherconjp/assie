@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,19 @@ func TestBoard_Sync(t *testing.T) {
 		dm.fail = func(string, int) error { return errors.New("down") }
 		change()
 		hasLog(t, log, `level=ERROR msg="sync item message" id=1 err=down`)
+	})
+
+	t.Run("writes only when something changed", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newBoard(t)
+		addOpenItem(t, st, store.Item{Title: "open"})
+		setStatus(t, st, addOpenItem(t, st, store.Item{Title: "closed"}), store.StatusDone)
+		update(t, st, func(s *store.State) {
+			s.AddItem(store.Item{Title: "never posted"}, time.Now()).Status = store.StatusDone
+		})
+		if wrote(t, a, func() { a.Sync(t.Context()) }) || len(posted(chat)) != 0 || len(updated(chat)) != 0 {
+			t.Errorf("posted=%v updated=%v", posted(chat), updated(chat))
+		}
 	})
 
 	t.Run("posts only what changed", func(t *testing.T) {
@@ -99,6 +113,30 @@ func TestBoard_Sync(t *testing.T) {
 
 func TestBoard_syncItem(t *testing.T) {
 	t.Parallel()
+	t.Run("keeps the old message until the new state is saved", func(t *testing.T) {
+		t.Parallel()
+		for _, old := range []string{"", "9"} {
+			a, st, chat := newBoard(t)
+			addOpenItem(t, st, store.Item{Title: "t"})
+			update(t, st, func(s *store.State) { s.Item(1).OldMessageID, s.Item(1).UpdatedAt = old, time.Now().Add(time.Minute) })
+			chat.UpdateItemFunc = func(context.Context, store.Item) error { blockSaves(t, a); return nil }
+			if _, err := a.syncItem(t.Context(), itemOf(st, 1)); err == nil || !strings.HasPrefix(err.Error(), "save message id: ") || len(updated(chat)) != 1 || len(chat.DeleteMessageCalls()) != 0 {
+				t.Errorf("old=%q err=%v deleted=%v", old, err, chat.DeleteMessageCalls())
+			}
+		}
+	})
+
+	t.Run("touches nothing when it cannot save first", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newBoard(t)
+		addOpenItem(t, st, store.Item{Title: "t"})
+		update(t, st, func(s *store.State) { s.Item(1).OldMessageID, s.Item(1).UpdatedAt = "9", time.Now().Add(time.Minute) })
+		blockSaves(t, a)
+		if _, err := a.syncItem(t.Context(), itemOf(st, 1)); err == nil || len(updated(chat)) != 0 || len(chat.DeleteMessageCalls()) != 0 {
+			t.Errorf("err=%v updated=%v", err, updated(chat))
+		}
+	})
+
 	a, st, chat, dm := boardOf(t, 1)
 	log := logOf(a)
 	update(t, st, func(s *store.State) { s.Item(1).OldMessageID = "9" })

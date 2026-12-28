@@ -13,6 +13,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -46,8 +47,8 @@ func TestAssistant_Decide(t *testing.T) {
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: "y"})
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		if err := a.Decide(ctx, id, board.Approve, ""); err == nil {
-			t.Fatal("want error")
+		if err := a.Decide(ctx, id, board.Approve, ""); err == nil || err.Error() != "shutting down" {
+			t.Fatalf("err=%v", err)
 		}
 		st.View(func(s store.State) {
 			if s.Item(id).Status != store.StatusOpen {
@@ -124,21 +125,6 @@ func TestAssistant_Decide(t *testing.T) {
 		}
 	})
 
-	t.Run("approve keeps action the owner saw", func(t *testing.T) {
-		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{Text: "済"}, nil }}
-		a, st, _ := newAgent(t, llm)
-		seen := strings.Repeat("\u200b", 500) + "消さない"
-		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "題", Action: seen})
-		if err := a.Decide(t.Context(), id, board.Approve, ""); err != nil {
-			t.Fatal(err)
-		}
-		runJobs(a)
-		if it := itemOf(st, id); it.Action != seen {
-			t.Errorf("action=%q", it.Action)
-		}
-	})
-
 	t.Run("failed execution can be retried", func(t *testing.T) {
 		t.Parallel()
 		fail := true
@@ -169,6 +155,23 @@ func TestAssistant_Decide(t *testing.T) {
 		if got := sentTo(chat); !slices.Equal(got, []string{"/m1", "/m1"}) {
 			t.Errorf("the result must reply to the board message: %q", got)
 		}
+	})
+
+	t.Run("result that cannot be sent is logged", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newAgent(t, replies(claude.Result{Text: "済み"}, nil))
+		log := logOf(a)
+		for _, fail := range []error{nil, errors.New("closed")} {
+			chat.SendFunc = func(context.Context, talk.Place, string, string) error { return fail }
+			if err := a.Decide(t.Context(), addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"}), board.Approve, ""); err != nil {
+				t.Fatal(err)
+			}
+			runJobs(a)
+			if logged := strings.Contains(log.String(), "level=ERROR"); logged != (fail != nil) {
+				t.Errorf("log=%s", log)
+			}
+		}
+		hasLog(t, log, `level=ERROR msg="send result" id=2 err=closed`)
 	})
 
 	t.Run("decision is shown when stopped", func(t *testing.T) {

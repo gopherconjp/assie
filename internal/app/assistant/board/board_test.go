@@ -136,6 +136,17 @@ func blockSaves(t *testing.T, a *Board) (unblock func()) {
 	}
 }
 
+func wrote(t *testing.T, a *Board, act func()) bool {
+	t.Helper()
+	path := filepath.Join(filepath.Dir(a.Notes.Path), "state.json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	act()
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func readNotes(t *testing.T, a *Board) string {
 	t.Helper()
 	b, err := os.ReadFile(a.Notes.Path)
@@ -189,6 +200,25 @@ func TestBoard_Apply(t *testing.T) {
 			if got := it.Result == "自動で閉じた: 済んだ" && it.Status == store.StatusDone; got != c.close {
 				t.Errorf("%s: %+v", c.status, it)
 			}
+		}
+	})
+
+	t.Run("shows what it changed", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newBoard(t)
+		a.Apply(t.Context(), []prompt.Op{{Op: prompt.OpAdd, Kind: store.KindInfo, Title: "t"}})
+		if got := posted(chat); len(got) != 1 || itemOf(st, 1).MessageID != "msg-t" {
+			t.Errorf("posted=%+v", got)
+		}
+		closing := []prompt.Op{{Op: prompt.OpClose, ItemID: 1, Reason: "済み"}}
+		a.Apply(t.Context(), closing)
+		before := itemOf(st, 1)
+		if before.Result != "自動で閉じた: 済み" || len(updated(chat)) != 1 {
+			t.Errorf("item=%+v updated=%v", before, updated(chat))
+		}
+		a.Apply(t.Context(), append(closing, prompt.Op{Op: prompt.OpUpdate, ItemID: 1, Title: "新"}))
+		if after := itemOf(st, 1); !after.UpdatedAt.Equal(before.UpdatedAt) || len(updated(chat)) != 1 {
+			t.Errorf("a closed item must stay as it is: %+v", after)
 		}
 	})
 
@@ -282,6 +312,7 @@ func TestBoard_Decide(t *testing.T) {
 			note   string
 		}{
 			{"task runs", store.Item{Kind: store.KindTask}, Approve, "", store.StatusRunning, "", "→ する"},
+			{"task with action runs", store.Item{Kind: store.KindTask, Action: "a"}, Approve, "", store.StatusRunning, "", "→ する"},
 			{"decision with action runs", store.Item{Kind: store.KindDecide, Action: "a"}, Approve, "", store.StatusRunning, "", "→ する"},
 			{"decision without action is done", store.Item{Kind: store.KindDecide}, Approve, "", store.StatusDone, "承認", "→ する"},
 			{"reject", store.Item{Kind: store.KindTask}, Reject, "", store.StatusRejected, "しない", "→ しない\n"},
@@ -317,6 +348,24 @@ func TestBoard_Decide(t *testing.T) {
 		}
 	})
 
+	t.Run("refuses an item that is not waiting", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []store.Status{store.StatusRunning, store.StatusDone, store.StatusRejected} {
+			a, st, chat := newBoard(t)
+			id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "t"})
+			setStatus(t, st, id, status)
+			before := itemOf(st, id)
+			for act, name := range map[Action]string{Approve: "approve", Reject: "reject", Ack: "ack", Dismiss: "dismiss"} {
+				if _, err := a.Decide(t.Context(), id, act, ""); err == nil || string(act) != name {
+					t.Errorf("%s %s: want an error", status, act)
+				}
+			}
+			if after := itemOf(st, id); !after.UpdatedAt.Equal(before.UpdatedAt) || after.Status != status || len(updated(chat)) != 0 || readNotes(t, a) != "" {
+				t.Errorf("item=%+v", after)
+			}
+		}
+	})
+
 	t.Run("keeps the action the owner saw", func(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newBoard(t)
@@ -332,6 +381,15 @@ func TestBoard_Decide(t *testing.T) {
 
 func TestBoard_Expire(t *testing.T) {
 	t.Parallel()
+	t.Run("writes only when something expires", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newBoard(t)
+		addOpenItem(t, st, store.Item{Title: "t"})
+		if wrote(t, a, a.Expire) {
+			t.Error("nothing expired")
+		}
+	})
+
 	t.Run("failure to save is logged", func(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newBoard(t)
@@ -422,23 +480,34 @@ func TestBoard_RecoverRunning(t *testing.T) {
 	if err := a.RecoverRunning(); err != nil {
 		t.Fatal(err)
 	}
-	if it := itemOf(st, running); it.Result != "実行の途中で止まりました" || !it.UpdatedAt.Equal(before.Add(time.Hour)) {
+	if it := itemOf(st, running); it.Status != store.StatusFailed || it.Result != "実行の途中で止まりました" || !it.UpdatedAt.Equal(before.Add(time.Hour)) {
 		t.Errorf("item=%+v", it)
 	}
 	if it := itemOf(st, open); it.Status != store.StatusOpen || it.Result != "" {
 		t.Errorf("item=%+v", it)
+	}
+	if wrote(t, a, func() {
+		if err := a.RecoverRunning(); err != nil {
+			t.Error(err)
+		}
+	}) {
+		t.Error("nothing was running")
+	}
+	setStatus(t, st, open, store.StatusRunning)
+	if !wrote(t, a, func() { _ = a.RecoverRunning() }) {
+		t.Error("the recovery was not saved")
 	}
 }
 
 func TestItemsIn(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
-	s := store.State{Items: []store.Item{{ID: 1, Status: store.StatusOpen}, {ID: 2, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed)}, {ID: 3, Status: store.StatusDone, UpdatedAt: now.Add(-recentClosed - 1)}}}
+	s := store.State{Items: []store.Item{{ID: 1, Status: store.StatusOpen, UpdatedAt: now}, {ID: 2, Status: store.StatusDone, UpdatedAt: now.Add(-72 * time.Hour)}, {ID: 3, Status: store.StatusDone, UpdatedAt: now.Add(-72*time.Hour - 1)}, {ID: 4, Status: store.StatusDone, UpdatedAt: now.Add(-time.Hour)}}}
 	id := func(it store.Item) int { return it.ID }
 	for _, c := range []struct {
 		recent bool
 		want   []int
-	}{{false, []int{1}}, {true, []int{1, 2}}} {
+	}{{false, []int{1}}, {true, []int{1, 2, 4}}} {
 		if got := pluck(ItemsIn(s, now, c.recent), id); !slices.Equal(got, c.want) {
 			t.Errorf("recent=%v: %v want %v", c.recent, got, c.want)
 		}

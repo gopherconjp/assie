@@ -303,11 +303,11 @@ func Test_cards_resendFromAgent(t *testing.T) {
 		for i := range many {
 			many[i] = i + 1
 		}
-		if _, err := a.answer(t.Context(), in(talking, queryOf(query.Resend, query.ResendArgs{ItemIDs: many}))); err == nil {
+		if _, err := a.answer(t.Context(), in(talking, queryOf(query.Resend, query.ResendArgs{ItemIDs: many}))); err == nil || err.Error() != "一度に出し直せるのは 10 件までです（11 件ありました）" {
 			t.Error("want an error over the limit")
 		}
 		_, err := a.answer(t.Context(), in(talking, queryOf(query.Resend, query.ResendArgs{ItemIDs: []int{1, 99}})))
-		if err == nil || !strings.Contains(err.Error(), "#1 を") || !strings.Contains(err.Error(), "#99: ") {
+		if err == nil || !strings.Contains(err.Error(), "出し直せなかった項目があります。") || !strings.Contains(err.Error(), "#1 を") || !strings.Contains(err.Error(), "#99: ") {
 			t.Errorf("err=%v", err)
 		}
 		post := chat.PostPlaceholderFunc
@@ -321,11 +321,25 @@ func Test_cards_resendFromAgent(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "残りは ") || !strings.Contains(err.Error(), "#2: down") {
 			t.Errorf("a failure must not hide what is left: %v", err)
 		}
-		if _, err := a.answer(t.Context(), in(talking, query.Query{Name: query.Resend})); err == nil {
+		if _, err := a.answer(t.Context(), in(talking, query.Query{Name: query.Resend})); err == nil || err.Error() != "出し直す項目の番号か、すべてを指定してください" {
 			t.Error("no number must not mean every item")
 		}
 		update(t, st, func(s *store.State) { s.Items = nil })
 		if out := ask(t, a, in(talking, queryOf(query.Resend, query.ResendArgs{All: true}))); out != "出し直せる項目はありません。" {
+			t.Errorf("out=%s", out)
+		}
+	})
+
+	t.Run("tells only what can be resent next", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := boardOf(t, &RunnerMock{}, board.MaxResend+2)
+		setStatus(t, st, 1, store.StatusRunning)
+		talking := a.talks.turns.begin(inDM, "")
+		full := []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+		if out := ask(t, a, in(talking, queryOf(query.Resend, query.ResendArgs{ItemIDs: full}))); strings.Contains(out, "残り") || !slices.Equal(resent(chat), full) {
+			t.Errorf("out=%s resent=%v", out, resent(chat))
+		}
+		if out := ask(t, a, in(talking, queryOf(query.Resend, query.ResendArgs{All: true, ItemIDs: []int{2}}))); !strings.Contains(out, "残りは #11。") {
 			t.Errorf("out=%s", out)
 		}
 	})
@@ -348,7 +362,7 @@ func Test_cards_resendFromAgent(t *testing.T) {
 			t.Fatal(err)
 		}
 		runJobs(a)
-		if len(errs) != 4 || errs[0] != nil || errs[1] != nil || errs[2] == nil || errs[3] == nil {
+		if len(errs) != 4 || errs[0] != nil || errs[1] != nil || errs[2] == nil || errs[3] == nil || !strings.Contains(errs[2].Error(), "DM の会話中と、ルーティンの実行中だけ") {
 			t.Errorf("errs=%v", errs)
 		}
 		if n := len(chat.PostPlaceholderCalls()); allowed != 2 || n != allowed {

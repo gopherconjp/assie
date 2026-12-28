@@ -139,6 +139,9 @@ func TestAssistant_Run(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, &RunnerMock{})
+			if a.cards.ExpireAfter != a.cfg.Board.ExpireAfter {
+				t.Errorf("expire after %s", a.cards.ExpireAfter)
+			}
 			a.cards.ExpireAfter = 90 * time.Second
 			a.cards.Apply(t.Context(), []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: "x"}})
 			stop := running(t.Context(), a)

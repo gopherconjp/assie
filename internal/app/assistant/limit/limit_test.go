@@ -57,6 +57,13 @@ func TestLimits_ToRequester(t *testing.T) {
 	t.Setenv("TMPDIR", parent)
 	l := newLimits(t)
 	logs := logOf(l)
+	settings := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", settings)
+	writeFile(t, filepath.Join(settings, "settings.json"), "{")
+	if _, err := l.ToRequester(&claude.Request{}); err == nil || !strings.HasPrefix(err.Error(), "設定ファイルの拒否の規則を読めないので、メンバーの依頼を動かしません: ") {
+		t.Errorf("err=%v", err)
+	}
+	writeFile(t, filepath.Join(settings, "settings.json"), "{}")
 	for _, broken := range []bool{false, true} {
 		cleanUp, err := l.ToRequester(&claude.Request{})
 		if err != nil {
@@ -98,13 +105,23 @@ func TestLimits_ToMember(t *testing.T) {
 	if i := slices.IndexFunc(req.DisallowedTools, func(rule string) bool { return strings.Contains(rule, ":*") }); i >= 0 {
 		t.Errorf("claude reads :* as an old prefix rule, so the other * match nothing: %s", req.DisallowedTools[i])
 	}
-	if req.DisallowedTools[0] != "own" || !slices.Contains(req.Tools, "Read") || slices.Contains(req.Tools, "SendMessage") {
+	for _, server := range []string{"claude-code-remote*", "claude-in-chrome*", "computer-use*", "thunderbird*", "*chrome-devtools*"} {
+		if !slices.Contains(req.DisallowedTools, "mcp__"+server) {
+			t.Errorf("missing %s", server)
+		}
+	}
+	for _, path := range []string{"~/.gnupg/**", "~/.aws/**", "~/.config/gh/**", "~/.config/gcloud/**", "~/.config/git/credentials", "~/.docker/config.json", "~/.kube/**", "~/.npmrc", "~/.netrc", "~/.git-credentials", "~/.claude.json*", "~/Library/**", "//**/.env*"} {
+		if !slices.Contains(req.DisallowedTools, "Read("+path+")") || !slices.Contains(req.DisallowedTools, "Edit("+path+")") {
+			t.Errorf("missing %s", path)
+		}
+	}
+	if req.DisallowedTools[0] != "own" || !slices.Equal(req.Tools, []string{"Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Agent"}) {
 		t.Errorf("disallowed=%q tools=%q", req.DisallowedTools, req.Tools)
 	}
 	if !req.NoSettings || req.Settings != `{"permissions":{"deny":["Read(~/keys/**)"]}}` {
 		t.Errorf("no settings=%v settings=%s", req.NoSettings, req.Settings)
 	}
-	if !slices.Contains(req.KeepEnv, "PATH") || slices.Contains(req.KeepEnv, "GH_TOKEN") {
+	if want := []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR", "GH_HOST", config.StateDirEnv}; !slices.Equal(req.KeepEnv, want) {
 		t.Errorf("keep=%q", req.KeepEnv)
 	}
 	tmp, ok := strings.CutPrefix(req.Env[len(req.Env)-1], "CLAUDE_CODE_TMPDIR=")
@@ -118,9 +135,23 @@ func TestLimits_ToMember(t *testing.T) {
 	if _, err := os.Stat(tmp); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the temporary directory must be removed: %v", err)
 	}
-	t.Setenv("CLAUDE_CONFIG_DIR", "relative")
-	if _, err := l.ToMember(&claude.Request{}); err == nil {
-		t.Error("a member must not run when the transcripts cannot be hidden")
+	for _, broken := range []struct{ name, value, want string }{{"TMPDIR", "/none", "メンバーの依頼の一時ディレクトリを作れません: "}, {"CLAUDE_CONFIG_DIR", "relative", "会話の記録の場所が分からないので、メンバーの依頼を動かしません: "}} {
+		t.Setenv(broken.name, broken.value)
+		if _, err := l.ToMember(&claude.Request{}); err == nil || !strings.HasPrefix(err.Error(), broken.want) {
+			t.Errorf("%s: err=%v", broken.name, err)
+		}
+	}
+}
+
+func TestLimits_privateDirs(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "/claude")
+	l := Limits{Config: config.Limits{Paths: config.Paths{StateDir: "/s"}}}
+	uid := fmt.Sprintf("/claude-%d", os.Getuid())
+	for shared, want := range map[string][]string{"": {"/s", "/claude", "/tmp" + uid, "/private/tmp" + uid}, "/shared": {"/s", "/claude", "/tmp" + uid, "/private/tmp" + uid, "/shared" + uid}} {
+		t.Setenv("CLAUDE_CODE_TMPDIR", shared)
+		if got, err := l.privateDirs(); err != nil || !slices.Equal(got, want) {
+			t.Errorf("dirs=%q err=%v", got, err)
+		}
 	}
 }
 

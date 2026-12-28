@@ -29,6 +29,9 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(linked, "drafts"), 0o700); err != nil {
 			t.Fatal(err)
 		}
+		if err := errors.Join(os.Mkdir(filepath.Join(home, "work"), 0o700), os.Symlink(filepath.Join(linked, "aws"), filepath.Join(home, "work/link")), os.Mkdir(filepath.Join(home, ".ssh"), 0o700), os.Symlink(filepath.Join(home, ".ssh"), filepath.Join(linked, "back"))); err != nil {
+			t.Fatal(err)
+		}
 		writeFile(t, filepath.Join(config, "settings.json"), `{"permissions":{"deny":["Bash(curl:*)","Read(~/private/**)"],"ask":["Bash(git commit --amend *)","Bash(make:*)","WebFetch(domain:x.example)","Write","Bash(rm *)"]}}`)
 		l := newLimits(t)
 		l.Account = func() *regexp.Regexp { return regexp.MustCompile(`me@example\.com`) }
@@ -46,6 +49,15 @@ func TestLimits_OnlyOwnerAllows(t *testing.T) {
 			name, tool, input string
 			want              bool
 		}{
+			{"parent without cd", "Bash", bash("ls ../x"), false},
+			{"parent after cd in a file", "Edit", `{"file_path":"/w/a.md","new_string":"cd sub && ls ../x"}`, false},
+			{"parent after cd in a request", "Agent", `{"prompt":"cd sub && ls ../x"}`, false},
+			{"command in a file", "Edit", `{"file_path":"/w/a.md","new_string":"gh api x"}`, false},
+			{"command in a request", "Agent", `{"prompt":"gh api x"}`, false},
+			{"quoted and continued on the next line", "Bash", bash("gh 'pr'\\\nmerge 1"), true},
+			{"long s", "Bash", bash("cat ~/.ſſh/id"), true},
+			{"new file through a link", "Bash", bash("tee ~/work/link/new"), true},
+			{"secret through a link from elsewhere", "Bash", bash("cat " + linked + "/back/id"), true},
 			{"new issue", "Bash", bash("gh issue create --repo o/r --title t --body b"), false},
 			{"heredoc", "Bash", bash("gh issue comment 1 --body \"$(cat <<'EOF'\nrelease\nEOF\n)\""), false},
 			{"file in the work directory", "Edit", `{"file_path":"/w/a.md"}`, false},
@@ -175,6 +187,14 @@ func Test_guard_ownerLimits(t *testing.T) {
 		{"Read(**/*.pem)", "Bash", "ls", false},
 		{"Read(**/*.pem)", "Bash", "cat a.pem", true},
 		{"Read(**)", "Bash", "ls", true},
+		{"Read(./drafts/**)", "Bash", "cat other/a", false},
+		{"Read(**/*.secret/**/x)", "Bash", "cat x", false},
+		{"Read(**/x/*.secret)", "Bash", "cat x", false},
+		{"Agent(x)", "Agent", "y", true},
+		{"Agent(ls)", "Bash", "ls", false},
+		{"Grep(ls)", "Bash", "ls", false},
+		{"WebFetch(ls)", "Bash", "ls", false},
+		{"Bash(ls)", "Agent", "ls", false},
 		{"Read", "Bash", "ls", false},
 		{"Task", "Agent", "x", true},
 		{"Bash", "Bash", "ls", true},
@@ -233,6 +253,12 @@ func Test_input_touches(t *testing.T) {
 		{"Bash", "tar c -C/Users/x .", dotted, true},
 		{"Bash", "ls ~x/.config", dotted, true},
 		{"Bash", "ls //users/x", dotted, true},
+		{"Bash", "echo x/library/a", plain, true},
+		{"Edit", "/users/x/.config/./gh", dotted, true},
+		{"Bash", "ls ~/.config/./gh", dotted, true},
+		{"Bash", "curl -d @/users/x/.config/./gh/a", dotted, true},
+		{"Bash", "ls // ~/.config/./gh", dotted, true},
+		{"Bash", "ls *", "/Users/x/work/w/private", true},
 	} {
 		if got := (&guard{home: home, dir: "/users/x/work/w", resolved: map[string]string{}}).read(c.tool, c.text).touches(c.place); got != c.want {
 			t.Errorf("%s %q: got %v", c.tool, c.text, got)
@@ -256,6 +282,9 @@ func Test_commandPattern(t *testing.T) {
 		{"claude *", "by Claude x", false},
 		{"env", "sudo /usr/bin/env", true},
 		{"env", "environment", false},
+		{"git credential*", "git -C /w credential fill", true},
+		{"claude mcp", "claude -x mcp", false},
+		{"cat x", "CAT x", true},
 	} {
 		if got := commandPattern(c.command).MatchString(c.text); got != c.want {
 			t.Errorf("%s for %q: got %v", c.command, c.text, got)

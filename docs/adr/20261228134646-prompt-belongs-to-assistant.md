@@ -18,5 +18,5 @@
 
 ## 結果
 
-- `prompt` に関わる依存は、`app` の中か、`discord` から `app` への向きになる。
+- `app` と `adapter` の間で `prompt` に関わる依存は、`discord` から `prompt` への 1 本だけになり、向きは `adapter` から `app` に揃う。
 - `app` から `adapter` への依存は、`claude`・`permission`・`discord` に対するものだけになる。

@@ -45,6 +45,8 @@ type OwnerActions interface {
 	AdmitGuest(ctx context.Context, m assistant.Msg) bool
 	Requester(turn string) (userID string, running bool)
 	Pick(ctx context.Context, messageID, key string, n int) error
+	IsMember(userID string) bool
+	DecideMember(ctx context.Context, messageID, key string, accept bool) error
 }
 
 type Bot struct {

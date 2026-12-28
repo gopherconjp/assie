@@ -32,6 +32,10 @@ type Chat interface {
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
+	PostProposal(ctx context.Context, p Proposal) error
+	UpdateProposal(ctx context.Context, messageID string, p Proposal) error
+	LookUpPerson(ctx context.Context, userID string) (Person, error)
+	FindPeople(ctx context.Context, name string) ([]Person, error)
 	Send(ctx context.Context, to talk.Place, replyTo, text string) error
 	Ack(ctx context.Context, to talk.Place, messageID string) error
 	ShowTyping(ctx context.Context, to talk.Place) error
@@ -104,6 +108,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		process:   &a.process,
 		questions: &a.posts.questions,
 		syncItems: a.posts.cards.syncItems,
+		isMember:  a.IsMember,
 		runTurn:   a.runTurn,
 	}
 	a.settings = settings{
@@ -114,6 +119,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:         log,
 		onSwitch:    a.talks.queue.stopJoining,
 		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
+		roster:      roster{cfg: &cfg.Discord, st: st},
 	}
 	a.digest = digest{
 		cfg:       cfg,

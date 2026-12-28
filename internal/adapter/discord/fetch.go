@@ -59,6 +59,9 @@ func (b *Bot) fetch(ctx context.Context, req fetchRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if who == "" {
+		return prompt.FormatEventsWithAuthorIDs(evs), nil
+	}
 	return prompt.FormatEvents(evs), nil
 }
 

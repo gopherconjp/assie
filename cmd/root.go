@@ -52,6 +52,7 @@ func newRoot() *cobra.Command {
 		askCommand(),
 		routinesCommand(),
 		notesCommand(),
+		membersCommand(),
 		fetchCommand(),
 	)
 	addGroup(root, "internal", "内部用:",

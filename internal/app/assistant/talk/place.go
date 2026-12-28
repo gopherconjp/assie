@@ -46,7 +46,7 @@ func (p Place) Guest() bool {
 
 func (p Place) Who() string {
 	if p.guest {
-		return "<@" + p.member + ">（discord.member_ids にない人）"
+		return "<@" + p.member + ">（運営の一覧にない人）"
 	}
 	return "運営メンバー <@" + p.member + ">"
 }

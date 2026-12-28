@@ -421,7 +421,9 @@ func TestAssistant_Answer(t *testing.T) {
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, st, _ := newAgent(t, llm)
 		asking(t, a, llm, fromMember("m1", "調べて"), mergeQuery(""))
-		a.cfg.Discord.MemberIDs = []string{"22"}
+		if err := a.settings.roster.save("21", false); err != nil {
+			t.Fatal(err)
+		}
 		if err := a.Answer(t.Context(), "21", questions(st)[0].ID, "question", 0); !errors.Is(err, ErrNotAsked) {
 			t.Errorf("err=%v", err)
 		}

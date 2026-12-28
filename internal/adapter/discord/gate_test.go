@@ -276,7 +276,6 @@ func memberAsked(t *testing.T) *discordgo.Event {
 func newMemberBot(t *testing.T) (*Bot, *fakeDiscord, *store.Store) {
 	t.Helper()
 	b, api, st := newBot(t)
-	b.cfg.MemberIDs = []string{"21"}
 	if err := b.inbox.SetCursor("500", "10"); err != nil {
 		t.Fatal(err)
 	}

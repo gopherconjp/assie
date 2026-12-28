@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gopherconjp/assie/cmd/cmdtest"
+	"github.com/gopherconjp/assie/cmd/worker"
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -27,7 +31,7 @@ const asDaemonEnv = "ASSIE_TEST_DAEMON"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(asDaemonEnv) == "" {
-		os.Exit(runIsolated(m))
+		os.Exit(cmdtest.Isolate(m))
 	}
 	if err := runAsDaemon(os.Args[1], os.Args[2:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -35,44 +39,35 @@ func TestMain(m *testing.M) {
 	}
 }
 
-func runIsolated(m *testing.M) int {
-	home, err := os.MkdirTemp("", "assie-home")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	defer func() { _ = os.RemoveAll(home) }()
-	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), config.StateDirEnv: filepath.Join(home, "state")} {
-		if err := os.Setenv(k, v); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-	}
-	return m.Run()
-}
-
 func runAsDaemon(command string, args []string) error {
-	var opts WorkerOptions
+	var opts worker.Options
 	flags := flag.NewFlagSet(command, flag.ExitOnError)
 	opts.Bind(flags)
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("parse the flags: %w", err)
 	}
-	if command != WorkerCommand {
-		return Run(context.Background(), opts.Config, false)
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if command != worker.Command {
+		return Run(context.Background(), opts.Config, log)
 	}
-	bot := newGatewayMock()
+	bot := cmdtest.NewGateway()
 	bot.StartFunc = func(ctx context.Context, _ assistant.Inbox, owner assistant.OwnerActions) error {
-		return owner.Converse(ctx, assistant.Msg{Place: talk.OwnerDM, ID: "50", Text: firstDM})
+		return owner.Converse(ctx, assistant.Msg{Place: talk.OwnerDM, ID: "50", Text: cmdtest.FirstDM})
 	}
-	return RunWorker(context.Background(), opts, newWorkerAdapters(bot, newRunner(filepath.Dir(opts.Config))))
+	adapters := worker.Adapters{
+		Connect:         func(config.Discord, string, *slog.Logger) (worker.Gateway, error) { return bot, nil },
+		Runner:          func(string) ai.Runner { return cmdtest.NewRunner(filepath.Dir(opts.Config)) },
+		Machine:         cmdtest.NewMachine(),
+		ServePermission: cmdtest.ServePermission,
+	}
+	return worker.Run(context.Background(), opts, adapters, log)
 }
 
-func (e *daemonEnv) launch(t *testing.T) *process {
+func launch(t *testing.T, e *cmdtest.Env) *process {
 	t.Helper()
-	d := &process{cmd: exec.CommandContext(t.Context(), e.bin, "daemon", "--config", e.config), done: make(chan error, 1)}
+	d := &process{cmd: exec.CommandContext(t.Context(), e.Bin, "daemon", "--config", e.Config), done: make(chan error, 1)}
 	d.cmd.Env = append(os.Environ(),
-		"HOME="+e.home, "XDG_CONFIG_HOME="+e.home, config.StateDirEnv+"="+e.state,
+		"HOME="+e.Home, "XDG_CONFIG_HOME="+e.Home, config.StateDirEnv+"="+e.State,
 		"DISCORD_TOKEN=dummy", asDaemonEnv+"=1", "GORACE=atexit_sleep_ms=0")
 	d.cmd.Stderr = &d.stderr
 	if err := d.cmd.Start(); err != nil {
@@ -82,9 +77,9 @@ func (e *daemonEnv) launch(t *testing.T) *process {
 	return d
 }
 
-func (e *daemonEnv) startReady(t *testing.T) *process {
+func startReady(t *testing.T, e *cmdtest.Env) *process {
 	t.Helper()
-	d := e.launch(t)
+	d := launch(t, e)
 	deadline := time.After(30 * time.Second)
 	for {
 		select {
@@ -94,15 +89,15 @@ func (e *daemonEnv) startReady(t *testing.T) *process {
 			t.Fatal("daemon did not start serving")
 		case <-time.After(50 * time.Millisecond):
 		}
-		if e.serving(t) {
+		if serving(t, e) {
 			return d
 		}
 	}
 }
 
-func (e *daemonEnv) serving(t *testing.T) bool {
+func serving(t *testing.T, e *cmdtest.Env) bool {
 	t.Helper()
-	paths := e.paths()
+	paths := e.Paths()
 	for _, path := range []string{paths.FetchSocket(), paths.PermissionSocket()} {
 		if _, err := os.Stat(path); err != nil {
 			return false
@@ -111,18 +106,18 @@ func (e *daemonEnv) serving(t *testing.T) bool {
 	return query.Send(t.Context(), paths.QuerySocket(), query.Query{Name: query.Status}, io.Discard) == nil
 }
 
-func (e *daemonEnv) ask(t *testing.T, name string) string {
+func ask(t *testing.T, e *cmdtest.Env, name string) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := query.Send(t.Context(), e.paths().QuerySocket(), query.Query{Name: name}, &out); err != nil {
+	if err := query.Send(t.Context(), e.Paths().QuerySocket(), query.Query{Name: name}, &out); err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
 	return out.String()
 }
 
-func (e *daemonEnv) deployStatus() (handover.Status, bool) {
+func deployStatus(e *cmdtest.Env) (handover.Status, bool) {
 	var out bytes.Buffer
-	if err := query.Send(context.Background(), e.paths().QuerySocket(), query.Query{Name: query.Status}, &out); err != nil {
+	if err := query.Send(context.Background(), e.Paths().QuerySocket(), query.Query{Name: query.Status}, &out); err != nil {
 		return handover.Status{}, false
 	}
 	var s struct {
@@ -131,10 +126,10 @@ func (e *daemonEnv) deployStatus() (handover.Status, bool) {
 	return s.Deploy, json.Unmarshal(out.Bytes(), &s) == nil
 }
 
-func (e *daemonEnv) waitDeployFailed(t *testing.T, reason string) {
+func waitDeployFailed(t *testing.T, e *cmdtest.Env, reason string) {
 	t.Helper()
-	eventually(t, "the failure is shown", func() bool {
-		s, ok := e.deployStatus()
+	cmdtest.WaitFor(t, "the failure is shown", func() bool {
+		s, ok := deployStatus(e)
 		return ok && s.State == handover.Failed && strings.Contains(s.Error, reason)
 	})
 }
@@ -177,18 +172,31 @@ func waitingItem() string {
 	return `{"items":[{"id":1,"kind":"task","title":"t","status":"open","message_id":"100","created_at":"` + now + `","updated_at":"` + now + `"}],"next_item_id":1}`
 }
 
+func writeExecutable(t *testing.T, path string, body []byte) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, body, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRun(t *testing.T) {
 	t.Parallel()
 	t.Run("second daemon leaves the first alone", func(t *testing.T) {
 		t.Parallel()
-		e := newDaemonEnv(t)
-		first := e.startReady(t)
-		second := e.launch(t)
+		e := cmdtest.NewEnv(t)
+		first := startReady(t, e)
+		second := launch(t, e)
 		second.waitFailed(t)
-		if out := second.stderr.String(); !strings.Contains(out, "すでに動いています") || !strings.Contains(out, e.state) {
+		if out := second.stderr.String(); !strings.Contains(out, "すでに動いています") || !strings.Contains(out, e.State) {
 			t.Errorf("second daemon said %q", out)
 		}
-		if !e.serving(t) {
+		if !serving(t, e) {
 			t.Error("first daemon is unreachable after the second one")
 		}
 		first.stop(t, syscall.SIGTERM)
@@ -199,9 +207,9 @@ func TestRun(t *testing.T) {
 		for _, sig := range []syscall.Signal{syscall.SIGKILL, syscall.SIGTERM} {
 			t.Run(sig.String(), func(t *testing.T) {
 				t.Parallel()
-				e := newDaemonEnv(t)
+				e := cmdtest.NewEnv(t)
 				for range 3 {
-					e.startReady(t).stop(t, sig)
+					startReady(t, e).stop(t, sig)
 				}
 			})
 		}
@@ -209,26 +217,26 @@ func TestRun(t *testing.T) {
 
 	t.Run("worker does not outlive its parent", func(t *testing.T) {
 		t.Parallel()
-		e := newDaemonEnv(t)
-		prompts, _ := e.blockingRunner(t)
-		d := e.startReady(t)
-		waitJob(t, prompts)
+		e := cmdtest.NewEnv(t)
+		prompts, _ := e.BlockingRunner(t)
+		d := startReady(t, e)
+		cmdtest.WaitJob(t, prompts)
 		d.stop(t, syscall.SIGKILL)
-		eventually(t, "the worker stops", func() bool {
-			_, serving := e.deployStatus()
+		cmdtest.WaitFor(t, "the worker stops", func() bool {
+			_, serving := deployStatus(e)
 			return !serving
 		})
 	})
 
 	t.Run("daemon records how long it was stopped", func(t *testing.T) {
 		t.Parallel()
-		e := newDaemonEnv(t)
+		e := cmdtest.NewEnv(t)
 		from := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-		e.writeState(t, `{"alive_at":"`+from.Format(time.RFC3339)+`"}`)
+		e.WriteState(t, `{"alive_at":"`+from.Format(time.RFC3339)+`"}`)
 		for range 2 {
-			e.startReady(t).stop(t, syscall.SIGTERM)
+			startReady(t, e).stop(t, syscall.SIGTERM)
 		}
-		s := e.saved(t)
+		s := e.Saved(t)
 		if len(s.Gaps) != 1 || !s.Gaps[0].From.Equal(from) || time.Since(s.Gaps[0].Until) > time.Minute || s.AliveAt.Before(s.Gaps[0].Until) {
 			t.Errorf("alive=%v gaps=%+v", s.AliveAt, s.Gaps)
 		}
@@ -236,30 +244,30 @@ func TestRun(t *testing.T) {
 
 	t.Run("gap is measured from the kept state", func(t *testing.T) {
 		t.Parallel()
-		e := newDaemonEnv(t)
+		e := cmdtest.NewEnv(t)
 		from := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-		path := e.writeState(t, `{"items":"broken","alive_at":"`+time.Now().UTC().Format(time.RFC3339)+`"}`)
+		path := e.WriteState(t, `{"items":"broken","alive_at":"`+time.Now().UTC().Format(time.RFC3339)+`"}`)
 		if err := os.WriteFile(path+".previous", []byte(`{"alive_at":"`+from.Format(time.RFC3339)+`"}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		e.startReady(t).stop(t, syscall.SIGTERM)
-		if got := e.saved(t).Gaps; len(got) != 1 || !got[0].From.Equal(from) {
+		startReady(t, e).stop(t, syscall.SIGTERM)
+		if got := e.Saved(t).Gaps; len(got) != 1 || !got[0].From.Equal(from) {
 			t.Errorf("gaps=%v", got)
 		}
 	})
 
 	t.Run("daemon starts from the kept state when the latest is unreadable", func(t *testing.T) {
 		t.Parallel()
-		e := newDaemonEnv(t)
-		path := e.writeState(t, `{"items":"broken"}`)
+		e := cmdtest.NewEnv(t)
+		path := e.WriteState(t, `{"items":"broken"}`)
 		if err := os.WriteFile(path+".previous", []byte(waitingItem()), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		d := e.startReady(t)
-		if got := e.ask(t, query.Board); !strings.Contains(got, `"id": 1`) {
+		d := startReady(t, e)
+		if got := ask(t, e, query.Board); !strings.Contains(got, `"id": 1`) {
 			t.Errorf("board=%s", got)
 		}
-		if s, ok := e.deployStatus(); !ok || s.State != handover.Failed || !strings.Contains(s.Error, "控えに戻しました") {
+		if s, ok := deployStatus(e); !ok || s.State != handover.Failed || !strings.Contains(s.Error, "控えに戻しました") {
 			t.Errorf("deploy=%+v", s)
 		}
 		if _, err := os.Stat(path + ".previous"); !os.IsNotExist(err) {
@@ -270,32 +278,32 @@ func TestRun(t *testing.T) {
 
 	t.Run("deploy swaps after the work ends", func(t *testing.T) {
 		t.Parallel()
-		e := newDaemonEnv(t)
-		prompts, finish := e.blockingRunner(t)
-		d := e.startReady(t)
-		waitJob(t, prompts)
-		before := e.saved(t).AliveAt
-		e.ask(t, query.Deploy)
-		eventually(t, "the new version waits", func() bool {
-			s, ok := e.deployStatus()
+		e := cmdtest.NewEnv(t)
+		prompts, finish := e.BlockingRunner(t)
+		d := startReady(t, e)
+		cmdtest.WaitJob(t, prompts)
+		before := e.Saved(t).AliveAt
+		ask(t, e, query.Deploy)
+		cmdtest.WaitFor(t, "the new version waits", func() bool {
+			s, ok := deployStatus(e)
 			return ok && s.State == handover.Waiting
 		})
 		time.Sleep(300 * time.Millisecond)
-		if got := e.saved(t).AliveAt; before.IsZero() || !got.Equal(before) {
+		if got := e.Saved(t).AliveAt; before.IsZero() || !got.Equal(before) {
 			t.Errorf("alive_at moved from %v to %v while the new version waits", before, got)
 		}
-		if n := strings.Count(prompts(), firstDM); n != 1 {
+		if n := strings.Count(prompts(), cmdtest.FirstDM); n != 1 {
 			t.Errorf("the new version worked while it waits: %d", n)
 		}
 		finish()
-		eventually(t, "the swap is over", func() bool {
-			s, ok := e.deployStatus()
-			return ok && s == handover.Status{} && e.saved(t).AliveAt.After(before)
+		cmdtest.WaitFor(t, "the swap is over", func() bool {
+			s, ok := deployStatus(e)
+			return ok && s == handover.Status{} && e.Saved(t).AliveAt.After(before)
 		})
-		if got := e.saved(t).Gaps; len(got) != 0 {
+		if got := e.Saved(t).Gaps; len(got) != 0 {
 			t.Errorf("the swap was recorded as a gap: %v", got)
 		}
-		if got, want := e.ask(t, query.Status), `"supervisor_version": "`+assistant.Version()+`"`; !strings.Contains(got, want) {
+		if got, want := ask(t, e, query.Status), `"supervisor_version": "`+assistant.Version()+`"`; !strings.Contains(got, want) {
 			t.Errorf("no %s in %s", want, got)
 		}
 		d.stop(t, syscall.SIGTERM)
@@ -303,29 +311,29 @@ func TestRun(t *testing.T) {
 
 	t.Run("deploy keeps the old version when the new one cannot prepare", func(t *testing.T) {
 		t.Parallel()
-		e := newDaemonEnv(t)
-		d := e.startReady(t)
-		if err := os.WriteFile(e.config, []byte("discord: {}\n"), 0o600); err != nil {
+		e := cmdtest.NewEnv(t)
+		d := startReady(t, e)
+		if err := os.WriteFile(e.Config, []byte("discord: {}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		e.ask(t, query.Deploy)
-		e.waitDeployFailed(t, "guild_id")
+		ask(t, e, query.Deploy)
+		waitDeployFailed(t, e, "guild_id")
 		d.stop(t, syscall.SIGTERM)
 	})
 
 	t.Run("deploy restarts the old version when the new one fails at start", func(t *testing.T) {
 		t.Parallel()
-		e := newDaemonEnv(t)
+		e := cmdtest.NewEnv(t)
 		body, err := os.ReadFile(os.Args[0])
 		if err != nil {
 			t.Fatal(err)
 		}
-		e.bin = filepath.Join(e.home, "assie")
-		writeExecutable(t, e.bin, body)
-		d := e.startReady(t)
-		writeExecutable(t, e.bin, []byte("#!/bin/sh\necho '{\"type\":\"ready\"}'\nread line\necho '{\"type\":\"failed\",\"error\":\"broken\"}'\nexit 1\n"))
-		e.ask(t, query.Deploy)
-		e.waitDeployFailed(t, "broken")
+		e.Bin = filepath.Join(e.Home, "assie")
+		writeExecutable(t, e.Bin, body)
+		d := startReady(t, e)
+		writeExecutable(t, e.Bin, []byte("#!/bin/sh\necho '{\"type\":\"ready\"}'\nread line\necho '{\"type\":\"failed\",\"error\":\"broken\"}'\nexit 1\n"))
+		ask(t, e, query.Deploy)
+		waitDeployFailed(t, e, "broken")
 		d.stop(t, syscall.SIGTERM)
 	})
 

@@ -1,6 +1,6 @@
-package daemon
+package watch
 
-//go:generate go tool mimic gen -o messenger_mock_test.go -pkg daemon -skip-ensure . Messenger
+//go:generate go tool mimic gen -o messenger_mock_test.go -pkg watch -skip-ensure . Messenger
 
 import (
 	"context"
@@ -12,10 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gopherconjp/assie/cmd/cmdtest"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
+
+func TestMain(m *testing.M) { os.Exit(cmdtest.Isolate(m)) }
 
 func Test_askHealth(t *testing.T) {
 	t.Parallel()
@@ -73,7 +76,7 @@ func watchConfig(t *testing.T, more string) (dir, path string) {
 	return dir, path
 }
 
-func Test_runWatch(t *testing.T) {
+func Test_run(t *testing.T) {
 	connect := func(string, string) (Messenger, error) { return &MessengerMock{}, nil }
 	t.Run("watch does not start without what it needs", func(t *testing.T) {
 		const page = "watch: {url: 'https://x.test'}\n"
@@ -107,6 +110,7 @@ func Test_runWatch(t *testing.T) {
 				}
 			}, fails: "watch.lock"},
 			{name: "no bot token", fails: "DISCORD_TOKEN"},
+			{name: "no id and no secret", more: page, token: "dummy", fails: config.WatchClientIDEnv},
 			{name: "no secret", more: page, token: "dummy", id: "id", fails: config.WatchClientSecretEnv},
 			{name: "no id", more: page, token: "dummy", secret: "secret", fails: config.WatchClientIDEnv},
 		} {
@@ -120,7 +124,7 @@ func Test_runWatch(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
-				if err := runWatch(ctx, path, false, connect); err == nil || !strings.Contains(err.Error(), c.fails) {
+				if err := run(ctx, path, connect, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), c.fails) {
 					t.Errorf("err=%v", err)
 				}
 			})
@@ -147,7 +151,7 @@ func Test_runWatch(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				done := make(chan error, 1)
-				go func() { done <- runWatch(ctx, path, false, connect) }()
+				go func() { done <- run(ctx, path, connect, slog.New(slog.DiscardHandler)) }()
 				for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 					if b, _ := os.ReadFile(filepath.Join(dir, "watch.json")); strings.Contains(string(b), "last_alive") {
 						break

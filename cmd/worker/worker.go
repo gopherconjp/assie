@@ -1,4 +1,4 @@
-package daemon
+package worker
 
 import (
 	"context"
@@ -22,7 +22,16 @@ import (
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
-type WorkerOptions struct {
+const (
+	Command      = "worker"
+	configFlag   = "config"
+	stateDirFlag = "state-dir"
+	selfFlag     = "self"
+	checkFlag    = "check"
+	debugFlag    = "debug"
+)
+
+type Options struct {
 	Config   string
 	StateDir string
 	Self     string
@@ -35,12 +44,23 @@ type flagSet interface {
 	BoolVar(p *bool, name string, value bool, usage string)
 }
 
-func (o *WorkerOptions) Bind(flags flagSet) {
+func (o *Options) Bind(flags flagSet) {
 	flags.StringVar(&o.Config, configFlag, "", "設定ファイルの `PATH`")
 	flags.StringVar(&o.StateDir, stateDirFlag, "", "daemon が使っている state_dir の `PATH`")
 	flags.StringVar(&o.Self, selfFlag, "", "本体に案内する assie の `PATH`")
 	flags.BoolVar(&o.Check, checkFlag, false, "起動の合図を待つ前に、Discord につながるかを確かめる")
 	flags.BoolVar(&o.Debug, debugFlag, false, "詳しいログを出す")
+}
+
+func (o *Options) Args() []string {
+	args := []string{"--" + configFlag, o.Config, "--" + stateDirFlag, o.StateDir, "--" + selfFlag, o.Self}
+	if o.Check {
+		args = append(args, "--"+checkFlag)
+	}
+	if o.Debug {
+		args = append(args, "--"+debugFlag)
+	}
+	return args
 }
 
 type Gateway interface {
@@ -54,7 +74,7 @@ type Gateway interface {
 	Close() error
 }
 
-type WorkerAdapters struct {
+type Adapters struct {
 	Connect         func(cfg config.Discord, token string, log *slog.Logger) (Gateway, error)
 	Runner          func(bin string) ai.Runner
 	Machine         assistant.Machine
@@ -74,18 +94,22 @@ func lockState(ctx context.Context, dir string) error {
 			return err
 		}
 		if ctx.Err() != nil || time.Now().After(deadline) {
-			return rejectDuplicate(dir)
+			return RejectDuplicate(dir)
 		}
 		time.Sleep(lockEvery)
 	}
 }
 
-func RunWorker(ctx context.Context, opts WorkerOptions, adapters WorkerAdapters) error {
+func RejectDuplicate(stateDir string) error {
+	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
+}
+
+func Run(ctx context.Context, opts Options, adapters Adapters, log *slog.Logger) error {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	failures := &health.FailureLog{}
-	log := slog.New(slog.NewMultiHandler(newLogger(opts.Debug).Handler(), failures))
+	log = slog.New(slog.NewMultiHandler(log.Handler(), failures))
 	link, ctx := handover.Connect(ctx, os.Stdin, os.Stdout)
 	go func() {
 		<-link.Orphaned()
@@ -105,7 +129,7 @@ func RunWorker(ctx context.Context, opts WorkerOptions, adapters WorkerAdapters)
 	return err
 }
 
-func prepare(opts WorkerOptions) (cfg *config.Config, token string, err error) {
+func prepare(opts Options) (cfg *config.Config, token string, err error) {
 	if err = config.LoadEnvFile(filepath.Join(filepath.Dir(opts.Config), "env")); err != nil {
 		return nil, "", err
 	}
@@ -115,10 +139,10 @@ func prepare(opts WorkerOptions) (cfg *config.Config, token string, err error) {
 	if cfg.StateDir != opts.StateDir {
 		return nil, "", fmt.Errorf("state_dir が %s から %s に変わっています。daemon を再起動してください", opts.StateDir, cfg.StateDir)
 	}
-	if token, err = takeToken(cfg.Discord.TokenEnv); err != nil {
+	if token, err = config.TakeDiscordToken(cfg.Discord.TokenEnv); err != nil {
 		return nil, "", err
 	}
-	if _, err = takeServiceToken(); err != nil {
+	if _, _, err = config.TakeServiceToken(); err != nil {
 		return nil, "", err
 	}
 	if err = os.Setenv(config.StateDirEnv, cfg.StateDir); err != nil {
@@ -127,7 +151,7 @@ func prepare(opts WorkerOptions) (cfg *config.Config, token string, err error) {
 	return cfg, token, nil
 }
 
-func serve(ctx context.Context, cfg *config.Config, token string, opts WorkerOptions, adapters WorkerAdapters, link *handover.Link, log *slog.Logger, failures *health.FailureLog) error {
+func serve(ctx context.Context, cfg *config.Config, token string, opts Options, adapters Adapters, link *handover.Link, log *slog.Logger, failures *health.FailureLog) error {
 	if _, err := store.Open(cfg.StateDir); err != nil {
 		return err
 	}

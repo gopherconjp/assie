@@ -1,4 +1,4 @@
-package daemon
+package watch
 
 import (
 	"bytes"
@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -25,24 +26,24 @@ type Messenger interface {
 
 type NewMessenger func(ownerID, token string) (Messenger, error)
 
-func Watch(ctx context.Context, path string, debug bool, connect NewMessenger) error {
+func Run(ctx context.Context, path string, connect NewMessenger, log *slog.Logger) error {
 	self, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
 	}
 	env := os.Environ()
-	err = runWatch(ctx, path, debug, connect)
+	err = run(ctx, path, connect, log)
 	if !errors.Is(err, health.ErrReplaced) {
 		return err
 	}
-	newLogger(debug).Info("the daemon has been replaced, starting over as the installed version")
+	log.Info("the daemon has been replaced, starting over as the installed version")
 	if err := syscall.Exec(self, os.Args, env); err != nil {
 		return fmt.Errorf("入れ直した assie で見張りを始められません: %w", err)
 	}
 	return nil
 }
 
-func runWatch(ctx context.Context, path string, debug bool, connect NewMessenger) error {
+func run(ctx context.Context, path string, connect NewMessenger, log *slog.Logger) error {
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
 		return err
 	}
@@ -55,7 +56,7 @@ func runWatch(ctx context.Context, path string, debug bool, connect NewMessenger
 	} else if err != nil {
 		return err
 	}
-	token, err := takeToken(cfg.Discord.TokenEnv)
+	token, err := config.TakeDiscordToken(cfg.Discord.TokenEnv)
 	if err != nil {
 		return err
 	}
@@ -63,7 +64,7 @@ func runWatch(ctx context.Context, path string, debug bool, connect NewMessenger
 	if err != nil {
 		return err
 	}
-	service, err := takeServiceToken()
+	id, secret, err := config.TakeServiceToken()
 	if err != nil {
 		return err
 	}
@@ -73,11 +74,11 @@ func runWatch(ctx context.Context, path string, debug bool, connect NewMessenger
 		Restart:  health.Launchd{Label: cfg.Watch.Label, Plist: cfg.Watch.Plist}.Restart,
 		Swapping: func() bool { return handover.Swapping(filepath.Join(cfg.StateDir, store.FileName)) },
 		Notify:   owner.Send,
-		Log:      newLogger(debug),
+		Log:      log,
 	}
 	if cfg.Watch.URL != "" {
-		page := health.Page{URL: cfg.Watch.URL, ServiceToken: service}
-		if service.ID == "" || service.Secret == "" {
+		page := health.Page{URL: cfg.Watch.URL, ID: id, Secret: secret}
+		if id == "" || secret == "" {
 			return fmt.Errorf("watch.url に送るには、環境変数 %s と %s に Cloudflare Access のサービストークンを入れてください", config.WatchClientIDEnv, config.WatchClientSecretEnv)
 		}
 		w.Publish = page.Publish

@@ -11,9 +11,9 @@ const (
 	sweepEvery        = time.Minute
 )
 
-func (a *Assistant) RequestReflect() { a.digest.request() }
+func (a *Assistant) RequestReflect() { a.digest.Request() }
 
-func (a *Assistant) Reflect(untilStop context.Context) error { return a.digest.run(untilStop) }
+func (a *Assistant) Reflect(untilStop context.Context) error { return a.digest.Run(untilStop) }
 
 func (a *Assistant) Run(untilStop context.Context) {
 	ctx := context.WithoutCancel(untilStop)
@@ -34,7 +34,7 @@ func (a *Assistant) Run(untilStop context.Context) {
 			a.work.RunWithin(func() { a.sweep(ctx) })
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			a.work.RunWithin(func() { a.digest.reflectIfDue(untilStop) })
+			a.work.RunWithin(func() { a.digest.ReflectIfDue(untilStop) })
 		}
 	}
 }
@@ -47,5 +47,5 @@ func (a *Assistant) sweep(ctx context.Context) {
 	a.questions.Expire()
 	a.questions.Sync(ctx)
 	a.cards.syncItems(ctx)
-	a.digest.notifyRecovery(ctx)
+	a.digest.NotifyRecovery(ctx)
 }

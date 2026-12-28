@@ -12,6 +12,7 @@ components:
   cmd: { in: cmd }
   app.app: { in: internal/app }
   app.assistant.assistant: { in: internal/app/assistant }
+  app.assistant.digest: { in: internal/app/assistant/digest }
   app.assistant.member: { in: internal/app/assistant/member }
   app.assistant.query: { in: internal/app/assistant/query }
   app.assistant.question: { in: internal/app/assistant/question }
@@ -51,7 +52,9 @@ deps:
   app.app:
     mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.discord, app.assistant.assistant, app.assistant.member, app.assistant.query, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.socket]
   app.assistant.assistant:
-    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.member, app.assistant.query, app.assistant.question, app.assistant.sharedfile, app.assistant.talk, app.assistant.workload, app.config, app.handover, app.health, app.store, pkg.chars, pkg.mcp, pkg.schedule, pkg.socket]
+    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.digest, app.assistant.member, app.assistant.query, app.assistant.question, app.assistant.sharedfile, app.assistant.talk, app.assistant.workload, app.config, app.handover, app.health, app.store, pkg.chars, pkg.mcp, pkg.schedule, pkg.socket]
+  app.assistant.digest:
+    mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.sharedfile, app.assistant.talk, app.config, app.store, pkg.chars]
   app.assistant.member:
     mayDependOn: [adapter.claude.prompt, app.config, app.store]
   app.assistant.query:

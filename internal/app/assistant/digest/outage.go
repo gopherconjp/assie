@@ -1,4 +1,4 @@
-package assistant
+package digest
 
 import (
 	"context"
@@ -31,8 +31,8 @@ var loginErrors = []string{
 
 var secretLike = regexp.MustCompile(`[A-Za-z0-9_\-.=+/~:%@]{32,}|[A-Za-z0-9_\-.=+/~:%@]+…`)
 
-func (d *digest) outageGap() time.Duration {
-	return 2 * (d.cfg.MaxWait + 2*stageTimeout)
+func (d *Digest) outageGap() time.Duration {
+	return 2 * (d.Config.MaxWait + 2*stageTimeout)
 }
 
 func notRunnable(err error) bool {
@@ -65,10 +65,10 @@ func outageNotice(since time.Time, err error) string {
 	return text
 }
 
-func (d *digest) recordOutage(ctx context.Context, cause error, reflector bool) {
-	now := d.now()
+func (d *Digest) recordOutage(ctx context.Context, cause error, reflector bool) {
+	now := d.Now()
 	var o store.Outage
-	err := d.st.Update(func(s *store.State) bool {
+	err := d.Store.Update(func(s *store.State) bool {
 		if s.Outage == nil || (!s.Outage.Notified && now.Sub(s.Outage.Last) > d.outageGap()) {
 			s.Outage = &store.Outage{Since: now}
 		}
@@ -80,39 +80,39 @@ func (d *digest) recordOutage(ctx context.Context, cause error, reflector bool) 
 		return true
 	})
 	if err != nil {
-		d.log.Error("record outage", "err", err)
+		d.Log.Error("record outage", "err", err)
 	}
 	if o.Notified || o.Failures < outageMinFailures || now.Sub(o.Since) < outageNotifyAfter {
 		return
 	}
-	if err := d.chat.Send(ctx, talk.OwnerDM, "", outageNotice(o.Since, cause)); err != nil {
-		d.log.Error("send outage notice", "err", err)
+	if err := d.Chat.Send(ctx, talk.OwnerDM, "", outageNotice(o.Since, cause)); err != nil {
+		d.Log.Error("send outage notice", "err", err)
 		return
 	}
-	if err := d.st.Update(func(s *store.State) bool { s.Outage.Notified = true; return true }); err != nil {
-		d.log.Error("record outage notice", "err", err)
+	if err := d.Store.Update(func(s *store.State) bool { s.Outage.Notified = true; return true }); err != nil {
+		d.Log.Error("record outage notice", "err", err)
 	}
 }
 
-func (d *digest) reflectorPasses(untilStop, ctx context.Context, try func() error) bool {
+func (d *Digest) reflectorPasses(untilStop, ctx context.Context, try func() error) bool {
 	o := d.outage()
 	if !o.Reflector || !o.Until.IsZero() {
 		return true
 	}
-	if d.now().Sub(o.Last) < d.cfg.MaxWait {
+	if d.Now().Sub(o.Last) < d.Config.MaxWait {
 		return false
 	}
 	err := try()
 	if err != nil && untilStop.Err() == nil {
-		d.log.Error("reflector still down", "err", err)
+		d.Log.Error("reflector still down", "err", err)
 		d.recordOutage(ctx, err, true)
 	}
 	return err == nil
 }
 
-func (d *digest) outage() store.Outage {
+func (d *Digest) outage() store.Outage {
 	var o store.Outage
-	d.st.View(func(s store.State) {
+	d.Store.View(func(s store.State) {
 		if s.Outage != nil {
 			o = *s.Outage
 		}
@@ -120,9 +120,9 @@ func (d *digest) outage() store.Outage {
 	return o
 }
 
-func (d *digest) endOutage(ctx context.Context) {
-	now := d.now()
-	err := d.st.Update(func(s *store.State) bool {
+func (d *Digest) endOutage(ctx context.Context) {
+	now := d.Now()
+	err := d.Store.Update(func(s *store.State) bool {
 		switch {
 		case s.Outage == nil || !s.Outage.Until.IsZero():
 			return false
@@ -134,22 +134,22 @@ func (d *digest) endOutage(ctx context.Context) {
 		return true
 	})
 	if err != nil {
-		d.log.Error("record recovery", "err", err)
+		d.Log.Error("record recovery", "err", err)
 	}
-	d.notifyRecovery(ctx)
+	d.NotifyRecovery(ctx)
 }
 
-func (d *digest) notifyRecovery(ctx context.Context) {
+func (d *Digest) NotifyRecovery(ctx context.Context) {
 	o := d.outage()
 	if o.Until.IsZero() {
 		return
 	}
 	text := fmt.Sprintf("通知の消化が直り、%s に再開しました（%s から止まっていました）。", prompt.LocalTime(o.Until), prompt.LocalTime(o.Since))
-	if err := d.chat.Send(ctx, talk.OwnerDM, "", text); err != nil {
-		d.log.Error("send recovery notice", "err", err)
+	if err := d.Chat.Send(ctx, talk.OwnerDM, "", text); err != nil {
+		d.Log.Error("send recovery notice", "err", err)
 		return
 	}
-	if err := d.st.Update(func(s *store.State) bool { s.Outage = nil; return true }); err != nil {
-		d.log.Error("clear outage", "err", err)
+	if err := d.Store.Update(func(s *store.State) bool { s.Outage = nil; return true }); err != nil {
+		d.Log.Error("clear outage", "err", err)
 	}
 }

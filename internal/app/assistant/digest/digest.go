@@ -1,6 +1,7 @@
-package assistant
+package digest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,29 +35,34 @@ var errEvents = errors.New("発言のせいで消化に失敗しました")
 
 var probe = store.Event{ID: "1", ChannelName: "probe", AuthorName: "probe", Content: "おはようございます"}
 
-type digest struct {
-	cfg   config.Digest
-	st    *store.Store
-	llm   claude.Runner
-	chat  Chat
-	log   *slog.Logger
-	now   func() time.Time
-	notes *sharedfile.Notes
-	apply func(ctx context.Context, ops []prompt.Op)
-
-	limit      int
-	freshFails int
-	trigger    reflectTrigger
-	materials  materialCommands
+type Chat interface {
+	Send(ctx context.Context, to talk.Place, replyTo, text string) error
+	Before(ctx context.Context, channelID, messageID string, limit int) ([]store.Event, error)
 }
 
-func (d *digest) request() {
+type Digest struct {
+	Config config.Digest
+	Store  *store.Store
+	LLM    claude.Runner
+	Chat   Chat
+	Log    *slog.Logger
+	Now    func() time.Time
+	Notes  *sharedfile.Notes
+	Board  func(s store.State, now time.Time, withClosed bool) []store.Item
+	Apply  func(ctx context.Context, ops []prompt.Op)
+
+	narrowed   int
+	freshFails int
+	trigger    reflectTrigger
+}
+
+func (d *Digest) Request() {
 	d.trigger.request()
 	d.makeAllDue()
 }
 
-func (d *digest) makeAllDue() {
-	err := d.st.Update(func(s *store.State) bool {
+func (d *Digest) makeAllDue() {
+	err := d.Store.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; !e.EnqueuedAt.IsZero() || !e.RetryAt.IsZero() {
@@ -67,21 +73,21 @@ func (d *digest) makeAllDue() {
 		return changed
 	})
 	if err != nil {
-		d.log.Error("request reflect", "err", err)
+		d.Log.Error("request reflect", "err", err)
 	}
 }
 
-func (d *digest) shouldReflect() bool {
+func (d *Digest) shouldReflect() bool {
 	if d.trigger.takeRequest() {
 		d.makeAllDue()
 	}
-	now := d.now()
+	now := d.Now()
 	var ready bool
-	d.st.View(func(s store.State) { _, ready = d.nextBatch(s.Inbox, now) })
+	d.Store.View(func(s store.State) { _, ready = d.nextBatch(s.Inbox, now) })
 	return ready && d.trigger.due(now)
 }
 
-func (d *digest) nextBatch(inbox []store.Event, now time.Time) (batch []store.Event, ready bool) {
+func (d *Digest) nextBatch(inbox []store.Event, now time.Time) (batch []store.Event, ready bool) {
 	var fresh, retry []store.Event
 	for _, ev := range inbox {
 		if ev.Attempts == 0 {
@@ -91,33 +97,33 @@ func (d *digest) nextBatch(inbox []store.Event, now time.Time) (batch []store.Ev
 		}
 	}
 	if n := len(fresh); n > 0 {
-		ready = now.Sub(fresh[n-1].EnqueuedAt) >= d.cfg.Quiet || now.Sub(fresh[0].EnqueuedAt) >= d.cfg.MaxWait
+		ready = now.Sub(fresh[n-1].EnqueuedAt) >= d.Config.Quiet || now.Sub(fresh[0].EnqueuedAt) >= d.Config.MaxWait
 	}
 	if !ready && retry != nil {
 		return retry, true
 	}
-	return fresh[:min(len(fresh), d.limit)], ready
+	return fresh[:min(len(fresh), d.limit())], ready
 }
 
-func (d *digest) reflectIfDue(untilStop context.Context) {
+func (d *Digest) ReflectIfDue(untilStop context.Context) {
 	if !d.shouldReflect() {
 		return
 	}
-	if err := d.run(untilStop); err != nil {
-		d.log.Error("reflect", "err", err)
+	if err := d.Run(untilStop); err != nil {
+		d.Log.Error("reflect", "err", err)
 		if !errors.Is(err, errEvents) || d.keepsFailing() {
-			d.trigger.waitUntil(d.now().Add(d.cfg.MaxWait))
+			d.trigger.waitUntil(d.Now().Add(d.Config.MaxWait))
 		}
 	}
 }
 
-func (d *digest) run(untilStop context.Context) error {
+func (d *Digest) Run(untilStop context.Context) error {
 	ctx := context.WithoutCancel(untilStop)
 	var batch []store.Event
 	var bad []string
 	var open, recent []store.Item
-	now := d.now()
-	d.st.View(func(s store.State) {
+	now := d.Now()
+	d.Store.View(func(s store.State) {
 		batch, _ = d.nextBatch(s.Inbox, now)
 		bad = s.Skipped
 		for _, ev := range s.Inbox {
@@ -125,13 +131,13 @@ func (d *digest) run(untilStop context.Context) error {
 				bad = append(bad, ev.ID)
 			}
 		}
-		open = boardFor(s, now, false)
-		recent = boardFor(s, now, true)
+		open = d.Board(s, now, false)
+		recent = d.Board(s, now, true)
 	})
 	if len(batch) == 0 {
 		return nil
 	}
-	notes := d.notes.Read()
+	notes := d.Notes.Read()
 	read, err := d.readInContext(untilStop, notes, open, bad, batch)
 	if err != nil {
 		return d.handleFailure(untilStop, ctx, err, batch, false, func() error {
@@ -154,7 +160,7 @@ func (d *digest) run(untilStop context.Context) error {
 		if err != nil {
 			return d.handleFailure(untilStop, ctx, err, batch, true, tryReflector)
 		}
-		d.apply(ctx, ops)
+		d.Apply(ctx, ops)
 	}
 	d.onPass()
 	if err := d.resolve(batch, func(s *store.State) {
@@ -172,7 +178,7 @@ func (d *digest) run(untilStop context.Context) error {
 	return nil
 }
 
-func (d *digest) readInContext(untilStop context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]prompt.ReadEvent, error) {
+func (d *Digest) readInContext(untilStop context.Context, notes string, open []store.Item, bad []string, batch []store.Event) (map[string]prompt.ReadEvent, error) {
 	before := d.contextFor(untilStop, batch)
 	read, err := d.read(untilStop, notes, open, before, batch)
 	if err == nil {
@@ -187,16 +193,16 @@ func (d *digest) readInContext(untilStop context.Context, notes string, open []s
 	return d.read(untilStop, notes, open, safe, batch)
 }
 
-func (d *digest) read(untilStop context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]prompt.ReadEvent, error) {
+func (d *Digest) read(untilStop context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]prompt.ReadEvent, error) {
 	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
-	res, err := d.llm.Run(untilStop, claude.Request{
-		Model:   d.cfg.ReaderModel,
+	res, err := d.LLM.Run(untilStop, claude.Request{
+		Model:   d.Config.ReaderModel,
 		System:  prompt.ReaderSystem,
 		Prompt:  prompt.Reader(d.purpose(), notes, open, before, batch),
 		Schema:  prompt.ReaderSchema(),
 		NoTools: true,
-		Dir:     d.cfg.StateDir,
+		Dir:     d.Config.StateDir,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("reader: %w", err)
@@ -211,12 +217,12 @@ func (d *digest) read(untilStop context.Context, notes string, open []store.Item
 	}
 	for _, ev := range batch {
 		r := m[ev.ID]
-		d.log.Info("read", "id", ev.ID, "where", prompt.Where(ev), "relevant", r.Relevant, "summary", r.Summary)
+		d.Log.Info("read", "id", ev.ID, "where", prompt.Where(ev), "relevant", r.Relevant, "summary", r.Summary)
 	}
 	return m, nil
 }
 
-func (d *digest) contextFor(untilStop context.Context, batch []store.Event) []store.Event {
+func (d *Digest) contextFor(untilStop context.Context, batch []store.Event) []store.Event {
 	untilStop, cancel := context.WithTimeout(untilStop, contextTimeout)
 	defer cancel()
 	seen := map[string]bool{}
@@ -226,9 +232,9 @@ func (d *digest) contextFor(untilStop context.Context, batch []store.Event) []st
 			continue
 		}
 		seen[ev.ChannelID] = true
-		evs, err := d.chat.Before(untilStop, ev.ChannelID, ev.ID, contextLimit)
+		evs, err := d.Chat.Before(untilStop, ev.ChannelID, ev.ID, contextLimit)
 		if err != nil {
-			d.log.Warn("reader context", "channel", ev.ChannelID, "err", err)
+			d.Log.Warn("reader context", "channel", ev.ChannelID, "err", err)
 			continue
 		}
 		out = append(out, evs...)
@@ -236,16 +242,16 @@ func (d *digest) contextFor(untilStop context.Context, batch []store.Event) []st
 	return out
 }
 
-func (d *digest) reflect(untilStop context.Context, notes string, board []store.Item, sums []prompt.Summarized) ([]prompt.Op, error) {
+func (d *Digest) reflect(untilStop context.Context, notes string, board []store.Item, sums []prompt.Summarized) ([]prompt.Op, error) {
 	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
-	res, err := d.llm.Run(untilStop, claude.Request{
-		Model:   d.cfg.ReflectorModel,
+	res, err := d.LLM.Run(untilStop, claude.Request{
+		Model:   d.Config.ReflectorModel,
 		System:  prompt.ReflectorSystem,
-		Prompt:  prompt.Reflector(d.purpose(), notes, board, d.materials.run(untilStop), sums),
+		Prompt:  prompt.Reflector(d.purpose(), notes, board, d.runMaterials(untilStop), sums),
 		Schema:  prompt.ReflectorSchema(),
 		NoTools: true,
-		Dir:     d.cfg.StateDir,
+		Dir:     d.Config.StateDir,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("reflector: %w", err)
@@ -255,15 +261,15 @@ func (d *digest) reflect(untilStop context.Context, notes string, board []store.
 		return nil, fmt.Errorf("reflector: decode: %w", err)
 	}
 	for _, o := range out.Ops {
-		d.log.Info("reflect", "op", o.Op, "item", o.ItemID, "kind", o.Kind, "title", o.Title, "reason", o.Reason)
+		d.Log.Info("reflect", "op", o.Op, "item", o.ItemID, "kind", o.Kind, "title", o.Title, "reason", o.Reason)
 	}
 	if len(out.Ops) == 0 {
-		d.log.Info("reflect", "op", "none", "events", len(sums))
+		d.Log.Info("reflect", "op", "none", "events", len(sums))
 	}
 	return out.Ops, nil
 }
 
-func (d *digest) handleFailure(untilStop, ctx context.Context, err error, batch []store.Event, reflector bool, try func() error) error {
+func (d *Digest) handleFailure(untilStop, ctx context.Context, err error, batch []store.Event, reflector bool, try func() error) error {
 	if perr := try(); perr != nil {
 		if untilStop.Err() == nil {
 			d.recordOutage(ctx, perr, reflector)
@@ -272,7 +278,7 @@ func (d *digest) handleFailure(untilStop, ctx context.Context, err error, batch 
 	}
 	err = errors.Join(errEvents, err)
 	if len(batch) > 1 {
-		d.limit = len(batch) / 2
+		d.narrowed = len(batch) / 2
 		return err
 	}
 	ev := batch[0]
@@ -281,9 +287,9 @@ func (d *digest) handleFailure(untilStop, ctx context.Context, err error, batch 
 	}
 	if ev.OthersPassed && ev.Blamed+1 >= maxBlamed {
 		msg := fmt.Sprintf("%d 回続けて消化に失敗した発言を飛ばしました。対応は要りません。\n%s", ev.Attempts+1, ev.Link)
-		serr := d.chat.Send(ctx, talk.OwnerDM, "", msg)
+		serr := d.Chat.Send(ctx, talk.OwnerDM, "", msg)
 		if serr == nil {
-			d.log.Warn("skipped event", "link", ev.Link)
+			d.Log.Warn("skipped event", "link", ev.Link)
 			return errors.Join(err, d.resolve(batch, func(s *store.State) {
 				s.Skipped = append(s.Skipped, ev.ID)
 				s.Skipped = s.Skipped[max(0, len(s.Skipped)-maxSkipped):]
@@ -291,12 +297,12 @@ func (d *digest) handleFailure(untilStop, ctx context.Context, err error, batch 
 		}
 		err = errors.Join(err, fmt.Errorf("send skip notice: %w", serr))
 	}
-	return errors.Join(err, d.st.Update(func(s *store.State) bool {
+	return errors.Join(err, d.Store.Update(func(s *store.State) bool {
 		changed := false
 		for i := range s.Inbox {
 			if e := &s.Inbox[i]; e.ID == ev.ID {
-				if e.RetryAt = d.now(); e.Attempts > 0 {
-					e.RetryAt = e.RetryAt.Add(d.cfg.MaxWait << min(e.Attempts-1, maxBackoff))
+				if e.RetryAt = d.Now(); e.Attempts > 0 {
+					e.RetryAt = e.RetryAt.Add(d.Config.MaxWait << min(e.Attempts-1, maxBackoff))
 				}
 				if e.Attempts++; e.OthersPassed {
 					e.Blamed++
@@ -309,24 +315,26 @@ func (d *digest) handleFailure(untilStop, ctx context.Context, err error, batch 
 	}))
 }
 
-func (d *digest) resolve(batch []store.Event, then func(*store.State)) error {
-	return d.st.Update(func(s *store.State) bool {
+func (d *Digest) resolve(batch []store.Event, then func(*store.State)) error {
+	return d.Store.Update(func(s *store.State) bool {
 		s.Inbox = slices.DeleteFunc(s.Inbox, func(e store.Event) bool {
 			return slices.ContainsFunc(batch, func(b store.Event) bool { return b.ID == e.ID })
 		})
 		then(s)
-		s.Prune(d.now(), keepClosed)
+		s.Prune(d.Now(), keepClosed)
 		return true
 	})
 }
 
-func (d *digest) purpose() string {
-	if strings.TrimSpace(d.cfg.Purpose) != "" {
-		return d.cfg.Purpose
+func (d *Digest) purpose() string {
+	if strings.TrimSpace(d.Config.Purpose) != "" {
+		return d.Config.Purpose
 	}
 	return prompt.DefaultPurpose
 }
 
-func (d *digest) keepsFailing() bool { return d.freshFails >= maxFreshFails }
+func (d *Digest) keepsFailing() bool { return d.freshFails >= maxFreshFails }
 
-func (d *digest) onPass() { d.limit, d.freshFails = min(d.limit*2, maxBatch), 0 }
+func (d *Digest) limit() int { return cmp.Or(d.narrowed, maxBatch) }
+
+func (d *Digest) onPass() { d.narrowed, d.freshFails = min(d.limit()*2, maxBatch), 0 }

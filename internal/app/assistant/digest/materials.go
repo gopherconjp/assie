@@ -1,11 +1,10 @@
-package assistant
+package digest
 
 import (
 	"context"
 	"os/exec"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
 
@@ -15,17 +14,12 @@ const (
 	materialWaitDelay = 5 * time.Second
 )
 
-type materialCommands struct {
-	commands []config.ContextCommand
-	dir      string
-}
-
-func (m *materialCommands) run(untilStop context.Context) map[string]string {
-	out := make(map[string]string, len(m.commands))
-	for _, cc := range m.commands {
+func (d *Digest) runMaterials(untilStop context.Context) map[string]string {
+	out := make(map[string]string, len(d.Config.ContextCommands))
+	for _, cc := range d.Config.ContextCommands {
 		cctx, cancel := context.WithTimeout(untilStop, materialTimeout)
 		cmd := exec.CommandContext(cctx, cc.Run[0], cc.Run[1:]...)
-		cmd.Dir = m.dir
+		cmd.Dir = d.Config.Workdir
 		cmd.WaitDelay = materialWaitDelay
 		b, err := cmd.Output()
 		cancel()

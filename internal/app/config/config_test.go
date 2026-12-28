@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -329,8 +330,8 @@ func TestConfig_Roster(t *testing.T) {
 
 func TestConfig_Digest(t *testing.T) {
 	t.Parallel()
-	c := Config{Claude: Claude{ReaderModel: "haiku", ReflectorModel: "sonnet"}, Reflect: Reflect{Quiet: time.Second, MaxWait: time.Minute}, Purpose: "目的", StateDir: "/s"}
-	if got, want := c.Digest(), (Digest{StateDir: "/s", Quiet: time.Second, MaxWait: time.Minute, ReaderModel: "haiku", ReflectorModel: "sonnet", Purpose: "目的"}); got != want {
+	c := Config{Claude: Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", Workdir: "/w"}, Reflect: Reflect{Quiet: time.Second, MaxWait: time.Minute}, Purpose: "目的", StateDir: "/s", ContextCommands: []ContextCommand{{Name: "issues"}}}
+	if got, want := c.Digest(), (Digest{StateDir: "/s", Quiet: time.Second, MaxWait: time.Minute, ReaderModel: "haiku", ReflectorModel: "sonnet", Purpose: "目的", ContextCommands: []ContextCommand{{Name: "issues"}}, Workdir: "/w"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

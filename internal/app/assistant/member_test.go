@@ -83,9 +83,7 @@ func Test_agent_limitToMember(t *testing.T) {
 		if err := a.Converse(t.Context(), fromMember("m", "調べて")); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.settings.roster.save("21", false); err != nil {
-			t.Fatal(err)
-		}
+		changeMember(t, a, "21", false)
 		runJobs(a)
 		if n := len(llm.RunCalls()); n != 0 {
 			t.Errorf("ran %d times", n)

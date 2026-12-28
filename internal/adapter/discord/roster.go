@@ -8,7 +8,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/chars"
@@ -16,30 +16,30 @@ import (
 
 const maxFound = 10
 
-func personOf(m *discordgo.Member) assistant.Person {
-	return assistant.Person{ID: m.User.ID, Name: m.DisplayName(), Username: m.User.Username, Bot: m.User.Bot}
+func personOf(m *discordgo.Member) member.Person {
+	return member.Person{ID: m.User.ID, Name: m.DisplayName(), Username: m.User.Username, Bot: m.User.Bot}
 }
 
-func (b *Bot) LookUpPerson(ctx context.Context, userID string) (assistant.Person, error) {
+func (b *Bot) LookUpPerson(ctx context.Context, userID string) (member.Person, error) {
 	m, err := b.s.GuildMember(b.cfg.GuildID, userID, discordgo.WithContext(ctx))
 	if hasCode(err, discordgo.ErrCodeUnknownMember, discordgo.ErrCodeUnknownUser) {
-		return assistant.Person{}, assistant.ErrNotInServer
+		return member.Person{}, member.ErrNotInServer
 	}
 	if err != nil {
-		return assistant.Person{}, fmt.Errorf("サーバーにいるかを Discord に確かめられませんでした: %w", err)
+		return member.Person{}, fmt.Errorf("サーバーにいるかを Discord に確かめられませんでした: %w", err)
 	}
 	if m.User == nil || m.User.ID != userID {
-		return assistant.Person{}, errors.New("確かめた人の user ID が合いません")
+		return member.Person{}, errors.New("確かめた人の user ID が合いません")
 	}
 	return personOf(m), nil
 }
 
-func (b *Bot) FindPeople(ctx context.Context, name string) ([]assistant.Person, error) {
+func (b *Bot) FindPeople(ctx context.Context, name string) ([]member.Person, error) {
 	found, err := b.s.GuildMembersSearch(b.cfg.GuildID, name, maxFound, discordgo.WithContext(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("サーバーの人を探せませんでした: %w", err)
 	}
-	var people []assistant.Person
+	var people []member.Person
 	for _, m := range found {
 		if m.User != nil {
 			people = append(people, personOf(m))
@@ -57,7 +57,7 @@ func plainName(name string) string {
 	return plainMarkdown.Replace(chars.Reveal(chars.OneLine(name), chars.Hidden))
 }
 
-func proposalEmbed(p assistant.Proposal) *discordgo.MessageEmbed {
+func proposalEmbed(p member.Proposal) *discordgo.MessageEmbed {
 	title, ask := "運営メンバーに足す提案", "運営メンバーに足しますか"
 	if p.Remove {
 		title, ask = "運営メンバーから外す提案", "運営メンバーから外しますか"
@@ -78,7 +78,7 @@ func proposalEmbed(p assistant.Proposal) *discordgo.MessageEmbed {
 	return e
 }
 
-func proposalComponents(p assistant.Proposal) []discordgo.MessageComponent {
+func proposalComponents(p member.Proposal) []discordgo.MessageComponent {
 	yes, no, style := "足す", "足さない", discordgo.SuccessButton
 	if p.Remove {
 		yes, no, style = "外す", "外さない", discordgo.DangerButton
@@ -89,14 +89,14 @@ func proposalComponents(p assistant.Proposal) []discordgo.MessageComponent {
 	)
 }
 
-func (b *Bot) PostProposal(ctx context.Context, p assistant.Proposal) error {
+func (b *Bot) PostProposal(ctx context.Context, p member.Proposal) error {
 	if _, err := b.postCard(ctx, proposalEmbed(p), proposalComponents(p)); err != nil {
 		return fmt.Errorf("post proposal: %w", err)
 	}
 	return nil
 }
 
-func (b *Bot) UpdateProposal(ctx context.Context, messageID string, p assistant.Proposal) error {
+func (b *Bot) UpdateProposal(ctx context.Context, messageID string, p member.Proposal) error {
 	if err := b.editCard(ctx, talk.OwnerDM, messageID, proposalEmbed(p), []discordgo.MessageComponent{}); err != nil {
 		return fmt.Errorf("edit proposal: %w", err)
 	}

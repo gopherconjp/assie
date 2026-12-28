@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/assistant/workload"
@@ -28,10 +29,7 @@ type Chat interface {
 	PostMenu(ctx context.Context, text string) error
 	PostPicker(ctx context.Context, p Picker) error
 	UpdatePicker(ctx context.Context, messageID string, p Picker) error
-	PostProposal(ctx context.Context, p Proposal) error
-	UpdateProposal(ctx context.Context, messageID string, p Proposal) error
-	LookUpPerson(ctx context.Context, userID string) (Person, error)
-	FindPeople(ctx context.Context, name string) ([]Person, error)
+	member.Chat
 	Send(ctx context.Context, to talk.Place, replyTo, text string) error
 	Ack(ctx context.Context, to talk.Place, messageID string) error
 	ShowTyping(ctx context.Context, to talk.Place) error
@@ -91,7 +89,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		Syncing:  &a.cards.syncing,
 		ownerID:  cfg.Discord.OwnerID,
 		guests:   &a.talks.guests,
-		isMember: a.settings.roster.isMember,
+		isMember: a.settings.roster.IsMember,
 		hider:    a.process.accountHider,
 		deliver:  a.talks.enqueueMsg,
 	}
@@ -112,7 +110,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		process:   &a.process,
 		questions: &a.questions.Book,
 		syncItems: a.cards.syncItems,
-		isMember:  a.settings.roster.isMember,
+		isMember:  a.settings.roster.IsMember,
 		runTurn:   a.agent.runTurn,
 		guests:    guestLimit{limits: cfg.Discord.Guests, now: now},
 	}
@@ -136,7 +134,14 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:         log,
 		onSwitch:    a.talks.queue.stopJoining,
 		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
-		roster:      roster{cfg: cfg.Roster(), st: st, chat: chat, log: log, start: a.work.Start, send: a.talks.send},
+		roster: member.Roster{
+			Config:    cfg.Roster(),
+			Store:     st,
+			Chat:      chat,
+			Log:       log,
+			Start:     a.work.Start,
+			TellOwner: func(ctx context.Context, text string) { a.talks.send(ctx, talk.OwnerDM, "", text) },
+		},
 	}
 	a.digest = digest{
 		cfg:       cfg.Digest(),

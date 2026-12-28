@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/member"
 )
 
 const getPerson = "GET /guilds/g/members/30"
@@ -20,7 +20,7 @@ type proposalCatcher struct {
 func (c *proposalCatcher) DecideMember(_ context.Context, messageID, key string, accept bool) error {
 	c.keys = append(c.keys, messageID+"/"+proposalID{key, accept}.String())
 	if key == "old" {
-		return assistant.ErrProposalClosed
+		return member.ErrProposalClosed
 	}
 	return nil
 }
@@ -56,7 +56,7 @@ func TestBot_decideMember(t *testing.T) {
 func TestBot_PostProposal(t *testing.T) {
 	t.Parallel()
 	b, api, _ := newBot(t)
-	p := assistant.Proposal{Key: "k", Person: assistant.Person{ID: "30", Name: "[a](x)\u202e@b", Username: "a_b"}, Effect: "効果"}
+	p := member.Proposal{Key: "k", Person: member.Person{ID: "30", Name: "[a](x)\u202e@b", Username: "a_b"}, Effect: "効果"}
 	if err := b.PostProposal(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func Test_plainName(t *testing.T) {
 func TestBot_UpdateProposal(t *testing.T) {
 	t.Parallel()
 	b, api, _ := newBot(t)
-	p := assistant.Proposal{Person: assistant.Person{ID: "30", Name: "bob"}, Result: "足しました"}
+	p := member.Proposal{Person: member.Person{ID: "30", Name: "bob"}, Result: "足しました"}
 	if err := b.UpdateProposal(t.Context(), "board", p); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestBot_UpdateProposal(t *testing.T) {
 func TestBot_LookUpPerson(t *testing.T) {
 	t.Parallel()
 	b, api, _ := newBot(t)
-	for reply, want := range map[string]assistant.Person{
+	for reply, want := range map[string]member.Person{
 		`{"nick":"ボブ","user":{"id":"30","username":"bob","global_name":"Bob"}}`: {ID: "30", Name: "ボブ", Username: "bob"},
 		`{"user":{"id":"30","username":"bob","global_name":"Bob","bot":true}}`:  {ID: "30", Name: "Bob", Username: "bob", Bot: true},
 	} {
@@ -109,13 +109,13 @@ func TestBot_LookUpPerson(t *testing.T) {
 	}
 	for _, reply := range []string{`{}`, `{"user":{"id":"29"}}`, `{"user":{"id":"31"}}`} {
 		api.replies[getPerson] = reply
-		if got, err := b.LookUpPerson(t.Context(), "30"); err == nil || got != (assistant.Person{}) {
+		if got, err := b.LookUpPerson(t.Context(), "30"); err == nil || got != (member.Person{}) {
 			t.Errorf("%s: got=%+v err=%v", reply, got, err)
 		}
 	}
 	for reply, gone := range map[string]bool{`{"code":10007}`: true, `{"code":10013}`: true, `{"code":0}`: false} {
 		api.failed = map[string]string{getPerson: reply}
-		if _, err := b.LookUpPerson(t.Context(), "30"); err == nil || errors.Is(err, assistant.ErrNotInServer) != gone {
+		if _, err := b.LookUpPerson(t.Context(), "30"); err == nil || errors.Is(err, member.ErrNotInServer) != gone {
 			t.Errorf("%s: err=%v", reply, err)
 		}
 	}

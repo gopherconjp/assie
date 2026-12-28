@@ -144,9 +144,7 @@ func TestAssistant_PermissionPlace(t *testing.T) {
 		{"added again", "21", true},
 		{"removed again", "30", false},
 	} {
-		if err := a.settings.roster.save(c.userID, c.member); err != nil {
-			t.Fatal(err)
-		}
+		changeMember(t, a, c.userID, c.member)
 		requester := talk.Member("c9", c.userID)
 		want, wantID := talk.OwnerDM, ""
 		if c.member {

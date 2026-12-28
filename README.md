@@ -141,7 +141,7 @@ launchctl bootout gui/$(id -u)/jp.gophercon.assie         # 常駐プロセス�
 
 #### 様子を画面で見る
 
-生死・バージョン・件数・動いている作業・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 1 分ごとに状態を送ります。動いている作業は、種類と、チャンネルの名前・ルーティンの名前・項目の番号を送ります（[ADR](docs/adr/20261228100012-send-running-works.md)）。エラーは、時刻・種類と、本体が `assie errors mark` で付けた状態（未確認・調査中・対応中・解消済み）を送ります（[ADR](docs/adr/20261228104846-error-status.md)）。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
+生死・バージョン・件数・動いている作業・最近のエラーを、スマートフォンからも開ける画面で見られます。Cloudflare Workers に置き、見張りが 30 秒ごとに状態を送ります。動いている作業は、種類と、チャンネルの名前・ルーティンの名前・項目の番号を送ります（[ADR](docs/adr/20261228100012-send-running-works.md)）。エラーは、時刻・種類と、本体が `assie errors mark` で付けた状態（未確認・調査中・対応中・解消済み）を送ります（[ADR](docs/adr/20261228104846-error-status.md)）。DM や依頼の本文は送りません。使わないなら、この手順は要りません。
 
 1. [assie-dashboard](https://github.com/rin2yh/assie-dashboard) の README に沿って、画面を自分の Cloudflare に載せ、Access とサービストークンを用意する。
 2. トークンを `~/.config/assie/env` に、画面の URL を `config.yaml` の `watch.url` に書き、見張りを登録し直す。

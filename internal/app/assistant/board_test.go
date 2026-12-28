@@ -12,7 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
@@ -23,12 +23,12 @@ import (
 
 func closeDuringRun(a *Assistant, llm *RunnerMock, result error, ids ...int) *[]error {
 	var errs []error
-	llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+	llm.RunFunc = func(ctx context.Context, req ai.Request) (ai.Result, error) {
 		for _, id := range ids {
 			_, err := a.answer(ctx, from(req, queryOf(query.Close, query.CloseArgs{ItemID: id, Reason: "送った"})))
 			errs = append(errs, err)
 		}
-		return claude.Result{Text: "済みました。", SessionID: "s"}, result
+		return ai.Result{Text: "済みました。", SessionID: "s"}, result
 	}
 	return &errs
 }
@@ -193,10 +193,10 @@ func Test_cards_openBoard(t *testing.T) {
 		var errs []error
 		llm := &RunnerMock{}
 		a, st, _ := newAgent(t, llm)
-		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(ctx context.Context, req ai.Request) (ai.Result, error) {
 			_, err := a.answer(ctx, from(req, query.Query{Name: query.Board}))
 			errs = append(errs, err)
-			return claude.Result{Text: "ok", SessionID: "s"}, nil
+			return ai.Result{Text: "ok", SessionID: "s"}, nil
 		}
 		addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "1", Text: "状況は"})
@@ -349,10 +349,10 @@ func Test_cards_resendFromAgent(t *testing.T) {
 		var errs []error
 		llm := &RunnerMock{}
 		a, _, chat := boardOf(t, llm, 2)
-		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(ctx context.Context, req ai.Request) (ai.Result, error) {
 			_, err := a.answer(ctx, from(req, queryOf(query.Resend, query.ResendArgs{ItemIDs: []int{1}})))
 			errs = append(errs, err)
-			return claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil
+			return ai.Result{Text: prompt.NoReport, SessionID: "s"}, nil
 		}
 		converse(t, a, Msg{Place: talk.OwnerDM, ID: "m", Text: "出して"})
 		a.routines.run(t.Context(), config.Routine{Name: "board", Prompt: "知らせて"}, nil)

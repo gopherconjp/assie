@@ -14,54 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
+
 	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
-
-type Request struct { //nolint:structsize // claude コマンドのフラグと並べている
-	Model           string
-	System          string
-	AppendSystem    string
-	Prompt          string
-	Schema          json.RawMessage
-	NoTools         bool
-	Tools           []string
-	NoSettings      bool
-	AllowedTools    []string
-	DisallowedTools []string
-	PermissionMode  string
-	Resume          string
-	Persist         bool
-	Dir             string
-	MCPConfig       string
-	OnlyMCPConfig   bool
-	PluginDir       string
-	PermissionTool  string
-	Env             []string
-	KeepEnv         []string
-	Settings        string
-	Wrap            []string
-	Live            *Live
-}
-
-type Result struct {
-	Text        string
-	Structured  json.RawMessage
-	SessionID   string
-	ContextUsed float64
-	Models      []string
-}
-
-type Model struct {
-	Value       string `json:"value"`
-	Resolved    string `json:"resolvedModel"`
-	Name        string `json:"displayName"`
-	Description string `json:"description"`
-}
-
-type Runner interface {
-	Run(ctx context.Context, req Request) (Result, error)
-	Models(ctx context.Context, dir string) ([]Model, error)
-}
 
 type CLI struct {
 	Bin string
@@ -71,7 +27,7 @@ var streamJSON = []string{"-p", "--input-format", "stream-json", "--output-forma
 
 var noTools = []string{"--tools", "", "--strict-mcp-config", "--setting-sources", ""}
 
-func Args(req Request) []string {
+func Args(req ai.Request) []string {
 	args := []string{"-p", "--output-format", "json"}
 	if req.Live != nil {
 		args = slices.Concat(streamJSON, []string{"--replay-user-messages"})
@@ -167,7 +123,7 @@ func (o output) contextUsed() float64 {
 	return float64(last.Input+last.CacheRead+last.CacheCreation) / float64(window)
 }
 
-func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
+func (c CLI) Run(ctx context.Context, req ai.Request) (ai.Result, error) {
 	argv := slices.Concat(req.Wrap, []string{c.Bin}, Args(req))
 	var stdout []byte
 	var acted bool
@@ -175,26 +131,26 @@ func (c CLI) Run(ctx context.Context, req Request) (Result, error) {
 	if req.Live != nil {
 		stdout, acted, exit = c.execLive(ctx, req, argv)
 	} else {
-		stdout, exit = c.exec(ctx, req.Dir, req.environ(), req.Prompt, argv)
+		stdout, exit = c.exec(ctx, req.Dir, environ(req), req.Prompt, argv)
 	}
 	res, parseErr := Parse(stdout)
-	if f, ok := errors.AsType[RunError](parseErr); ok && acted {
+	if f, ok := errors.AsType[ai.RunError](parseErr); ok && acted {
 		f.Acted = true
 		parseErr = f
 	}
 	if exit != nil && parseErr != nil {
 		if errors.Is(parseErr, errUnparsed) {
-			return Result{}, exit
+			return ai.Result{}, exit
 		}
-		return Result{}, fmt.Errorf("%w（%w）", parseErr, exit)
+		return ai.Result{}, fmt.Errorf("%w（%w）", parseErr, exit)
 	}
 	if parseErr != nil {
-		return Result{}, parseErr
+		return ai.Result{}, parseErr
 	}
 	return res, nil
 }
 
-func (r Request) environ() []string {
+func environ(r ai.Request) []string {
 	env := os.Environ()
 	if r.KeepEnv != nil {
 		env = slices.DeleteFunc(env, func(kv string) bool {
@@ -224,7 +180,7 @@ func wrapFailure(err error, stderr *bytes.Buffer) error {
 	if err == nil {
 		return nil
 	}
-	return RunError{
+	return ai.RunError{
 		Cause: exitCause(err, stderr.String()),
 		Err:   fmt.Errorf("claude: %w: %s", err, chars.CutAndMark(stderr.String(), 500, "…")),
 	}
@@ -241,7 +197,7 @@ func (c CLI) exec(ctx context.Context, dir string, env []string, stdin string, a
 
 const initializeRequest = `{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}` + "\n"
 
-func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
+func (c CLI) Models(ctx context.Context, dir string) ([]ai.Model, error) {
 	argv := slices.Concat([]string{c.Bin}, streamJSON, []string{"--no-session-persistence"}, noTools)
 	stdout, err := c.exec(ctx, dir, os.Environ(), initializeRequest, argv)
 	if err != nil {
@@ -252,7 +208,7 @@ func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
 			Type     string `json:"type"`
 			Response struct {
 				Response struct {
-					Models []Model `json:"models"`
+					Models []ai.Model `json:"models"`
 				} `json:"response"`
 			} `json:"response"`
 		}
@@ -265,17 +221,17 @@ func (c CLI) Models(ctx context.Context, dir string) ([]Model, error) {
 
 var errUnparsed = errors.New("claude: parse output")
 
-func Parse(b []byte) (Result, error) {
+func Parse(b []byte) (ai.Result, error) {
 	var o output
 	if err := json.Unmarshal(bytes.TrimSpace(b), &o); err != nil {
-		return Result{}, RunError{Err: fmt.Errorf("%w: %w", errUnparsed, err)}
+		return ai.Result{}, ai.RunError{Err: fmt.Errorf("%w: %w", errUnparsed, err)}
 	}
-	res := Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed(), Models: slices.Sorted(maps.Keys(o.ModelUsage))}
+	res := ai.Result{Text: o.Result, SessionID: o.SessionID, ContextUsed: o.contextUsed(), Models: slices.Sorted(maps.Keys(o.ModelUsage))}
 	if len(o.StructuredOutput) > 0 && string(o.StructuredOutput) != "null" {
 		res.Structured = o.StructuredOutput
 	}
 	if o.IsError {
-		return res, RunError{
+		return res, ai.RunError{
 			Cause: o.cause(),
 			Acted: o.Turns > 1,
 			Err:   errors.New("claude: " + o.Subtype + ": " + chars.CutAndMark(cmp.Or(o.Result, strings.Join(o.Errors, "; ")), 500, "…")),

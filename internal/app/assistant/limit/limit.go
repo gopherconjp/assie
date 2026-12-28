@@ -8,6 +8,7 @@ import (
 	"regexp"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -25,7 +26,7 @@ var harmlessEnv = []string{
 	"CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR", "GH_HOST", config.StateDirEnv,
 }
 
-func (l *Limits) ToMember(req *claude.Request) (cleanUp func(), err error) {
+func (l *Limits) ToMember(req *ai.Request) (cleanUp func(), err error) {
 	cleanUp, err = l.ToRequester(req)
 	if err != nil {
 		return nil, err
@@ -35,7 +36,7 @@ func (l *Limits) ToMember(req *claude.Request) (cleanUp func(), err error) {
 	return cleanUp, nil
 }
 
-func (l *Limits) ToRequester(req *claude.Request) (cleanUp func(), err error) {
+func (l *Limits) ToRequester(req *ai.Request) (cleanUp func(), err error) {
 	private, err := l.privateDirs()
 	if err != nil {
 		return nil, fmt.Errorf("会話の記録の場所が分からないので、メンバーの依頼を動かしません: %w", err)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -32,9 +33,9 @@ func outageOf(st *store.Store) *store.Outage {
 
 func downUntil(t *testing.T, up time.Time, err error) *RunnerMock {
 	t.Helper()
-	return &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
+	return &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) {
 		if time.Now().Before(up) {
-			return claude.Result{}, err
+			return ai.Result{}, err
 		}
 		return structured(t, prompt.ReaderOutput{}), nil
 	}}
@@ -42,12 +43,12 @@ func downUntil(t *testing.T, up time.Time, err error) *RunnerMock {
 
 func stages(t *testing.T, out prompt.ReaderOutput, reflectorErr func() error) *RunnerMock {
 	t.Helper()
-	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+	return &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 		if req.Model != "sonnet" {
 			return structured(t, out), nil
 		}
 		if err := reflectorErr(); err != nil {
-			return claude.Result{}, err
+			return ai.Result{}, err
 		}
 		return structured(t, prompt.ReflectorOutput{}), nil
 	}}
@@ -199,7 +200,7 @@ func TestDigest_recordOutage(t *testing.T) {
 		}
 		for _, c := range cases {
 			now := time.Now().Round(0)
-			a, st, chat := newDigest(t, replies(claude.Result{}, errors.New("down")))
+			a, st, chat := newDigest(t, replies(ai.Result{}, errors.New("down")))
 			a.Now = func() time.Time { return now }
 			update(t, st, func(s *store.State) {
 				s.Outage = &store.Outage{Since: now.Add(-c.since), Last: now.Add(-c.last), Failures: c.failures}
@@ -249,7 +250,7 @@ func TestDigest_recordOutage(t *testing.T) {
 
 	t.Run("outage is noticed once when state cannot be saved", func(t *testing.T) {
 		t.Parallel()
-		a, st, chat := newDigest(t, replies(claude.Result{}, errors.New("down")))
+		a, st, chat := newDigest(t, replies(ai.Result{}, errors.New("down")))
 		update(t, st, func(s *store.State) {
 			s.Outage = &store.Outage{Since: time.Now().Add(-time.Hour), Last: time.Now(), Failures: 9}
 		})
@@ -268,7 +269,7 @@ func TestDigest_recordOutage(t *testing.T) {
 	t.Run("outage notice is not repeated after restart", func(t *testing.T) {
 		t.Parallel()
 		since := time.Now().Add(-time.Hour)
-		a, st, chat := newDigest(t, replies(claude.Result{}, errors.New("down")))
+		a, st, chat := newDigest(t, replies(ai.Result{}, errors.New("down")))
 		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: since, Last: time.Now(), Failures: 9} })
 		enqueue(t, a, event("1", "x"))
 		if err := a.Run(t.Context()); err == nil {
@@ -352,7 +353,7 @@ func TestDigest_recordOutage(t *testing.T) {
 
 	t.Run("outage notice is sent when stopped", func(t *testing.T) {
 		t.Parallel()
-		ctx, a, st, _ := stoppedByPosts(t, replies(claude.Result{}, errors.New("down")))
+		ctx, a, st, _ := stoppedByPosts(t, replies(ai.Result{}, errors.New("down")))
 		long := a.Now().Add(-2 * outageNotifyAfter)
 		update(t, st, func(s *store.State) {
 			s.Outage = &store.Outage{Since: long, Last: a.Now(), Failures: outageMinFailures}
@@ -542,7 +543,7 @@ func TestDigest_NotifyRecovery(t *testing.T) {
 	t.Run("relapse before recovery notice stays one outage", func(t *testing.T) {
 		t.Parallel()
 		now := time.Now()
-		a, st, chat := newDigest(t, replies(claude.Result{}, errors.New("down")))
+		a, st, chat := newDigest(t, replies(ai.Result{}, errors.New("down")))
 		update(t, st, func(s *store.State) {
 			s.Outage = &store.Outage{Since: now.Add(-time.Hour), Last: now.Add(-2 * time.Minute), Notified: true, Until: now.Add(-time.Minute)}
 		})
@@ -580,8 +581,10 @@ func Test_outageHint(t *testing.T) {
 			{bin: broken, dir: dir, want: false},
 		}
 		for _, c := range cases {
-			_, err := claude.CLI{Bin: c.bin}.Run(t.Context(), claude.Request{Dir: c.dir})
-			if got := outageHint(err); err == nil || strings.Contains(got, "claude.bin") != c.want {
+			cmd := exec.CommandContext(t.Context(), c.bin)
+			cmd.Dir = c.dir
+			err := cmd.Run()
+			if got := outageHint(ai.RunError{Err: fmt.Errorf("claude: %w: ", err)}); err == nil || strings.Contains(got, "claude.bin") != c.want {
 				t.Errorf("%s: err=%v hint=%q", c.bin, err, got)
 			}
 		}

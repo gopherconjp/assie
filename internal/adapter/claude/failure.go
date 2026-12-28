@@ -8,32 +8,9 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 )
-
-type Cause int
-
-const (
-	CauseUnknown Cause = iota
-	CauseConversation
-	CauseElsewhere
-)
-
-type RunError struct {
-	Cause Cause
-	Acted bool
-	Err   error
-}
-
-func (f RunError) Error() string { return f.Err.Error() }
-
-func (f RunError) Unwrap() error { return f.Err }
-
-func CauseOf(err error) Cause {
-	if f, ok := errors.AsType[RunError](err); ok {
-		return f.Cause
-	}
-	return CauseElsewhere
-}
 
 const noConversation = "No conversation found with session ID"
 
@@ -41,16 +18,16 @@ var brokenConversation = []string{"prompt_too_long", "request_too_large", "tool_
 
 var accountOrOutage = regexp.MustCompile(`Credit balance is too low|You have reached your specified API usage limits|automatic compaction failed: (API Error: (5\d\d |Request rejected \(429\)|Connection )|Not logged in|You've hit your )`)
 
-func (o output) cause() Cause {
+func (o output) cause() ai.Cause {
 	lost := func(text string) bool { return strings.Contains(text, noConversation) }
 	switch {
 	case slices.Contains(brokenConversation, o.APIError), slices.ContainsFunc(o.Errors, lost):
-		return CauseConversation
+		return ai.CauseConversation
 	case o.TerminalReason == "api_error" && o.APIErrorStatus != http.StatusBadRequest,
 		o.APIError == "org_disabled_credential", accountOrOutage.MatchString(o.Result):
-		return CauseElsewhere
+		return ai.CauseElsewhere
 	}
-	return CauseUnknown
+	return ai.CauseUnknown
 }
 
 const (
@@ -60,17 +37,17 @@ const (
 
 var stopSignals = []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGKILL, syscall.SIGTERM}
 
-func exitCause(err error, stderr string) Cause {
+func exitCause(err error, stderr string) ai.Cause {
 	if strings.Contains(stderr, noConversation) {
-		return CauseConversation
+		return ai.CauseConversation
 	}
 	exit, ok := errors.AsType[*exec.ExitError](err)
 	if !ok || strings.HasPrefix(stderr, notStarted) {
-		return CauseElsewhere
+		return ai.CauseElsewhere
 	}
 	status, _ := exit.Sys().(syscall.WaitStatus)
 	if slices.Contains(stopSignals, syscall.Signal(exit.ExitCode()-exitedBySignal)) || slices.Contains(stopSignals, status.Signal()) {
-		return CauseElsewhere
+		return ai.CauseElsewhere
 	}
-	return CauseUnknown
+	return ai.CauseUnknown
 }

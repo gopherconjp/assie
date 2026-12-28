@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -21,7 +21,7 @@ func Test_agent_runTurn(t *testing.T) {
 	t.Parallel()
 	t.Run("only the talk in the owners DM may change shared checkouts", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil)
+		llm := replies(ai.Result{Text: prompt.NoReport, SessionID: "s"}, nil)
 		a, _, _ := newAgent(t, llm)
 		logs := logOf(a)
 		var failure error
@@ -43,7 +43,7 @@ func Test_agent_runTurn(t *testing.T) {
 		failure = errors.New("使えない")
 		runRoutine()
 		hasLog(t, logs, `msg="shared checkouts are not protected" from=ルーティン「monitor」 err=使えない`)
-		wraps := pluck(reqs(llm), func(r claude.Request) string { return strings.Join(r.Wrap, " ") })
+		wraps := pluck(reqs(llm), func(r ai.Request) string { return strings.Join(r.Wrap, " ") })
 		if !slices.Equal(wraps, []string{"wrap", "wrap", "wrap", "wrap", "", "wrap"}) {
 			t.Errorf("wraps=%q", wraps)
 		}
@@ -52,9 +52,9 @@ func Test_agent_runTurn(t *testing.T) {
 	t.Run("request", func(t *testing.T) {
 		t.Parallel()
 		var deadline time.Time
-		llm := &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(ctx context.Context, _ ai.Request) (ai.Result, error) {
 			deadline, _ = ctx.Deadline()
-			return claude.Result{}, nil
+			return ai.Result{}, nil
 		}}
 		a, _, _ := newAgent(t, llm)
 		a.process.self = "/opt/assie"
@@ -88,7 +88,7 @@ func Test_agent_runTurn(t *testing.T) {
 
 	t.Run("adds fetch and permission tool", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{}, nil)
+		llm := replies(ai.Result{}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.process.self = "/opt/assie"
 		runTurn(t, a, "x", "")
@@ -104,7 +104,7 @@ func Test_agent_runTurn(t *testing.T) {
 
 	t.Run("rereads permissions", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{}, nil)
+		llm := replies(ai.Result{}, nil)
 		base, st, chat := newAgent(t, llm)
 		cfg := *base.cfg
 		cfg.Path = filepath.Join(t.TempDir(), "config.yaml")
@@ -129,7 +129,7 @@ func Test_agent_runTurn(t *testing.T) {
 
 	t.Run("denies config dir", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{}, nil)
+		llm := replies(ai.Result{}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.agent.limits.Config.Path = "/home/u/.config/assie/config.yaml"
 		runTurn(t, a, "x", "")
@@ -141,7 +141,7 @@ func Test_agent_runTurn(t *testing.T) {
 
 	t.Run("system prompt does not change with routines", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{}, nil)
+		llm := replies(ai.Result{}, nil)
 		a, st, _ := newAgent(t, llm)
 		for i := range 2 {
 			runTurn(t, a, "x", "")
@@ -163,19 +163,19 @@ func Test_agent_runTurn(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct {
 			name string
-			live *claude.Live
+			live *ai.Live
 			want bool
 		}{
 			{"alone", nil, true},
-			{"live", &claude.Live{}, false},
+			{"live", &ai.Live{}, false},
 		} {
 			var left time.Duration
 			var limited bool
-			a, _, _ := newAgent(t, &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+			a, _, _ := newAgent(t, &RunnerMock{RunFunc: func(ctx context.Context, _ ai.Request) (ai.Result, error) {
 				var until time.Time
 				until, limited = ctx.Deadline()
 				left = time.Until(until)
-				return claude.Result{}, nil
+				return ai.Result{}, nil
 			}})
 			a.agent.cfg.Timeout = time.Hour
 			if _, err := a.agent.runTurn(t.Context(), a.talks.turns.talk(talk.OwnerDM), tt.live, "依頼", ""); err != nil {
@@ -189,7 +189,7 @@ func Test_agent_runTurn(t *testing.T) {
 
 	t.Run("guest without limits never runs", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: "ok"}, nil)
+		llm := replies(ai.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
 		a.process.self = ""
 		if _, err := a.agent.runTurn(t.Context(), a.talks.turns.hear(fromGuest("m", "調べて")), nil, "調べて", ""); err == nil || len(reqs(llm)) != 0 {

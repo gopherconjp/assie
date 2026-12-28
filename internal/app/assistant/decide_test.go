@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -59,7 +59,7 @@ func TestAssistant_Decide(t *testing.T) {
 
 	t.Run("what could not be done may be tried again", func(t *testing.T) {
 		t.Parallel()
-		a, st, chat := newAgent(t, replies(claude.Result{Text: prompt.NotDone + "\n権限がない"}, nil))
+		a, st, chat := newAgent(t, replies(ai.Result{Text: prompt.NotDone + "\n権限がない"}, nil))
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "t"})
 		if err := a.Decide(t.Context(), id, board.Approve, ""); err != nil {
 			t.Fatal(err)
@@ -75,11 +75,11 @@ func TestAssistant_Decide(t *testing.T) {
 
 	t.Run("approve executes and records", func(t *testing.T) {
 		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if req.Model != "opus" || req.NoTools || !strings.Contains(req.Prompt, "#50 の子 Issue を作る") {
-				return claude.Result{}, errors.New("unexpected request")
+				return ai.Result{}, errors.New("unexpected request")
 			}
-			return claude.Result{Text: "#70 を作りました"}, nil
+			return ai.Result{Text: "#70 を作りました"}, nil
 		}}
 		a, st, chat := newAgent(t, llm)
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "フォームを共有", Action: "#50 の子 Issue を作る"})
@@ -107,7 +107,7 @@ func TestAssistant_Decide(t *testing.T) {
 
 	t.Run("approve fills action of older task", func(t *testing.T) {
 		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{Text: "済"}, nil }}
+		llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) { return ai.Result{Text: "済"}, nil }}
 		a, st, _ := newAgent(t, llm)
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "名札を発注する"})
 		if err := a.Decide(t.Context(), id, board.Approve, ""); err != nil {
@@ -128,11 +128,11 @@ func TestAssistant_Decide(t *testing.T) {
 	t.Run("failed execution can be retried", func(t *testing.T) {
 		t.Parallel()
 		fail := true
-		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) {
 			if fail {
-				return claude.Result{Text: "途中"}, errors.New("timeout")
+				return ai.Result{Text: "途中"}, errors.New("timeout")
 			}
-			return claude.Result{Text: " できた\n"}, nil
+			return ai.Result{Text: " できた\n"}, nil
 		}}
 		a, st, chat := newAgent(t, llm)
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask})
@@ -159,7 +159,7 @@ func TestAssistant_Decide(t *testing.T) {
 
 	t.Run("result that cannot be sent is logged", func(t *testing.T) {
 		t.Parallel()
-		a, st, chat := newAgent(t, replies(claude.Result{Text: "済み"}, nil))
+		a, st, chat := newAgent(t, replies(ai.Result{Text: "済み"}, nil))
 		log := logOf(a)
 		for _, fail := range []error{nil, errors.New("closed")} {
 			chat.SendFunc = func(context.Context, talk.Place, string, string) error { return fail }
@@ -188,7 +188,7 @@ func TestAssistant_Decide(t *testing.T) {
 
 	t.Run("approved item runs when state cannot be saved", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: "済み"}, nil)
+		llm := replies(ai.Result{Text: "済み"}, nil)
 		a, st, chat := newAgent(t, llm)
 		id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x"})
 		unblock := blockSaves(t, a)
@@ -214,7 +214,7 @@ func TestAssistant_Decide(t *testing.T) {
 
 	t.Run("resent item is approved once", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: "済"}, nil)
+		llm := replies(ai.Result{Text: "済"}, nil)
 		a, st, _ := boardOf(t, llm, 1)
 		var wg sync.WaitGroup
 		errs := make([]error, 8)

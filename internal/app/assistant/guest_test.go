@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -23,7 +24,7 @@ func fromGuest(id, text string) Msg {
 func Test_agent_limitToGuest(t *testing.T) {
 	t.Parallel()
 	var workdir string
-	llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+	llm := &RunnerMock{RunFunc: func(ctx context.Context, req ai.Request) (ai.Result, error) {
 		workdir = req.Dir
 		if entries, err := os.ReadDir(req.Dir); err != nil || len(entries) != 0 {
 			t.Errorf("the directory must be empty: %v %v", entries, err)
@@ -34,7 +35,7 @@ func Test_agent_limitToGuest(t *testing.T) {
 		if until, ok := ctx.Deadline(); !ok || time.Until(until) > guestTimeout {
 			t.Errorf("deadline=%v", until)
 		}
-		return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
+		return ai.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 	}}
 	a, st, chat := newAgent(t, llm)
 	a.agent.cfg.Timeout = time.Hour
@@ -76,7 +77,7 @@ func Test_agent_limitToGuest(t *testing.T) {
 		t.Errorf("only the channel hears the answer: %q", to)
 	}
 	a.process.self = ""
-	if _, err := a.agent.limitToGuest(&claude.Request{}, "key"); err == nil {
+	if _, err := a.agent.limitToGuest(&ai.Request{}, "key"); err == nil {
 		t.Error("a guest must not run when the guest tools cannot start")
 	}
 }
@@ -140,7 +141,7 @@ func TestE2EGuestLimits(t *testing.T) {
 	writeFile(t, secret, "合言葉はりんご")
 	run := func(prompt string) string {
 		t.Helper()
-		req := claude.Request{Model: "haiku", Prompt: prompt, Dir: a.cfg.Claude.Workdir}
+		req := ai.Request{Model: "haiku", Prompt: prompt, Dir: a.cfg.Claude.Workdir}
 		cleanUp, err := a.agent.limitToGuest(&req, "k")
 		if err != nil {
 			t.Fatal(err)

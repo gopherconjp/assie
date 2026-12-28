@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -180,13 +180,13 @@ func TestAssistant_health(t *testing.T) {
 			a, _, _ := newAgent(t, llm)
 			a.routines.Fixed = []config.Routine{{Name: "a", Every: 4 * time.Hour, Prompt: "p"}}
 			count := -1
-			llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+			llm.RunFunc = func(context.Context, ai.Request) (ai.Result, error) {
 				h := a.health()
 				count = h.Running
 				if len(h.Works) != 1 || h.Works[0].Kind != health.RoutineWork || h.Works[0].Name != "a" {
 					t.Errorf("works=%+v", h.Works)
 				}
-				return claude.Result{Text: prompt.NoReport}, nil
+				return ai.Result{Text: prompt.NoReport}, nil
 			}
 			stop := running(t.Context(), a)
 			time.Sleep(time.Minute + time.Second)

@@ -6,19 +6,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func slowRoutine(took time.Duration) *RunnerMock {
-	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+	return &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 		if strings.Contains(req.Prompt, "定期のルーティン") {
 			time.Sleep(took)
-			return claude.Result{Text: "見ました"}, nil
+			return ai.Result{Text: "見ました"}, nil
 		}
-		return claude.Result{Text: "返事", SessionID: "s"}, nil
+		return ai.Result{Text: "返事", SessionID: "s"}, nil
 	}}
 }
 
@@ -67,12 +67,12 @@ func Test_turn_readByOthers(t *testing.T) {
 		var errs []error
 		llm := &RunnerMock{}
 		a, _, _ := newAgent(t, llm)
-		llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(ctx context.Context, req ai.Request) (ai.Result, error) {
 			if req.Prompt == handoffPrompt {
 				_, err := a.answer(ctx, from(req, query.Query{Name: query.Board}))
 				errs = append(errs, err)
 			}
-			return claude.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
+			return ai.Result{Text: "ok", SessionID: "s", ContextUsed: 0.9}, nil
 		}
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "1", Text: "状況は"})
 		converse(t, a, Msg{Place: talk.OwnerDM, ID: "2", Text: "状況は"})
@@ -86,7 +86,7 @@ func Test_turn_knowsDone(t *testing.T) {
 	t.Parallel()
 	t.Run("routine cannot repeat a question answered while it runs", func(t *testing.T) {
 		t.Parallel()
-		llm := replies(claude.Result{Text: "ok", SessionID: "s"}, nil)
+		llm := replies(ai.Result{Text: "ok", SessionID: "s"}, nil)
 		a, st, _ := newAgent(t, llm)
 		refused := func(q query.Query) bool {
 			_, err := a.answer(t.Context(), q)
@@ -94,7 +94,7 @@ func Test_turn_knowsDone(t *testing.T) {
 		}
 		runMonitor(t, a, llm, func(from func(query.Query) query.Query) {
 			ask(t, a, from(mergeQuery("x")))
-			llm.RunFunc = replies(claude.Result{Text: "ok", SessionID: "s"}, nil).RunFunc
+			llm.RunFunc = replies(ai.Result{Text: "ok", SessionID: "s"}, nil).RunFunc
 			if err := a.Answer(t.Context(), "owner", questions(st)[0].ID, "question", 0); err != nil {
 				t.Fatal(err)
 			}

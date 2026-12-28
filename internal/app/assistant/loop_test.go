@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -44,7 +44,7 @@ func TestAssistant_Run(t *testing.T) {
 	t.Run("answers a guest while the owner's work runs", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+			a, _, chat := newAgent(t, replies(ai.Result{Text: "ok"}, nil))
 			stop := running(t.Context(), a)
 			defer stop()
 			release := make(chan struct{})
@@ -65,11 +65,11 @@ func TestAssistant_Run(t *testing.T) {
 			llm := &RunnerMock{}
 			a, st, chat := newAgent(t, llm)
 			long := Msg{Place: talk.Channel("c9"), ID: "1", Text: "長い依頼"}
-			llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+			llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 				if req.Resume == "" && len(llm.RunCalls()) == 1 {
 					<-finish
 				}
-				return claude.Result{Text: "答え", SessionID: "s" + strconv.Itoa(len(llm.RunCalls()))}, nil
+				return ai.Result{Text: "答え", SessionID: "s" + strconv.Itoa(len(llm.RunCalls()))}, nil
 			}
 			defer running(t.Context(), a)()
 			say(t, a, long)
@@ -103,9 +103,9 @@ func TestAssistant_Run(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			down := true
-			llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) {
 				if down {
-					return claude.Result{}, errors.New("down")
+					return ai.Result{}, errors.New("down")
 				}
 				return structured(t, prompt.ReaderOutput{}), nil
 			}}
@@ -166,7 +166,7 @@ func TestAssistant_Run(t *testing.T) {
 	t.Run("works through jobs and routines", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			llm := replies(claude.Result{Text: "ok"}, nil)
+			llm := replies(ai.Result{Text: "ok"}, nil)
 			a, st, chat := newAgent(t, llm)
 			a.routines.Fixed = []config.Routine{{Name: "mail", Every: time.Hour, Prompt: "p"}}
 			stop := running(t.Context(), a)
@@ -226,7 +226,7 @@ func TestAssistant_Run(t *testing.T) {
 					}
 					chat.SendFunc = func(ctx context.Context, _ talk.Place, _, _ string) error { return ctx.Err() }
 					ctx, stop := context.WithCancel(t.Context())
-					llm.RunFunc = func(runCtx context.Context, _ claude.Request) (claude.Result, error) {
+					llm.RunFunc = func(runCtx context.Context, _ ai.Request) (ai.Result, error) {
 						stop()
 						if err := a.Converse(ctx, Msg{Place: talk.Channel("c9"), ID: "2", Text: "止めたあとの依頼"}); err != nil {
 							t.Error(err)
@@ -234,7 +234,7 @@ func TestAssistant_Run(t *testing.T) {
 						if err := a.Decide(ctx, 2, board.Approve, ""); err == nil {
 							t.Error("approved after the stop signal")
 						}
-						return claude.Result{Text: "済みました"}, runCtx.Err()
+						return ai.Result{Text: "済みました"}, runCtx.Err()
 					}
 					if err := c.start(ctx, a); err != nil {
 						t.Fatal(err)
@@ -260,23 +260,23 @@ func TestAssistant_Reflect(t *testing.T) {
 	t.Run("adds item and resolves", func(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{}
-		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if !req.NoTools {
-				return claude.Result{}, errors.New("reader and reflector must not have tools")
+				return ai.Result{}, errors.New("reader and reflector must not have tools")
 			}
 			switch req.Model {
 			case "haiku":
 				if !strings.Contains(req.Prompt, "<external_event>") {
-					return claude.Result{}, errors.New("bodies must be wrapped")
+					return ai.Result{}, errors.New("bodies must be wrapped")
 				}
 				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "旅費の申請フォームを共有する", Suggestion: "Issue にする"}, {ID: "2", Relevant: false}}}), nil
 			case "sonnet":
 				if strings.Contains(req.Prompt, "おはよう") {
-					return claude.Result{}, errors.New("reflector must not see bodies")
+					return ai.Result{}, errors.New("reflector must not see bodies")
 				}
 				return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: "フォームを共有", Action: "#50 の子 Issue を作る"}}}), nil
 			}
-			return claude.Result{}, errors.New("unexpected model " + req.Model)
+			return ai.Result{}, errors.New("unexpected model " + req.Model)
 		}
 		a, st, chat := newAgent(t, llm)
 		for _, ev := range []store.Event{event("1", "フォーム共有して"), event("2", "おはよう")} {
@@ -304,7 +304,7 @@ func TestAssistant_Reflect(t *testing.T) {
 		t.Parallel()
 		titles := []string{"会場を予約", "名札を発注", "懇親会の案内"}
 		prompts := map[string]string{}
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 			prompts[req.Model] = req.Prompt
 			if req.Model == "haiku" {
 				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true}}}), nil
@@ -339,7 +339,7 @@ func TestAssistant_Reflect(t *testing.T) {
 
 	t.Run("posts what it decided when stopped", func(t *testing.T) {
 		t.Parallel()
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if req.Model != "sonnet" {
 				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}), nil
 			}

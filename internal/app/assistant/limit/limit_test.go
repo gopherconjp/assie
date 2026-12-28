@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/config"
 )
 
@@ -60,12 +60,12 @@ func TestLimits_ToRequester(t *testing.T) {
 	settings := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", settings)
 	writeFile(t, filepath.Join(settings, "settings.json"), "{")
-	if _, err := l.ToRequester(&claude.Request{}); err == nil || !strings.HasPrefix(err.Error(), "設定ファイルの拒否の規則を読めないので、メンバーの依頼を動かしません: ") {
+	if _, err := l.ToRequester(&ai.Request{}); err == nil || !strings.HasPrefix(err.Error(), "設定ファイルの拒否の規則を読めないので、メンバーの依頼を動かしません: ") {
 		t.Errorf("err=%v", err)
 	}
 	writeFile(t, filepath.Join(settings, "settings.json"), "{}")
 	for _, broken := range []bool{false, true} {
-		cleanUp, err := l.ToRequester(&claude.Request{})
+		cleanUp, err := l.ToRequester(&ai.Request{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,7 +92,7 @@ func TestLimits_ToMember(t *testing.T) {
 	l.Config.Bin = "/opt/claude"
 	dir := "/" + l.Config.StateDir + "/**"
 	writeFile(t, filepath.Join(configDir, "settings.json"), `{"permissions":{"allow":["Bash"],"deny":["Read(~/keys/**)"]}}`)
-	req := claude.Request{Dir: "/w", DisallowedTools: []string{"own"}, Env: []string{"A=b"}}
+	req := ai.Request{Dir: "/w", DisallowedTools: []string{"own"}, Env: []string{"A=b"}}
 	cleanUp, err := l.ToMember(&req)
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestLimits_ToMember(t *testing.T) {
 	}
 	for _, broken := range []struct{ name, value, want string }{{"TMPDIR", "/none", "メンバーの依頼の一時ディレクトリを作れません: "}, {"CLAUDE_CONFIG_DIR", "relative", "会話の記録の場所が分からないので、メンバーの依頼を動かしません: "}} {
 		t.Setenv(broken.name, broken.value)
-		if _, err := l.ToMember(&claude.Request{}); err == nil || !strings.HasPrefix(err.Error(), broken.want) {
+		if _, err := l.ToMember(&ai.Request{}); err == nil || !strings.HasPrefix(err.Error(), broken.want) {
 			t.Errorf("%s: err=%v", broken.name, err)
 		}
 	}

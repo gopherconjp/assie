@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
@@ -18,15 +18,15 @@ func Test_msgQueue_take(t *testing.T) {
 	t.Parallel()
 	t.Run("DM left by the work comes before later ones", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "チャンネルの依頼"}, dm("3", "渡った"))
 			l.OnTaken("3")
 			say(t, a, dm("4", "渡らない"))
 			return "", errors.New("crashed")
-		}, func(a *Assistant, _ *claude.Live) (string, error) {
+		}, func(a *Assistant, _ *ai.Live) (string, error) {
 			say(t, a, dm("5", "終わったあと"))
 			return "チャンネルの答え", nil
-		}, func(a *Assistant, l *claude.Live) (string, error) {
+		}, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("6", "追い越さない"))
 			if pushed := pushedTo(l); pushed != "" {
 				t.Errorf("overtook a waiting DM: %s", pushed)
@@ -44,7 +44,7 @@ func Test_msgQueue_take(t *testing.T) {
 
 	t.Run("DM handed over before a switch is not run again", func(t *testing.T) {
 		t.Parallel()
-		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, _, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "渡った"), dm("3", "渡らない"))
 			switchMode(t, a, "default")
 			l.OnTaken("2")
@@ -62,7 +62,7 @@ func Test_msgQueue_take(t *testing.T) {
 		llm := &RunnerMock{}
 		a, _, _ := newAgent(t, llm)
 		var sending sync.WaitGroup
-		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if req.Prompt == "直して" {
 				var half sync.WaitGroup
 				for i := range senders {
@@ -80,9 +80,9 @@ func Test_msgQueue_take(t *testing.T) {
 					}
 				}
 				req.Live.Close()
-				return claude.Result{}, errors.New("crashed")
+				return ai.Result{}, errors.New("crashed")
 			}
-			return claude.Result{Text: "答え", SessionID: "s"}, nil
+			return ai.Result{Text: "答え", SessionID: "s"}, nil
 		}
 		converse(t, a, dm("1", "直して"))
 		sending.Wait()

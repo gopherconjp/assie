@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
@@ -157,10 +157,10 @@ func (tk *talks) answerInDM(ctx context.Context, m Msg, text string) error {
 
 const noLongerMember = "運営メンバーの一覧が変わったので、この依頼は進めませんでした。必要なら、もう一度メンションして頼んでください。"
 
-func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*claude.Live) []Msg) {
-	var live *claude.Live
+func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*ai.Live) []Msg) {
+	var live *ai.Live
 	if where == talk.OwnerDM && tk.process.self != "" {
-		live = claude.NewLive(tk.cfg.Timeout)
+		live = ai.NewLive(tk.cfg.Timeout)
 	}
 	msgs := take(live)
 	if len(msgs) == 0 {
@@ -203,7 +203,7 @@ func (tk *talks) converse(ctx context.Context, where talk.Place, take func(*clau
 	res, err := tk.runTurn(ctx, t, live, text, session)
 	if session != "" && brokeBeforeActing(err) {
 		tk.log.Warn("asking again in a new conversation", "where", key, "err", err)
-		tk.dropIfBroken(where, claude.CauseConversation)
+		tk.dropIfBroken(where, ai.CauseConversation)
 		x.isNew = true
 		res, err = tk.runTurn(ctx, t, nil, ask(lostConversation(handoff)), "")
 	}

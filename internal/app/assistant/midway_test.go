@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -32,37 +33,37 @@ func say(t *testing.T, a *Assistant, msgs ...Msg) {
 	}
 }
 
-func working(t *testing.T, runs ...func(a *Assistant, l *claude.Live) (string, error)) (*Assistant, *store.Store, *ChatMock, *RunnerMock) {
+func working(t *testing.T, runs ...func(a *Assistant, l *ai.Live) (string, error)) (*Assistant, *store.Store, *ChatMock, *RunnerMock) {
 	t.Helper()
 	llm := &RunnerMock{}
 	a, st, chat := newAgent(t, llm)
 	n := 0
-	llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+	llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 		if n == len(runs) {
 			t.Errorf("unexpected run: %q", req.Prompt)
-			return claude.Result{}, nil
+			return ai.Result{}, nil
 		}
 		n++
 		if req.Live == nil {
-			req.Live = claude.NewLive(time.Minute)
+			req.Live = ai.NewLive(time.Minute)
 			req.Live.Close()
 		}
 		text, err := runs[n-1](a, req.Live)
-		return claude.Result{Text: text, SessionID: "s"}, err
+		return ai.Result{Text: text, SessionID: "s"}, err
 	}
 	return a, st, chat, llm
 }
 
-func answers(text string) func(*Assistant, *claude.Live) (string, error) {
-	return func(*Assistant, *claude.Live) (string, error) { return text, nil }
+func answers(text string) func(*Assistant, *ai.Live) (string, error) {
+	return func(*Assistant, *ai.Live) (string, error) { return text, nil }
 }
 
-func finish(l *claude.Live, text string) (string, error) {
+func finish(l *ai.Live, text string) (string, error) {
 	return finishWith(l, text, false)
 }
 
-func finishWith(l *claude.Live, text string, more bool) (string, error) {
-	l.OnResult(claude.Result{Text: text, SessionID: "s"}, nil, more)
+func finishWith(l *ai.Live, text string, more bool) (string, error) {
+	l.OnResult(ai.Result{Text: text, SessionID: "s"}, nil, more)
 	return text, nil
 }
 
@@ -87,7 +88,7 @@ func Test_replyMidway(t *testing.T) {
 	t.Parallel()
 	t.Run("DM during work is answered before the work ends", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "進み具合は？"), dm("3", "明日の予定は？"))
 			l.OnTaken("2")
 			l.OnTaken("3")
@@ -109,7 +110,7 @@ func Test_replyMidway(t *testing.T) {
 
 	t.Run("progress of background work is replaced after a reply", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "進み具合は？"))
 			l.OnTaken("2")
 			mustReply(t, a, "2", "半分です。")
@@ -126,7 +127,7 @@ func Test_replyMidway(t *testing.T) {
 
 	t.Run("partly sent reply is not repeated", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "A"))
 			l.OnTaken("2")
 			chat := a.chat.(*ChatMock)
@@ -147,7 +148,7 @@ func Test_replyMidway(t *testing.T) {
 
 	t.Run("reply goes only to DMs handed over", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "A"))
 			l.OnTaken("2")
 			for _, id := range []string{"1", "99", ""} {
@@ -185,7 +186,7 @@ func Test_replyMidway(t *testing.T) {
 
 	t.Run("failed reply is reported to the work", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "A"), dm("3", "B"))
 			l.OnTaken("2")
 			l.OnTaken("3")
@@ -209,7 +210,7 @@ func Test_replyMidway(t *testing.T) {
 
 	t.Run("same reply is sent once", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "A"))
 			var wg sync.WaitGroup
 			for range 2 {
@@ -228,7 +229,7 @@ func Test_replyMidway(t *testing.T) {
 
 	t.Run("rest of the next answer goes to its own DM", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "もう1つ"))
 			if _, err := finishWith(l, "直しました。", true); err != nil {
 				return "", err
@@ -248,7 +249,7 @@ func Test_exchange_end(t *testing.T) {
 	t.Parallel()
 	t.Run("DMs left unanswered are told", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "A"), dm("3", "B"), dm("4", "C"))
 			l.OnTaken("2")
 			l.OnTaken("3")
@@ -264,7 +265,7 @@ func Test_exchange_end(t *testing.T) {
 
 	t.Run("reply during background work is not told as unanswered", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "進み具合は？"))
 			l.OnTaken("2")
 			if _, err := finish(l, "始めました。"); err != nil {
@@ -281,7 +282,7 @@ func Test_exchange_end(t *testing.T) {
 
 	t.Run("DM answered in the next round is not told", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "A"), dm("3", "間際"))
 			l.OnTaken("2")
 			if _, err := finishWith(l, "直しました。", true); err != nil {
@@ -305,7 +306,7 @@ func Test_exchange_end(t *testing.T) {
 			{"済みました。", "済みました。"},
 			{"済みました。", ""},
 		} {
-			a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+			a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 				say(t, a, dm("2", "もう1つ"))
 				if _, err := finishWith(l, "直しました。", true); err != nil {
 					return "", err
@@ -331,7 +332,7 @@ func Test_exchange_end(t *testing.T) {
 
 	t.Run("empty end is reported after a reply", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "進み具合は？"))
 			l.OnTaken("2")
 			mustReply(t, a, "2", "半分です。")
@@ -345,7 +346,7 @@ func Test_exchange_end(t *testing.T) {
 
 	t.Run("work cut after its answer is reported", func(t *testing.T) {
 		t.Parallel()
-		a, st, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
+		a, st, chat, _ := working(t, func(_ *Assistant, l *ai.Live) (string, error) {
 			if _, err := finish(l, "始めました。"); err != nil {
 				return "", err
 			}
@@ -363,7 +364,7 @@ func Test_exchange_end(t *testing.T) {
 	t.Run("answer is not repeated when the next run never starts", func(t *testing.T) {
 		t.Parallel()
 		for _, crash := range []error{nil, errors.New("crashed")} {
-			a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+			a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 				say(t, a, dm("2", "間際"))
 				text, _ := finishWith(l, "直しました。", true)
 				return text, crash
@@ -380,12 +381,12 @@ func Test_exchange_onFinish(t *testing.T) {
 	t.Parallel()
 	t.Run("answers each DM it was handed", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := working(t, func(_ *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(_ *Assistant, l *ai.Live) (string, error) {
 			if _, err := finish(l, "始めました。"); err != nil {
 				return "", err
 			}
 			return finish(l, "終わりました。")
-		}, func(a *Assistant, l *claude.Live) (string, error) {
+		}, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("3", "質問"))
 			l.OnTaken("3")
 			if _, err := finish(l, "答えです。"); err != nil {
@@ -412,7 +413,7 @@ func Test_exchange_onFinish(t *testing.T) {
 				},
 				first: first, origin: "2", held: &outcome{to: "2", text: "答え"},
 			}
-			x.onFinish(claude.Result{Text: "続き"}, nil, false)
+			x.onFinish(ai.Result{Text: "続き"}, nil, false)
 			if !slices.Equal(sent, []string{"2: 答え"}) {
 				t.Errorf("sent=%q", sent)
 			}
@@ -433,7 +434,7 @@ func Test_arrivals_add(t *testing.T) {
 
 func Test_exchange_onTake(t *testing.T) {
 	t.Parallel()
-	a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+	a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 		say(t, a, dm("2", "渡った"), dm("3", "渡らない1"), dm("4", "渡らない2"))
 		l.OnTaken("2")
 		return "", errors.New("crashed")
@@ -468,7 +469,7 @@ func Test_talks_newExchange(t *testing.T) {
 	t.Parallel()
 	t.Run("DM after the run waits for the next one", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			l.Close()
 			say(t, a, dm("2", "次"))
 			return finish(l, "直しました。")
@@ -484,7 +485,7 @@ func Test_talks_newExchange(t *testing.T) {
 
 	t.Run("stop during work hands over nothing more", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			ctx, stop := context.WithCancel(t.Context())
 			stop()
 			if err := a.Converse(ctx, dm("2", "止める間の依頼")); err != nil {
@@ -508,7 +509,7 @@ func Test_talks_newExchange(t *testing.T) {
 		t.Parallel()
 		var pushed string
 		before := event("9", "返信先の発言")
-		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "チャンネルの依頼"},
 				Msg{Place: talk.OwnerDM, ID: "3", Text: "DM の続き", Files: []string{"a.png"}, ReplyTo: &before})
 			if err := a.Enqueue(event("4", "ほかの人の発言")); err != nil {
@@ -517,7 +518,7 @@ func Test_talks_newExchange(t *testing.T) {
 			pushed = pushedTo(l)
 			l.OnTaken("3")
 			return finish(l, "直しました。")
-		}, func(a *Assistant, _ *claude.Live) (string, error) {
+		}, func(a *Assistant, _ *ai.Live) (string, error) {
 			say(t, a, dm("5", "チャンネルの作業中の DM"))
 			return "チャンネルの答え", nil
 		}, answers("DM の答え"))
@@ -532,7 +533,7 @@ func Test_talks_newExchange(t *testing.T) {
 				t.Errorf("unwanted %q in %s", unwanted, pushed)
 			}
 		}
-		if got := pluck(reqs(llm), func(r claude.Request) bool { return r.Live != nil }); !slices.Equal(got, []bool{true, false, true}) {
+		if got := pluck(reqs(llm), func(r ai.Request) bool { return r.Live != nil }); !slices.Equal(got, []bool{true, false, true}) {
 			t.Errorf("live=%v", got)
 		}
 		if got := sentTo(chat); !slices.Equal(got, []string{"/1", "/3", "c9/2", "/5"}) {
@@ -542,7 +543,7 @@ func Test_talks_newExchange(t *testing.T) {
 
 	t.Run("question answers wait for their turn", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			pressFirst(t, a)
 			if pushed := pushedTo(l); pushed != "" {
 				t.Errorf("pushed=%s", pushed)
@@ -567,7 +568,7 @@ func Test_talks_newExchange(t *testing.T) {
 		a.process.self = ""
 		converse(t, a, dm("3", "直して"))
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "4", Text: "直して"})
-		got := pluck(reqs(llm), func(r claude.Request) []bool {
+		got := pluck(reqs(llm), func(r ai.Request) []bool {
 			return []bool{r.Live != nil, slices.Contains(r.AllowedTools, "mcp__assie-dm__reply"), strings.Contains(r.MCPConfig, `"dm-mcp"`)}
 		})
 		if !slices.EqualFunc(got, [][]bool{{true, true, true}, {false, false, false}, {false, false, false}, {false, false, false}}, slices.Equal) {
@@ -577,7 +578,7 @@ func Test_talks_newExchange(t *testing.T) {
 
 	t.Run("DM does not overtake a waiting answer", func(t *testing.T) {
 		t.Parallel()
-		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, _, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			pressFirst(t, a)
 			say(t, a, dm("2", "やっぱりいいえで"))
 			return finish(l, "直しました。")
@@ -591,7 +592,7 @@ func Test_talks_newExchange(t *testing.T) {
 
 	t.Run("DM after a switch waits for the next run", func(t *testing.T) {
 		t.Parallel()
-		a, _, _, llm := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, _, llm := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			switchMode(t, a, "default")
 			say(t, a, dm("2", "次"))
 			if pushed := pushedTo(l); pushed != "" {
@@ -606,7 +607,7 @@ func Test_talks_newExchange(t *testing.T) {
 	})
 }
 
-func pushedTo(l *claude.Live) string {
+func pushedTo(l *ai.Live) string {
 	l.Close()
 	var texts strings.Builder
 	for h, ok := l.Next(); ok; h, ok = l.Next() {

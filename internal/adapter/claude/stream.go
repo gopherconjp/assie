@@ -8,18 +8,20 @@ import (
 	"syscall"
 	"time"
 	"uuid"
+
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 )
 
-func userMessage(h Handover) map[string]any {
+func userMessage(h ai.Handover) map[string]any {
 	return map[string]any{
 		"type": "user", "uuid": h.Key, "parent_tool_use_id": nil,
 		"message": map[string]string{"role": "user", "content": h.Text},
 	}
 }
 
-func sendMessages(w io.Writer, prompt string, live *Live) {
+func sendMessages(w io.Writer, prompt string, live *ai.Live) {
 	lines := json.NewEncoder(w)
-	h, ok := Handover{uuid.New().String(), prompt}, true
+	h, ok := ai.Handover{Key: uuid.New().String(), Text: prompt}, true
 	for ok {
 		if err := lines.Encode(userMessage(h)); err != nil {
 			return
@@ -29,7 +31,7 @@ func sendMessages(w io.Writer, prompt string, live *Live) {
 }
 
 type liveOutput struct {
-	live *Live
+	live *ai.Live
 	tell chan func()
 	next func()
 	stop func()
@@ -87,7 +89,7 @@ func (o *liveOutput) handle(line []byte) {
 	case m.Type == "result":
 		o.last = bytes.Clone(line)
 		res, err := Parse(line)
-		if CauseOf(err) == CauseConversation {
+		if ai.CauseOf(err) == ai.CauseConversation {
 			o.broken = true
 			o.stop()
 			return
@@ -101,13 +103,13 @@ func (o *liveOutput) handle(line []byte) {
 	}
 }
 
-func (c CLI) execLive(ctx context.Context, req Request, argv []string) (stdout []byte, acted bool, err error) {
+func (c CLI) execLive(ctx context.Context, req ai.Request, argv []string) (stdout []byte, acted bool, err error) {
 	defer req.Live.Close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	limit := time.AfterFunc(req.Live.Timeout, cancel)
 	defer limit.Stop()
-	cmd, stderr := commandIn(ctx, req.Dir, req.environ(), argv)
+	cmd, stderr := commandIn(ctx, req.Dir, environ(req), argv)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	out := &liveOutput{live: req.Live, tell: make(chan func(), 1000), next: func() { limit.Reset(req.Live.Timeout) }, stop: cancel}
 	cmd.Stdout = out

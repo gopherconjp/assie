@@ -7,7 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/assistant/workload"
@@ -41,7 +41,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 
 	t.Run("leaves after everything accepted", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
+		a, _, chat := newAgent(t, replies(ai.Result{Text: "ok"}, nil))
 		say(t, a, dm("1", "a"))
 		left := leaving(a)
 		if left() || !a.Accept() {
@@ -64,7 +64,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 				t.Errorf("left %s", when)
 			}
 		}
-		a, _, chat, _ := working(t, func(a *Assistant, l *claude.Live) (string, error) {
+		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			left = leaving(a)
 			say(t, a, dm("2", "渡る"))
 			l.OnTaken("2")
@@ -75,7 +75,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 			say(t, a, dm("3", "渡らない"))
 			stays("before the next answer of the same run")
 			return "", errors.New("crashed")
-		}, func(*Assistant, *claude.Live) (string, error) {
+		}, func(*Assistant, *ai.Live) (string, error) {
 			stays("before the DM queued again was answered")
 			return "答え", nil
 		})
@@ -100,13 +100,13 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
 					var runErr error
-					llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+					llm := &RunnerMock{RunFunc: func(ctx context.Context, req ai.Request) (ai.Result, error) {
 						time.Sleep(30 * time.Second)
 						runErr = errors.Join(runErr, ctx.Err())
 						if req.NoTools {
 							return structured(t, prompt.ReaderOutput{}), nil
 						}
-						return claude.Result{Text: "見ました"}, nil
+						return ai.Result{Text: "見ました"}, nil
 					}}
 					a, _, _ := newAgent(t, llm)
 					setup(t, a)

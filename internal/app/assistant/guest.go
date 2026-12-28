@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/pkg/mcp"
@@ -100,7 +100,7 @@ func (tk *talks) admitGuest(untilStop context.Context, m Msg) bool {
 	return false
 }
 
-func (ag *agent) limitToGuest(req *claude.Request, turnKey string) (cleanUp func(), err error) {
+func (ag *agent) limitToGuest(req *ai.Request, turnKey string) (cleanUp func(), err error) {
 	if ag.process.self == "" {
 		return nil, errors.New("assie の実行ファイルの場所が分からないので、一覧にない人の依頼を動かしません")
 	}

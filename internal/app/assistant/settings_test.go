@@ -7,18 +7,18 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
 func withModels() *RunnerMock {
 	return &RunnerMock{
-		ModelsFunc: func(context.Context, string) ([]claude.Model, error) {
-			return []claude.Model{{Value: "default", Resolved: "o1", Name: "Default", Description: "d"}, {Value: "opus", Resolved: "o1", Name: "Opus 1", Description: "complex"}, {Value: "haiku", Resolved: "h1", Name: "Haiku 1", Description: "quick"}}, nil
+		ModelsFunc: func(context.Context, string) ([]ai.Model, error) {
+			return []ai.Model{{Value: "default", Resolved: "o1", Name: "Default", Description: "d"}, {Value: "opus", Resolved: "o1", Name: "Opus 1", Description: "complex"}, {Value: "haiku", Resolved: "h1", Name: "Haiku 1", Description: "quick"}}, nil
 		},
-		RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-			return claude.Result{Text: "ok", Models: []string{map[string]string{"opus": "o1", "haiku": "h1"}[req.Model]}}, nil
+		RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
+			return ai.Result{Text: "ok", Models: []string{map[string]string{"opus": "o1", "haiku": "h1"}[req.Model]}}, nil
 		},
 	}
 }
@@ -49,7 +49,7 @@ func switchMode(t *testing.T, a *Assistant, mode string) {
 	a.settings.OnSwitch()
 }
 
-func lastRun(t *testing.T, a *Assistant, llm *RunnerMock) claude.Request {
+func lastRun(t *testing.T, a *Assistant, llm *RunnerMock) ai.Request {
 	t.Helper()
 	runTurn(t, a, "x", "")
 	return lastReq(llm)

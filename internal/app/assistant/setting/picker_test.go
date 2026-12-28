@@ -1,7 +1,7 @@
 package setting
 
 //go:generate go tool mimic gen -o chat_mock_test.go -pkg setting -skip-ensure . Chat
-//go:generate go tool mimic gen -o runner_mock_test.go -pkg setting github.com/gopherconjp/assie/internal/adapter/claude Runner
+//go:generate go tool mimic gen -o runner_mock_test.go -pkg setting github.com/gopherconjp/assie/internal/app/assistant/ai Runner
 
 import (
 	"bytes"
@@ -17,7 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -25,16 +25,16 @@ import (
 
 func withModels() *RunnerMock {
 	return &RunnerMock{
-		ModelsFunc: func(context.Context, string) ([]claude.Model, error) {
-			return []claude.Model{{Value: "default", Resolved: "o1", Name: "Default", Description: "d"}, {Value: "opus", Resolved: "o1", Name: "Opus 1", Description: "complex"}, {Value: "haiku", Resolved: "h1", Name: "Haiku 1", Description: "quick"}}, nil
+		ModelsFunc: func(context.Context, string) ([]ai.Model, error) {
+			return []ai.Model{{Value: "default", Resolved: "o1", Name: "Default", Description: "d"}, {Value: "opus", Resolved: "o1", Name: "Opus 1", Description: "complex"}, {Value: "haiku", Resolved: "h1", Name: "Haiku 1", Description: "quick"}}, nil
 		},
-		RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-			return claude.Result{Text: "ok", Models: []string{map[string]string{"opus": "o1", "haiku": "h1"}[req.Model]}}, nil
+		RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
+			return ai.Result{Text: "ok", Models: []string{map[string]string{"opus": "o1", "haiku": "h1"}[req.Model]}}, nil
 		},
 	}
 }
 
-func newSettings(t *testing.T, llm claude.Runner) (*Settings, *store.Store, *ChatMock) {
+func newSettings(t *testing.T, llm ai.Runner) (*Settings, *store.Store, *ChatMock) {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(dir)
@@ -71,11 +71,11 @@ func pluck[C, T any](calls []C, f func(C) T) []T {
 	return out
 }
 
-func reqs(m *RunnerMock) []claude.Request {
-	return pluck(m.RunCalls(), func(c RunnerMockRunCall) claude.Request { return c.Req })
+func reqs(m *RunnerMock) []ai.Request {
+	return pluck(m.RunCalls(), func(c RunnerMockRunCall) ai.Request { return c.Req })
 }
 
-func lastReq(m *RunnerMock) claude.Request {
+func lastReq(m *RunnerMock) ai.Request {
 	all := reqs(m)
 	return all[len(all)-1]
 }
@@ -84,8 +84,8 @@ func sent(c *ChatMock) []string {
 	return pluck(c.SendCalls(), func(c ChatMockSendCall) string { return c.Text })
 }
 
-func replies(res claude.Result, err error) *RunnerMock {
-	return &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return res, err }}
+func replies(res ai.Result, err error) *RunnerMock {
+	return &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) { return res, err }}
 }
 
 func update(t *testing.T, st *store.Store, fn func(*store.State)) {
@@ -192,12 +192,12 @@ func TestSettings_Pick(t *testing.T) {
 		t.Parallel()
 		cases := []struct {
 			name string
-			res  claude.Result
+			res  ai.Result
 			err  error
 			want string
 		}{
-			{"refused", claude.Result{}, errors.New("no access"), "Haiku 1 を動かせませんでした: no access"},
-			{"replaced", claude.Result{Models: []string{"o1", "s1"}}, nil, "別のモデルが動きました: o1、s1"},
+			{"refused", ai.Result{}, errors.New("no access"), "Haiku 1 を動かせませんでした: no access"},
+			{"replaced", ai.Result{Models: []string{"o1", "s1"}}, nil, "別のモデルが動きました: o1、s1"},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
@@ -206,7 +206,7 @@ func TestSettings_Pick(t *testing.T) {
 					llm := withModels()
 					a, st, chat := newSettings(t, llm)
 					update(t, st, func(s *store.State) { s.AgentModel = "opus" })
-					llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) { return c.res, c.err }
+					llm.RunFunc = func(context.Context, ai.Request) (ai.Result, error) { return c.res, c.err }
 					got := choose(t, a, chat, shown(t, a, chat, Model), "haiku")
 					if !strings.Contains(got, "切り替えませんでした") || !strings.Contains(got, c.want) || a.switched(Model) != "opus" {
 						t.Errorf("result=%q model=%q", got, a.switched(Model))
@@ -222,7 +222,7 @@ func TestSettings_Pick(t *testing.T) {
 			llm := withModels()
 			a, st, chat := newSettings(t, llm)
 			update(t, st, func(s *store.State) { s.AgentModel = "gone" })
-			llm.ModelsFunc = func(context.Context, string) ([]claude.Model, error) { return nil, errors.New("no list") }
+			llm.ModelsFunc = func(context.Context, string) ([]ai.Model, error) { return nil, errors.New("no list") }
 			log := logOf(a)
 			p := shown(t, a, chat, Model)
 			hasLog(t, log, `level=ERROR msg="list models" err="no list"`)
@@ -295,9 +295,9 @@ func TestSettings_Pick(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newSettings(t, llm)
 			p := shown(t, a, chat, Model)
-			llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+			llm.RunFunc = func(context.Context, ai.Request) (ai.Result, error) {
 				time.Sleep(10 * time.Second)
-				return claude.Result{Models: []string{"h1"}}, nil
+				return ai.Result{Models: []string{"h1"}}, nil
 			}
 			if err := a.Pick(t.Context(), "card", p.Key, 1); err != nil {
 				t.Fatal(err)
@@ -336,13 +336,13 @@ func TestSettings_Pick(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newSettings(t, llm)
 			p := shown(t, a, chat, Model)
-			llm.ModelsFunc = func(ctx context.Context, _ string) ([]claude.Model, error) {
+			llm.ModelsFunc = func(ctx context.Context, _ string) ([]ai.Model, error) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}
-			llm.RunFunc = func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+			llm.RunFunc = func(ctx context.Context, _ ai.Request) (ai.Result, error) {
 				<-ctx.Done()
-				return claude.Result{}, ctx.Err()
+				return ai.Result{}, ctx.Err()
 			}
 			chat.PostPickerFunc = func(ctx context.Context, _ Picker) error { return ctx.Err() }
 			chat.UpdatePickerFunc = func(ctx context.Context, _ string, _ Picker) error { return ctx.Err() }
@@ -481,8 +481,8 @@ func TestSettings_modelChoices(t *testing.T) {
 		t.Parallel()
 		llm := withModels()
 		a, _, _ := newSettings(t, llm)
-		llm.ModelsFunc = func(context.Context, string) ([]claude.Model, error) {
-			return []claude.Model{{Value: "a"}, {Value: "default"}, {Value: "z"}}, nil
+		llm.ModelsFunc = func(context.Context, string) ([]ai.Model, error) {
+			return []ai.Model{{Value: "a"}, {Value: "default"}, {Value: "z"}}, nil
 		}
 		got, err := a.modelChoices(t.Context())
 		if err != nil || !slices.Equal(values(Picker{Choices: got}), []string{"a", "z"}) {
@@ -495,7 +495,7 @@ func TestSettings_modelChoices(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, _ := newSettings(t, llm)
-			llm.ModelsFunc = func(ctx context.Context, _ string) ([]claude.Model, error) { <-ctx.Done(); return nil, ctx.Err() }
+			llm.ModelsFunc = func(ctx context.Context, _ string) ([]ai.Model, error) { <-ctx.Done(); return nil, ctx.Err() }
 			start := time.Now()
 			if _, err := a.modelChoices(t.Context()); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 30*time.Second {
 				t.Errorf("err=%v took=%s", err, time.Since(start))
@@ -516,7 +516,7 @@ func TestSettings_pick(t *testing.T) {
 	if got := lastReq(llm); got.System != "短く答える。" || got.Prompt != "OK とだけ返す。" {
 		t.Errorf("trial=%+v", got)
 	}
-	llm.RunFunc = replies(claude.Result{}, errors.New("down")).RunFunc
+	llm.RunFunc = replies(ai.Result{}, errors.New("down")).RunFunc
 	a.pick(t.Context(), p, Choice{Label: "Opus", value: "opus"})
 	hasLog(t, log, "level=WARN msg=switch setting=agent_model value=opus err=")
 }
@@ -528,8 +528,8 @@ func TestSettings_newPicker(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, _, chat := newSettings(t, llm)
-			llm.ModelsFunc = func(context.Context, string) ([]claude.Model, error) {
-				return slices.Repeat([]claude.Model{{Value: "x"}}, 30), nil
+			llm.ModelsFunc = func(context.Context, string) ([]ai.Model, error) {
+				return slices.Repeat([]ai.Model{{Value: "x"}}, 30), nil
 			}
 			p := shown(t, a, chat, Model)
 			if len(p.Choices) != 25 || p.Choices[24].value != "" || !p.Choices[24].Current || p.Choices[0].Label != "x" {
@@ -544,7 +544,7 @@ func TestSettings_newPicker(t *testing.T) {
 		a, st, chat := newSettings(t, llm)
 		update(t, st, func(s *store.State) { s.AgentModel = "haiku" })
 		list := llm.ModelsFunc
-		llm.ModelsFunc = func(ctx context.Context, dir string) ([]claude.Model, error) {
+		llm.ModelsFunc = func(ctx context.Context, dir string) ([]ai.Model, error) {
 			update(t, st, func(s *store.State) { s.AgentModel = "" })
 			return list(ctx, dir)
 		}

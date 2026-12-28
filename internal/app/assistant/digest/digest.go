@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -43,7 +43,7 @@ type Chat interface {
 type Digest struct {
 	Config config.Digest
 	Store  *store.Store
-	LLM    claude.Runner
+	LLM    ai.Runner
 	Chat   Chat
 	Log    *slog.Logger
 	Now    func() time.Time
@@ -196,7 +196,7 @@ func (d *Digest) readInContext(untilStop context.Context, notes string, open []s
 func (d *Digest) read(untilStop context.Context, notes string, open []store.Item, before, batch []store.Event) (map[string]prompt.ReadEvent, error) {
 	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
-	res, err := d.LLM.Run(untilStop, claude.Request{
+	res, err := d.LLM.Run(untilStop, ai.Request{
 		Model:   d.Config.ReaderModel,
 		System:  prompt.ReaderSystem,
 		Prompt:  prompt.Reader(d.purpose(), notes, open, before, batch),
@@ -245,7 +245,7 @@ func (d *Digest) contextFor(untilStop context.Context, batch []store.Event) []st
 func (d *Digest) reflect(untilStop context.Context, notes string, board []store.Item, sums []prompt.Summarized) ([]prompt.Op, error) {
 	untilStop, cancel := context.WithTimeout(untilStop, stageTimeout)
 	defer cancel()
-	res, err := d.LLM.Run(untilStop, claude.Request{
+	res, err := d.LLM.Run(untilStop, ai.Request{
 		Model:   d.Config.ReflectorModel,
 		System:  prompt.ReflectorSystem,
 		Prompt:  prompt.Reflector(d.purpose(), notes, board, d.runMaterials(untilStop), sums),

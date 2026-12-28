@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/digest"
 	"github.com/gopherconjp/assie/internal/app/assistant/limit"
@@ -59,7 +60,7 @@ type Assistant struct {
 	routines  routines
 }
 
-func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self string, log *slog.Logger) *Assistant {
+func New(cfg *config.Config, st *store.Store, llm ai.Runner, chat Chat, self string, log *slog.Logger) *Assistant {
 	a := &Assistant{
 		cfg:  cfg,
 		st:   st,

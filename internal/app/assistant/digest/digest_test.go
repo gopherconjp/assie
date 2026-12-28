@@ -1,7 +1,7 @@
 package digest
 
 //go:generate go tool mimic gen -o chat_mock_test.go -pkg digest -skip-ensure . Chat
-//go:generate go tool mimic gen -o runner_mock_test.go -pkg digest github.com/gopherconjp/assie/internal/adapter/claude Runner
+//go:generate go tool mimic gen -o runner_mock_test.go -pkg digest github.com/gopherconjp/assie/internal/app/assistant/ai Runner
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -34,7 +34,7 @@ func newChat() *ChatMock {
 	}
 }
 
-func newDigest(t *testing.T, llm claude.Runner) (*Digest, *store.Store, *ChatMock) {
+func newDigest(t *testing.T, llm ai.Runner) (*Digest, *store.Store, *ChatMock) {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(dir)
@@ -91,7 +91,7 @@ func running(ctx context.Context, a *Digest) (stop func()) {
 	return func() { cancel(); <-done }
 }
 
-func stoppedByPosts(t *testing.T, llm claude.Runner) (context.Context, *Digest, *store.Store, *ChatMock) {
+func stoppedByPosts(t *testing.T, llm ai.Runner) (context.Context, *Digest, *store.Store, *ChatMock) {
 	t.Helper()
 	a, st, chat := newDigest(t, llm)
 	ctx, stop := context.WithCancel(t.Context())
@@ -113,8 +113,8 @@ func pluck[C, T any](calls []C, f func(C) T) []T {
 	return out
 }
 
-func reqs(m *RunnerMock) []claude.Request {
-	return pluck(m.RunCalls(), func(c RunnerMockRunCall) claude.Request { return c.Req })
+func reqs(m *RunnerMock) []ai.Request {
+	return pluck(m.RunCalls(), func(c RunnerMockRunCall) ai.Request { return c.Req })
 }
 
 func sent(c *ChatMock) []string {
@@ -131,17 +131,17 @@ func sentTo(c *ChatMock) []string {
 	})
 }
 
-func structured(t *testing.T, v any) claude.Result {
+func structured(t *testing.T, v any) ai.Result {
 	t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return claude.Result{Structured: b}
+	return ai.Result{Structured: b}
 }
 
-func replies(res claude.Result, err error) *RunnerMock {
-	return &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return res, err }}
+func replies(res ai.Result, err error) *RunnerMock {
+	return &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) { return res, err }}
 }
 
 func update(t *testing.T, st *store.Store, fn func(*store.State)) {
@@ -214,14 +214,14 @@ func hasLog(t *testing.T, out *bytes.Buffer, lines ...string) {
 }
 
 func prompts(m *RunnerMock) []string {
-	return pluck(reqs(m), func(r claude.Request) string { return r.Prompt })
+	return pluck(reqs(m), func(r ai.Request) string { return r.Prompt })
 }
 
 func poisoned(t *testing.T, model string, bad ...string) *RunnerMock {
 	t.Helper()
-	return &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+	return &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 		if req.Model == model && slices.ContainsFunc(bad, func(b string) bool { return strings.Contains(req.Prompt, b) }) {
-			return claude.Result{}, errors.New("refused")
+			return ai.Result{}, errors.New("refused")
 		}
 		if req.Model == "sonnet" {
 			return structured(t, prompt.ReflectorOutput{}), nil
@@ -239,7 +239,7 @@ func ids(evs []store.Event) []string {
 	return pluck(evs, func(e store.Event) string { return e.ID })
 }
 
-func isProbe(req claude.Request) bool {
+func isProbe(req ai.Request) bool {
 	return strings.Contains(req.Prompt, probe.Content)
 }
 
@@ -287,12 +287,12 @@ func TestDigest_Request(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{}
 		a, _, _ := newDigest(t, llm)
-		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if isProbe(req) {
 				return structured(t, prompt.ReaderOutput{}), nil
 			}
 			a.Request()
-			return claude.Result{}, errors.New("refused")
+			return ai.Result{}, errors.New("refused")
 		}
 		enqueue(t, a, event("1", "x"))
 		for range 4 {
@@ -440,7 +440,7 @@ func TestDigest_ReflectIfDue(t *testing.T) {
 	t.Parallel()
 	t.Run("waits after an outage", func(t *testing.T) {
 		t.Parallel()
-		a, _, _ := newDigest(t, replies(claude.Result{}, errors.New("down")))
+		a, _, _ := newDigest(t, replies(ai.Result{}, errors.New("down")))
 		enqueue(t, a, event("1", "x"))
 		a.freshFails = maxFreshFails
 		a.Request()
@@ -503,9 +503,9 @@ func TestDigest_ReflectIfDue(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
-			llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(context.Context, ai.Request) (ai.Result, error) {
 				if time.Since(start) < 3*time.Hour {
-					return claude.Result{}, errors.New("limit reached")
+					return ai.Result{}, errors.New("limit reached")
 				}
 				return structured(t, prompt.ReaderOutput{}), nil
 			}}
@@ -529,11 +529,11 @@ func TestDigest_ReflectIfDue(t *testing.T) {
 	t.Run("broken model does not burn calls", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 				if isProbe(req) {
 					return structured(t, prompt.ReaderOutput{}), nil
 				}
-				return claude.Result{}, errors.New("connection reset")
+				return ai.Result{}, errors.New("connection reset")
 			}}
 			a, _, _ := newDigest(t, llm)
 			for i := range maxBatch {
@@ -553,9 +553,9 @@ func TestDigest_ReflectIfDue(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
-			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 				if !isProbe(req) && time.Since(start) < 7*time.Hour {
-					return claude.Result{}, errors.New("connection reset")
+					return ai.Result{}, errors.New("connection reset")
 				}
 				return structured(t, prompt.ReaderOutput{}), nil
 			}}
@@ -581,14 +581,14 @@ func TestDigest_ReflectIfDue(t *testing.T) {
 	t.Run("one pass during outage drops nothing", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 				if isProbe(req) || req.Model == "sonnet" {
 					return structured(t, prompt.ReflectorOutput{}), nil
 				}
 				if strings.Contains(req.Prompt, "たまたま") {
 					return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "40", Relevant: true}}}), nil
 				}
-				return claude.Result{}, errors.New("connection reset")
+				return ai.Result{}, errors.New("connection reset")
 			}}
 			a, st, chat := newDigest(t, llm)
 			for i := 10; i < 18; i++ {
@@ -630,24 +630,24 @@ func TestDigest_Run(t *testing.T) {
 		llm := &RunnerMock{}
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
-		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if !req.NoTools {
-				return claude.Result{}, errors.New("reader and reflector must not have tools")
+				return ai.Result{}, errors.New("reader and reflector must not have tools")
 			}
 			switch req.Model {
 			case "haiku":
 				if !strings.Contains(req.Prompt, "<external_event>") {
-					return claude.Result{}, errors.New("bodies must be wrapped")
+					return ai.Result{}, errors.New("bodies must be wrapped")
 				}
 				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "旅費の申請フォームを共有する", Suggestion: "Issue にする"}, {ID: "2", Relevant: false}}}), nil
 			case "sonnet":
 				if strings.Contains(req.Prompt, "おはよう") {
-					return claude.Result{}, errors.New("reflector must not see bodies")
+					return ai.Result{}, errors.New("reflector must not see bodies")
 				}
 				stop()
 				return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: "フォームを共有", Action: "#50 の子 Issue を作る"}}}), nil
 			}
-			return claude.Result{}, errors.New("unexpected model " + req.Model)
+			return ai.Result{}, errors.New("unexpected model " + req.Model)
 		}
 		a, st, _ := newDigest(t, llm)
 		for _, ev := range []store.Event{event("1", "フォーム共有して"), event("2", "おはよう")} {
@@ -672,7 +672,7 @@ func TestDigest_Run(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{}
 		var read string
-		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
 			read = req.Prompt
 			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "2", Relevant: false}}}), nil
 		}
@@ -697,7 +697,7 @@ func TestDigest_Run(t *testing.T) {
 	t.Run("logs what it read and decided", func(t *testing.T) {
 		t.Parallel()
 		ops := []prompt.Op{{Op: prompt.OpAdd, ItemID: 7, Kind: "task", Title: "会場", Reason: "依頼"}}
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 			if req.Model == "sonnet" {
 				return structured(t, prompt.ReflectorOutput{Ops: ops}), nil
 			}
@@ -826,7 +826,7 @@ func TestDigest_Run(t *testing.T) {
 	t.Run("skips reflector when nothing relevant", func(t *testing.T) {
 		t.Parallel()
 		llm := &RunnerMock{}
-		llm.RunFunc = func(context.Context, claude.Request) (claude.Result, error) {
+		llm.RunFunc = func(context.Context, ai.Request) (ai.Result, error) {
 			return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: false}}}), nil
 		}
 		a, st, _ := newDigest(t, llm)
@@ -869,16 +869,16 @@ func TestDigest_Run(t *testing.T) {
 		cases := []struct {
 			want  string
 			model string
-			out   claude.Result
+			out   ai.Result
 			err   error
 		}{
 			{want: "reader: down", model: "haiku", err: errors.New("down")},
-			{want: "reader: decode", model: "haiku", out: claude.Result{Structured: []byte("broken")}},
+			{want: "reader: decode", model: "haiku", out: ai.Result{Structured: []byte("broken")}},
 			{want: "reflector: down", model: "sonnet", err: errors.New("down")},
-			{want: "reflector: decode", model: "sonnet", out: claude.Result{Structured: []byte("broken")}},
+			{want: "reflector: decode", model: "sonnet", out: ai.Result{Structured: []byte("broken")}},
 		}
 		for _, c := range cases {
-			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(_ context.Context, req ai.Request) (ai.Result, error) {
 				if req.Model == c.model {
 					return c.out, c.err
 				}
@@ -903,12 +903,12 @@ func TestDigest_Run(t *testing.T) {
 	t.Run("hung read is probed with fresh deadline", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(ctx context.Context, req ai.Request) (ai.Result, error) {
 				if isProbe(req) {
 					return structured(t, prompt.ReaderOutput{}), ctx.Err()
 				}
 				<-ctx.Done()
-				return claude.Result{}, ctx.Err()
+				return ai.Result{}, ctx.Err()
 			}}
 			a, st, _ := newDigest(t, llm)
 			enqueue(t, a, event("1", "x"))
@@ -928,9 +928,9 @@ func TestDigest_Run(t *testing.T) {
 	t.Run("shutdown is not counted", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
-		llm := &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+		llm := &RunnerMock{RunFunc: func(ctx context.Context, _ ai.Request) (ai.Result, error) {
 			cancel()
-			return claude.Result{}, ctx.Err()
+			return ai.Result{}, ctx.Err()
 		}}
 		a, st, _ := newDigest(t, llm)
 		enqueue(t, a, event("1", "x"))
@@ -1022,10 +1022,10 @@ func TestDigest_Run(t *testing.T) {
 	t.Run("slow stages are not the events fault", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			llm := &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(ctx context.Context, req ai.Request) (ai.Result, error) {
 				select {
 				case <-ctx.Done():
-					return claude.Result{}, ctx.Err()
+					return ai.Result{}, ctx.Err()
 				case <-time.After(6 * time.Minute):
 				}
 				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "2", Relevant: req.Model == "haiku"}}}), nil
@@ -1238,9 +1238,9 @@ func TestDigest_Run(t *testing.T) {
 	t.Run("stop cuts model calls", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			llm := &RunnerMock{RunFunc: func(ctx context.Context, _ claude.Request) (claude.Result, error) {
+			llm := &RunnerMock{RunFunc: func(ctx context.Context, _ ai.Request) (ai.Result, error) {
 				<-ctx.Done()
-				return claude.Result{}, ctx.Err()
+				return ai.Result{}, ctx.Err()
 			}}
 			a, _, _ := newDigest(t, llm)
 			enqueue(t, a, event("1", "x"))
@@ -1261,14 +1261,14 @@ func TestDigest_Run(t *testing.T) {
 		relevant := prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}
 		cases := []struct {
 			name  string
-			waits func(claude.Request) bool
+			waits func(ai.Request) bool
 			fails string
 			read  prompt.ReaderOutput
 		}{
 			{name: "context"},
-			{name: "reader", waits: func(r claude.Request) bool { return r.Model == "haiku" }},
+			{name: "reader", waits: func(r ai.Request) bool { return r.Model == "haiku" }},
 			{name: "reader probe", waits: isProbe, fails: "haiku"},
-			{name: "reflector", waits: func(r claude.Request) bool { return r.Model == "sonnet" }, read: relevant},
+			{name: "reflector", waits: func(r ai.Request) bool { return r.Model == "sonnet" }, read: relevant},
 			{name: "reflector probe", waits: isProbe, fails: "sonnet", read: relevant},
 			{name: "recovery check", waits: isProbe},
 		}
@@ -1276,13 +1276,13 @@ func TestDigest_Run(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
-					a, st, chat := newDigest(t, &RunnerMock{RunFunc: func(ctx context.Context, req claude.Request) (claude.Result, error) {
+					a, st, chat := newDigest(t, &RunnerMock{RunFunc: func(ctx context.Context, req ai.Request) (ai.Result, error) {
 						switch {
 						case c.waits != nil && c.waits(req):
 							<-ctx.Done()
-							return claude.Result{}, ctx.Err()
+							return ai.Result{}, ctx.Err()
 						case req.Model == c.fails:
-							return claude.Result{}, errors.New("down")
+							return ai.Result{}, errors.New("down")
 						case req.Model == "sonnet":
 							return structured(t, prompt.ReflectorOutput{}), nil
 						}

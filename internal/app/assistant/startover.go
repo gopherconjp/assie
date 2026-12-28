@@ -3,7 +3,7 @@ package assistant
 import (
 	"errors"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/ai"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -19,16 +19,16 @@ const (
 	staleHandoff = "\n前の会話の始めに渡した引き継ぎ（古い）:\n"
 )
 
-func (tk *talks) dropIfBroken(where talk.Place, cause claude.Cause) (continues bool) {
+func (tk *talks) dropIfBroken(where talk.Place, cause ai.Cause) (continues bool) {
 	key := where.Key()
 	dropped := false
 	tk.updateSession(func(s *store.State) bool {
 		continues = s.Sessions[key] != ""
-		if !continues || cause == claude.CauseElsewhere {
+		if !continues || cause == ai.CauseElsewhere {
 			return false
 		}
 		s.Failures[key]++
-		if cause == claude.CauseUnknown && s.Failures[key] < maxUnknownFailures {
+		if cause == ai.CauseUnknown && s.Failures[key] < maxUnknownFailures {
 			return true
 		}
 		delete(s.Sessions, key)
@@ -44,8 +44,8 @@ func (tk *talks) dropIfBroken(where talk.Place, cause claude.Cause) (continues b
 }
 
 func brokeBeforeActing(err error) bool {
-	f, _ := errors.AsType[claude.RunError](err)
-	return f.Cause == claude.CauseConversation && !f.Acted
+	f, _ := errors.AsType[ai.RunError](err)
+	return f.Cause == ai.CauseConversation && !f.Acted
 }
 
 func (tk *talks) forgetLost(where talk.Place) {

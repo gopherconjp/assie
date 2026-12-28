@@ -240,6 +240,16 @@ func (c *Config) Settings() Settings {
 	return Settings{StateDir: c.StateDir, AgentModel: c.Claude.AgentModel}
 }
 
+type Roster struct {
+	OwnerID        string
+	MemberIDs      []string
+	GuestsAnswered bool
+}
+
+func (c *Config) Roster() Roster {
+	return Roster{OwnerID: c.Discord.OwnerID, MemberIDs: c.Discord.MemberIDs, GuestsAnswered: c.Discord.Guests.Answered()}
+}
+
 type Digest struct {
 	Reflect
 	StateDir       string

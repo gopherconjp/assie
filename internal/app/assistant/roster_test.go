@@ -44,7 +44,7 @@ func decide(t *testing.T, a *Assistant, chat *ChatMock, p Proposal, accept bool)
 	return last.P.Result
 }
 
-func TestAssistant_propose(t *testing.T) {
+func Test_roster_propose(t *testing.T) {
 	t.Parallel()
 	t.Run("only the DM conversation proposes", func(t *testing.T) {
 		t.Parallel()
@@ -74,7 +74,7 @@ func TestAssistant_propose(t *testing.T) {
 	t.Run("refuses people who cannot be members", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newAgent(t, &RunnerMock{})
-		a.cfg.Discord.OwnerID = "1"
+		a.settings.roster.cfg.OwnerID = "1"
 		chat.LookUpPersonFunc = func(_ context.Context, id string) (Person, error) {
 			if id == "40" {
 				return Person{}, ErrNotInServer
@@ -134,7 +134,7 @@ func TestAssistant_propose(t *testing.T) {
 		if remove.Person.Name != "name21" || !remove.Remove || !strings.Contains(remove.Effect, "検索だけ") {
 			t.Errorf("remove=%+v", remove)
 		}
-		a.cfg.Discord.Guests.Answer = new(false)
+		a.settings.roster.cfg.GuestsAnswered = false
 		if p := proposed(t, a, chat, query.RemoveMember, "21"); !strings.Contains(p.Effect, "返事をしません") {
 			t.Errorf("effect=%q", p.Effect)
 		}
@@ -304,7 +304,7 @@ func Test_roster_save(t *testing.T) {
 	}
 }
 
-func TestAssistant_listMembers(t *testing.T) {
+func Test_roster_list(t *testing.T) {
 	t.Parallel()
 	a, st, chat := newAgent(t, &RunnerMock{})
 	update(t, st, func(s *store.State) {
@@ -338,7 +338,7 @@ func TestAssistant_listMembers(t *testing.T) {
 	}
 }
 
-func TestAssistant_findPeople(t *testing.T) {
+func Test_roster_findPeople(t *testing.T) {
 	t.Parallel()
 	a, _, chat := newAgent(t, &RunnerMock{})
 	find := func(name string) (string, error) {

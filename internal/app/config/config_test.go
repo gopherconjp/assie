@@ -315,6 +315,18 @@ func TestConfig_Settings(t *testing.T) {
 	}
 }
 
+func TestConfig_Roster(t *testing.T) {
+	t.Parallel()
+	c := Config{Discord: Discord{OwnerID: "1", MemberIDs: []string{"2"}}}
+	if diff := cmp.Diff(Roster{OwnerID: "1", MemberIDs: []string{"2"}, GuestsAnswered: true}, c.Roster()); diff != "" {
+		t.Errorf("(-want +got):\n%s", diff)
+	}
+	c.Discord.Guests.Answer = new(false)
+	if c.Roster().GuestsAnswered {
+		t.Error("guests are not answered")
+	}
+}
+
 func TestConfig_Digest(t *testing.T) {
 	t.Parallel()
 	c := Config{Claude: Claude{ReaderModel: "haiku", ReflectorModel: "sonnet"}, Reflect: Reflect{Quiet: time.Second, MaxWait: time.Minute}, Purpose: "目的", StateDir: "/s"}

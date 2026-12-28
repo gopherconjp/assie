@@ -191,11 +191,11 @@ func (ts *turns) members() []string {
 }
 
 func (ts *turns) of(key string) *turn {
-	if t, ok := ts.find(key); ok {
-		return t
-	}
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
+	if t, ok := ts.running[key]; ok {
+		return t
+	}
 	for _, t := range ts.running {
 		if t.readByOthers() && !t.request.Place.Guest() {
 			return &turn{kind: inChannel}

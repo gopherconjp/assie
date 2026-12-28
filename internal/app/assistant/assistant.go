@@ -269,13 +269,11 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 	}
 	servers := map[string]mcp.ServerCommand{}
 	if live != nil {
-		servers[DMMCPServer] = a.turnServer(DMMCPCommand, t.key)
+		servers[DMMCPServer] = a.turnServer(t.key, DMMCPCommand)
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
 	if a.cfg.Claude.AsksPermission() && a.process.self != "" {
-		asker := a.turnServer(permission.MCPCommand, t.key)
-		asker.Args = append(asker.Args, "--"+permission.SocketFlag, a.cfg.PermissionSocket())
-		servers[permission.ServerName] = asker
+		servers[permission.ServerName] = a.turnServer(t.key, permission.MCPCommand, "--"+permission.SocketFlag, a.cfg.PermissionSocket())
 		req.PermissionTool = permission.PromptTool
 	}
 	if len(servers) > 0 {

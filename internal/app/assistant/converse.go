@@ -134,10 +134,8 @@ func (tk *talks) accept(untilStop, ctx context.Context, m Msg) {
 
 func (tk *talks) enqueueMsg(untilStop context.Context, m Msg) {
 	take, first := tk.queue.add(untilStop, m)
-	if first {
-		if !tk.work.submit(untilStop, lane{place: m.Place}, func(ctx context.Context) { tk.converse(ctx, m.Place, take) }) {
-			tk.log.Warn("shutting down; dropped a conversation")
-		}
+	if first && !tk.work.submit(untilStop, lane{place: m.Place}, func(ctx context.Context) { tk.converse(ctx, m.Place, take) }) {
+		tk.log.Warn("shutting down; dropped a conversation")
 	}
 }
 

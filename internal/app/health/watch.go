@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	every       = time.Minute
-	sleptAfter  = 2 * every
+	every       = 30 * time.Second
+	sleptAfter  = 3 * every
 	stoppedFor  = 5 * time.Minute
 	swapLimit   = 10 * time.Minute
 	callTimeout = 10 * time.Second

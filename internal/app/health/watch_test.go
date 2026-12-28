@@ -217,7 +217,7 @@ func TestWatcher_Run(t *testing.T) {
 		}
 	})
 
-	t.Run("nap longer than two intervals starts the count over", func(t *testing.T) {
+	t.Run("nap longer than three intervals starts the count over", func(t *testing.T) {
 		t.Parallel()
 		d := &daemon{}
 		watching(t, d, func(string, func()) {

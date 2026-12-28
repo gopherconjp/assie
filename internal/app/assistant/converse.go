@@ -134,12 +134,8 @@ func (tk *talks) accept(untilStop, ctx context.Context, m Msg) {
 
 func (tk *talks) enqueueMsg(untilStop context.Context, m Msg) {
 	take, first := tk.queue.add(untilStop, m)
-	if first {
-		queue := tk.work.jobs
-		if m.Place.Guest() {
-			queue = tk.work.guestJobs
-		}
-		tk.submitOrLog(untilStop, queue, func(ctx context.Context) { tk.converse(ctx, m.Place, take) })
+	if first && !tk.work.submit(untilStop, lane{place: m.Place}, func(ctx context.Context) { tk.converse(ctx, m.Place, take) }) {
+		tk.log.Warn("shutting down; dropped a conversation")
 	}
 }
 
@@ -267,11 +263,8 @@ func (tk *talks) rotate(ctx context.Context, where talk.Place, session string) {
 		})
 		return
 	}
-	t := &turn{}
-	if where != talk.OwnerDM {
-		t = tk.turns.talk(where)
-		defer tk.turns.end(t)
-	}
+	t := tk.turns.beginHandoff(where)
+	defer tk.turns.end(t)
 	res, err := tk.runTurn(ctx, t, nil, handoffPrompt, session)
 	text := strings.TrimSpace(res.Text)
 	if err != nil || text == "" {
@@ -353,12 +346,6 @@ func conversePrompt(inChannel bool, handoff string, msgs []Msg) string {
 	}
 	prompt.WriteSection(&b, "オーナーからの依頼（続けて届いた順。まとめて1通で返す）", req.String())
 	return b.String()
-}
-
-func (tk *talks) submitOrLog(untilStop context.Context, queue chan<- func(context.Context), job func(context.Context)) {
-	if !tk.work.submit(untilStop, queue, job) {
-		tk.log.Warn("shutting down; dropped a conversation")
-	}
 }
 
 func (tk *talks) updateSession(fn func(*store.State) bool) {

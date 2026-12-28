@@ -64,6 +64,7 @@ type Claude struct {
 	Timeout        time.Duration `yaml:"timeout"`
 	AskPermission  *bool         `yaml:"ask_permission"`
 	RotateAt       float64       `yaml:"rotate_at"`
+	Parallel       int           `yaml:"parallel"`
 }
 
 type Reflect struct {
@@ -168,6 +169,9 @@ func (c *Config) ApplyDefaults() {
 	if c.Claude.RotateAt == 0 {
 		c.Claude.RotateAt = 0.5
 	}
+	if c.Claude.Parallel == 0 {
+		c.Claude.Parallel = 3
+	}
 	if c.Board.ExpireAfter == 0 {
 		c.Board.ExpireAfter = 72 * time.Hour
 	}
@@ -213,6 +217,9 @@ func (c *Config) validate() error {
 	}
 	if c.Claude.Workdir == "" {
 		errs = append(errs, errors.New("claude.workdir is required"))
+	}
+	if c.Claude.Parallel < 0 {
+		errs = append(errs, errors.New("claude.parallel must be at least 1"))
 	}
 	if u := c.Watch.URL; u != "" && !strings.HasPrefix(u, "https://") {
 		errs = append(errs, fmt.Errorf("watch.url: %q must start with https://", u))

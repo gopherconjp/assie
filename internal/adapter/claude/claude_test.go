@@ -243,6 +243,7 @@ func TestCLI_Run(t *testing.T) {
 			{"compaction was refused", report(`"num_turns":1,"terminal_reason":"prompt_too_long","api_error_status":400,"result":"Prompt is too long · automatic compaction failed: API Error: 400 blocked"`), CauseUnknown, false},
 			{"stopped by a signal", `kill -TERM $$`, CauseElsewhere, false},
 			{"stopped and exited", `exit 143`, CauseElsewhere, false},
+			{"sandbox cannot start claude", `echo "sandbox-exec: execvp() of 'claude' failed: No such file or directory" >&2; exit 71`, CauseElsewhere, false},
 			{"bad request", report(`"num_turns":1,"terminal_reason":"api_error","api_error_status":400`), CauseUnknown, false},
 			{"crash", `echo broken >&2; exit 3`, CauseUnknown, false},
 			{"crash by a signal", `kill -SEGV $$`, CauseUnknown, false},

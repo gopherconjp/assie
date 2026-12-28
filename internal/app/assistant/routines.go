@@ -60,9 +60,9 @@ func (a *Assistant) runRoutines(untilStop, ctx context.Context) {
 			a.log.Error("routine", "name", r.Name, "err", err)
 		}
 		ran[r.Key()] = true
-		a.work.running.Add(1)
+		a.work.inRoutine.Store(true)
 		a.runRoutine(ctx, r.Routine, gaps...)
-		a.work.running.Add(-1)
+		a.work.inRoutine.Store(false)
 		if a.routinesChanging() {
 			return
 		}

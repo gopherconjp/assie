@@ -118,6 +118,9 @@ func (b *Bot) Send(ctx context.Context, to talk.Place, replyTo, text string) err
 	}
 	var errs []error
 	chunks := SplitMessage(text, 1900)
+	if len(chunks) > 1 {
+		defer b.conn.sending.lock(channelID)()
+	}
 	for n, chunk := range chunks {
 		send := &discordgo.MessageSend{Content: chunk, AllowedMentions: noMentions}
 		if n == 0 {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -22,6 +23,27 @@ type connection struct {
 	close    func() error
 	ready    context.Context
 	sawReady context.CancelFunc
+	sending  channelLocks
+}
+
+type channelLocks struct {
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+func (c *channelLocks) lock(channelID string) (unlock func()) {
+	c.mu.Lock()
+	if c.locks == nil {
+		c.locks = map[string]*sync.Mutex{}
+	}
+	l := c.locks[channelID]
+	if l == nil {
+		l = &sync.Mutex{}
+		c.locks[channelID] = l
+	}
+	c.mu.Unlock()
+	l.Lock()
+	return l.Unlock
 }
 
 func newConnection(s *discordgo.Session, log *slog.Logger) *connection {

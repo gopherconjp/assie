@@ -168,8 +168,19 @@ func optionsFirst() []string {
 }
 
 func (a *Assistant) Requester(key string) (userID string, running bool) {
-	t := a.talks.turns.of(key)
-	return t.member(), t.key == key
+	if t, ok := a.talks.turns.find(key); ok {
+		return t.member(), true
+	}
+	if key != "" {
+		return "", false
+	}
+	switch members := a.talks.turns.members(); len(members) {
+	case 0:
+		return "", true
+	case 1:
+		return members[0], true
+	}
+	return "", false
 }
 
 func (tk *talks) tellOwnerUnanswered(ctx context.Context, to talk.Place, messageID string, reason error) {

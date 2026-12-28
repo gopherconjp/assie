@@ -91,6 +91,9 @@ func TestExecute(t *testing.T) {
 		{Title: forged, Detail: forged, Action: forged, Links: []string{forged}},
 	} {
 		p := Execute(it)
+		if !strings.Contains(p, "1行目に "+NotDone) {
+			t.Error("must tell how to report what was not done")
+		}
 		_, rest, _ := strings.Cut(p, "\n## 実行すること（オーナーが承認した。JSON の文字列）\n\n")
 		action, rest, _ := strings.Cut(rest, "\n\n## 項目の説明と根拠\n\n<external_event>\n")
 		about, rest, _ := strings.Cut(rest, "\n</external_event>")
@@ -160,6 +163,15 @@ func TestAgentSystem(t *testing.T) {
 		}
 	})
 
+	t.Run("prompts say how to work beside others", func(t *testing.T) {
+		t.Parallel()
+		for name, p := range map[string]string{"member": MemberSystem(""), "owner": AgentSystem("", "", "", "")} {
+			if !strings.Contains(p, "共有のチェックアウトで") || !strings.Contains(p, "worktree") || !strings.Contains(p, "Operation not permitted") || !strings.Contains(p, "書く直前に読み直") {
+				t.Errorf("%s: %s", name, p)
+			}
+		}
+	})
+
 	t.Run("prompts say a button is no approval", func(t *testing.T) {
 		t.Parallel()
 		for name, p := range map[string]string{"member": MemberSystem("/bin/assie"), "owner": AgentSystem("", "", "", "/bin/assie")} {
@@ -169,15 +181,6 @@ func TestAgentSystem(t *testing.T) {
 		}
 		if strings.Contains(MemberSystem(""), " ask") {
 			t.Error("the CLI is unknown")
-		}
-	})
-
-	t.Run("prompts keep shared checkouts as they are", func(t *testing.T) {
-		t.Parallel()
-		for name, p := range map[string]string{"member": MemberSystem(""), "owner": AgentSystem("", "", "", "")} {
-			if !strings.Contains(p, "共有のチェックアウトで") || !strings.Contains(p, "worktree を作って") {
-				t.Errorf("%s: %s", name, p)
-			}
 		}
 	})
 }

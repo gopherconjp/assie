@@ -339,19 +339,6 @@ func TestAssistant_Converse(t *testing.T) {
 		}
 	})
 
-	t.Run("owner does not wait for guests", func(t *testing.T) {
-		t.Parallel()
-		a, _, _ := newAgent(t, replies(claude.Result{Text: "ok"}, nil))
-		for _, m := range []Msg{fromGuest("1", "A"), fromMember("2", "B"), {Place: talk.OwnerDM, ID: "3", Text: "C"}} {
-			if err := a.Converse(t.Context(), m); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if len(a.work.guestJobs) != 1 || len(a.work.jobs) != 2 {
-			t.Errorf("guests=%d others=%d", len(a.work.guestJobs), len(a.work.jobs))
-		}
-	})
-
 	t.Run("conversation error stays out of channels", func(t *testing.T) {
 		t.Parallel()
 		for where, shown := range map[talk.Place]bool{talk.OwnerDM: true, talk.Channel("c1"): false} {
@@ -494,15 +481,21 @@ func Test_talks_rotate(t *testing.T) {
 		for _, c := range []struct {
 			where talk.Place
 			key   string
-			named bool
-		}{{talk.OwnerDM, "", false}, {talk.Channel("c9"), "c9", true}} {
-			llm := replies(claude.Result{Text: "引き継ぎ", ContextUsed: 0.625}, nil)
+		}{{talk.OwnerDM, ""}, {talk.Channel("c9"), "c9"}} {
+			llm := &RunnerMock{}
 			a, _, _ := newAgent(t, llm)
 			log := logOf(a)
-			a.talks.rotate(t.Context(), c.where, "s1")
-			if named := !slices.Contains(lastReq(llm).Env, query.TurnEnv+"="); named != c.named {
-				t.Errorf("%q: env=%q", c.key, lastReq(llm).Env)
+			llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+				running, ok := a.talks.turns.find(from(req, query.Query{}).Turn)
+				if !ok {
+					t.Fatalf("%q: no key in %q", c.key, req.Env)
+				}
+				if talking, _ := running.now(); talking == inDM {
+					t.Errorf("%q: acts as the owner's DM", c.key)
+				}
+				return claude.Result{Text: "引き継ぎ", ContextUsed: 0.625}, nil
 			}
+			a.talks.rotate(t.Context(), c.where, "s1")
 			hasLog(t, log, fmt.Sprintf(`level=INFO msg="rotated conversation" where=%s context_used=0.62`, cmp.Or(c.key, `""`)))
 			llm.RunFunc = replies(claude.Result{}, errors.New("down")).RunFunc
 			a.talks.rotate(t.Context(), c.where, "s1")
@@ -538,8 +531,8 @@ func Test_talks_rotate(t *testing.T) {
 			if id, handoff := session(st, ""); id != c.wantSession || handoff != c.wantHandoff {
 				t.Errorf("%s: session=%q handoff=%q", c.name, id, handoff)
 			}
-			if n := len(llm.RunCalls()); n != c.wantRuns {
-				t.Errorf("%s: runs=%d", c.name, n)
+			if n, keys := len(llm.RunCalls()), len(a.talks.turns.running); n != c.wantRuns || keys != 0 {
+				t.Errorf("%s: runs=%d keys left=%d", c.name, n, keys)
 			}
 		}
 	})
@@ -764,19 +757,18 @@ func Test_talks_typing(t *testing.T) {
 	})
 }
 
-func Test_talks_submitOrLog(t *testing.T) {
+func Test_talks_enqueueMsg(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	log := logOf(a)
 	ctx, stop := context.WithCancel(t.Context())
-	job := func(context.Context) {}
-	a.talks.submitOrLog(ctx, a.work.jobs, job)
-	if log.Len() != 0 || len(a.work.jobs) != 1 {
-		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
+	a.talks.enqueueMsg(ctx, dm("1", "x"))
+	if n := waitingJobs(a); log.Len() != 0 || n != 1 {
+		t.Errorf("queued=%d log=%s", n, log.String())
 	}
 	stop()
-	a.talks.submitOrLog(ctx, a.work.jobs, job)
-	if !strings.Contains(log.String(), "dropped a conversation") || len(a.work.jobs) != 1 {
-		t.Errorf("queued=%d log=%s", len(a.work.jobs), log.String())
+	a.talks.enqueueMsg(ctx, fromMember("2", "x"))
+	if n := waitingJobs(a); !strings.Contains(log.String(), "dropped a conversation") || n != 1 {
+		t.Errorf("queued=%d log=%s", n, log.String())
 	}
 }

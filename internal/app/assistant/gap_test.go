@@ -329,6 +329,19 @@ func Test_routines_beat(t *testing.T) {
 		a.routines.beat()
 		st.View(func(s store.State) { wallClock(t, s.AliveAt) })
 	})
+
+	t.Run("logs a time it could not save", func(t *testing.T) {
+		t.Parallel()
+		a, _, _ := newAgent(t, &RunnerMock{})
+		log := logOf(a)
+		a.routines.beat()
+		if log.Len() != 0 {
+			t.Errorf("log=%s", log)
+		}
+		defer blockSaves(t, a)()
+		a.routines.beat()
+		hasLog(t, log, `level=ERROR msg="save alive time" err=`)
+	})
 }
 
 func TestAssistant_MarkCaughtUp(t *testing.T) {

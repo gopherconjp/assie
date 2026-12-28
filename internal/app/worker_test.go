@@ -516,6 +516,7 @@ func Test_serve(t *testing.T) {
 	t.Run("answers its health", func(t *testing.T) {
 		t.Parallel()
 		e := newDaemonEnv(t)
+		e.runner.RunFunc = func(context.Context, ai.Request) (ai.Result, error) { return ai.Result{}, errors.New("no claude") }
 		w := e.serveReady(t, newGatewayMock())
 		path := e.paths().QuerySocket()
 		h, err := askHealth(t.Context(), path)

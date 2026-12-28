@@ -89,7 +89,6 @@ linters:
     wrapcheck:
       extra-ignore-sigs:
         - fmt.Fprintln(
-        - (log/slog.Handler).Handle(
       ignore-package-globs:
         - github.com/gopherconjp/assie/*
         - go.yaml.in/yaml/v3

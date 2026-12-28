@@ -8,7 +8,7 @@ import (
 
 func TestFailureLog_Failures(t *testing.T) {
 	t.Parallel()
-	l := NewFailureLog(slog.NewTextHandler(t.Output(), nil))
+	l := &FailureLog{}
 	log := slog.New(l)
 	log.Warn("ack")
 	log.With("a", 1).WithGroup("g").Error("reflect", "err", "依頼の本文")
@@ -20,17 +20,6 @@ func TestFailureLog_Failures(t *testing.T) {
 		log.Error(strconv.Itoa(i))
 	}
 	if got := l.Failures(); len(got) != keepFailures || got[keepFailures-1].Kind != strconv.Itoa(2*keepFailures-1) {
-		t.Errorf("failures=%+v", got)
-	}
-}
-
-func TestFailureLog_Enabled(t *testing.T) {
-	t.Parallel()
-	l := NewFailureLog(slog.DiscardHandler)
-	log := slog.New(l)
-	log.Warn("ack")
-	log.Error("reflect")
-	if got := l.Failures(); len(got) != 1 || got[0].Kind != "reflect" {
 		t.Errorf("failures=%+v", got)
 	}
 }

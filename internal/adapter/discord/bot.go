@@ -15,48 +15,17 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
-	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
-type Inbox interface {
-	LastSeen() string
-	Cursor(channelID string) string
-	SetCursor(channelID, messageID string) error
-	Enqueue(evs ...store.Event) error
-	MarkBehind()
-	MarkCaughtUp()
-}
-
-type OwnerActions interface {
-	Accept() bool
-	Release()
-	Go(fn func())
-	StartDMs(channelID, latest string) error
-	TakeDM(messageID string) bool
-	Take(id string) bool
-	Converse(ctx context.Context, m assistant.Msg) error
-	RequestReflect()
-	Decide(ctx context.Context, id int, act board.Action, reason string) error
-	Superseded(id int, messageID string) bool
-	Answer(ctx context.Context, userID string, id int, messageID string, choice int) error
-	SyncQuestions(ctx context.Context)
-	AdmitGuest(ctx context.Context, m assistant.Msg) bool
-	Requester(turn string) (userID string, running bool)
-	PermissionPlace(turn, tool string, input []byte) (to talk.Place, requestID string)
-	Pick(ctx context.Context, messageID, key string, n int) error
-	IsMember(userID string) bool
-	DecideMember(ctx context.Context, messageID, key string, accept bool) error
-}
-
 type Bot struct {
 	cfg   config.Discord
 	s     *discordgo.Session
 	conn  *connection
-	inbox Inbox
-	owner OwnerActions
+	inbox assistant.Inbox
+	owner assistant.OwnerActions
 	log   *slog.Logger
 
 	gate     gate
@@ -94,7 +63,7 @@ func (b *Bot) StandBy(ctx context.Context) error {
 	return b.conn.connect(ctx)
 }
 
-func (b *Bot) Start(ctx context.Context, inbox Inbox, owner OwnerActions) error {
+func (b *Bot) Start(ctx context.Context, inbox assistant.Inbox, owner assistant.OwnerActions) error {
 	b.inbox = inbox
 	b.owner = owner
 	dm, err := b.dm.open(b.s, b.cfg.OwnerID)

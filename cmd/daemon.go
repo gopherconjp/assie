@@ -35,7 +35,7 @@ func watchCommand() *cobra.Command {
 		Short: "常駐プロセスを見張り、止まったら 1 回だけ再起動して DM で知らせる",
 		Long:  "daemon とは別に launchd で動かす。1 分ごとに尋ね、Mac が起きているのに 5 分続けて応答がなければ、launchd に登録し直す。watch.url があれば、様子を見る画面に状態を送る。\ndaemon をわざと止めるときは、先に watch を止める。",
 		Args:  rejectArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return app.Watch(cmd.Context(), path, debug) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return app.Watch(cmd.Context(), path, debug, newMessenger) },
 	}
 	cmd.Flags().StringVar(&path, "config", defaultConfigPath(), "設定ファイルの `PATH`")
 	cmd.Flags().BoolVar(&debug, "debug", false, "詳しいログを出す")
@@ -70,7 +70,7 @@ func workerCommand() *cobra.Command {
 		Use:   app.WorkerCommand + " --config PATH --state-dir PATH --self PATH [--check] [--debug]",
 		Short: "常駐の仕事をする子プロセス（daemon が起動する）",
 		Args:  rejectArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return app.RunWorker(cmd.Context(), opts) },
+		RunE:  func(cmd *cobra.Command, _ []string) error { return app.RunWorker(cmd.Context(), opts, newAdapters()) },
 	}
 	opts.Bind(cmd.Flags())
 	return cmd

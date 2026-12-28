@@ -1,5 +1,7 @@
 package app
 
+//go:generate go tool mimic gen -o messenger_mock_test.go -pkg app -skip-ensure . Messenger
+
 import (
 	"context"
 	"errors"
@@ -72,6 +74,7 @@ func watchConfig(t *testing.T, more string) (dir, path string) {
 }
 
 func Test_runWatch(t *testing.T) {
+	connect := func(string, string) (Messenger, error) { return &MessengerMock{}, nil }
 	t.Run("watch does not start without what it needs", func(t *testing.T) {
 		const page = "watch: {url: 'https://x.test'}\n"
 		for _, c := range []struct {
@@ -117,7 +120,7 @@ func Test_runWatch(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
-				if err := runWatch(ctx, path, false); err == nil || !strings.Contains(err.Error(), c.fails) {
+				if err := runWatch(ctx, path, false, connect); err == nil || !strings.Contains(err.Error(), c.fails) {
 					t.Errorf("err=%v", err)
 				}
 			})
@@ -144,7 +147,7 @@ func Test_runWatch(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				done := make(chan error, 1)
-				go func() { done <- runWatch(ctx, path, false) }()
+				go func() { done <- runWatch(ctx, path, false, connect) }()
 				for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 					if b, _ := os.ReadFile(filepath.Join(dir, "watch.json")); strings.Contains(string(b), "last_alive") {
 						break

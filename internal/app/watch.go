@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
@@ -20,13 +19,19 @@ import (
 	"github.com/gopherconjp/assie/internal/pkg/socket"
 )
 
-func Watch(ctx context.Context, path string, debug bool) error {
+type Messenger interface {
+	Send(ctx context.Context, text string) error
+}
+
+type NewMessenger func(ownerID, token string) (Messenger, error)
+
+func Watch(ctx context.Context, path string, debug bool, connect NewMessenger) error {
 	self, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("assie の実行ファイルのパスが分かりません: %w", err)
 	}
 	env := os.Environ()
-	err = runWatch(ctx, path, debug)
+	err = runWatch(ctx, path, debug, connect)
 	if !errors.Is(err, health.ErrReplaced) {
 		return err
 	}
@@ -37,7 +42,7 @@ func Watch(ctx context.Context, path string, debug bool) error {
 	return nil
 }
 
-func runWatch(ctx context.Context, path string, debug bool) error {
+func runWatch(ctx context.Context, path string, debug bool, connect NewMessenger) error {
 	if err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), "env")); err != nil {
 		return err
 	}
@@ -54,7 +59,7 @@ func runWatch(ctx context.Context, path string, debug bool) error {
 	if err != nil {
 		return err
 	}
-	owner, err := discord.NewMessenger(cfg.Discord.OwnerID, token)
+	owner, err := connect(cfg.Discord.OwnerID, token)
 	if err != nil {
 		return err
 	}

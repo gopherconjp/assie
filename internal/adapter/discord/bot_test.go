@@ -1,7 +1,7 @@
 package discord
 
-//go:generate go tool mimic gen -o inbox_mock_test.go -pkg discord -skip-ensure . Inbox
-//go:generate go tool mimic gen -o owner_mock_test.go -pkg discord -skip-ensure . OwnerActions
+//go:generate go tool mimic gen -o inbox_mock_test.go -pkg discord github.com/gopherconjp/assie/internal/app/assistant Inbox
+//go:generate go tool mimic gen -o owner_mock_test.go -pkg discord github.com/gopherconjp/assie/internal/app/assistant OwnerActions
 //go:generate go tool mimic gen -o machine_mock_test.go -pkg discord github.com/gopherconjp/assie/internal/app/assistant Machine
 
 import (

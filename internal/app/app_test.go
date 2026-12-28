@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/discord"
 	"github.com/gopherconjp/assie/internal/app/assistant"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -63,10 +62,10 @@ func runAsDaemon(command string, args []string) error {
 		return Run(context.Background(), opts.Config, false)
 	}
 	bot := newGatewayMock()
-	bot.StartFunc = func(ctx context.Context, _ discord.Inbox, owner discord.OwnerActions) error {
+	bot.StartFunc = func(ctx context.Context, _ assistant.Inbox, owner assistant.OwnerActions) error {
 		return owner.Converse(ctx, assistant.Msg{Place: talk.OwnerDM, ID: "50", Text: firstDM})
 	}
-	return runWorker(context.Background(), opts, connectTo(bot))
+	return RunWorker(context.Background(), opts, newAdapters(bot, newRunner(filepath.Dir(opts.Config))))
 }
 
 func (e *daemonEnv) launch(t *testing.T) *process {
@@ -211,7 +210,7 @@ func TestRun(t *testing.T) {
 	t.Run("worker does not outlive its parent", func(t *testing.T) {
 		t.Parallel()
 		e := newDaemonEnv(t)
-		prompts, _ := e.blockingClaude(t)
+		prompts, _ := e.blockingRunner(t)
 		d := e.startReady(t)
 		waitJob(t, prompts)
 		d.stop(t, syscall.SIGKILL)
@@ -272,7 +271,7 @@ func TestRun(t *testing.T) {
 	t.Run("deploy swaps after the work ends", func(t *testing.T) {
 		t.Parallel()
 		e := newDaemonEnv(t)
-		prompts, finish := e.blockingClaude(t)
+		prompts, finish := e.blockingRunner(t)
 		d := e.startReady(t)
 		waitJob(t, prompts)
 		before := e.saved(t).AliveAt

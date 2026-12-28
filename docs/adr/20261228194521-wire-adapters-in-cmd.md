@@ -8,7 +8,7 @@
 
 ## 判断
 
-- `adapter` の部品は `cmd/adapters.go` で作り、`app.RunWorker` に `app.Adapters`、`app.Watch` に `app.NewMessenger` として渡す。
+- `adapter` の部品は `cmd/daemon.go` で作り、`app.RunWorker` に `app.Adapters`、`app.Watch` に `app.NewMessenger` として渡す。
 - 設定やトークンを読んでから作る部品は、作り方の関数で渡す。
 - 起動・復旧・終了の順番、二重起動の防止、入れ替えは `internal/app` に残す。
 - Discord の Bot が使う `Inbox` と `OwnerActions` は、`assistant` に宣言する。`internal/app` の `Gateway` と `adapter/discord` の両方から同じ型を使うため。

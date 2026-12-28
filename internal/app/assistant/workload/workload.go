@@ -47,11 +47,14 @@ func (w *Workload) wait(untilStop context.Context) (run func(context.Context), o
 
 func (w *Workload) Take() (run func(context.Context), ok bool) {
 	next, ok := w.take()
+	if !ok {
+		return nil, false
+	}
 	return func(ctx context.Context) {
 		defer w.Exit()
 		defer w.Finish(next.lane)
 		next.run(ctx)
-	}, ok
+	}, true
 }
 
 func (w *Workload) Start(fn func()) {

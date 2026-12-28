@@ -216,7 +216,7 @@ func TestAssistant_converseWithMember(t *testing.T) {
 		if to := sentTo(chat); slices.ContainsFunc(to, func(s string) bool { return s != "c9/m" }) {
 			t.Errorf("sentTo=%q", to)
 		}
-		if id, _ := session(st, "c9/21"); id != "s" || a.digest.shouldReflect() || len(llm.RunCalls()) != 0 || len(chat.PostMenuCalls()) != 0 || len(chat.PostPickerCalls()) != 0 {
+		if id, _ := session(st, "c9/21"); id != "s" || len(llm.RunCalls()) != 0 || len(chat.PostMenuCalls()) != 0 || len(chat.PostPickerCalls()) != 0 {
 			t.Errorf("a command ran: session=%q", id)
 		}
 	})

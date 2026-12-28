@@ -1,4 +1,4 @@
-package assistant
+package digest
 
 import (
 	"context"
@@ -18,6 +18,10 @@ const (
 type materialCommands struct {
 	commands []config.ContextCommand
 	dir      string
+}
+
+func (d *Digest) materials() *materialCommands {
+	return &materialCommands{commands: d.Config.ContextCommands, dir: d.Config.Workdir}
 }
 
 func (m *materialCommands) run(untilStop context.Context) map[string]string {

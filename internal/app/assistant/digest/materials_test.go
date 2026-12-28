@@ -1,4 +1,4 @@
-package assistant
+package digest
 
 import (
 	"path/filepath"
@@ -29,13 +29,11 @@ func Test_materialCommands_run(t *testing.T) {
 	t.Run("reflector gets configured materials", func(t *testing.T) {
 		t.Parallel()
 		llm := replies(structured(t, prompt.ReflectorOutput{}), nil)
-		base, st, chat := newAgent(t, llm)
-		cfg := *base.cfg
-		cfg.Claude.Workdir = t.TempDir()
-		cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"cat", "f"}}}
-		writeFile(t, filepath.Join(cfg.Claude.Workdir, "f"), "課題の一覧")
-		a := New(&cfg, st, llm, chat, "/bin/assie", base.log)
-		if _, err := a.digest.reflect(t.Context(), "", nil, nil); err != nil {
+		a, _, _ := newDigest(t, llm)
+		a.Config.Workdir = t.TempDir()
+		a.Config.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"cat", "f"}}}
+		writeFile(t, filepath.Join(a.Config.Workdir, "f"), "課題の一覧")
+		if _, err := a.reflect(t.Context(), "", nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if p := reqs(llm)[0].Prompt; !strings.Contains(p, "issues") || !strings.Contains(p, "課題の一覧") {

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,8 +193,17 @@ func messageIDs(st *store.Store) []string {
 func logOf(a *Assistant) *bytes.Buffer {
 	var out bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&out, nil))
-	a.process.log, a.agent.log, a.digest.log, a.cards.log, a.routines.log, a.settings.log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
+	a.process.log, a.agent.log, a.digest.Log, a.cards.log, a.routines.log, a.settings.log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
 	return &out
+}
+
+func hasLog(t *testing.T, out *bytes.Buffer, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("missing %q in %s", line, out)
+		}
+	}
 }
 
 func blockSaves(t *testing.T, a *Assistant) (unblock func()) {

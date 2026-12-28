@@ -256,6 +256,9 @@ type Digest struct {
 	ReaderModel    string
 	ReflectorModel string
 	Purpose        string
+
+	ContextCommands []ContextCommand
+	Workdir         string
 }
 
 func (c *Config) Digest() Digest {
@@ -265,6 +268,9 @@ func (c *Config) Digest() Digest {
 		ReaderModel:    c.Claude.ReaderModel,
 		ReflectorModel: c.Claude.ReflectorModel,
 		Purpose:        c.Purpose,
+
+		ContextCommands: c.ContextCommands,
+		Workdir:         c.Claude.Workdir,
 	}
 }
 

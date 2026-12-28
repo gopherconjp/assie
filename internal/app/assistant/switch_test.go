@@ -98,7 +98,7 @@ func TestAssistant_Pick(t *testing.T) {
 			if got := lastRun(t, a, llm); got.Model != "haiku" {
 				t.Errorf("model=%q", got.Model)
 			}
-			if a.digest.cfg.ReaderModel != "haiku" || a.digest.cfg.ReflectorModel != "sonnet" {
+			if a.digest.Config.ReaderModel != "haiku" || a.digest.Config.ReflectorModel != "sonnet" {
 				t.Error("the reader and the reflector must not change")
 			}
 			p = shown(t, a, chat, "!model")

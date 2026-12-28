@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/digest"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
@@ -47,7 +48,7 @@ type Assistant struct {
 	work      *workload.Workload
 	process   process
 	agent     agent
-	digest    digest
+	digest    digest.Digest
 	talks     talks
 	settings  settings
 	cards     cards
@@ -143,17 +144,16 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			TellOwner: func(ctx context.Context, text string) { a.talks.send(ctx, talk.OwnerDM, "", text) },
 		},
 	}
-	a.digest = digest{
-		cfg:       cfg.Digest(),
-		st:        st,
-		llm:       llm,
-		chat:      chat,
-		log:       log,
-		now:       now,
-		notes:     &a.files.notes,
-		apply:     a.cards.apply,
-		limit:     maxBatch,
-		materials: materialCommands{commands: cfg.ContextCommands, dir: cfg.Claude.Workdir},
+	a.digest = digest.Digest{
+		Config: cfg.Digest(),
+		Store:  st,
+		LLM:    llm,
+		Chat:   chat,
+		Log:    log,
+		Now:    now,
+		Notes:  &a.files.notes,
+		Board:  boardFor,
+		Apply:  a.cards.apply,
 	}
 	a.process.startedAt = a.now()
 	return a

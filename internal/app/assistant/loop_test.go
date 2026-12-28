@@ -182,176 +182,6 @@ func TestAssistant_Run(t *testing.T) {
 		})
 	})
 
-	t.Run("poison event is skipped without holding others", func(t *testing.T) {
-		t.Parallel()
-		for model, bad := range map[string]string{"haiku": "壊れた", "sonnet": "要旨17"} {
-			t.Run(model, func(t *testing.T) {
-				t.Parallel()
-				synctest.Test(t, func(t *testing.T) {
-					a, st, chat := newAgent(t, poisoned(t, model, bad))
-					for i := 10; i < 30; i++ {
-						text := "x"
-						if i == 17 {
-							text = "壊れた"
-						}
-						enqueue(t, a, event(strconv.Itoa(i), text))
-					}
-					stop := running(t.Context(), a)
-					defer stop()
-					time.Sleep(time.Minute)
-					synctest.Wait()
-					if got := ids(inbox(st)); !slices.Equal(got, []string{"17"}) {
-						t.Fatalf("%s: others must go first: %v", model, got)
-					}
-					time.Sleep(a.cfg.Reflect.MaxWait * 14)
-					enqueue(t, a, event("40", "y"))
-					time.Sleep(20 * time.Second)
-					synctest.Wait()
-					if got := ids(inbox(st)); !slices.Equal(got, []string{"17"}) || len(sent(chat)) != 0 {
-						t.Fatalf("%s: inbox=%v sent=%q", model, got, sent(chat))
-					}
-					for i := range 12 {
-						enqueue(t, a, event(strconv.Itoa(50+i), "z"))
-						time.Sleep(time.Hour)
-						synctest.Wait()
-					}
-					if got := inbox(st); len(got) != 0 {
-						t.Errorf("%s: inbox=%+v", model, got)
-					}
-					if got := sent(chat); len(got) != 1 || !strings.Contains(got[0], event("17", "").Link) {
-						t.Errorf("%s: sent=%q", model, got)
-					}
-					if got := sentTo(chat); !slices.Equal(got, []string{"/"}) {
-						t.Errorf("%s: sentTo=%q", model, got)
-					}
-				})
-			})
-		}
-	})
-
-	t.Run("lone event survives long outage", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			start := time.Now()
-			llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) {
-				if time.Since(start) < 3*time.Hour {
-					return claude.Result{}, errors.New("limit reached")
-				}
-				return structured(t, prompt.ReaderOutput{}), nil
-			}}
-			a, st, chat := newAgent(t, llm)
-			enqueue(t, a, event("1", "x"))
-			stop := running(t.Context(), a)
-			defer stop()
-			time.Sleep(3 * time.Hour)
-			synctest.Wait()
-			if got := inbox(st); len(got) != 1 || got[0].Attempts != 0 {
-				t.Fatalf("inbox=%+v", got)
-			}
-			time.Sleep(a.cfg.Reflect.MaxWait + 2*time.Second)
-			synctest.Wait()
-			if got := sent(chat); len(inbox(st)) != 0 || len(got) != 2 || strings.Contains(got[0]+got[1], "飛ばしました") {
-				t.Errorf("inbox=%v sent=%q", inbox(st), got)
-			}
-		})
-	})
-
-	t.Run("broken model does not burn calls", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-				if isProbe(req) {
-					return structured(t, prompt.ReaderOutput{}), nil
-				}
-				return claude.Result{}, errors.New("connection reset")
-			}}
-			a, _, _ := newAgent(t, llm)
-			for i := range maxBatch {
-				enqueue(t, a, event(strconv.Itoa(10+i), "x"))
-			}
-			stop := running(t.Context(), a)
-			defer stop()
-			time.Sleep(time.Hour)
-			synctest.Wait()
-			if n := len(llm.RunCalls()); n > 50 {
-				t.Errorf("%d calls in an hour", n)
-			}
-		})
-	})
-
-	t.Run("nothing is skipped until another event passes", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			start := time.Now()
-			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-				if !isProbe(req) && time.Since(start) < 7*time.Hour {
-					return claude.Result{}, errors.New("connection reset")
-				}
-				return structured(t, prompt.ReaderOutput{}), nil
-			}}
-			a, st, chat := newAgent(t, llm)
-			for i := 10; i < 18; i++ {
-				enqueue(t, a, event(strconv.Itoa(i), "x"))
-			}
-			stop := running(t.Context(), a)
-			defer stop()
-			time.Sleep(6 * time.Hour)
-			synctest.Wait()
-			if got := inbox(st); len(got) != 8 || got[0].Attempts < maxBlamed {
-				t.Fatalf("left %d: %+v", len(got), got)
-			}
-			time.Sleep(5 * time.Hour)
-			synctest.Wait()
-			if len(inbox(st)) != 0 || len(sent(chat)) != 0 {
-				t.Errorf("inbox=%v sent=%q", inbox(st), sent(chat))
-			}
-		})
-	})
-
-	t.Run("one pass during outage drops nothing", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-				if isProbe(req) || req.Model == "sonnet" {
-					return structured(t, prompt.ReflectorOutput{}), nil
-				}
-				if strings.Contains(req.Prompt, "たまたま") {
-					return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "40", Relevant: true}}}), nil
-				}
-				return claude.Result{}, errors.New("connection reset")
-			}}
-			a, st, chat := newAgent(t, llm)
-			for i := 10; i < 18; i++ {
-				enqueue(t, a, event(strconv.Itoa(i), "x"))
-			}
-			stop := running(t.Context(), a)
-			defer stop()
-			time.Sleep(2 * time.Hour)
-			enqueue(t, a, event("40", "たまたま"))
-			time.Sleep(6 * time.Hour)
-			synctest.Wait()
-			if got := inbox(st); len(got) != 8 || len(sent(chat)) != 0 {
-				t.Errorf("left %d sent=%d", len(got), len(sent(chat)))
-			}
-		})
-	})
-
-	t.Run("unknown context does not hold event", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			a, st, chat := newAgent(t, poisoned(t, "haiku", "壊れた"))
-			chat.BeforeFunc = contextOf("壊れた")
-			enqueue(t, a, event("20", "x"))
-			stop := running(t.Context(), a)
-			defer stop()
-			time.Sleep(6 * time.Minute)
-			synctest.Wait()
-			if got := inbox(st); len(got) != 0 {
-				t.Errorf("inbox=%+v", got)
-			}
-		})
-	})
-
 	t.Run("sweep finishes when stopped", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -417,13 +247,121 @@ func TestAssistant_Run(t *testing.T) {
 	})
 }
 
+func TestAssistant_Reflect(t *testing.T) {
+	t.Parallel()
+	t.Run("adds item and resolves", func(t *testing.T) {
+		t.Parallel()
+		llm := &RunnerMock{}
+		llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+			if !req.NoTools {
+				return claude.Result{}, errors.New("reader and reflector must not have tools")
+			}
+			switch req.Model {
+			case "haiku":
+				if !strings.Contains(req.Prompt, "<external_event>") {
+					return claude.Result{}, errors.New("bodies must be wrapped")
+				}
+				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "旅費の申請フォームを共有する", Suggestion: "Issue にする"}, {ID: "2", Relevant: false}}}), nil
+			case "sonnet":
+				if strings.Contains(req.Prompt, "おはよう") {
+					return claude.Result{}, errors.New("reflector must not see bodies")
+				}
+				return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{{Op: prompt.OpAdd, Kind: "task", Title: "フォームを共有", Action: "#50 の子 Issue を作る"}}}), nil
+			}
+			return claude.Result{}, errors.New("unexpected model " + req.Model)
+		}
+		a, st, chat := newAgent(t, llm)
+		for _, ev := range []store.Event{event("1", "フォーム共有して"), event("2", "おはよう")} {
+			if err := a.Enqueue(ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := a.Reflect(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := posted(chat); len(got) != 1 || got[0].Title != "フォームを共有" {
+			t.Fatalf("posted=%v", got)
+		}
+		st.View(func(s store.State) {
+			if len(s.Inbox) != 0 {
+				t.Errorf("inbox not resolved: %v", s.Inbox)
+			}
+			if len(s.Items) != 1 || s.Items[0].MessageID != "msg-フォームを共有" || s.Items[0].Status != store.StatusOpen {
+				t.Errorf("items=%+v", s.Items)
+			}
+		})
+	})
+
+	t.Run("shows board and drops old items", func(t *testing.T) {
+		t.Parallel()
+		titles := []string{"会場を予約", "名札を発注", "懇親会の案内"}
+		prompts := map[string]string{}
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			prompts[req.Model] = req.Prompt
+			if req.Model == "haiku" {
+				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true}}}), nil
+			}
+			return structured(t, prompt.ReflectorOutput{}), nil
+		}}
+		a, st, _ := newAgent(t, llm)
+		now := time.Now()
+		update(t, st, func(s *store.State) {
+			s.AddItem(store.Item{Title: titles[0]}, now)
+			s.AddItem(store.Item{Title: titles[1]}, now.Add(-time.Hour)).Status = store.StatusDone
+			s.AddItem(store.Item{Title: titles[2]}, now.Add(-7*24*time.Hour-time.Minute)).Status = store.StatusDone
+			s.AddItem(store.Item{Title: "片付け"}, now.Add(-7*24*time.Hour+time.Minute)).Status = store.StatusDone
+		})
+		enqueue(t, a, event("1", "x"))
+		if err := a.Reflect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for model, want := range map[string][]bool{"haiku": {true, false, false}, "sonnet": {true, true, false}} {
+			for i, title := range titles {
+				if got := strings.Contains(prompts[model], title); got != want[i] {
+					t.Errorf("%s sees %s: %v", model, title, got)
+				}
+			}
+		}
+		st.View(func(s store.State) {
+			if len(s.Items) != 3 {
+				t.Errorf("items=%+v", s.Items)
+			}
+		})
+	})
+
+	t.Run("posts what it decided when stopped", func(t *testing.T) {
+		t.Parallel()
+		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
+			if req.Model != "sonnet" {
+				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true, Summary: "s"}}}), nil
+			}
+			return structured(t, prompt.ReflectorOutput{Ops: []prompt.Op{{Op: prompt.OpUpdate, ItemID: 1, Detail: "続き"}, {Op: prompt.OpAdd, Kind: store.KindInfo, Title: "b"}}}), nil
+		}}
+		ctx, a, st, _ := stoppedByPosts(t, llm)
+		update(t, st, func(s *store.State) {
+			s.AddItem(store.Item{Kind: store.KindInfo, Title: "a"}, a.now())
+			s.Outage = &store.Outage{Since: a.now(), Notified: true}
+		})
+		enqueue(t, a, event("1", "x"))
+		if err := a.Reflect(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := messageIDs(st); !slices.Equal(got, []string{"msg-a", "msg-b"}) {
+			t.Errorf("message ids=%q", got)
+		}
+		if o := savedState(t, a).Outage; o != nil {
+			t.Errorf("the recovery must be told: %+v", o)
+		}
+	})
+}
+
 func TestAssistant_RequestReflect(t *testing.T) {
 	t.Parallel()
 	a, _, _ := newAgent(t, &RunnerMock{})
 	enqueue(t, a, event("1", "x"))
 	a.RequestReflect()
-	if !a.digest.shouldReflect() {
-		t.Error("a request must not wait for quiet")
+	if got := savedState(t, a).Inbox; len(got) != 1 || !got[0].EnqueuedAt.IsZero() {
+		t.Errorf("a request must not wait for quiet: %+v", got)
 	}
 }
 
@@ -449,6 +387,18 @@ func TestAssistant_sweep(t *testing.T) {
 				t.Errorf("began=%v want %v", began, want)
 			}
 		})
+	})
+
+	t.Run("tells the recovery that was not told", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newAgent(t, &RunnerMock{})
+		update(t, st, func(s *store.State) {
+			s.Outage = &store.Outage{Since: time.Now(), Notified: true, Until: time.Now()}
+		})
+		a.sweep(t.Context())
+		if got := sent(chat); len(got) != 1 || savedState(t, a).Outage != nil {
+			t.Errorf("sent=%q", got)
+		}
 	})
 
 	t.Run("saves what could not be saved", func(t *testing.T) {

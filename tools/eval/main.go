@@ -21,6 +21,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -308,8 +309,8 @@ func (*chat) DeleteMessage(context.Context, talk.Place, string) error       { re
 func (*chat) PostQuestion(context.Context, store.Question) (string, error)  { return "question", nil }
 func (*chat) UpdateQuestion(context.Context, store.Question) error          { return nil }
 func (*chat) PostMenu(context.Context, string) error                        { return nil }
-func (*chat) PostPicker(context.Context, assistant.Picker) error            { return nil }
-func (*chat) UpdatePicker(context.Context, string, assistant.Picker) error  { return nil }
+func (*chat) PostPicker(context.Context, setting.Picker) error              { return nil }
+func (*chat) UpdatePicker(context.Context, string, setting.Picker) error    { return nil }
 func (*chat) PostProposal(context.Context, member.Proposal) error           { return nil }
 func (*chat) UpdateProposal(context.Context, string, member.Proposal) error { return nil }
 func (*chat) LookUpPerson(context.Context, string) (member.Person, error) {

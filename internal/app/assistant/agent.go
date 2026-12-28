@@ -10,6 +10,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -22,7 +23,7 @@ type agent struct {
 	log      *slog.Logger
 	files    *files
 	process  *process
-	settings *settings
+	settings *setting.Settings
 }
 
 type turnRunner func(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error)
@@ -37,13 +38,13 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	use := ag.settings.reload()
+	use := ag.settings.Reload()
 	req := claude.Request{
-		Model:           use.model,
+		Model:           use.Model,
 		AppendSystem:    prompt.AgentSystem(ag.files.principles(), ag.files.notes.Path, ag.files.routines.Path, ag.process.self),
 		Prompt:          text,
-		AllowedTools:    ag.tools(use.allowed),
-		PermissionMode:  use.mode,
+		AllowedTools:    ag.tools(use.AllowedTools),
+		PermissionMode:  use.Mode,
 		Resume:          resume,
 		Persist:         true,
 		Dir:             ag.cfg.Workdir,

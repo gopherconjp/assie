@@ -19,6 +19,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -45,12 +46,35 @@ func Test_talks_answerCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("picker is offered even when stopped", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			llm := withModels()
+			a, _, chat := newAgent(t, llm)
+			llm.ModelsFunc = func(ctx context.Context, _ string) ([]claude.Model, error) { return nil, ctx.Err() }
+			chat.PostPickerFunc = func(ctx context.Context, _ setting.Picker) error { return ctx.Err() }
+			log := logOf(a)
+			ctx, stop := context.WithCancel(t.Context())
+			stop()
+			if err := a.Converse(ctx, dm("m", "!model")); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if got := chat.PostPickerCalls(); len(got) != 1 || !strings.Contains(got[0].P.Text, "取れませんでした") || strings.Contains(log.String(), "msg=offer") {
+				t.Errorf("posted=%+v log=%s", got, log)
+			}
+			chat.PostPickerFunc = func(context.Context, setting.Picker) error { return errors.New("closed") }
+			shown(t, a, chat, "!mode")
+			hasLog(t, log, "level=ERROR msg=offer setting=permission_mode err=closed")
+		})
+	})
+
 	t.Run("agent cannot switch", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			llm := withModels()
 			a, st, chat := newAgent(t, llm)
-			a.settings.permissions.mode = "default"
+			a.settings.Config.PermissionMode = "default"
 			llm.RunFunc = func(ctx context.Context, req claude.Request) (claude.Result, error) {
 				if req.Prompt == "聞いて" {
 					q := queryOf(query.Ask, query.AskArgs{Text: "どれ", Options: []store.Option{{Label: "!mode", Description: "auto"}, {Label: "!model", Description: "haiku"}}})

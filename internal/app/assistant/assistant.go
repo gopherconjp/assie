@@ -11,6 +11,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/digest"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/assistant/workload"
@@ -28,8 +29,8 @@ type Chat interface {
 	PostQuestion(ctx context.Context, q store.Question) (string, error)
 	UpdateQuestion(ctx context.Context, q store.Question) error
 	PostMenu(ctx context.Context, text string) error
-	PostPicker(ctx context.Context, p Picker) error
-	UpdatePicker(ctx context.Context, messageID string, p Picker) error
+	PostPicker(ctx context.Context, p setting.Picker) error
+	UpdatePicker(ctx context.Context, messageID string, p setting.Picker) error
 	member.Chat
 	Send(ctx context.Context, to talk.Place, replyTo, text string) error
 	Ack(ctx context.Context, to talk.Place, messageID string) error
@@ -100,7 +101,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:      log,
 		files:    &a.files,
 		process:  &a.process,
-		settings: &a.settings,
+		settings: &a.settings.Settings,
 	}
 	a.talks = talks{
 		cfg:       cfg.Talks(),
@@ -128,13 +129,13 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		runTurn:   a.agent.runTurn,
 	}
 	a.settings = settings{
-		cfg:         cfg.Settings(),
-		st:          st,
-		llm:         llm,
-		chat:        chat,
-		log:         log,
-		onSwitch:    a.talks.queue.stopJoining,
-		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
+		Config:   cfg.Settings(),
+		Store:    st,
+		LLM:      llm,
+		Chat:     chat,
+		Log:      log,
+		Start:    a.work.Start,
+		OnSwitch: a.talks.queue.stopJoining,
 		roster: member.Roster{
 			Config:    cfg.Roster(),
 			Store:     st,

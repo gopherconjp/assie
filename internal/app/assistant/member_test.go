@@ -114,8 +114,8 @@ func Test_agent_limitToMember(t *testing.T) {
 		}}
 		a, st, _ := newAgent(t, llm)
 		a.agent.cfg.Workdir, a.agent.cfg.Bin = "/w", "/opt/claude"
-		a.settings.permissions.mode = "bypassPermissions"
-		a.settings.permissions.allowed = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
+		a.settings.Config.PermissionMode = "bypassPermissions"
+		a.settings.Config.AllowedTools = []string{"Read", "Edit(//w/**)", "WebFetch", "Bash(gh *)"}
 		writeFile(t, a.files.principlesPath, "オーナーの好み")
 		update(t, st, func(s *store.State) { s.PermissionMode = "auto" })
 		converse(t, a, fromMember("m", "調べて"))
@@ -176,7 +176,7 @@ func Test_agent_limitToMember(t *testing.T) {
 		t.Parallel()
 		llm := replies(claude.Result{Text: "ok"}, nil)
 		a, _, _ := newAgent(t, llm)
-		a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read", "Bash(gh *)"}, "acceptEdits"
+		a.settings.Config.AllowedTools, a.settings.Config.PermissionMode = []string{"Read", "Bash(gh *)"}, "acceptEdits"
 		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "m", Text: "調べて"})
 		req := reqs(llm)[0]
 		if !slices.Contains(req.AllowedTools, "Bash(gh *)") || req.PermissionMode != "acceptEdits" || req.NoSettings || len(req.Tools) != 0 || strings.Contains(req.AppendSystem, "オーナーではない") {

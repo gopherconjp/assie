@@ -9,8 +9,8 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/adapter/discord"
-	"github.com/gopherconjp/assie/internal/app/assistant"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/socket"
@@ -29,7 +29,7 @@ type gatewayMock struct {
 	LookUpPersonFunc    func(ctx context.Context, userID string) (member.Person, error)
 	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
 	PostMenuFunc        func(ctx context.Context, text string) error
-	PostPickerFunc      func(ctx context.Context, p assistant.Picker) error
+	PostPickerFunc      func(ctx context.Context, p setting.Picker) error
 	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
 	PostProposalFunc    func(ctx context.Context, p member.Proposal) error
 	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
@@ -39,7 +39,7 @@ type gatewayMock struct {
 	StandByFunc         func(ctx context.Context) error
 	StartFunc           func(ctx context.Context, inbox discord.Inbox, owner discord.OwnerActions) error
 	UpdateItemFunc      func(ctx context.Context, it store.Item) error
-	UpdatePickerFunc    func(ctx context.Context, messageID string, p assistant.Picker) error
+	UpdatePickerFunc    func(ctx context.Context, messageID string, p setting.Picker) error
 	UpdateProposalFunc  func(ctx context.Context, messageID string, p member.Proposal) error
 	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
 
@@ -359,10 +359,10 @@ func (mock *gatewayMock) PostMenuCalls() []gatewayMockPostMenuCall {
 // gatewayMockPostPickerCall is one call of gateway.PostPicker.
 type gatewayMockPostPickerCall = struct {
 	Ctx context.Context
-	P   assistant.Picker
+	P   setting.Picker
 }
 
-func (mock *gatewayMock) PostPicker(ctx context.Context, p assistant.Picker) error {
+func (mock *gatewayMock) PostPicker(ctx context.Context, p setting.Picker) error {
 	if mock.PostPickerFunc == nil {
 		panic("mimic: gatewayMock.PostPicker called, but PostPickerFunc is nil")
 	}
@@ -622,10 +622,10 @@ func (mock *gatewayMock) UpdateItemCalls() []gatewayMockUpdateItemCall {
 type gatewayMockUpdatePickerCall = struct {
 	Ctx       context.Context
 	MessageID string
-	P         assistant.Picker
+	P         setting.Picker
 }
 
-func (mock *gatewayMock) UpdatePicker(ctx context.Context, messageID string, p assistant.Picker) error {
+func (mock *gatewayMock) UpdatePicker(ctx context.Context, messageID string, p setting.Picker) error {
 	if mock.UpdatePickerFunc == nil {
 		panic("mimic: gatewayMock.UpdatePicker called, but UpdatePickerFunc is nil")
 	}

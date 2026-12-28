@@ -38,7 +38,7 @@ func Test_agent_limitToGuest(t *testing.T) {
 	}}
 	a, st, chat := newAgent(t, llm)
 	a.agent.cfg.Timeout = time.Hour
-	a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read", "Agent", "Bash(gh *)", "WebFetch", "mcp__mail__search"}, "bypassPermissions"
+	a.settings.Config.AllowedTools, a.settings.Config.PermissionMode = []string{"Read", "Agent", "Bash(gh *)", "WebFetch", "mcp__mail__search"}, "bypassPermissions"
 	converse(t, a, fromGuest("m", "調べて"))
 	got := reqs(llm)
 	if len(got) != 1 {

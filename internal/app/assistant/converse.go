@@ -13,6 +13,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/config"
@@ -100,12 +101,12 @@ func (a *Assistant) Converse(untilStop context.Context, m Msg) error {
 		if m.Place != talk.OwnerDM {
 			return a.talks.answerCommand(ctx, m, onlyInDM)
 		}
-		k := settingModel
+		k := setting.Model
 		if command == CommandMode {
-			k = settingMode
+			k = setting.Mode
 		}
 		a.Go(func() {
-			if err := a.settings.offer(untilStop, ctx, k); err != nil {
+			if err := a.settings.Offer(untilStop, ctx, k); err != nil {
 				a.log.Error("offer", "setting", k, "err", err)
 			}
 		})

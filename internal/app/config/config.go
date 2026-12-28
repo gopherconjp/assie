@@ -234,10 +234,21 @@ func (c *Config) Talks() Talks {
 type Settings struct {
 	StateDir   string
 	AgentModel string
+
+	Path           string
+	AllowedTools   []string
+	PermissionMode string
 }
 
 func (c *Config) Settings() Settings {
-	return Settings{StateDir: c.StateDir, AgentModel: c.Claude.AgentModel}
+	return Settings{
+		StateDir:   c.StateDir,
+		AgentModel: c.Claude.AgentModel,
+
+		Path:           c.Path,
+		AllowedTools:   c.Claude.AllowedTools,
+		PermissionMode: c.Claude.PermissionMode,
+	}
 }
 
 type Roster struct {

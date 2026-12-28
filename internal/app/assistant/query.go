@@ -162,16 +162,16 @@ type watchView struct {
 }
 
 func (a *Assistant) status() statusView {
-	use, d := a.settings.last(), a.cfg.Discord
+	use, d := a.settings.Last(), a.cfg.Discord
 	return statusView{
 		Version:           Version(),
 		SupervisorVersion: a.process.supervisorVersion(),
 		StartedAt:         localSecond(a.process.startedAt),
-		AgentModel:        use.model,
-		ModelSwitched:     use.modelSwitched,
-		PermissionMode:    use.mode,
-		ModeSwitched:      use.modeSwitched,
-		AllowedTools:      a.agent.tools(use.allowed),
+		AgentModel:        use.Model,
+		ModelSwitched:     use.ModelSwitched,
+		PermissionMode:    use.Mode,
+		ModeSwitched:      use.ModeSwitched,
+		AllowedTools:      a.agent.tools(use.AllowedTools),
 		ContextCommands:   contextCommandNames(a.cfg.ContextCommands),
 		Watch:             watchView{GuildID: d.GuildID, Channels: d.Channels, IgnoreChannels: d.IgnoreChannels, IgnoreAuthors: d.IgnoreAuthors},
 		Deploy:            a.process.deploy(),

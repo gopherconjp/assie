@@ -109,7 +109,7 @@ func TestAssistant_status(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
 		a.process.self = "/bin/assie"
-		a.settings.permissions.allowed, a.settings.permissions.mode = []string{"Read"}, "default"
+		a.settings.Config.AllowedTools, a.settings.Config.PermissionMode = []string{"Read"}, "default"
 		a.cfg.Discord = config.Discord{TokenEnv: "SECRET_ENV", GuildID: "g1", OwnerID: "owner1", Channels: []string{"c1"}}
 		a.cfg.Purpose = "secret purpose"
 		a.cfg.ContextCommands = []config.ContextCommand{{Name: "issues", Run: []string{"gh", "secret-arg"}}}
@@ -132,6 +132,22 @@ func TestAssistant_status(t *testing.T) {
 				t.Errorf("must not show %q: %s", s, out)
 			}
 		}
+	})
+
+	t.Run("tells switched values", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newAgent(t, &RunnerMock{})
+		a.settings.Config.PermissionMode = "default"
+		check := func(want string) {
+			t.Helper()
+			s := a.status()
+			if got := fmt.Sprintf("%s %t %s %t", s.AgentModel, s.ModelSwitched, s.PermissionMode, s.ModeSwitched); got != want {
+				t.Errorf("status=%s want=%s", got, want)
+			}
+		}
+		check("opus false default false")
+		update(t, st, func(s *store.State) { s.AgentModel, s.PermissionMode = "haiku", "auto" })
+		check("haiku true auto true")
 	})
 
 	t.Run("shows the version of the supervisor", func(t *testing.T) {

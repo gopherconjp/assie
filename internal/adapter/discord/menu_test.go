@@ -14,6 +14,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -230,12 +231,12 @@ func (c *reflectCounter) RequestReflect() { c.requests++ }
 
 func TestBot_PostPicker(t *testing.T) {
 	t.Parallel()
-	givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error { return c.PostPicker(ctx, assistant.Picker{}) })
+	givesUpAtDeadline(t, postDM, func(ctx context.Context, c assistant.Chat) error { return c.PostPicker(ctx, setting.Picker{}) })
 }
 
 func TestBot_UpdatePicker(t *testing.T) {
 	t.Parallel()
 	givesUpAtDeadline(t, "PATCH "+boardCard, func(ctx context.Context, c assistant.Chat) error {
-		return c.UpdatePicker(ctx, "card", assistant.Picker{})
+		return c.UpdatePicker(ctx, "card", setting.Picker{})
 	})
 }

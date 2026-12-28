@@ -20,6 +20,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
@@ -51,8 +52,8 @@ func newChat() *ChatMock {
 		PostQuestionFunc:    func(context.Context, store.Question) (string, error) { return "question", nil },
 		UpdateQuestionFunc:  func(context.Context, store.Question) error { return nil },
 		PostMenuFunc:        func(context.Context, string) error { return nil },
-		PostPickerFunc:      func(context.Context, Picker) error { return nil },
-		UpdatePickerFunc:    func(context.Context, string, Picker) error { return nil },
+		PostPickerFunc:      func(context.Context, setting.Picker) error { return nil },
+		UpdatePickerFunc:    func(context.Context, string, setting.Picker) error { return nil },
 		PostProposalFunc:    func(context.Context, member.Proposal) error { return nil },
 		UpdateProposalFunc:  func(context.Context, string, member.Proposal) error { return nil },
 		LookUpPersonFunc: func(_ context.Context, id string) (member.Person, error) {
@@ -193,7 +194,7 @@ func messageIDs(st *store.Store) []string {
 func logOf(a *Assistant) *bytes.Buffer {
 	var out bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&out, nil))
-	a.process.log, a.agent.log, a.digest.Log, a.cards.log, a.routines.log, a.settings.log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
+	a.process.log, a.agent.log, a.digest.Log, a.cards.log, a.routines.log, a.settings.Log, a.settings.roster.Log, a.talks.log = a.log, a.log, a.log, a.log, a.log, a.log, a.log, a.log
 	return &out
 }
 

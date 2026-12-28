@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -21,14 +22,14 @@ type ChatMock struct {
 	LookUpPersonFunc    func(ctx context.Context, userID string) (member.Person, error)
 	PostItemFunc        func(ctx context.Context, it store.Item) (string, error)
 	PostMenuFunc        func(ctx context.Context, text string) error
-	PostPickerFunc      func(ctx context.Context, p Picker) error
+	PostPickerFunc      func(ctx context.Context, p setting.Picker) error
 	PostPlaceholderFunc func(ctx context.Context, it store.Item) (string, error)
 	PostProposalFunc    func(ctx context.Context, p member.Proposal) error
 	PostQuestionFunc    func(ctx context.Context, q store.Question) (string, error)
 	SendFunc            func(ctx context.Context, to talk.Place, replyTo string, text string) error
 	ShowTypingFunc      func(ctx context.Context, to talk.Place) error
 	UpdateItemFunc      func(ctx context.Context, it store.Item) error
-	UpdatePickerFunc    func(ctx context.Context, messageID string, p Picker) error
+	UpdatePickerFunc    func(ctx context.Context, messageID string, p setting.Picker) error
 	UpdateProposalFunc  func(ctx context.Context, messageID string, p member.Proposal) error
 	UpdateQuestionFunc  func(ctx context.Context, q store.Question) error
 
@@ -241,10 +242,10 @@ func (mock *ChatMock) PostMenuCalls() []ChatMockPostMenuCall {
 // ChatMockPostPickerCall is one call of Chat.PostPicker.
 type ChatMockPostPickerCall = struct {
 	Ctx context.Context
-	P   Picker
+	P   setting.Picker
 }
 
-func (mock *ChatMock) PostPicker(ctx context.Context, p Picker) error {
+func (mock *ChatMock) PostPicker(ctx context.Context, p setting.Picker) error {
 	if mock.PostPickerFunc == nil {
 		panic("mimic: ChatMock.PostPicker called, but PostPickerFunc is nil")
 	}
@@ -426,10 +427,10 @@ func (mock *ChatMock) UpdateItemCalls() []ChatMockUpdateItemCall {
 type ChatMockUpdatePickerCall = struct {
 	Ctx       context.Context
 	MessageID string
-	P         Picker
+	P         setting.Picker
 }
 
-func (mock *ChatMock) UpdatePicker(ctx context.Context, messageID string, p Picker) error {
+func (mock *ChatMock) UpdatePicker(ctx context.Context, messageID string, p setting.Picker) error {
 	if mock.UpdatePickerFunc == nil {
 		panic("mimic: ChatMock.UpdatePicker called, but UpdatePickerFunc is nil")
 	}

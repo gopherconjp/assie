@@ -10,6 +10,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/chars"
@@ -76,14 +77,14 @@ func (b *Bot) pressMenu(ctx context.Context, i *discordgo.InteractionCreate, c m
 
 const maxSelectText = 100
 
-func pickerEmbed(p assistant.Picker) *discordgo.MessageEmbed {
+func pickerEmbed(p setting.Picker) *discordgo.MessageEmbed {
 	if p.Result != "" {
 		return &discordgo.MessageEmbed{Title: p.Title, Description: p.Result, Color: statusColor[store.StatusDone]}
 	}
 	return &discordgo.MessageEmbed{Title: p.Title, Description: p.Text, Color: statusColor[store.StatusOpen]}
 }
 
-func (b *Bot) PostPicker(ctx context.Context, p assistant.Picker) error {
+func (b *Bot) PostPicker(ctx context.Context, p setting.Picker) error {
 	options := make([]discordgo.SelectMenuOption, len(p.Choices))
 	for n, c := range p.Choices {
 		options[n] = discordgo.SelectMenuOption{Label: chars.Fit(c.Label, maxSelectText), Value: strconv.Itoa(n), Description: chars.Fit(c.Description, maxSelectText), Default: c.Current}
@@ -95,7 +96,7 @@ func (b *Bot) PostPicker(ctx context.Context, p assistant.Picker) error {
 	return nil
 }
 
-func (b *Bot) UpdatePicker(ctx context.Context, messageID string, p assistant.Picker) error {
+func (b *Bot) UpdatePicker(ctx context.Context, messageID string, p setting.Picker) error {
 	if err := b.editCard(ctx, talk.OwnerDM, messageID, pickerEmbed(p), []discordgo.MessageComponent{}); err != nil {
 		return fmt.Errorf("edit picker: %w", err)
 	}

@@ -43,9 +43,9 @@ func (a *Assistant) sweep(ctx context.Context) {
 	if err := a.st.Flush(); err != nil {
 		a.log.Error("save state", "err", err)
 	}
-	a.cards.expireOpen()
+	a.cards.Expire()
 	a.questions.Expire()
 	a.questions.Sync(ctx)
-	a.cards.syncItems(ctx)
+	a.cards.Sync(ctx)
 	a.digest.NotifyRecovery(ctx)
 }

@@ -12,6 +12,7 @@ components:
   cmd: { in: cmd }
   app.app: { in: internal/app }
   app.assistant.assistant: { in: internal/app/assistant }
+  app.assistant.board: { in: internal/app/assistant/board }
   app.assistant.digest: { in: internal/app/assistant/digest }
   app.assistant.member: { in: internal/app/assistant/member }
   app.assistant.query: { in: internal/app/assistant/query }
@@ -53,7 +54,9 @@ deps:
   app.app:
     mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.discord, app.assistant.assistant, app.assistant.member, app.assistant.query, app.assistant.setting, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.socket]
   app.assistant.assistant:
-    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.digest, app.assistant.member, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.sharedfile, app.assistant.talk, app.assistant.workload, app.config, app.handover, app.health, app.store, pkg.chars, pkg.mcp, pkg.schedule, pkg.socket]
+    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.board, app.assistant.digest, app.assistant.member, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.sharedfile, app.assistant.talk, app.assistant.workload, app.config, app.handover, app.health, app.store, pkg.chars, pkg.mcp, pkg.schedule, pkg.socket]
+  app.assistant.board:
+    mayDependOn: [adapter.claude.prompt, app.assistant.sharedfile, app.assistant.talk, app.store, pkg.chars]
   app.assistant.digest:
     mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.sharedfile, app.assistant.talk, app.config, app.store, pkg.chars]
   app.assistant.member:
@@ -82,7 +85,7 @@ deps:
     mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp, pkg.mcptest, pkg.socket]
     canUse: [mcp-sdk]
   adapter.discord:
-    mayDependOn: [adapter.claude.permission, adapter.claude.prompt, app.assistant.assistant, app.assistant.member, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.talk, app.config, app.store, pkg.chars, pkg.socket]
+    mayDependOn: [adapter.claude.permission, adapter.claude.prompt, app.assistant.assistant, app.assistant.board, app.assistant.member, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.talk, app.config, app.store, pkg.chars, pkg.socket]
     canUse: [discordgo, pbt]
   pkg.mcp:
     canUse: [mcp-sdk]

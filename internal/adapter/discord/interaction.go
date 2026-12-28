@@ -6,7 +6,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/board"
 )
 
 func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discordgo.InteractionCreate) {
@@ -40,7 +40,7 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 				b.respondEphemeral(i, "この項目は出し直しました。下にある新しいメッセージのボタンを押してください。")
 				return
 			}
-			if c.act == assistant.ActionReject {
+			if c.act == board.Reject {
 				b.askReason(i, c.id)
 				return
 			}
@@ -79,7 +79,7 @@ func (b *Bot) answerPermission(i *discordgo.InteractionCreate, userID string, c 
 	b.deferUpdate(i)
 }
 
-func (b *Bot) decide(ctx context.Context, id int, act assistant.Action, reason string) {
+func (b *Bot) decide(ctx context.Context, id int, act board.Action, reason string) {
 	if err := b.owner.Decide(ctx, id, act, reason); err != nil {
 		b.log.Warn("decide", "id", id, "action", act, "err", err)
 	}
@@ -101,7 +101,7 @@ func (b *Bot) respond(i *discordgo.InteractionCreate, kind discordgo.Interaction
 
 func (b *Bot) askReason(i *discordgo.InteractionCreate, id int) {
 	b.respond(i, discordgo.InteractionResponseModal, &discordgo.InteractionResponseData{
-		CustomID: itemID{id, assistant.ActionReject}.String(),
+		CustomID: itemID{id, board.Reject}.String(),
 		Title:    "しない理由（任意）",
 		Components: row(discordgo.TextInput{
 			CustomID:    "reason",

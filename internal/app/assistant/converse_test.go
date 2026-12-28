@@ -133,7 +133,7 @@ func Test_talks_answerInDM(t *testing.T) {
 	t.Parallel()
 	t.Run("channel board answers in DM", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
+		a, _, chat := boardOf(t, &RunnerMock{}, 1)
 		if err := a.showBoard(t.Context(), Msg{Place: talk.Channel("c9"), ID: "m", Text: "!board"}); err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +150,7 @@ func Test_talks_answerInDM(t *testing.T) {
 
 	t.Run("channel learns only that DM failed", func(t *testing.T) {
 		t.Parallel()
-		a, _, chat, _ := boardOf(t, &RunnerMock{}, 1)
+		a, _, chat := boardOf(t, &RunnerMock{}, 1)
 		failed := errors.New("DM closed")
 		chat.SendFunc = func(_ context.Context, to talk.Place, _, _ string) error {
 			if to == talk.OwnerDM {

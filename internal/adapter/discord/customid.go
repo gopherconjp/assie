@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gopherconjp/assie/internal/app/assistant"
+	"github.com/gopherconjp/assie/internal/app/assistant/board"
 )
 
 const (
@@ -59,7 +59,7 @@ func parseCustomID(s string) fmt.Stringer {
 
 type itemID struct {
 	id  int
-	act assistant.Action
+	act board.Action
 }
 
 func (c itemID) String() string {
@@ -71,9 +71,9 @@ func parseItemID(target, choice string) fmt.Stringer {
 	if err != nil {
 		return nil
 	}
-	act := assistant.Action(choice)
+	act := board.Action(choice)
 	switch act {
-	case assistant.ActionApprove, assistant.ActionReject, assistant.ActionAck, assistant.ActionDismiss:
+	case board.Approve, board.Reject, board.Ack, board.Dismiss:
 		return itemID{id, act}
 	}
 	return nil

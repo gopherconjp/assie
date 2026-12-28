@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
+	"github.com/gopherconjp/assie/internal/app/assistant/board"
 	"github.com/gopherconjp/assie/internal/app/assistant/digest"
 	"github.com/gopherconjp/assie/internal/app/assistant/member"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
@@ -74,21 +75,21 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 	}
 	a.process.troubles = troubles{st: st, log: log, record: filepath.Join(cfg.StateDir, health.RecordName)}
 	now := func() time.Time { return a.now() }
-	a.cards = cards{
-		st:    st,
-		chat:  chat,
-		log:   log,
-		now:   now,
-		board: &cfg.Board,
-		notes: &a.files.notes,
-	}
+	a.cards = cards{board.Board{
+		ExpireAfter: cfg.Board.ExpireAfter,
+		Store:       st,
+		Chat:        chat,
+		Log:         log,
+		Now:         now,
+		Notes:       &a.files.notes,
+	}}
 	a.questions = questionBook{
 		Store:    st,
 		Chat:     chat,
 		Log:      log,
 		Now:      now,
 		Board:    &cfg.Board,
-		Syncing:  &a.cards.syncing,
+		Syncing:  &a.cards.Syncing,
 		ownerID:  cfg.Discord.OwnerID,
 		guests:   &a.talks.guests,
 		isMember: a.settings.roster.IsMember,
@@ -111,7 +112,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		work:      a.work,
 		process:   &a.process,
 		questions: &a.questions.Book,
-		syncItems: a.cards.syncItems,
+		syncItems: a.cards.Sync,
 		isMember:  a.settings.roster.IsMember,
 		runTurn:   a.agent.runTurn,
 		guests:    guestLimit{limits: cfg.Discord.Guests, now: now},
@@ -153,8 +154,8 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		Log:    log,
 		Now:    now,
 		Notes:  &a.files.notes,
-		Board:  boardFor,
-		Apply:  a.cards.apply,
+		Board:  board.ItemsIn,
+		Apply:  a.cards.Apply,
 	}
 	a.process.startedAt = a.now()
 	return a
@@ -165,7 +166,7 @@ func (a *Assistant) RunUnder(link *handover.Link, copied string) {
 }
 
 func (a *Assistant) Recover(untilStop context.Context) error {
-	if err := a.cards.recoverRunning(); err != nil {
+	if err := a.cards.RecoverRunning(); err != nil {
 		return err
 	}
 	a.talks.recoverAnswers(untilStop)

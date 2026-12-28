@@ -9,19 +9,20 @@ import (
 	"github.com/gopherconjp/assie/internal/app/config"
 )
 
-func Test_materialCommands_run(t *testing.T) {
+func TestDigest_runMaterials(t *testing.T) {
 	t.Parallel()
 	t.Run("outputs", func(t *testing.T) {
 		t.Parallel()
-		m := materialCommands{dir: t.TempDir(), commands: []config.ContextCommand{{Name: "ok", Run: []string{"cat", "f"}}, {Name: "long", Run: []string{"cat", "long"}}, {Name: "full", Run: []string{"cat", "full"}}, {Name: "ng", Run: []string{"false"}}}}
-		writeFile(t, filepath.Join(m.dir, "f"), "中身")
-		writeFile(t, filepath.Join(m.dir, "long"), strings.Repeat("あ", maxMaterial+1))
-		writeFile(t, filepath.Join(m.dir, "full"), strings.Repeat("あ", maxMaterial))
-		got := m.run(t.Context())
+		a, _, _ := newDigest(t, &RunnerMock{})
+		a.Config.ContextCommands = []config.ContextCommand{{Name: "ok", Run: []string{"cat", "f"}}, {Name: "long", Run: []string{"cat", "long"}}, {Name: "full", Run: []string{"cat", "full"}}, {Name: "ng", Run: []string{"false"}}}
+		writeFile(t, filepath.Join(a.Config.Workdir, "f"), "中身")
+		writeFile(t, filepath.Join(a.Config.Workdir, "long"), strings.Repeat("あ", 20000+1))
+		writeFile(t, filepath.Join(a.Config.Workdir, "full"), strings.Repeat("あ", 20000))
+		got := a.runMaterials(t.Context())
 		if got["ok"] != "中身" || got["ng"] != "（取得に失敗: exit status 1）" {
 			t.Errorf("materials: %q %q", got["ok"], got["ng"])
 		}
-		if got["long"] != strings.Repeat("あ", maxMaterial)+"\n…（以下略）" || got["full"] != strings.Repeat("あ", maxMaterial) {
+		if got["long"] != strings.Repeat("あ", 20000)+"\n…（以下略）" || got["full"] != strings.Repeat("あ", 20000) {
 			t.Errorf("lengths: %d %d", len(got["long"]), len(got["full"]))
 		}
 	})

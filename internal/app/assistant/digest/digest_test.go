@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -49,12 +50,8 @@ func newDigest(t *testing.T, llm claude.Runner) (*Digest, *store.Store, *ChatMoc
 		Log:    slog.New(slog.DiscardHandler),
 		Now:    func() time.Time { return time.Now().Round(0) },
 		Notes:  &sharedfile.Notes{Path: filepath.Join(dir, "notes.md")},
-		Board: func(s store.State, now time.Time, withClosed bool) []store.Item {
-			return slices.DeleteFunc(slices.Clone(s.Items), func(it store.Item) bool {
-				return it.Closed() && (!withClosed || now.Sub(it.UpdatedAt) > 3*24*time.Hour)
-			})
-		},
-		Apply: func(context.Context, []prompt.Op) {},
+		Board:  func(store.State, time.Time, bool) []store.Item { return nil },
+		Apply:  func(context.Context, []prompt.Op) {},
 	}, st, chat
 }
 
@@ -190,6 +187,17 @@ func savedState(t *testing.T, a *Digest) store.State {
 	return saved
 }
 
+func wrote(t *testing.T, a *Digest, act func()) bool {
+	t.Helper()
+	path := filepath.Join(a.Config.StateDir, "state.json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	act()
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func inbox(st *store.Store) []store.Event {
 	var out []store.Event
 	st.View(func(s store.State) { out = slices.Clone(s.Inbox) })
@@ -311,6 +319,16 @@ func TestDigest_Request(t *testing.T) {
 		}
 		if got := ids(inbox(st)); !slices.Equal(got, []string{"1"}) || !a.shouldReflect() {
 			t.Errorf("inbox=%v", got)
+		}
+	})
+
+	t.Run("writes only when something changes", func(t *testing.T) {
+		t.Parallel()
+		a, _, _ := newDigest(t, &RunnerMock{})
+		enqueue(t, a, event("1", "x"))
+		a.Request()
+		if wrote(t, a, a.Request) {
+			t.Error("the second request changes nothing")
 		}
 	})
 
@@ -1109,41 +1127,39 @@ func TestDigest_Run(t *testing.T) {
 		}
 	})
 
-	t.Run("shows board and drops old items", func(t *testing.T) {
+	t.Run("the reflector also sees closed items and old ones are dropped", func(t *testing.T) {
 		t.Parallel()
-		titles := []string{"会場を予約", "名札を発注", "懇親会の案内"}
-		prompts := map[string]string{}
-		llm := &RunnerMock{RunFunc: func(_ context.Context, req claude.Request) (claude.Result, error) {
-			prompts[req.Model] = req.Prompt
-			if req.Model == "haiku" {
-				return structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true}}}), nil
-			}
-			return structured(t, prompt.ReflectorOutput{}), nil
-		}}
+		llm := replies(structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true}}}), nil)
 		a, st, _ := newDigest(t, llm)
 		now := time.Now()
+		a.Now = func() time.Time { return now }
+		a.Board = func(_ store.State, at time.Time, withClosed bool) []store.Item {
+			return []store.Item{{Title: fmt.Sprintf("now=%v closed=%v", at.Equal(now), withClosed)}}
+		}
 		update(t, st, func(s *store.State) {
-			s.AddItem(store.Item{Title: titles[0]}, now)
-			s.AddItem(store.Item{Title: titles[1]}, now.Add(-time.Hour)).Status = store.StatusDone
-			s.AddItem(store.Item{Title: titles[2]}, now.Add(-7*24*time.Hour-time.Minute)).Status = store.StatusDone
-			s.AddItem(store.Item{Title: "片付け"}, now.Add(-7*24*time.Hour+time.Minute)).Status = store.StatusDone
+			s.AddItem(store.Item{Title: "a"}, now.Add(-7*24*time.Hour-time.Minute)).Status = store.StatusDone
+			s.AddItem(store.Item{Title: "b"}, now.Add(-7*24*time.Hour+time.Minute)).Status = store.StatusDone
 		})
 		enqueue(t, a, event("1", "x"))
 		if err := a.Run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		for model, want := range map[string][]bool{"haiku": {true, false, false}, "sonnet": {true, true, false}} {
-			for i, title := range titles {
-				if got := strings.Contains(prompts[model], title); got != want[i] {
-					t.Errorf("%s sees %s: %v", model, title, got)
-				}
-			}
+		if got := prompts(llm); len(got) != 2 || !strings.Contains(got[0], "now=true closed=false") || !strings.Contains(got[1], "now=true closed=true") {
+			t.Errorf("prompts=%q", got)
 		}
-		st.View(func(s store.State) {
-			if len(s.Items) != 3 {
-				t.Errorf("items=%+v", s.Items)
-			}
-		})
+		if got := savedState(t, a).Items; len(got) != 1 || got[0].Title != "b" {
+			t.Errorf("items=%+v", got)
+		}
+	})
+
+	t.Run("a relevant pass ends the outage", func(t *testing.T) {
+		t.Parallel()
+		a, st, chat := newDigest(t, replies(structured(t, prompt.ReaderOutput{Events: []prompt.ReadEvent{{ID: "1", Relevant: true}}}), nil))
+		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Since: time.Now(), Notified: true} })
+		enqueue(t, a, event("1", "x"))
+		if err := a.Run(t.Context()); err != nil || outageOf(st) != nil || len(sent(chat)) != 1 {
+			t.Errorf("err=%v outage=%+v sent=%q", err, outageOf(st), sent(chat))
+		}
 	})
 
 	t.Run("pass restores pace", func(t *testing.T) {

@@ -248,7 +248,7 @@ func (d *Digest) reflect(untilStop context.Context, notes string, board []store.
 	res, err := d.LLM.Run(untilStop, claude.Request{
 		Model:   d.Config.ReflectorModel,
 		System:  prompt.ReflectorSystem,
-		Prompt:  prompt.Reflector(d.purpose(), notes, board, d.materials().run(untilStop), sums),
+		Prompt:  prompt.Reflector(d.purpose(), notes, board, d.runMaterials(untilStop), sums),
 		Schema:  prompt.ReflectorSchema(),
 		NoTools: true,
 		Dir:     d.Config.StateDir,

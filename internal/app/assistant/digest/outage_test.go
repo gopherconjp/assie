@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -63,6 +65,17 @@ func TestDigest_recordOutage(t *testing.T) {
 		a.recordOutage(t.Context(), errors.New("down"), false)
 		if o := outageOf(st); !o.Since.Equal(since) || !o.Notified {
 			t.Errorf("outage=%+v", o)
+		}
+	})
+
+	t.Run("remembers that the reflector was down", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newDigest(t, &RunnerMock{})
+		for i, reflector := range []bool{false, true, false} {
+			a.recordOutage(t.Context(), errors.New("down"), reflector)
+			if o := outageOf(st); o.Reflector != (i > 0) || o.Failures != i+1 {
+				t.Errorf("%d: outage=%+v", i, o)
+			}
 		}
 	})
 
@@ -372,6 +385,27 @@ func TestDigest_recordOutage(t *testing.T) {
 
 func TestDigest_reflectorPasses(t *testing.T) {
 	t.Parallel()
+	t.Run("asks only while the reflector is down", func(t *testing.T) {
+		t.Parallel()
+		for _, o := range []store.Outage{{}, {Until: time.Now()}, {Reflector: true, Until: time.Now()}} {
+			a, st, _ := newDigest(t, &RunnerMock{})
+			update(t, st, func(s *store.State) { s.Outage = &o })
+			if !a.reflectorPasses(t.Context(), t.Context(), func() error { t.Error("asked"); return nil }) {
+				t.Errorf("%+v: did not pass", o)
+			}
+		}
+	})
+
+	t.Run("a passed probe is no failure", func(t *testing.T) {
+		t.Parallel()
+		a, st, _ := newDigest(t, &RunnerMock{})
+		log := logOf(a)
+		update(t, st, func(s *store.State) { s.Outage = &store.Outage{Reflector: true, Failures: 1} })
+		if !a.reflectorPasses(t.Context(), t.Context(), func() error { return nil }) || outageOf(st).Failures != 1 || log.Len() != 0 {
+			t.Errorf("outage=%+v log=%s", outageOf(st), log)
+		}
+	})
+
 	t.Run("failed probe is logged", func(t *testing.T) {
 		t.Parallel()
 		a, st, _ := newDigest(t, &RunnerMock{})
@@ -442,7 +476,7 @@ func TestDigest_reflectorPasses(t *testing.T) {
 
 func TestDigest_endOutage(t *testing.T) {
 	t.Parallel()
-	a, st, _ := newDigest(t, &RunnerMock{})
+	a, st, chat := newDigest(t, &RunnerMock{})
 	log := logOf(a)
 	noticed := func(s *store.State) { s.Outage = &store.Outage{Since: time.Now(), Notified: true} }
 	update(t, st, noticed)
@@ -450,6 +484,17 @@ func TestDigest_endOutage(t *testing.T) {
 	if o := savedState(t, a).Outage; o != nil || log.Len() != 0 {
 		t.Errorf("outage=%+v log=%s", o, log)
 	}
+	if wrote(t, a, func() { a.endOutage(t.Context()) }) {
+		t.Error("there was no outage to end")
+	}
+	ended := time.Now().Add(-time.Hour)
+	update(t, st, func(s *store.State) { s.Outage = &store.Outage{Notified: true, Until: ended} })
+	chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("closed") }
+	a.endOutage(t.Context())
+	if o := outageOf(st); !o.Until.Equal(ended) {
+		t.Errorf("the end moved: %+v", o)
+	}
+	chat.SendFunc = newChat().SendFunc
 	update(t, st, noticed)
 	defer blockSaves(t, a)()
 	a.endOutage(t.Context())
@@ -519,6 +564,11 @@ func Test_outageHint(t *testing.T) {
 		dir := t.TempDir()
 		plain := filepath.Join(dir, "plain")
 		writeFile(t, plain, "x")
+		broken := filepath.Join(dir, "broken")
+		writeFile(t, broken, "\x00")
+		if err := os.Chmod(broken, 0o700); err != nil {
+			t.Fatal(err)
+		}
 		cases := []struct {
 			bin, dir string
 			want     bool
@@ -527,6 +577,7 @@ func Test_outageHint(t *testing.T) {
 			{bin: filepath.Join(dir, "gone"), dir: dir, want: true},
 			{bin: plain, dir: dir, want: true},
 			{bin: "/bin/sh", dir: filepath.Join(dir, "gone"), want: false},
+			{bin: broken, dir: dir, want: false},
 		}
 		for _, c := range cases {
 			_, err := claude.CLI{Bin: c.bin}.Run(t.Context(), claude.Request{Dir: c.dir})
@@ -552,6 +603,7 @@ func Test_outageHint(t *testing.T) {
 			{err: errors.New("reader: claude: success: Failed to authenticate. API Error: 403 forbidden")},
 			{err: errors.New("reader: claude: exit status 1: see docs.example/login for details")},
 			{err: fmt.Errorf("reader: %w", context.DeadlineExceeded)},
+			{err: &fs.PathError{Op: "open", Path: "x", Err: fs.ErrNotExist}},
 			{err: errors.New("reader: decode: unexpected end of JSON input")},
 		}
 		for _, c := range cases {

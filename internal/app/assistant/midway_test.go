@@ -523,7 +523,7 @@ func Test_talks_newExchange(t *testing.T) {
 		}, answers("DM の答え"))
 		converse(t, a, dm("1", "直して"))
 		for _, want := range []string{"DM の続き", "a.png", "返信先の発言", "external_event", "mcp__assie-dm__reply", "dm は 3"} {
-			if !strings.Contains(strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(pushed), want) {
+			if !strings.Contains(pushed, want) {
 				t.Errorf("missing %q in %s", want, pushed)
 			}
 		}

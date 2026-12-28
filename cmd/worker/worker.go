@@ -94,14 +94,10 @@ func lockState(ctx context.Context, dir string) error {
 			return err
 		}
 		if ctx.Err() != nil || time.Now().After(deadline) {
-			return RejectDuplicate(dir)
+			return store.RejectDuplicate(dir)
 		}
 		time.Sleep(lockEvery)
 	}
-}
-
-func RejectDuplicate(stateDir string) error {
-	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
 }
 
 func Run(ctx context.Context, opts Options, adapters Adapters, log *slog.Logger) error {

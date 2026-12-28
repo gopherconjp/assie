@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -77,5 +78,12 @@ func failIfOpen(t *testing.T, path string) {
 		if syscall.Fstat(fd, &got) == nil && got.Dev == want.Dev && got.Ino == want.Ino {
 			t.Errorf("fd %d is the inherited lock", fd)
 		}
+	}
+}
+
+func TestRejectDuplicate(t *testing.T) {
+	t.Parallel()
+	if err := RejectDuplicate("/state"); !strings.Contains(err.Error(), "すでに動いています") || !strings.Contains(err.Error(), "/state") {
+		t.Errorf("err=%v", err)
 	}
 }

@@ -34,3 +34,7 @@ func LockUntilExit(dir, name string) error {
 	}
 	return nil
 }
+
+func RejectDuplicate(stateDir string) error {
+	return fmt.Errorf("daemon はすでに動いています（state_dir: %s）。入れ替えるなら assie deploy を使うか、動いている daemon を止めてから起動してください", stateDir)
+}

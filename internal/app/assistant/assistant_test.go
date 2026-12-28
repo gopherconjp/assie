@@ -97,7 +97,7 @@ func structured(t *testing.T, v any) claude.Result {
 func newAgent(t *testing.T, llm claude.Runner) (*Assistant, *store.Store, *ChatMock) {
 	t.Helper()
 	dir := t.TempDir()
-	cfg := &config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}}, Claude: config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5}, Reflect: config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: config.Board{ExpireAfter: 72 * time.Hour}}
+	cfg := &config.Config{StateDir: dir, Discord: config.Discord{OwnerID: "owner", MemberIDs: []string{"21", "22"}, Guests: config.Guests{PerPerson: 10, Total: 30}}, Claude: config.Claude{ReaderModel: "haiku", ReflectorModel: "sonnet", AgentModel: "opus", Workdir: dir, Timeout: time.Minute, AskPermission: new(true), RotateAt: 0.5, Parallel: 3}, Reflect: config.Reflect{Quiet: 15 * time.Second, MaxWait: 5 * time.Minute}, Board: config.Board{ExpireAfter: 72 * time.Hour}}
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -129,14 +129,25 @@ func writeFile(t *testing.T, path, body string) {
 
 func runJobs(a *Assistant) {
 	for {
-		select {
-		case job := <-a.work.jobs:
-			job(context.Background())
-		case job := <-a.work.guestJobs:
-			job(context.Background())
-		default:
+		next, ok := a.work.jobs.take()
+		if !ok {
 			return
 		}
+		a.work.runJob(context.Background(), next)
+	}
+}
+
+func waitingJobs(a *Assistant) int {
+	_, waiting := a.work.jobs.count()
+	return waiting
+}
+
+func runTurn(t *testing.T, a *Assistant, text, resume string) {
+	t.Helper()
+	turn := a.talks.turns.beginItem(store.Item{ID: 1, Title: "x"})
+	defer a.talks.turns.end(turn)
+	if _, err := a.runTurn(t.Context(), turn, nil, text, resume); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -267,8 +278,8 @@ func TestAssistant_Recover(t *testing.T) {
 		if err := a.Recover(t.Context()); err == nil {
 			t.Error("want the save error")
 		}
-		if len(a.work.jobs) != 0 {
-			t.Errorf("jobs=%d", len(a.work.jobs))
+		if n := waitingJobs(a); n != 0 {
+			t.Errorf("jobs=%d", n)
 		}
 		st.View(func(s store.State) {
 			if s.Questions[0].Delivered {
@@ -303,11 +314,8 @@ func TestNew(t *testing.T) {
 	if got := itemOf(st, id).Status; got != store.StatusRunning {
 		t.Errorf("status=%s", got)
 	}
-	if len(b.work.jobs) != 0 || len(b.talks.queue.waiting) != 0 {
-		t.Errorf("jobs=%d waiting=%v", len(b.work.jobs), b.talks.queue.waiting)
-	}
-	if owners, guests := cap(b.work.jobs), cap(b.work.guestJobs); owners != 100 || guests != 130 {
-		t.Errorf("room for %d jobs and %d guest jobs", owners, guests)
+	if waitingJobs(b) != 0 || len(b.talks.queue.waiting) != 0 {
+		t.Errorf("jobs=%d waiting=%v", waitingJobs(b), b.talks.queue.waiting)
 	}
 }
 
@@ -325,8 +333,33 @@ func addOpenItem(t *testing.T, st *store.Store, it store.Item) int {
 	return id
 }
 
-func TestAssistant_runAgent(t *testing.T) {
+func TestAssistant_runTurn(t *testing.T) {
 	t.Parallel()
+	t.Run("only the talk in the owners DM may change shared checkouts", func(t *testing.T) {
+		t.Parallel()
+		llm := replies(claude.Result{Text: prompt.NoReport, SessionID: "s"}, nil)
+		a, _, _ := newAgent(t, llm)
+		var failure error
+		a.process.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
+			if dir != a.cfg.Claude.Workdir {
+				t.Errorf("dir=%q", dir)
+			}
+			return []string{"wrap"}, failure
+		}
+		runRoutine := func() { a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"}) }
+		runRoutine()
+		runTurn(t, a, "承認した項目", "")
+		converse(t, a, Msg{Place: talk.Channel("c9"), ID: "1", Text: "依頼"})
+		converse(t, a, fromMember("2", "依頼"))
+		converse(t, a, dm("3", "依頼"))
+		failure = errors.New("使えない")
+		runRoutine()
+		wraps := pluck(reqs(llm), func(r claude.Request) string { return strings.Join(r.Wrap, " ") })
+		if !slices.Equal(wraps, []string{"wrap", "wrap", "wrap", "wrap", "", "wrap"}) {
+			t.Errorf("wraps=%q", wraps)
+		}
+	})
+
 	t.Run("request", func(t *testing.T) {
 		t.Parallel()
 		var deadline time.Time
@@ -338,9 +371,7 @@ func TestAssistant_runAgent(t *testing.T) {
 		a.process.self = "/opt/assie"
 		a.cfg.Claude.AskPermission = new(false)
 		a.settings.permissions.mode = "plan"
-		if _, err := a.runAgent(t.Context(), "依頼", "s1"); err != nil {
-			t.Fatal(err)
-		}
+		runTurn(t, a, "依頼", "s1")
 		req := reqs(llm)[0]
 		if req.Prompt != "依頼" || req.Resume != "s1" || !req.Persist || req.Dir != a.cfg.Claude.Workdir || req.PermissionMode != "plan" {
 			t.Errorf("req=%+v", req)
@@ -355,16 +386,12 @@ func TestAssistant_runAgent(t *testing.T) {
 			t.Errorf("deadline in %v", left)
 		}
 		a.process.self, a.cfg.Claude.AskPermission = "", new(true)
-		if _, err := a.runAgent(t.Context(), "依頼", ""); err != nil {
-			t.Fatal(err)
-		}
+		runTurn(t, a, "依頼", "")
 		if req := reqs(llm)[1]; req.PermissionTool != "" || req.AllowedTools != nil {
 			t.Errorf("cannot ask without the binary: %+v", req)
 		}
 		a.cfg.Claude.AskPermission = new(false)
-		if _, err := a.runAgent(t.Context(), "依頼", ""); err != nil {
-			t.Fatal(err)
-		}
+		runTurn(t, a, "依頼", "")
 		if req := reqs(llm)[2]; req.PermissionTool != "" {
 			t.Errorf("neither wants to ask nor can: %+v", req)
 		}
@@ -375,9 +402,7 @@ func TestAssistant_runAgent(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		a, _, _ := newAgent(t, llm)
 		a.process.self = "/opt/assie"
-		if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
-			t.Fatal(err)
-		}
+		runTurn(t, a, "x", "")
 		req := reqs(llm)[0]
 		fetch := "/opt/assie fetch"
 		if !slices.Contains(req.AllowedTools, "Bash("+fetch+" *)") || !strings.Contains(req.AppendSystem, fetch) {
@@ -403,13 +428,9 @@ func TestAssistant_runAgent(t *testing.T) {
 			}
 		}
 		write("discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  allowed_tools: [Read, Grep]\n  permission_mode: acceptEdits\n")
-		if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
-			t.Fatal(err)
-		}
+		runTurn(t, a, "x", "")
 		write("discord: [broken")
-		if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
-			t.Fatal(err)
-		}
+		runTurn(t, a, "x", "")
 		for i, got := range reqs(llm) {
 			if !slices.Equal(got.AllowedTools, []string{"Read", "Grep"}) || got.PermissionMode != "acceptEdits" {
 				t.Errorf("run %d: %v %q", i, got.AllowedTools, got.PermissionMode)
@@ -422,9 +443,7 @@ func TestAssistant_runAgent(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		a, _, _ := newAgent(t, llm)
 		a.cfg.Path = "/home/u/.config/assie/config.yaml"
-		if _, err := a.runAgent(context.Background(), "x", ""); err != nil {
-			t.Fatal(err)
-		}
+		runTurn(t, a, "x", "")
 		want := []string{"Edit(/" + a.cfg.StateDir + "/state.json*)", "Edit(/" + a.cfg.StateDir + "/notes.md*)", "Edit(/" + a.cfg.StateDir + "/routines.yaml*)", "Read(//home/u/.config/assie/**)", "Edit(//home/u/.config/assie/**)"}
 		if got := reqs(llm)[0].DisallowedTools; !slices.Equal(got, want) {
 			t.Errorf("disallowed tools: %v", got)
@@ -436,9 +455,7 @@ func TestAssistant_runAgent(t *testing.T) {
 		llm := &RunnerMock{RunFunc: func(context.Context, claude.Request) (claude.Result, error) { return claude.Result{}, nil }}
 		a, st, _ := newAgent(t, llm)
 		for i := range 2 {
-			if _, err := a.runAgent(t.Context(), "x", ""); err != nil {
-				t.Fatal(err)
-			}
+			runTurn(t, a, "x", "")
 			a.cfg.Routines = []config.Routine{{Name: "mail", Every: 4 * time.Hour, Prompt: "x"}}
 			if err := st.Update(func(s *store.State) bool { s.RoutineLast["every=4h0m0s mail"] = time.Unix(int64(i), 0); return true }); err != nil {
 				t.Fatal(err)
@@ -537,44 +554,5 @@ func TestAssistant_Take(t *testing.T) {
 	next := open()
 	if next.Take(strconv.Itoa(keepTaken)) || next.Take("1") || !next.Take("0") {
 		t.Error("the next version must know the latest ones")
-	}
-}
-
-func TestAssistant_runTurn(t *testing.T) {
-	t.Parallel()
-	llm := replies(claude.Result{Text: prompt.NoReport}, nil)
-	a, _, _ := newAgent(t, llm)
-	var dirs []string
-	var failure error
-	a.process.keepCheckouts = func(_ context.Context, dir string) ([]string, error) {
-		dirs = append(dirs, dir)
-		if failure != nil {
-			return nil, failure
-		}
-		return []string{"wrap"}, nil
-	}
-	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
-	if _, err := a.runAgent(t.Context(), "承認した項目", ""); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []kind{inDM, inChannel} {
-		running := a.talks.turns.begin(p, "")
-		if _, err := a.runTurn(t.Context(), running, nil, "依頼", ""); err != nil {
-			t.Fatal(err)
-		}
-		a.talks.turns.end(running)
-	}
-	failure = errors.New("使えない")
-	a.runRoutine(t.Context(), config.Routine{Name: "monitor", Prompt: "p"})
-	got := reqs(llm)
-	wraps := pluck(got, func(r claude.Request) string { return strings.Join(r.Wrap, " ") })
-	if !slices.Equal(wraps, []string{"wrap", "", "", "", ""}) {
-		t.Fatalf("wraps=%q", wraps)
-	}
-	if !slices.Equal(dirs, []string{a.cfg.Claude.Workdir, a.cfg.Claude.Workdir}) {
-		t.Errorf("dirs=%q", dirs)
-	}
-	if !strings.Contains(got[0].Prompt, "Operation not permitted") || strings.Contains(got[2].Prompt, "Operation not permitted") {
-		t.Errorf("routine=%q talk=%q", got[0].Prompt, got[2].Prompt)
 	}
 }

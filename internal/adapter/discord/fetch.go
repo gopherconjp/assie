@@ -49,8 +49,8 @@ func (b *Bot) fetch(ctx context.Context, req fetchRequest) (string, error) {
 		return "", errors.New("見張る対象のチャンネルではないので読めません")
 	}
 	who, running := b.owner.Requester(req.Turn)
-	if !running && req.Turn != "" {
-		return "", errors.New("終わった作業からは読めません")
+	if !running {
+		return "", errors.New("終わった作業と、だれの依頼か分からない問い合わせからは読めません")
 	}
 	if who != "" && !b.visibleTo(ctx, who, ch) {
 		return "", errors.New("依頼した人が見られるか確かめられないチャンネルなので読めません")

@@ -54,6 +54,8 @@ claude:
     # - Bash(/Users/you/go/bin/assie board resend *)
   permission_mode: default   # DM の !mode で切り替えると、そちらが優先
   timeout: 20m
+  # チャンネルの依頼と承認後の実行を、合わせてこの数まで同時に動かす。オーナーの DM・ほかの人の依頼・ルーティンと、許可の答えを待っている作業は数えない。1 つで 300 MB ほどのメモリを使う
+  parallel: 3
   # allowed_tools にない道具を使う前に、DM の「許可／断る」ボタンで尋ねる（false なら黙って断る）
   ask_permission: true
   # 会話が context window をこの割合より多く使ったら、引き継ぎを書かせて新しい会話にする

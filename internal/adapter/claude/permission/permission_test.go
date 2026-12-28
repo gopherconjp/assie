@@ -77,7 +77,7 @@ func (f askFunc) AskPermission(ctx context.Context, req Request) (Decision, erro
 
 func answer(t *testing.T, socket, arguments string) response {
 	t.Helper()
-	text, _ := mcptest.Call(t, newServer(socket, "DM の会話"), ToolName, arguments)
+	text, _ := mcptest.Call(t, newServer(socket, ""), ToolName, arguments)
 	var res response
 	if err := json.Unmarshal([]byte(text), &res); err != nil {
 		t.Fatal(err)
@@ -90,11 +90,11 @@ func Test_newServer(t *testing.T) {
 	t.Run("asks the owner", func(t *testing.T) {
 		t.Parallel()
 		asker := &fakeAsker{d: Decision{Message: "だめ"}}
-		got, _ := mcptest.Call(t, newServer(listen(t, asker), "DM の会話"), ToolName, `{"tool_name":"Bash","input":{"command":"rm -rf x"}}`)
+		got, _ := mcptest.Call(t, newServer(listen(t, asker), "k1"), ToolName, `{"tool_name":"Bash","input":{"command":"rm -rf x"}}`)
 		if got != `{"behavior":"deny","message":"だめ"}` {
 			t.Errorf("text=%s", got)
 		}
-		if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].From != "DM の会話" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
+		if len(asker.reqs) != 1 || asker.reqs[0].ToolName != "Bash" || asker.reqs[0].Turn != "k1" || !strings.Contains(string(asker.reqs[0].Input), "rm -rf x") {
 			t.Errorf("reqs=%+v", asker.reqs)
 		}
 	})
@@ -270,13 +270,5 @@ func Test_handle(t *testing.T) {
 			t.Errorf("leaves=%v err=%v", leaves, err)
 		}
 		_ = client.Close()
-	}
-}
-
-func TestMCPServer(t *testing.T) {
-	t.Parallel()
-	want := `{"mcpServers":{"assie":{"args":["permission-mcp","--socket","/s","--from","DM の会話"],"command":"/bin/assie"}}}`
-	if got := mcp.Config(map[string]mcp.ServerCommand{ServerName: MCPServer("/bin/assie", "/s", "DM の会話")}); got != want {
-		t.Errorf("got %s", got)
 	}
 }

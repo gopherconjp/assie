@@ -128,7 +128,7 @@ func TestAssistant_limitToMember(t *testing.T) {
 			if !slices.Contains(req.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1") || !slices.Contains(req.KeepEnv, "PATH") || slices.Contains(req.KeepEnv, "GH_TOKEN") {
 				t.Errorf("env=%q keep=%q", req.Env, req.KeepEnv)
 			}
-			if !strings.Contains(req.MCPConfig, "運営メンバー") || !strings.Contains(req.MCPConfig, "21") || req.PermissionTool == "" {
+			if !strings.Contains(req.MCPConfig, from(req, query.Query{}).Turn) || req.PermissionTool == "" {
 				t.Errorf("the owner must see who asked: %s", req.MCPConfig)
 			}
 			for _, want := range []string{"オーナーではない", "/bin/assie fetch"} {
@@ -338,7 +338,7 @@ func TestAssistant_Requester(t *testing.T) {
 		}
 		check(member.key, "21", true)
 		check(routine.key, "", true)
-		check("unknown", "21", false)
+		check("unknown", "", false)
 		if got, _ := a.Requester(""); got != "21" {
 			t.Errorf("a missing key must not widen what a member reads: %q", got)
 		}
@@ -349,7 +349,16 @@ func TestAssistant_Requester(t *testing.T) {
 				}
 			}
 		}
-		a.talks.turns.end(member)
+		again := a.talks.turns.talk(talk.Member("c8", "21"))
+		check("", "21", true)
+		other := a.talks.turns.talk(talk.Member("c9", "22"))
+		check("", "", false)
+		check("unknown", "", false)
+		check(other.key, "22", true)
+		for _, ended := range []*turn{again, other, member} {
+			a.talks.turns.end(ended)
+		}
+		check("", "", true)
 		owner := a.talks.turns.talk(talk.Channel("c9"))
 		check(member.key, "", false)
 		check(owner.key, "", true)

@@ -79,10 +79,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			routines:       sharedfile.File{Path: cfg.RoutinesPath()},
 			principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		},
-		work: workload{
-			jobs:      make(chan func(context.Context), 100),
-			guestJobs: make(chan func(context.Context), 100+cfg.Discord.Guests.Total),
-		},
+		work:    workload{jobs: newJobs(cfg.Claude.Parallel)},
 		process: process{self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
 	now := func() time.Time { return a.now() }
@@ -235,10 +232,6 @@ func (a *Assistant) Enqueue(evs ...store.Event) error {
 	})
 }
 
-func (a *Assistant) runAgent(ctx context.Context, text, resume string) (claude.Result, error) {
-	return a.runTurn(ctx, &turn{}, nil, text, resume)
-}
-
 func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, text, resume string) (claude.Result, error) {
 	if live == nil {
 		var cancel context.CancelFunc
@@ -282,20 +275,20 @@ func (a *Assistant) runTurn(ctx context.Context, t *turn, live *claude.Live, tex
 	}
 	servers := map[string]mcp.ServerCommand{}
 	if live != nil {
-		servers[DMMCPServer] = a.turnServer(DMMCPCommand, t.key)
+		servers[DMMCPServer] = a.turnServer(t.key, DMMCPCommand)
 		req.AllowedTools = append(req.AllowedTools, replyTool)
 	}
 	if a.cfg.Claude.AsksPermission() && a.process.self != "" {
-		servers[permission.ServerName] = permission.MCPServer(a.process.binary(), a.cfg.PermissionSocket(), t.name())
+		servers[permission.ServerName] = a.turnServer(t.key, permission.MCPCommand, "--"+permission.SocketFlag, a.cfg.PermissionSocket())
 		req.PermissionTool = permission.PromptTool
 	}
 	if len(servers) > 0 {
 		req.MCPConfig = mcp.Config(servers)
 	}
-	if _, routine := t.now(); routine != "" {
+	if t.lane.place != talk.OwnerDM {
 		wrap, err := a.process.keepCheckouts(ctx, req.Dir)
 		if err != nil {
-			a.log.Warn("shared checkouts are not protected from routine", "name", routine, "err", err)
+			a.log.Warn("shared checkouts are not protected", "from", t.name, "err", err)
 		}
 		req.Wrap = wrap
 	}

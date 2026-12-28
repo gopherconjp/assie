@@ -163,7 +163,7 @@ func TestAssistant_postQuestion(t *testing.T) {
 		}
 		runJobs(a)
 		req := lastReq(llm)
-		if req.Resume != "asked" || !req.NoSettings || !slices.Contains(req.AllowedTools, "Bash(gh *)") || !slices.Contains(req.DisallowedTools, "Bash(gh auth *)") || !strings.Contains(req.MCPConfig, "運営メンバー") {
+		if req.Resume != "asked" || !req.NoSettings || !slices.Contains(req.AllowedTools, "Bash(gh *)") || !slices.Contains(req.DisallowedTools, "Bash(gh auth *)") || req.PermissionTool == "" {
 			t.Errorf("an answer must not widen the rights: %+v", req)
 		}
 		for _, want := range []string{"依頼した人がボタンで", "承認にはならない", `"answer": "はい"`, `"name": "alice"`, `"はいなら下書きを書く"`} {
@@ -583,7 +583,7 @@ func Test_talks_recoverAnswers(t *testing.T) {
 		if err := b.Recover(stopped); err != nil {
 			t.Fatal(err)
 		}
-		if n := len(b.work.jobs); n != 0 {
+		if n := waitingJobs(b); n != 0 {
 			t.Errorf("queued %d jobs after the stop", n)
 		}
 		c, _ := restart(t, a, chat)

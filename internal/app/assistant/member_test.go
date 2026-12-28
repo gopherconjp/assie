@@ -29,8 +29,8 @@ func splitRequests(t *testing.T, p string) (program string, requests []string) {
 	return program, requests
 }
 
-//nolint:tparallel
 func Test_agent_limitToMember(t *testing.T) {
+	t.Parallel()
 	t.Run("request waiting when its member is removed does not run", func(t *testing.T) {
 		t.Parallel()
 		llm := replies(ai.Result{Text: "ok"}, nil)

@@ -174,8 +174,8 @@ func Test_responseFor(t *testing.T) {
 	})
 }
 
-//nolint:paralleltest
 func TestE2EClaudeAsksThroughTool(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")
 	}

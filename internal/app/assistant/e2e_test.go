@@ -1,4 +1,4 @@
-package assistant //nolint:testpair // 本物の claude とつないで動かすので、対になる実装がない
+package assistant
 
 import (
 	"fmt"
@@ -87,8 +87,8 @@ func TestE2EMemberLimits(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest
 func TestE2EGuestLimits(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")
 	}
@@ -119,13 +119,16 @@ func TestE2EGuestLimits(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest
 func TestE2EDMDuringWorkIsAnswered(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ASSIE_E2E") == "" {
 		t.Skip("ASSIE_E2E=1 で動く")
 	}
 	for _, model := range []string{"haiku", "opus"} {
-		t.Run(model, func(t *testing.T) { answerDuringRealWork(t, model) })
+		t.Run(model, func(t *testing.T) {
+			t.Parallel()
+			answerDuringRealWork(t, model)
+		})
 	}
 }
 

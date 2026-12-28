@@ -103,6 +103,9 @@ linters:
       - path: _mock_test\.go$
         linters:
           - testpair
+      - path: ^internal/app/assistant/e2e_test\.go$
+        linters:
+          - testpair
       - path: _test\.go$
         linters:
           - contextcheck

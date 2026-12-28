@@ -18,8 +18,11 @@ func Run() int {
 	return 0
 }
 
-func newRoot() *cobra.Command {
+func init() {
 	cobra.EnableCommandSorting = false
+}
+
+func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:               cliName,
 		Short:             "Discord を見張り、オーナーがやること・決めることを DM のボードに集める。",

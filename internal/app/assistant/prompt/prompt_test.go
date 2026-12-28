@@ -13,12 +13,15 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-//nolint:paralleltest
+func TestMain(m *testing.M) {
+	time.Local = time.FixedZone("JST", 9*60*60)
+	m.Run()
+}
+
 func TestReader(t *testing.T) {
+	t.Parallel()
 	t.Run("prompts show local time", func(t *testing.T) {
-		old := time.Local
-		time.Local = time.FixedZone("JST", 9*60*60)
-		t.Cleanup(func() { time.Local = old })
+		t.Parallel()
 		ev := event("1", "明日の朝に集合")
 		ev.Timestamp = time.Date(2026, 12, 22, 20, 0, 0, 0, time.UTC)
 		prompts := map[string]string{
@@ -34,6 +37,7 @@ func TestReader(t *testing.T) {
 	})
 
 	t.Run("omits empty context", func(t *testing.T) {
+		t.Parallel()
 		ev := event("1", "本文")
 		ev.ParentName = "親"
 		p := strings.ReplaceAll(Reader("目的の文", "", nil, nil, []store.Event{ev}), `\u003e`, ">")
@@ -48,6 +52,7 @@ func TestReader(t *testing.T) {
 	})
 
 	t.Run("asked messages are marked for the readers", func(t *testing.T) {
+		t.Parallel()
 		plain, asked := event("1", "名札を頼みました"), event("2", "予算をまとめて")
 		asked.Asked = true
 		for _, c := range []struct {
@@ -73,6 +78,7 @@ func TestReader(t *testing.T) {
 	})
 
 	t.Run("readers learn what a guest could not get", func(t *testing.T) {
+		t.Parallel()
 		ev := event("1", "Issue を作って")
 		ev.Asked, ev.Guest = true, true
 		for _, p := range []string{Reader("", "", nil, nil, []store.Event{ev}), Reflector("", "", nil, nil, []Summarized{{Event: ev, Summary: "要旨"}})} {

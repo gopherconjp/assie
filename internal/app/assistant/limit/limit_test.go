@@ -164,15 +164,17 @@ func TestLimits_ToMember(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // t.Setenv を繰り返しの中で使う
 func TestLimits_privateDirs(t *testing.T) {
 	l := Limits{Machine: newMachine("/claude"), Config: config.Limits{Paths: config.Paths{StateDir: "/s"}}}
 	uid := fmt.Sprintf("/claude-%d", os.Getuid())
-	for shared, want := range map[string][]string{"": {"/s", "/claude", "/tmp" + uid, "/private/tmp" + uid}, "/shared": {"/s", "/claude", "/tmp" + uid, "/private/tmp" + uid, "/shared" + uid}} {
-		t.Setenv("CLAUDE_CODE_TMPDIR", shared)
-		if got, err := l.privateDirs(); err != nil || !slices.Equal(got, want) {
-			t.Errorf("dirs=%q err=%v", got, err)
-		}
+	want := []string{"/s", "/claude", "/tmp" + uid, "/private/tmp" + uid}
+	t.Setenv("CLAUDE_CODE_TMPDIR", "")
+	if got, err := l.privateDirs(); err != nil || !slices.Equal(got, want) {
+		t.Errorf("dirs=%q err=%v", got, err)
+	}
+	t.Setenv("CLAUDE_CODE_TMPDIR", "/shared")
+	if got, err := l.privateDirs(); err != nil || !slices.Equal(got, append(want, "/shared"+uid)) {
+		t.Errorf("shared: dirs=%q err=%v", got, err)
 	}
 }
 

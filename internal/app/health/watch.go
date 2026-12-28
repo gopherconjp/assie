@@ -23,7 +23,12 @@ const (
 	stoppedKind = "常駐プロセスの停止"
 )
 
-var ErrReplaced = errors.New("the daemon has been replaced")
+const RecordName = "watch.json"
+
+var (
+	ErrReplaced     = errors.New("the daemon has been replaced")
+	errBrokenRecord = errors.New("parse the watch record")
+)
 
 type State string
 
@@ -92,18 +97,33 @@ func (w *Watcher) replaced() bool {
 }
 
 func (w *Watcher) load() error {
-	b, err := os.ReadFile(w.Path)
+	saved, err := readRecord(w.Path)
+	if errors.Is(err, errBrokenRecord) {
+		w.Log.Warn("the watch record is broken, starting over", "err", err)
+		err = nil
+	}
+	w.saved = saved
+	return err
+}
+
+func readRecord(path string) (record, error) {
+	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return record{}, nil
 	}
 	if err != nil {
-		return fmt.Errorf("read the watch record: %w", err)
+		return record{}, fmt.Errorf("read the watch record: %w", err)
 	}
-	if err := json.Unmarshal(b, &w.saved); err != nil {
-		w.Log.Warn("the watch record is broken, starting over", "err", err)
-		w.saved = record{}
+	var r record
+	if err := json.Unmarshal(b, &r); err != nil {
+		return record{}, fmt.Errorf("%w: %w", errBrokenRecord, err)
 	}
-	return nil
+	return r, nil
+}
+
+func RecordedFailures(path string) ([]Failure, error) {
+	r, err := readRecord(path)
+	return r.Errors, err
 }
 
 func (w *Watcher) save() {
@@ -164,20 +184,7 @@ func (w *Watcher) onAnswer(h *Health, now time.Time) {
 }
 
 func (w *Watcher) collect(found []Failure) {
-	seen := map[Failure]bool{}
-	for _, f := range w.saved.Errors {
-		seen[f.key()] = true
-	}
-	for _, f := range found {
-		if !seen[f.key()] {
-			w.saved.Errors = append(w.saved.Errors, f)
-		}
-	}
-	w.saved.Errors = latest(w.saved.Errors)
-}
-
-func (f Failure) key() Failure {
-	return Failure{At: f.At.UTC(), Kind: f.Kind}
+	w.saved.Errors = MergeFailures(w.saved.Errors, found)
 }
 
 func (w *Watcher) stopped() bool {
@@ -257,7 +264,7 @@ func (w *Watcher) publish(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	r := Report{State: Up, LastAlive: w.saved.LastAlive, Health: w.health, Errors: w.saved.Errors}
+	r := Report{State: Up, LastAlive: w.saved.LastAlive, Health: w.health, Errors: withStatus(w.saved.Errors)}
 	switch {
 	case w.saved.Restarted:
 		r.State = Down

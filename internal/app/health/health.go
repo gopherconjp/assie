@@ -46,17 +46,6 @@ type Deploy struct {
 	At      time.Time `json:"at"`
 }
 
-type Failure struct {
-	At   time.Time `json:"at"`
-	Kind string    `json:"kind"`
-}
-
-const keepFailures = 20
-
-func latest(fs []Failure) []Failure {
-	return fs[max(0, len(fs)-keepFailures):]
-}
-
 type failures struct {
 	mu   sync.Mutex
 	kept []Failure

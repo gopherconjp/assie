@@ -215,7 +215,7 @@ func TestStore_View(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.st = State{Inbox: []Event{{ID: "1"}}, Skipped: []string{"1"}, Taken: []string{"1"}, Outage: &Outage{Failures: 1}, Items: []Item{{ID: 1, Links: []string{"l"}}}, Questions: []Question{{ID: 1, Options: []Option{{Label: "o"}}, Chosen: new(0)}}, Cursors: map[string]string{"c": "1"}, Sessions: map[string]string{"c": "s"}, Handoffs: map[string]string{"c": "h"}, Failures: map[string]int{"c": 1}, Lost: map[string]bool{"c": true}, MemberChanges: map[string]bool{"30": true}, RoutineLast: map[string]time.Time{"r": time.Now()}, RoutineSkip: []string{"r"}, Gaps: []Gap{{From: time.Now(), Until: time.Now()}}, OwedGaps: map[string][]Gap{"r": {{From: time.Now(), Until: time.Now()}}}}
+		s.st = State{Inbox: []Event{{ID: "1"}}, Skipped: []string{"1"}, Taken: []string{"1"}, Outage: &Outage{Failures: 1}, Items: []Item{{ID: 1, Links: []string{"l"}}}, Questions: []Question{{ID: 1, Options: []Option{{Label: "o"}}, Chosen: new(0)}}, Cursors: map[string]string{"c": "1"}, Sessions: map[string]string{"c": "s"}, Handoffs: map[string]string{"c": "h"}, Failures: map[string]int{"c": 1}, Lost: map[string]bool{"c": true}, MemberChanges: map[string]bool{"30": true}, ErrorMarks: []ErrorMark{{Kind: "send"}}, RoutineLast: map[string]time.Time{"r": time.Now()}, RoutineSkip: []string{"r"}, Gaps: []Gap{{From: time.Now(), Until: time.Now()}}, OwedGaps: map[string][]Gap{"r": {{From: time.Now(), Until: time.Now()}}}}
 		s.View(func(st State) {
 			if diff := cmp.Diff(s.st, st); diff != "" {
 				t.Errorf("(-want +got):\n%s", diff)
@@ -266,6 +266,24 @@ func TestOpen(t *testing.T) {
 		s.View(func(st State) {
 			if st.NextItemID != 7 || st.Cursors == nil || st.RoutineLast == nil || st.Sessions == nil || st.Handoffs == nil || st.Failures == nil || st.Lost == nil || len(st.MemberChanges) != 0 {
 				t.Errorf("state=%+v", st)
+			}
+		})
+	})
+
+	t.Run("reads the marks of errors", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"error_marks":[{"at":"2026-12-24T09:00:00Z","kind":"send","status":"fixing"}]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []ErrorMark{{At: time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC), Kind: "send", Status: "fixing"}}
+		s.View(func(st State) {
+			if diff := cmp.Diff(want, st.ErrorMarks); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
 			}
 		})
 	})

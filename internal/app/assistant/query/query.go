@@ -55,6 +55,11 @@ type FindArgs struct {
 	Name string `json:"person,omitempty"`
 }
 
+type MarkErrorsArgs struct {
+	Status   string   `json:"status,omitempty"`
+	ErrorIDs []string `json:"error_ids,omitempty"`
+}
+
 type EditNotesArgs struct {
 	Version string `json:"version,omitempty"`
 	Old     string `json:"old,omitempty"`
@@ -96,6 +101,9 @@ const (
 	FindPeople   = "find-people"
 	AddMember    = "add-member"
 	RemoveMember = "remove-member"
+
+	Errors     = "errors"
+	MarkErrors = "mark-errors"
 
 	Notes         = "notes"
 	EditNotes     = "edit-notes"

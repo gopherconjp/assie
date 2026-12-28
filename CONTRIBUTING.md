@@ -27,6 +27,8 @@ main にマージすると、tagpr が次のバージョンのリリース PR �
 
 ![パッケージの依存の向き](docs/packages.svg)
 
-`internal/pkg` と `tools` の依存は、別の図に分けている（[ADR 20261228193439](docs/adr/20261228193439-split-package-graph.md)）。
+`internal/app/assistant` の中の依存と、`internal/pkg`・`tools` の依存は、別の図に分けている（[ADR 20261228193439](docs/adr/20261228193439-split-package-graph.md)）。
+
+![internal/app/assistant の中の依存の向き](docs/packages-assistant.svg)
 
 ![internal/pkg と tools の依存の向き](docs/packages-pkg-tools.svg)

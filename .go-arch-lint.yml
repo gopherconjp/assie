@@ -14,6 +14,7 @@ components:
   app.assistant.assistant: { in: internal/app/assistant }
   app.assistant.digest: { in: internal/app/assistant/digest }
   app.assistant.member: { in: internal/app/assistant/member }
+  app.assistant.prompt: { in: internal/app/assistant/prompt }
   app.assistant.query: { in: internal/app/assistant/query }
   app.assistant.question: { in: internal/app/assistant/question }
   app.assistant.setting: { in: internal/app/assistant/setting }
@@ -26,7 +27,6 @@ components:
   app.store: { in: internal/app/store }
   adapter.claude.claude: { in: internal/adapter/claude }
   adapter.claude.permission: { in: internal/adapter/claude/permission }
-  adapter.claude.prompt: { in: internal/adapter/claude/prompt }
   adapter.claude.turntools: { in: internal/adapter/claude/turntools }
   adapter.discord: { in: internal/adapter/discord }
   pkg.chars: { in: internal/pkg/chars }
@@ -53,15 +53,17 @@ deps:
   app.app:
     mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.discord, app.assistant.assistant, app.assistant.member, app.assistant.query, app.assistant.setting, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.socket]
   app.assistant.assistant:
-    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.digest, app.assistant.member, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.sharedfile, app.assistant.talk, app.assistant.workload, app.config, app.handover, app.health, app.store, pkg.chars, pkg.mcp, pkg.schedule, pkg.socket]
+    mayDependOn: [adapter.claude.claude, adapter.claude.permission, app.assistant.digest, app.assistant.member, app.assistant.prompt, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.sharedfile, app.assistant.talk, app.assistant.workload, app.config, app.handover, app.health, app.store, pkg.chars, pkg.mcp, pkg.schedule, pkg.socket]
   app.assistant.digest:
-    mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.sharedfile, app.assistant.talk, app.config, app.store, pkg.chars]
+    mayDependOn: [adapter.claude.claude, app.assistant.prompt, app.assistant.sharedfile, app.assistant.talk, app.config, app.store, pkg.chars]
   app.assistant.member:
-    mayDependOn: [adapter.claude.prompt, app.config, app.store]
+    mayDependOn: [app.assistant.prompt, app.config, app.store]
+  app.assistant.prompt:
+    mayDependOn: [app.store, pkg.chars]
   app.assistant.query:
     mayDependOn: [app.config, app.store, pkg.socket]
   app.assistant.question:
-    mayDependOn: [adapter.claude.prompt, app.assistant.talk, app.config, app.store, pkg.chars]
+    mayDependOn: [app.assistant.prompt, app.assistant.talk, app.config, app.store, pkg.chars]
   app.assistant.setting:
     mayDependOn: [adapter.claude.claude, app.assistant.talk, app.config, app.store]
   app.assistant.sharedfile:
@@ -76,20 +78,18 @@ deps:
   adapter.claude.permission:
     mayDependOn: [pkg.mcp, pkg.mcptest, pkg.socket]
     canUse: [mcp-sdk]
-  adapter.claude.prompt:
-    mayDependOn: [app.store, pkg.chars]
   adapter.claude.turntools:
     mayDependOn: [adapter.discord, app.assistant.assistant, app.assistant.query, app.config, app.store, pkg.mcp, pkg.mcptest, pkg.socket]
     canUse: [mcp-sdk]
   adapter.discord:
-    mayDependOn: [adapter.claude.permission, adapter.claude.prompt, app.assistant.assistant, app.assistant.member, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.talk, app.config, app.store, pkg.chars, pkg.socket]
+    mayDependOn: [adapter.claude.permission, app.assistant.assistant, app.assistant.member, app.assistant.prompt, app.assistant.query, app.assistant.question, app.assistant.setting, app.assistant.talk, app.config, app.store, pkg.chars, pkg.socket]
     canUse: [discordgo, pbt]
   pkg.mcp:
     canUse: [mcp-sdk]
   pkg.mcptest:
     canUse: [mcp-sdk]
   tools.eval:
-    mayDependOn: [adapter.claude.claude, adapter.claude.prompt, app.assistant.assistant, app.assistant.member, app.assistant.setting, app.assistant.talk, app.config, app.store]
+    mayDependOn: [adapter.claude.claude, app.assistant.assistant, app.assistant.member, app.assistant.prompt, app.assistant.setting, app.assistant.talk, app.config, app.store]
     canUse: [yaml]
   tools.lint:
     mayDependOn: [tools.lint]

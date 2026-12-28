@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -185,6 +186,19 @@ read -r second; printf %s "$second" > "$(dirname "$0")/second"; taken "$second";
 		}
 	})
 
+	t.Run("waits for the last callback", func(t *testing.T) {
+		t.Parallel()
+		l := NewLive(20 * time.Second)
+		var done atomic.Bool
+		l.OnResult = func(Result, error, bool) {
+			time.Sleep(300 * time.Millisecond)
+			done.Store(true)
+		}
+		if _, _, err := runLive(t, `result 完了; cat >/dev/null`, l); err != nil || !done.Load() {
+			t.Errorf("done=%v err=%v", done.Load(), err)
+		}
+	})
+
 	t.Run("stops at a broken conversation", func(t *testing.T) {
 		t.Parallel()
 		const tool = `echo '{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","name":"Bash"}]}}'`
@@ -245,6 +259,25 @@ func Test_userLine(t *testing.T) {
 	}
 }
 
+type brokenPipe struct{ writes int }
+
+func (p *brokenPipe) Write([]byte) (int, error) {
+	p.writes++
+	return 0, errors.New("broken pipe")
+}
+
+func Test_sendMessages(t *testing.T) {
+	t.Parallel()
+	l := NewLive(time.Minute)
+	l.Push("7", "x")
+	l.Close()
+	var p brokenPipe
+	sendMessages(&p, "お願い", l)
+	if h, ok := l.Next(); p.writes != 1 || !ok || h.Text != "x" {
+		t.Errorf("writes=%d h=%+v ok=%v", p.writes, h, ok)
+	}
+}
+
 func Test_liveOutput_handle(t *testing.T) {
 	t.Parallel()
 	const (
@@ -265,6 +298,7 @@ func Test_liveOutput_handle(t *testing.T) {
 		{"tool use", assistant, false, true, nil},
 		{"tool use of a subagent", `{"type":"assistant","parent_tool_use_id":"p","message":{"content":[{"type":"tool_use"}]}}`, false, false, nil},
 		{"tool use of another type", `{"type":"aaa","message":{"content":[{"type":"tool_use"}]}}`, false, false, nil},
+		{"another type of a subagent", `{"type":"aaa","parent_tool_use_id":"p","message":{"content":[{"type":"tool_use"}]}}`, false, false, nil},
 		{"text", `{"type":"assistant","message":{"content":[{"type":"text"},{"type":"zzz"}]}}`, false, false, nil},
 		{"content that is not a list", `{"type":"assistant","message":{"content":"x"}}`, false, false, nil},
 		{"result", result, false, true, []string{"result 完了 <nil> true"}},
@@ -273,6 +307,23 @@ func Test_liveOutput_handle(t *testing.T) {
 		{"result after breaking", result, true, false, nil},
 		{"noise", `noise`, false, false, nil},
 	}
+	t.Run("gives the next answer its own time", func(t *testing.T) {
+		t.Parallel()
+		l := NewLive(time.Minute)
+		l.Push("7", "x")
+		h, _ := l.Next()
+		renewed := 0
+		o := &liveOutput{live: l, tell: make(chan func(), 2), next: func() { renewed++ }}
+		o.handle([]byte(result))
+		if renewed != 1 {
+			t.Errorf("a message is left: renewed=%d", renewed)
+		}
+		l.Take(h.Key)
+		o.handle([]byte(result))
+		if renewed != 1 {
+			t.Errorf("nothing is left: renewed=%d", renewed)
+		}
+	})
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

@@ -98,17 +98,20 @@ func (s *Settings) Offer(untilStop, ctx context.Context, k Kind) error {
 func (s *Settings) newPicker(untilStop context.Context, k Kind) Picker {
 	p := Picker{Key: rand.Text(), Title: "本体の権限モード", kind: k}
 	reset := Choice{Label: "設定ファイルの値に戻す", Description: "config.yaml の claude.permission_mode を使う"}
-	var configured string
+	var current string
+	var switched bool
 	var listErr error
 	if k == Model {
-		p.Title, configured = "本体のモデル", s.Config.AgentModel
-		reset.Description = "起動時に config.yaml から読んだ " + configured + " を使う"
+		p.Title = "本体のモデル"
+		reset.Description = "起動時に config.yaml から読んだ " + s.Config.AgentModel + " を使う"
 		p.Choices, listErr = s.modelChoices(untilStop)
+		use := s.Last()
+		current, switched = use.Model, use.ModelSwitched
 	} else {
-		configured = s.Reload().Mode
+		use := s.Reload()
+		current, switched = use.Mode, use.ModeSwitched
 		p.Choices = slices.Clone(modes)
 	}
-	current, switched := s.effective(k, configured)
 	source := "設定ファイルの値"
 	if switched {
 		source = "DM で切り替えた値"

@@ -5,6 +5,7 @@ package setting
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -159,7 +160,7 @@ func TestSettings_Pick(t *testing.T) {
 			if !slices.Equal(values(p), []string{"opus", "haiku", ""}) || !slices.Equal(current(p), []string{"opus"}) || !strings.Contains(p.Text, "opus（設定ファイルの値）") {
 				t.Errorf("picker=%+v", p)
 			}
-			if got := p.Choices[2].Description; !strings.Contains(got, "起動時に config.yaml から読んだ opus") {
+			if got := p.Choices[2].Description; got != "起動時に config.yaml から読んだ opus を使う" {
 				t.Errorf("reset=%q", got)
 			}
 			if p.Choices[1].Label != "Haiku 1" || p.Choices[1].Description != "haiku ・ quick" {
@@ -195,8 +196,8 @@ func TestSettings_Pick(t *testing.T) {
 			err  error
 			want string
 		}{
-			{"refused", claude.Result{}, errors.New("no access"), "no access"},
-			{"replaced", claude.Result{Models: []string{"o1"}}, nil, "別のモデルが動きました: o1"},
+			{"refused", claude.Result{}, errors.New("no access"), "Haiku 1 を動かせませんでした: no access"},
+			{"replaced", claude.Result{Models: []string{"o1", "s1"}}, nil, "別のモデルが動きました: o1、s1"},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
@@ -225,7 +226,7 @@ func TestSettings_Pick(t *testing.T) {
 			log := logOf(a)
 			p := shown(t, a, chat, Model)
 			hasLog(t, log, `level=ERROR msg="list models" err="no list"`)
-			if len(p.Choices) != 1 || p.Title != "本体のモデル" || current(p) != nil || !strings.Contains(p.Text, "no list") {
+			if len(p.Choices) != 1 || p.Title != "本体のモデル" || current(p) != nil || !strings.Contains(p.Text, "今の値: gone（DM で切り替えた値）") || !strings.Contains(p.Text, "no list") {
 				t.Fatalf("picker=%+v", p)
 			}
 			choose(t, a, chat, p, "")
@@ -248,8 +249,8 @@ func TestSettings_Pick(t *testing.T) {
 				t.Errorf("picker=%+v", p)
 			}
 			for _, c := range p.Choices {
-				if c.Description == "" {
-					t.Errorf("%s has no description", c.Label)
+				if c.Label != cmp.Or(c.value, "設定ファイルの値に戻す") || c.Description == "" {
+					t.Errorf("choice=%+v", c)
 				}
 			}
 			choose(t, a, chat, p, "acceptEdits")
@@ -268,8 +269,8 @@ func TestSettings_Pick(t *testing.T) {
 			for _, c := range []struct {
 				key string
 				n   int
-			}{{old.Key, 1}, {"", 0}, {p.Key, -1}, {p.Key, len(p.Choices)}} {
-				if err := a.Pick(t.Context(), "card", c.key, c.n); !errors.Is(err, ErrPickerClosed) {
+			}{{old.Key, 1}, {"", 0}, {p.Key, -1}, {p.Key, len(p.Choices)}, {p.Key, len(p.Choices) + 1}} {
+				if err := a.Pick(t.Context(), "card", c.key, c.n); !errors.Is(err, ErrPickerClosed) || !strings.Contains(err.Error(), "`!menu` から出し直してください") {
 					t.Errorf("%+v: %v", c, err)
 				}
 			}
@@ -398,6 +399,36 @@ func TestSettings_applyChoice(t *testing.T) {
 		})
 	}
 
+	t.Run("mode is saved without a trial", func(t *testing.T) {
+		t.Parallel()
+		llm := withModels()
+		a, st, _ := newSettings(t, llm)
+		update(t, st, func(s *store.State) { s.PermissionMode = "default" })
+		log := logOf(a)
+		a.pickers.open(mode)
+		for _, want := range []string{"auto", "acceptEdits", ""} {
+			a.applyChoice(t.Context(), "card", mode, Choice{value: want})
+			reopened, err := store.Open(a.Config.StateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reopened.View(func(s store.State) {
+				if s.PermissionMode != want || len(llm.RunCalls()) != 0 {
+					t.Errorf("saved=%q want=%q trials=%d", s.PermissionMode, want, len(llm.RunCalls()))
+				}
+			})
+		}
+		hasLog(t, log, "msg=switch setting=permission_mode value=auto")
+		path := filepath.Join(a.Config.StateDir, "state.json")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		a.applyChoice(t.Context(), "card", mode, Choice{})
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the same value must not be written again: %v", err)
+		}
+	})
+
 	t.Run("result falls back to a new message", func(t *testing.T) {
 		t.Parallel()
 		a, _, chat := newSettings(t, withModels())
@@ -416,6 +447,46 @@ func TestSettings_applyChoice(t *testing.T) {
 		if n := strings.Count(log.String(), `level=ERROR msg="update picker" err=gone`); n != 2 {
 			t.Errorf("the trial notice and the result both failed: %s", log)
 		}
+	})
+}
+
+func Test_pickers_runIfLatest(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"a", "c"} {
+		var p pickers
+		p.open(Picker{Key: "b", kind: Mode})
+		if err := p.runIfLatest(Picker{Key: key, kind: Mode}, func() error { t.Errorf("%s: ran", key); return nil }); err == nil {
+			t.Errorf("%s: want an error", key)
+		}
+	}
+}
+
+func TestSettings_modelChoices(t *testing.T) {
+	t.Parallel()
+	t.Run("leaves out only the default", func(t *testing.T) {
+		t.Parallel()
+		llm := withModels()
+		a, _, _ := newSettings(t, llm)
+		llm.ModelsFunc = func(context.Context, string) ([]claude.Model, error) {
+			return []claude.Model{{Value: "a"}, {Value: "default"}, {Value: "z"}}, nil
+		}
+		got, err := a.modelChoices(t.Context())
+		if err != nil || !slices.Equal(values(Picker{Choices: got}), []string{"a", "z"}) {
+			t.Errorf("choices=%+v err=%v", got, err)
+		}
+	})
+
+	t.Run("gives up on a stuck list", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			llm := withModels()
+			a, _, _ := newSettings(t, llm)
+			llm.ModelsFunc = func(ctx context.Context, _ string) ([]claude.Model, error) { <-ctx.Done(); return nil, ctx.Err() }
+			start := time.Now()
+			if _, err := a.modelChoices(t.Context()); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 30*time.Second {
+				t.Errorf("err=%v took=%s", err, time.Since(start))
+			}
+		})
 	})
 }
 
@@ -447,10 +518,25 @@ func TestSettings_newPicker(t *testing.T) {
 				return slices.Repeat([]claude.Model{{Value: "x"}}, 30), nil
 			}
 			p := shown(t, a, chat, Model)
-			if len(p.Choices) != maxChoices || p.Choices[maxChoices-1].value != "" || !p.Choices[maxChoices-1].Current || p.Choices[0].Label != "x" {
-				t.Errorf("choices=%d %+v", len(p.Choices), p.Choices[maxChoices-1])
+			if len(p.Choices) != 25 || p.Choices[24].value != "" || !p.Choices[24].Current || p.Choices[0].Label != "x" {
+				t.Errorf("choices=%d %+v", len(p.Choices), p.Choices[24])
 			}
 		})
+	})
+
+	t.Run("shows the value at the time the list came", func(t *testing.T) {
+		t.Parallel()
+		llm := withModels()
+		a, st, chat := newSettings(t, llm)
+		update(t, st, func(s *store.State) { s.AgentModel = "haiku" })
+		list := llm.ModelsFunc
+		llm.ModelsFunc = func(ctx context.Context, dir string) ([]claude.Model, error) {
+			update(t, st, func(s *store.State) { s.AgentModel = "" })
+			return list(ctx, dir)
+		}
+		if p := shown(t, a, chat, Model); !slices.Equal(current(p), []string{"opus"}) || !strings.Contains(p.Text, "opus（設定ファイルの値）") {
+			t.Errorf("picker=%+v", p)
+		}
 	})
 
 	t.Run("picker shows the mode now in the config file", func(t *testing.T) {

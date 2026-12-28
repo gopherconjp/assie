@@ -24,7 +24,7 @@ func TestSettings_Reload(t *testing.T) {
 			}
 		}
 		check("no file", a.Reload, []string{"Glob"}, "plan")
-		if n := strings.Count(log.String(), "reload config"); n != 1 {
+		if n := strings.Count(log.String(), `msg="reload config" err=`); n != 1 {
 			t.Errorf("a failed read must be logged once: %s", log)
 		}
 		writeFile(t, a.Config.Path, "discord:\n  guild_id: g\n  owner_id: o\nclaude:\n  workdir: /w\n  agent_model: haiku\n  allowed_tools: [Read, Grep]\n  permission_mode: acceptEdits\n")
@@ -62,6 +62,7 @@ func TestSettings_Last(t *testing.T) {
 		{"", "bypassPermissions", Values{Model: "opus", Mode: "plan"}},
 		{"", "dontAsk", Values{Model: "opus", Mode: "plan"}},
 		{"", "plan", Values{Model: "opus", Mode: "plan"}},
+		{"auto", "", Values{Model: "auto", ModelSwitched: true, Mode: "plan"}},
 		{"", "x", Values{Model: "opus", Mode: "plan"}},
 	} {
 		update(t, st, func(s *store.State) { s.AgentModel, s.PermissionMode = c.model, c.mode })

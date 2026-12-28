@@ -97,7 +97,7 @@ func TestAssistant_Run(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a, st, chat := newAgent(t, &RunnerMock{})
 			a.cfg.Board.ExpireAfter = 90 * time.Second
-			a.posts.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
+			a.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
 			stop := running(t.Context(), a)
 			defer stop()
 			time.Sleep(3 * time.Second)
@@ -399,7 +399,7 @@ func TestAssistant_sweep(t *testing.T) {
 				time.Sleep(slow)
 				return "", errors.New("timeout")
 			}
-			a.posts.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
+			a.cards.addItem(prompt.Op{Kind: "task", Title: "x"})
 			stop := running(t.Context(), a)
 			time.Sleep(2*(slow+sweepEvery) + time.Second)
 			stop()

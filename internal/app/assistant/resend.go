@@ -46,7 +46,7 @@ func (c *cards) resendItem(ctx context.Context, id int) error {
 }
 
 func (a *Assistant) Superseded(id int, messageID string) bool {
-	return a.posts.cards.superseded(id, messageID)
+	return a.cards.superseded(id, messageID)
 }
 
 func (c *cards) superseded(id int, messageID string) bool {
@@ -85,7 +85,7 @@ func oldestCards(open []store.Item) []int {
 }
 
 func (a *Assistant) showBoard(ctx context.Context, m Msg) error {
-	done, left, _ := a.posts.cards.resendBoard(ctx)
+	done, left, _ := a.cards.resendBoard(ctx)
 	return a.talks.answerInDM(ctx, m, boardNotice(len(done), left))
 }
 

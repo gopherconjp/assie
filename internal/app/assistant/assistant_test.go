@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -458,6 +459,15 @@ func TestAssistant_Take(t *testing.T) {
 	if next.Take(strconv.Itoa(keepTaken)) || next.Take("1") || !next.Take("0") {
 		t.Error("the next version must know the latest ones")
 	}
+}
+
+func as[T any](t *testing.T, v any) T {
+	t.Helper()
+	got, ok := v.(T)
+	if !ok {
+		t.Fatalf("%T is not %s", v, reflect.TypeFor[T]())
+	}
+	return got
 }
 
 func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Store) {

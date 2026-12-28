@@ -117,6 +117,8 @@ func CallText[Req any](ctx context.Context, path string, req Req, w io.Writer) e
 	if res.Error != "" {
 		return RefusalError(res.Error)
 	}
-	_, err = fmt.Fprintln(w, res.Output)
-	return err
+	if _, err = fmt.Fprintln(w, res.Output); err != nil {
+		return fmt.Errorf("答えを書き出せません: %w", err)
+	}
+	return nil
 }

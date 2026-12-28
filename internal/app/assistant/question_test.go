@@ -291,8 +291,12 @@ func TestAssistant_Answer(t *testing.T) {
 			t.Errorf("the message must stay until the answer is handed over: %q", got)
 		}
 		run := llm.RunFunc
+		reopened := func() *store.Store {
+			_, saved := restart(t, a, newChat())
+			return saved
+		}
 		llm.RunFunc = func(ctx context.Context, r ai.Request) (ai.Result, error) {
-			if _, saved := restart(t, a, newChat()); len(deleted(chat)) != 0 || !questions(saved)[1].Delivered {
+			if saved := reopened(); len(deleted(chat)) != 0 || !questions(saved)[1].Delivered {
 				t.Errorf("deleted=%q saved=%+v", deleted(chat), questions(saved))
 			}
 			return run(ctx, r)
@@ -1074,8 +1078,9 @@ func asking(t *testing.T, a *Assistant, llm *RunnerMock, m Msg, q query.Query) s
 	t.Helper()
 	before := llm.RunFunc
 	var out string
+	answered := func(req ai.Request) { out = ask(t, a, from(req, q)) }
 	llm.RunFunc = func(_ context.Context, req ai.Request) (ai.Result, error) {
-		out = ask(t, a, from(req, q))
+		answered(req)
 		return ai.Result{Text: "尋ねました", SessionID: "asked"}, nil
 	}
 	converse(t, a, m)

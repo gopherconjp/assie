@@ -15,7 +15,7 @@ var hideAccount embed.FS
 func (Machine) WriteHideAccount(dir string) (string, error) {
 	files, err := fs.Sub(hideAccount, "hideaccount")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("open the plugin that hides the account: %w", err)
 	}
 	plugin := filepath.Join(dir, "hide-account")
 	if err := os.CopyFS(plugin, files); err != nil {

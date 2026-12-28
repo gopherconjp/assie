@@ -32,7 +32,7 @@ func newRequestBot(t *testing.T, ids ...string) (*Bot, *fakeDiscord, *store.Stor
 func (b *Bot) ask(t *testing.T, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
-		b.onMessage(t.Context(), b.s, said(t, id, "500", "g", "進めて").Struct.(*discordgo.MessageCreate))
+		b.onMessage(t.Context(), b.s, as[*discordgo.MessageCreate](t, said(t, id, "500", "g", "進めて").Struct))
 	}
 }
 
@@ -231,7 +231,7 @@ func TestBot_settleRequests(t *testing.T) {
 				t.Fatal(err)
 			}
 			api.replies["GET /channels/600"] = `{"id":"600","name":"投稿","parent_id":"500","type":11}`
-			b.onMessage(t.Context(), b.s, said(t, "600", "600", "g", assistant.CommandMenu).Struct.(*discordgo.MessageCreate))
+			b.onMessage(t.Context(), b.s, as[*discordgo.MessageCreate](t, said(t, "600", "600", "g", assistant.CommandMenu).Struct))
 			b.ingestAll()
 			if got := b.inbox.Cursor("600"); got != "600" {
 				t.Errorf("cursor=%s", got)

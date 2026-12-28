@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -168,8 +169,10 @@ func TestCall(t *testing.T) {
 	path := tempSocket(t)
 	stop := start(t, path, func(ctx context.Context, ln *Listener) error {
 		return Serve(ctx, ln, func(conn net.Conn) error {
-			_, err := conn.Read(make([]byte, 64))
-			return err
+			if _, err := conn.Read(make([]byte, 64)); err != nil {
+				return fmt.Errorf("read: %w", err)
+			}
+			return nil
 		}, quiet())
 	})
 	if _, err := Call[question, question](t.Context(), path, question{Text: "x"}); err == nil || !strings.Contains(err.Error(), "receive") {
@@ -186,12 +189,16 @@ func TestServe(t *testing.T) {
 		t.Parallel()
 		for name, handle := range map[string]func(net.Conn) error{
 			"silent": func(conn net.Conn) error {
-				_, err := conn.Read(make([]byte, 1))
-				return err
+				if _, err := conn.Read(make([]byte, 1)); err != nil {
+					return fmt.Errorf("read: %w", err)
+				}
+				return nil
 			},
 			"not reading": func(conn net.Conn) error {
-				_, err := conn.Write(make([]byte, 16<<20))
-				return err
+				if _, err := conn.Write(make([]byte, 16<<20)); err != nil {
+					return fmt.Errorf("write: %w", err)
+				}
+				return nil
 			},
 		} {
 			t.Run(name, func(t *testing.T) {

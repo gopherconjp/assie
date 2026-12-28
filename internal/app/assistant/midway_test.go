@@ -64,7 +64,7 @@ func finishWith(l *ai.Live, text string, more bool) (string, error) {
 
 func reply(t *testing.T, a *Assistant, id, text string) error {
 	t.Helper()
-	_, err := a.answer(t.Context(), from(lastReq(a.agent.llm.(*RunnerMock)), queryOf(query.Reply, query.ReplyArgs{MessageID: id, Text: text})))
+	_, err := a.answer(t.Context(), from(lastReq(as[*RunnerMock](t, a.agent.llm)), queryOf(query.Reply, query.ReplyArgs{MessageID: id, Text: text})))
 	return err
 }
 
@@ -89,7 +89,7 @@ func Test_replyMidway(t *testing.T) {
 			l.OnTaken("3")
 			mustReply(t, a, "3", "会議です。")
 			mustReply(t, a, "2", "半分です。")
-			if got := replied(a.chat.(*ChatMock)); !slices.Equal(got, []string{"3: 会議です。", "2: 半分です。"}) {
+			if got := replied(as[*ChatMock](t, a.chat)); !slices.Equal(got, []string{"3: 会議です。", "2: 半分です。"}) {
 				t.Errorf("before the work ends: %q", got)
 			}
 			return finish(l, "直しました。")
@@ -125,7 +125,7 @@ func Test_replyMidway(t *testing.T) {
 		a, _, chat, _ := working(t, func(a *Assistant, l *ai.Live) (string, error) {
 			say(t, a, dm("2", "A"))
 			l.OnTaken("2")
-			chat := a.chat.(*ChatMock)
+			chat := as[*ChatMock](t, a.chat)
 			send := chat.SendFunc
 			chat.SendFunc = func(context.Context, talk.Place, string, string) error { return ErrPartlySent }
 			if err := reply(t, a, "2", "長い返事"); !errors.Is(err, ErrPartlySent) {
@@ -185,7 +185,7 @@ func Test_replyMidway(t *testing.T) {
 			say(t, a, dm("2", "A"), dm("3", "B"))
 			l.OnTaken("2")
 			l.OnTaken("3")
-			chat := a.chat.(*ChatMock)
+			chat := as[*ChatMock](t, a.chat)
 			send := chat.SendFunc
 			chat.SendFunc = func(context.Context, talk.Place, string, string) error { return errors.New("discord is down") }
 			for _, id := range []string{"2", "3"} {
@@ -306,7 +306,7 @@ func Test_exchange_end(t *testing.T) {
 				if _, err := finishWith(l, "直しました。", true); err != nil {
 					return "", err
 				}
-				if got := replied(a.chat.(*ChatMock)); !slices.Equal(got, []string{"1: 直しました。"}) {
+				if got := replied(as[*ChatMock](t, a.chat)); !slices.Equal(got, []string{"1: 直しました。"}) {
 					t.Errorf("before the next answer: %q", got)
 				}
 				l.OnTaken("2")

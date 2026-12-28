@@ -58,8 +58,10 @@ func versionCommand() *cobra.Command {
 		Short: "この実行ファイルの版を出す（常駐プロセスには尋ねない）",
 		Args:  rejectArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), assistant.Version())
-			return err
+			if _, err := fmt.Fprintln(cmd.OutOrStdout(), assistant.Version()); err != nil {
+				return fmt.Errorf("版を書き出せません: %w", err)
+			}
+			return nil
 		},
 	}
 }

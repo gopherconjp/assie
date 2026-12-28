@@ -55,7 +55,7 @@ func (b *Bot) onInteraction(ctx context.Context, _ *discordgo.Session, i *discor
 		}
 		b.deferUpdate(i)
 		b.owner.Go(func() { b.decide(ctx, c.id, c.act, modalValue(data)) })
-	default:
+	case discordgo.InteractionPing, discordgo.InteractionApplicationCommand, discordgo.InteractionApplicationCommandAutocomplete:
 	}
 }
 

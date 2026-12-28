@@ -57,7 +57,7 @@ func runAsDaemon(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ExitOnError)
 	opts.Bind(flags)
 	if err := flags.Parse(args); err != nil {
-		return err
+		return fmt.Errorf("parse the flags: %w", err)
 	}
 	if command != WorkerCommand {
 		return Run(context.Background(), opts.Config, false)

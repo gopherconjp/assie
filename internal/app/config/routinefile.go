@@ -14,7 +14,7 @@ import (
 func ParseRoutines(b []byte) ([]Routine, error) {
 	var rs []Routine
 	if err := yaml.Unmarshal(b, &rs); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ルーティンを読めません: %w", err)
 	}
 	return rs, nil
 }
@@ -103,7 +103,7 @@ func routineAt(b []byte, number int, name string) (doc, list *yaml.Node, err err
 	}
 	var now Routine
 	if err := list.Content[number-1].Decode(&now); err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("%d 番の項目を読めません: %w", number, err)
 	}
 	if now.Name != name {
 		return nil, nil, fmt.Errorf("%d 番の項目の名前は「%s」で、「%s」ではありません", number, now.Name, name)
@@ -117,7 +117,7 @@ func routineNodes(b []byte) (doc, list *yaml.Node, err error) {
 	if err := dec.Decode(doc); errors.Is(err, io.EOF) {
 		return nil, &yaml.Node{Kind: yaml.SequenceNode}, nil
 	} else if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("ルーティンを読めません: %w", err)
 	}
 	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
 		return nil, nil, errors.New("--- で区切った2つ目の文書があります")

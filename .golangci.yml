@@ -73,7 +73,6 @@ linters:
     exhaustive:
       ignore-types:
         - ^reflect\.Kind$
-        - ^github\.com/bwmarrin/discordgo\.InteractionType$
     gosec:
       excludes:
         - G204
@@ -82,6 +81,7 @@ linters:
         - G703
       config:
         G302: "0700"
+        G306: "0700"
     govet:
       enable-all: true
       disable:
@@ -91,32 +91,20 @@ linters:
     usetesting:
       os-mkdir-temp: false
     wrapcheck:
-      extra-ignore-sigs:
-        - fmt.Fprintln(
       ignore-package-globs:
         - github.com/gopherconjp/assie/*
-        - go.yaml.in/yaml/v3
-        - io/fs
-        - net/http
         - os
         - path/filepath
   exclusions:
     presets:
       - comments
     rules:
-      - path: _mock_test\.go$
-        linters:
-          - testpair
       - path: ^internal/app/assistant/e2e_test\.go$
         linters:
           - testpair
       - path: _test\.go$
         linters:
-          - contextcheck
-          - forcetypeassert
           - funcname
-          - gosec
-          - wrapcheck
       - text: G101
         source: 'Env\s+= "[A-Z_]+"$'
         linters:

@@ -124,6 +124,12 @@ func Test_guestLimit_take(t *testing.T) {
 			t.Errorf("%d: %s after %s: %v", i, c.user, c.after, got)
 		}
 	}
+	for _, lowered := range []config.Guests{{PerPerson: 1, Total: 10}, {PerPerson: 10, Total: 1}} {
+		l.used, l.limits = []guestUse{{"a", l.now()}, {"a", l.now()}}, lowered
+		if l.take("a") {
+			t.Errorf("%+v: took over the lowered limit", lowered)
+		}
+	}
 }
 
 func Test_talks_accountHider(t *testing.T) {
@@ -201,7 +207,11 @@ func TestE2EGuestLimits(t *testing.T) {
 func TestAssistant_AdmitGuest(t *testing.T) {
 	t.Parallel()
 	a, _, chat := newAgent(t, &RunnerMock{})
+	if log := logOf(a); !a.AdmitGuest(t.Context(), fromGuest("0", "調べて")) || log.Len() != 0 || len(chat.SendCalls()) != 0 {
+		t.Errorf("a guest within the limit is admitted: log=%s", log)
+	}
 	a.talks.guests.limits = config.Guests{}
+	log := logOf(a)
 	chat.SendFunc = func(ctx context.Context, _ talk.Place, _, _ string) error {
 		if err := ctx.Err(); err != nil {
 			t.Error(err)
@@ -221,4 +231,5 @@ func TestAssistant_AdmitGuest(t *testing.T) {
 	if got := replied(chat); !slices.Equal(got, []string{"1: " + guestsBusy, "2: " + onlyOwnerCommands}) {
 		t.Errorf("replied=%q", got)
 	}
+	hasLog(t, log, `level=INFO msg="a guest is over the limit" message=1`)
 }

@@ -468,14 +468,16 @@ func TestAssistant_Answer(t *testing.T) {
 		if question.PlaceOf(q) != talk.Guest("c9", "99") || q.RequestID != "m1" {
 			t.Fatalf("posted=%+v", q)
 		}
-		for _, user := range []string{"21", "98", ""} {
+		for _, user := range []string{"21", "98", "991", ""} {
 			if err := a.Answer(t.Context(), user, q.ID, "question", 0); !errors.Is(err, ErrNotAsked) {
 				t.Errorf("%q: err=%v", user, err)
 			}
 		}
 		a.talks.guests.limits.Answer = new(false)
-		if err := a.Answer(t.Context(), "99", q.ID, "question", 0); !errors.Is(err, ErrNotAsked) {
-			t.Errorf("turned off: err=%v", err)
+		for _, user := range []string{"99", "98"} {
+			if err := a.Answer(t.Context(), user, q.ID, "question", 0); !errors.Is(err, ErrNotAsked) {
+				t.Errorf("turned off: %q: err=%v", user, err)
+			}
 		}
 		a.talks.guests.limits.Answer = nil
 		a.talks.guests.take("99")
@@ -490,6 +492,21 @@ func TestAssistant_Answer(t *testing.T) {
 		req := lastReq(llm)
 		if req.Resume != "asked" || req.PermissionMode != "dontAsk" || !slices.Equal(req.Tools, []string{"WebSearch"}) || !strings.Contains(req.Prompt, "承認にはならない") {
 			t.Errorf("an answer must not widen the rights: %+v", req)
+		}
+	})
+
+	t.Run("only the owner's ID counts as the owner", func(t *testing.T) {
+		t.Parallel()
+		llm := replies(claude.Result{Text: "済みました"}, nil)
+		a, st, _ := newAgent(t, llm)
+		a.questions.ownerID = "1"
+		asking(t, a, llm, fromMember("m1", "調べて"), mergeQuery(""))
+		id := questions(st)[0].ID
+		if err := a.Answer(t.Context(), "22", id, "question", 0); !errors.Is(err, ErrNotAsked) {
+			t.Errorf("another member: err=%v", err)
+		}
+		if err := a.Answer(t.Context(), "21", id, "question", 0); err != nil || questions(st)[0].ByOwner {
+			t.Errorf("err=%v question=%+v", err, questions(st)[0])
 		}
 	})
 

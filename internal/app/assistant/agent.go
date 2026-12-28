@@ -78,7 +78,7 @@ func (ag *agent) runTurn(ctx context.Context, t *turn, live *claude.Live, text, 
 	if len(servers) > 0 {
 		req.MCPConfig = mcp.Config(servers)
 	}
-	if t.lane.place != talk.OwnerDM {
+	if t.lane.Place != talk.OwnerDM {
 		wrap, err := ag.process.keepCheckouts(ctx, req.Dir)
 		if err != nil {
 			ag.log.Warn("shared checkouts are not protected", "from", t.name, "err", err)

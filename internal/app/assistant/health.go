@@ -3,6 +3,7 @@ package assistant
 import (
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/health"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -17,15 +18,15 @@ func (a *Assistant) ShowHealth(s HealthSources) {
 }
 
 func (a *Assistant) health() health.Health {
-	work := a.work.jobs.view()
+	work := a.work.View()
 	h := health.Health{
 		Version:           Version(),
 		SupervisorVersion: a.process.supervisorVersion(),
 		StartedAt:         localSecond(a.process.startedAt),
-		Running:           len(work.running),
-		Waiting:           work.waiting,
-		Permissions:       work.askingOwner,
-		Works:             a.works(work.running),
+		Running:           len(work.Running),
+		Waiting:           work.Waiting,
+		Permissions:       work.AskingOwner,
+		Works:             a.works(work.Running),
 	}
 	if d := a.process.deploy(); d != nil {
 		h.Deploy = &health.Deploy{State: d.State, Version: d.Version, At: d.At}
@@ -47,28 +48,28 @@ func (a *Assistant) health() health.Health {
 	return h
 }
 
-func (a *Assistant) works(running []runningWork) []health.Work {
+func (a *Assistant) works(running []workload.Running) []health.Work {
 	works := make([]health.Work, len(running))
 	for i, r := range running {
-		w := a.workIn(r.lane)
-		w.StartedAt, w.Asking = localSecond(r.progress.startedAt), r.progress.askingOwner > 0
+		w := a.workIn(r.Lane)
+		w.StartedAt, w.Asking = localSecond(r.StartedAt), r.AskingOwner
 		works[i] = w
 	}
 	return works
 }
 
-func (a *Assistant) workIn(l lane) health.Work {
+func (a *Assistant) workIn(l workload.Lane) health.Work {
 	switch {
-	case l.routine != "":
-		return health.Work{Kind: health.RoutineWork, Name: l.routine}
-	case l.item != 0:
-		return health.Work{Kind: health.ItemWork, Item: l.item}
-	case l.place == talk.OwnerDM:
+	case l.Routine != "":
+		return health.Work{Kind: health.RoutineWork, Name: l.Routine}
+	case l.Place == talk.OwnerDM:
 		return health.Work{Kind: health.DMWork}
+	case l.Place == talk.Place{}:
+		return health.Work{Kind: health.ItemWork, Item: l.Item}
 	}
 	w := health.Work{Kind: health.ChannelWork}
 	if a.process.channelName != nil {
-		w.Name = a.process.channelName(l.place.Channel())
+		w.Name = a.process.channelName(l.Place.Channel())
 	}
 	return w
 }

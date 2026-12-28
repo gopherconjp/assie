@@ -377,7 +377,7 @@ func restart(t *testing.T, a *Assistant, chat *ChatMock) (*Assistant, *store.Sto
 	}
 	b := New(a.cfg, st, a.agent.llm, chat, "/bin/assie", slog.New(slog.DiscardHandler))
 	b.routines.fixed = a.routines.fixed
-	b.process.keepCheckouts = a.process.keepCheckouts
+	b.process.keepCheckouts, b.process.accountEmail = a.process.keepCheckouts, a.process.accountEmail
 	if err := b.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}

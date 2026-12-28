@@ -1,4 +1,4 @@
-package assistant
+package workload
 
 import (
 	"context"
@@ -9,35 +9,35 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 )
 
-type lane struct {
-	place   talk.Place
-	item    int
-	routine string
+type Lane struct {
+	Place   talk.Place
+	Item    int
+	Routine string
 }
 
 type pool int
 
 const (
-	forOthers pool = iota
-	forOwnerDM
+	forOwnerDM pool = iota
 	forGuests
+	forOthers
 	forRoutines
 )
 
-func (l lane) pool() pool {
+func (l Lane) pool() pool {
 	switch {
-	case l.place == talk.OwnerDM:
+	case l.Place == talk.OwnerDM:
 		return forOwnerDM
-	case l.place.Guest():
+	case l.Place.Guest():
 		return forGuests
-	case l.routine != "":
+	case l.Routine != "":
 		return forRoutines
 	}
 	return forOthers
 }
 
 type job struct {
-	lane lane
+	lane Lane
 	run  func(context.Context)
 }
 
@@ -47,7 +47,7 @@ type jobs struct {
 
 	mu      sync.Mutex
 	waiting []job
-	running map[lane]*progress
+	running map[Lane]*progress
 
 	askingOwner int
 }
@@ -58,8 +58,8 @@ type progress struct {
 	askingOwner int
 }
 
-func newJobs(parallel int) *jobs {
-	return &jobs{parallel: parallel, added: make(chan struct{}, 1), running: map[lane]*progress{}}
+func newJobs(parallel int) jobs {
+	return jobs{parallel: parallel, added: make(chan struct{}, 1), running: map[Lane]*progress{}}
 }
 
 func (j *jobs) change(fn func()) {
@@ -76,11 +76,11 @@ func (j *jobs) add(n job) {
 	j.change(func() { j.waiting = append(j.waiting, n) })
 }
 
-func (j *jobs) start(l lane) {
+func (j *jobs) Begin(l Lane) {
 	j.change(func() { j.running[l] = &progress{startedAt: time.Now()} })
 }
 
-func (j *jobs) finish(l lane) {
+func (j *jobs) Finish(l Lane) {
 	j.change(func() { delete(j.running, l) })
 }
 
@@ -110,20 +110,7 @@ func (j *jobs) hasRoom(p pool) bool {
 	return room > 0
 }
 
-func (j *jobs) wait(untilStop context.Context) (job, bool) {
-	for untilStop.Err() == nil {
-		if next, ok := j.take(); ok {
-			return next, true
-		}
-		select {
-		case <-untilStop.Done():
-		case <-j.added:
-		}
-	}
-	return job{}, false
-}
-
-func (j *jobs) giveRoomWhileAsking(l lane, owner bool) (answered func()) {
+func (j *jobs) GiveRoomWhileAsking(l Lane, owner bool) (answered func()) {
 	asked := 0
 	if owner {
 		asked = 1
@@ -146,24 +133,25 @@ func (j *jobs) giveRoomWhileAsking(l lane, owner bool) (answered func()) {
 	}
 }
 
-type runningWork struct {
-	lane     lane
-	progress progress
+type Running struct {
+	Lane        Lane
+	StartedAt   time.Time
+	AskingOwner bool
 }
 
-type jobsView struct {
-	running     []runningWork
-	waiting     int
-	askingOwner int
+type View struct {
+	Running     []Running
+	Waiting     int
+	AskingOwner int
 }
 
-func (j *jobs) view() jobsView {
+func (j *jobs) View() View {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	v := jobsView{waiting: len(j.waiting), askingOwner: j.askingOwner}
+	v := View{Waiting: len(j.waiting), AskingOwner: j.askingOwner}
 	for l, p := range j.running {
-		v.running = append(v.running, runningWork{l, *p})
+		v.Running = append(v.Running, Running{l, p.startedAt, p.askingOwner > 0})
 	}
-	slices.SortFunc(v.running, func(a, b runningWork) int { return a.progress.startedAt.Compare(b.progress.startedAt) })
+	slices.SortFunc(v.Running, func(a, b Running) int { return a.StartedAt.Compare(b.StartedAt) })
 	return v
 }

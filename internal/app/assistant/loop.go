@@ -19,7 +19,7 @@ func (a *Assistant) Run(untilStop context.Context) {
 	ctx := context.WithoutCancel(untilStop)
 	defer a.routines.keepAlive(ctx)()
 	var wg sync.WaitGroup
-	wg.Go(func() { a.work.run(untilStop, ctx) })
+	wg.Go(func() { a.work.Run(untilStop, ctx) })
 	wg.Go(func() { a.routines.work(untilStop, ctx) })
 	defer wg.Wait()
 	tick := time.NewTicker(reflectCheckEvery)
@@ -31,10 +31,10 @@ func (a *Assistant) Run(untilStop context.Context) {
 		case <-untilStop.Done():
 			return
 		case <-sweepTimer.C:
-			a.work.load.runWithin(func() { a.sweep(ctx) })
+			a.work.RunWithin(func() { a.sweep(ctx) })
 			sweepTimer.Reset(sweepEvery)
 		case <-tick.C:
-			a.work.load.runWithin(func() { a.digest.reflectIfDue(untilStop) })
+			a.work.RunWithin(func() { a.digest.reflectIfDue(untilStop) })
 		}
 	}
 }

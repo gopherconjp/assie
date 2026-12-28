@@ -14,6 +14,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
 
@@ -64,8 +65,9 @@ func TestAssistant_AskFromTurns(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		llm, press := &RunnerMock{}, make(chan struct{})
-		a, st, _ := newAgent(t, llm)
-		a.work.jobs.parallel = 1
+		a, _, chat := newAgent(t, llm)
+		a.cfg.Claude.Parallel = 1
+		a, st := restart(t, a, chat)
 		asker := a.AskFromTurns(askFunc(func(req permission.Request) permission.Decision {
 			if want := "承認した項目の実行（#1 `${HOME} 'x' **y**`）"; req.From != want {
 				t.Errorf("from=%q", req.From)
@@ -127,9 +129,9 @@ func Test_turnAsker_AskPermission(t *testing.T) {
 	a.process.self = "/opt/assie"
 	a.agent.cfg.Bin, a.agent.cfg.Workdir = "/opt/claude-cli", filepath.Join(home, "work")
 	a.agent.cfg.Path = filepath.Join(home, ".config/assie/config.yaml")
-	requester := lane{place: talk.Member("c9", "21")}
-	a.work.jobs.start(requester)
-	turn := a.talks.turns.hear(Msg{Place: requester.place, ID: "m1"}).key
+	requester := workload.Lane{Place: talk.Member("c9", "21")}
+	a.work.Begin(requester)
+	turn := a.talks.turns.hear(Msg{Place: requester.Place, ID: "m1"}).key
 	for _, c := range []struct {
 		name, turn, tool string
 		asking           bool

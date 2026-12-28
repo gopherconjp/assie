@@ -11,6 +11,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/health"
@@ -45,7 +46,7 @@ type Assistant struct {
 	now  func() time.Time
 
 	files     files
-	work      workload
+	work      *workload.Workload
 	process   process
 	agent     agent
 	digest    digest
@@ -68,7 +69,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 			routines:       sharedfile.File{Path: cfg.RoutinesPath()},
 			principlesPath: filepath.Join(cfg.StateDir, "principles.md"),
 		},
-		work:    workload{jobs: newJobs(cfg.Claude.Parallel)},
+		work:    workload.New(cfg.Claude.Parallel),
 		process: process{log: log, self: self, accountEmail: claude.AccountEmail, keepCheckouts: claude.KeepCheckouts},
 	}
 	a.process.troubles = troubles{st: st, log: log, record: filepath.Join(cfg.StateDir, health.RecordName)}
@@ -107,7 +108,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		st:        st,
 		chat:      chat,
 		log:       log,
-		work:      &a.work,
+		work:      a.work,
 		process:   &a.process,
 		questions: &a.questions.Book,
 		syncItems: a.cards.syncItems,
@@ -122,7 +123,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		chat:      chat,
 		log:       log,
 		now:       now,
-		workload:  &a.work,
+		workload:  a.work,
 		turns:     &a.talks.turns,
 		questions: &a.questions.Book,
 		runTurn:   a.agent.runTurn,
@@ -135,7 +136,7 @@ func New(cfg *config.Config, st *store.Store, llm claude.Runner, chat Chat, self
 		log:         log,
 		onSwitch:    a.talks.queue.stopJoining,
 		permissions: permissionFile{path: cfg.Path, log: log, allowed: cfg.Claude.AllowedTools, mode: cfg.Claude.PermissionMode},
-		roster:      roster{cfg: cfg.Roster(), st: st, chat: chat, log: log, start: a.work.start, send: a.talks.send},
+		roster:      roster{cfg: cfg.Roster(), st: st, chat: chat, log: log, start: a.work.Start, send: a.talks.send},
 	}
 	a.digest = digest{
 		cfg:       cfg.Digest(),

@@ -14,6 +14,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -49,7 +50,7 @@ type talks struct {
 	st        *store.Store
 	chat      Chat
 	log       *slog.Logger
-	work      *workload
+	work      *workload.Workload
 	process   *process
 	questions *question.Book
 	syncItems func(ctx context.Context)
@@ -129,14 +130,14 @@ func (tk *talks) accept(untilStop, ctx context.Context, m Msg) {
 	}
 	if q, ok := tk.answerByReply(m); ok {
 		m.ReplyTo, m.answered = nil, q
-		tk.work.start(func() { tk.questions.Sync(ctx) })
+		tk.work.Start(func() { tk.questions.Sync(ctx) })
 	}
 	tk.enqueueMsg(untilStop, m)
 }
 
 func (tk *talks) enqueueMsg(untilStop context.Context, m Msg) {
 	take, first := tk.queue.add(untilStop, m)
-	if first && !tk.work.submit(untilStop, lane{place: m.Place}, func(ctx context.Context) { tk.converse(ctx, m.Place, take) }) {
+	if first && !tk.work.Submit(untilStop, workload.Lane{Place: m.Place}, func(ctx context.Context) { tk.converse(ctx, m.Place, take) }) {
 		tk.log.Warn("shutting down; dropped a conversation")
 	}
 }

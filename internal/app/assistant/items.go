@@ -10,6 +10,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
@@ -242,7 +243,7 @@ func (a *Assistant) Decide(untilStop context.Context, id int, act Action, reason
 	if err != nil {
 		return err
 	}
-	if it.Status == store.StatusRunning && !a.work.submit(untilStop, lane{item: it.ID}, func(ctx context.Context) { a.execute(ctx, it) }) {
+	if it.Status == store.StatusRunning && !a.work.Submit(untilStop, workload.Lane{Item: it.ID}, func(ctx context.Context) { a.execute(ctx, it) }) {
 		return errors.New("shutting down")
 	}
 	return nil

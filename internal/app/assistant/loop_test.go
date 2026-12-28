@@ -13,6 +13,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -47,11 +48,52 @@ func TestAssistant_Run(t *testing.T) {
 			defer stop()
 			release := make(chan struct{})
 			defer close(release)
-			a.work.submit(t.Context(), lane{item: 1}, func(context.Context) { <-release })
+			a.work.Submit(t.Context(), workload.Lane{Item: 1}, func(context.Context) { <-release })
 			say(t, a, fromGuest("m", "調べて"))
 			synctest.Wait()
 			if to := sentTo(chat); !slices.Equal(to, []string{"c9/m"}) {
 				t.Errorf("answered %q", to)
+			}
+		})
+	})
+
+	t.Run("a long request holds back only its own talk", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			finish := make(chan struct{})
+			llm := &RunnerMock{}
+			a, st, chat := newAgent(t, llm)
+			long := Msg{Place: talk.Channel("c9"), ID: "1", Text: "長い依頼"}
+			llm.RunFunc = func(_ context.Context, req claude.Request) (claude.Result, error) {
+				if req.Resume == "" && len(llm.RunCalls()) == 1 {
+					<-finish
+				}
+				return claude.Result{Text: "答え", SessionID: "s" + strconv.Itoa(len(llm.RunCalls()))}, nil
+			}
+			defer running(t.Context(), a)()
+			say(t, a, long)
+			synctest.Wait()
+			id := addOpenItem(t, st, store.Item{Kind: store.KindTask, Title: "x", Action: "y"})
+			if err := a.Decide(t.Context(), id, ActionApprove, ""); err != nil {
+				t.Fatal(err)
+			}
+			say(t, a, Msg{Place: talk.Channel("c9"), ID: "2", Text: "続き"}, Msg{Place: talk.Channel("c9"), ID: "3", Text: "もう 1 つ"}, fromMember("4", "調べて"), dm("5", "状況は"))
+			synctest.Wait()
+			got := pluck(chat.SendCalls(), func(c ChatMockSendCall) string { return c.ReplyTo })
+			slices.Sort(got)
+			if !slices.Equal(got, []string{"4", "5", "m1"}) || itemOf(st, id).Status != store.StatusDone {
+				t.Errorf("answered=%q item=%+v", got, itemOf(st, id))
+			}
+			if h := a.health(); h.Running != 1 || h.Waiting != 1 {
+				t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
+			}
+			close(finish)
+			synctest.Wait()
+			if all := reqs(llm); len(all) != 5 || all[4].Resume == "" {
+				t.Errorf("runs=%d last=%+v", len(all), all[len(all)-1])
+			}
+			if ids := replied(chat); ids[len(ids)-1] != "3: 答え" {
+				t.Errorf("replied=%q", ids)
 			}
 		})
 	})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -23,7 +22,7 @@ func personOf(m *discordgo.Member) assistant.Person {
 
 func (b *Bot) LookUpPerson(ctx context.Context, userID string) (assistant.Person, error) {
 	m, err := b.s.GuildMember(b.cfg.GuildID, userID, discordgo.WithContext(ctx))
-	if rest, ok := errors.AsType[*discordgo.RESTError](err); ok && rest.Message != nil && slices.Contains([]int{discordgo.ErrCodeUnknownMember, discordgo.ErrCodeUnknownUser}, rest.Message.Code) {
+	if hasCode(err, discordgo.ErrCodeUnknownMember, discordgo.ErrCodeUnknownUser) {
 		return assistant.Person{}, assistant.ErrNotInServer
 	}
 	if err != nil {

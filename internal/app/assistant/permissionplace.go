@@ -55,26 +55,26 @@ func (a *Assistant) showsAccount(text string) bool {
 var spaces = regexp.MustCompile(`(?:\\\n|\s)+`)
 
 func (a *Assistant) touchesOwnerOnly(tool, text string) bool {
-	private, err := a.privatePlaces()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		a.log.Warn("the home directory is unknown, so the owner is asked", "err", err)
+		return true
+	}
+	private, err := a.privatePlaces(home)
 	if err != nil {
 		a.log.Warn("the owner's private places are unknown, so the owner is asked", "err", err)
 		return true
 	}
 	lower := strings.ToLower(text)
 	return slices.ContainsFunc(ownerOnlyWords, func(word string) bool { return strings.Contains(lower, word) }) ||
-		slices.ContainsFunc(private, func(place string) bool { return touches(tool, lower, place) })
+		slices.ContainsFunc(private, func(place string) bool { return touches(tool, lower, place, home) })
 }
 
-func (a *Assistant) privatePlaces() ([]string, error) {
-	home, err := os.UserHomeDir()
+func (a *Assistant) privatePlaces(home string) ([]string, error) {
+	places, err := a.privateDirs()
 	if err != nil {
 		return nil, err
 	}
-	claudeDir, err := claude.ConfigDir()
-	if err != nil {
-		return nil, err
-	}
-	places := append([]string{a.cfg.StateDir, claudeDir}, sharedTemp()...)
 	if a.cfg.Path != "" {
 		places = append(places, filepath.Dir(a.cfg.Path))
 	}
@@ -99,11 +99,10 @@ func placeOf(rule, home string) string {
 
 var readingTools = []string{"Read", "Grep", "Glob", "Bash"}
 
-func touches(tool, lower, place string) bool {
-	home, _ := os.UserHomeDir()
+func touches(tool, lower, place, home string) bool {
 	home, place = strings.ToLower(home), strings.ToLower(place)
 	word := place
-	if rest, ok := strings.CutPrefix(place, home+"/"); ok && home != "" {
+	if rest, ok := strings.CutPrefix(place, home+"/"); ok {
 		word = "/" + rest
 		if strings.HasPrefix(rest, ".") {
 			word = rest
@@ -146,8 +145,8 @@ func commandPattern(command string) *regexp.Regexp {
 	if prefix, ok := strings.CutSuffix(command, "*"); ok && !strings.HasSuffix(prefix, " ") && !strings.HasSuffix(prefix, ":") {
 		end = ""
 	}
-	name, args, _ := strings.Cut(strings.TrimRight(command, ":* "), " ")
-	words := strings.Fields(strings.ReplaceAll(regexp.QuoteMeta(args), `\*`, `.*`))
+	quoted := strings.ReplaceAll(regexp.QuoteMeta(strings.TrimRight(command, ":* ")), `\*`, `.*`)
+	name, args, _ := strings.Cut(quoted, " ")
 	between := " "
 	name = name[strings.LastIndex(name, "/")+1:]
 	if name == "gh" || name == "git" {
@@ -157,7 +156,7 @@ func commandPattern(command string) *regexp.Regexp {
 	if name == "claude" {
 		fold = ""
 	}
-	return regexp.MustCompile("(?s" + fold + ")" + commandStart + strings.Join(append([]string{strings.ReplaceAll(regexp.QuoteMeta(name), `\*`, `.*`)}, words...), between) + end)
+	return regexp.MustCompile("(?s" + fold + ")" + commandStart + strings.Join(append([]string{name}, strings.Fields(args)...), between) + end)
 }
 
 var sameRights = map[string][]string{"Read": {"Grep", "Glob"}, "Edit": {"Write"}, "Task": {"Agent"}}
@@ -180,7 +179,7 @@ func (a *Assistant) ownerAsksFirst(tool, text string) bool {
 		case name == tool || slices.Contains(sameRights[name], tool):
 			return true
 		case tool == "Bash" && limited && slices.Contains([]string{"Read", "Edit"}, name):
-			return touches(tool, strings.ToLower(text), strings.TrimPrefix(placeOf(pattern, home), "./"))
+			return touches(tool, strings.ToLower(text), strings.TrimPrefix(placeOf(pattern, home), "./"), home)
 		}
 		return false
 	})

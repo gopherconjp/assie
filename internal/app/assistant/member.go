@@ -66,7 +66,7 @@ func (a *Assistant) limitToMember(req *claude.Request) (cleanUp func(), err erro
 }
 
 func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err error) {
-	dir, err := claude.ConfigDir()
+	private, err := a.privateDirs()
 	if err != nil {
 		return nil, fmt.Errorf("会話の記録の場所が分からないので、メンバーの依頼を動かしません: %w", err)
 	}
@@ -87,8 +87,8 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 		cleanUp()
 		return nil, err
 	}
-	for _, private := range append([]string{a.cfg.StateDir, dir}, sharedTemp()...) {
-		req.DisallowedTools = append(req.DisallowedTools, denyDir(private)...)
+	for _, dir := range private {
+		req.DisallowedTools = append(req.DisallowedTools, denyDir(dir)...)
 	}
 	req.NoSettings, req.Settings = true, limits
 	req.KeepEnv = harmlessEnv
@@ -96,14 +96,18 @@ func (a *Assistant) limitToRequester(req *claude.Request) (cleanUp func(), err e
 	return cleanUp, nil
 }
 
-func sharedTemp() []string {
-	var dirs []string
+func (a *Assistant) privateDirs() ([]string, error) {
+	claudeDir, err := claude.ConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	dirs := []string{a.cfg.StateDir, claudeDir}
 	for _, shared := range []string{"/tmp", "/private/tmp", os.Getenv("CLAUDE_CODE_TMPDIR")} {
 		if shared != "" {
 			dirs = append(dirs, filepath.Join(shared, fmt.Sprintf("claude-%d", os.Getuid())))
 		}
 	}
-	return dirs
+	return dirs, nil
 }
 
 func denyEdit(path string) string {

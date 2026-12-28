@@ -3,13 +3,11 @@ package assistant
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 )
 
 type workload struct {
-	jobs      *jobs
-	load      load
-	inRoutine atomic.Bool
+	jobs *jobs
+	load load
 }
 
 func (w *workload) submit(untilStop context.Context, l lane, run func(context.Context)) bool {
@@ -36,14 +34,6 @@ func (w *workload) runJob(ctx context.Context, j job) {
 	defer w.load.exit()
 	defer w.jobs.finish(j.lane)
 	j.run(ctx)
-}
-
-func (w *workload) count() (running, waiting int) {
-	running, waiting = w.jobs.count()
-	if w.inRoutine.Load() {
-		running++
-	}
-	return running, waiting
 }
 
 func (w *workload) start(fn func()) {

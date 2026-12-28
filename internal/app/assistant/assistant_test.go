@@ -136,8 +136,7 @@ func runJobs(a *Assistant) {
 }
 
 func waitingJobs(a *Assistant) int {
-	_, waiting := a.work.jobs.count()
-	return waiting
+	return a.work.jobs.view().waiting
 }
 
 func runTurn(t *testing.T, a *Assistant, text, resume string) {

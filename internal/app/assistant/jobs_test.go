@@ -23,6 +23,7 @@ func Test_jobs_take(t *testing.T) {
 		{"people in one channel are apart", []lane{channel("a"), {place: talk.Member("a", "21")}}, []lane{channel("a"), {place: talk.Member("a", "21")}}},
 	} {
 		j := newJobs(2)
+		j.start(lane{routine: "a"})
 		for _, l := range c.waiting {
 			j.add(job{lane: l})
 		}
@@ -51,7 +52,7 @@ func Test_jobs_giveRoomWhileAsking(t *testing.T) {
 	}
 	takes(first)
 	takes(lane{})
-	answered, also := j.giveRoomWhileAsking(first), j.giveRoomWhileAsking(first)
+	answered, also := j.giveRoomWhileAsking(first, true), j.giveRoomWhileAsking(first, true)
 	takes(second)
 	answered()
 	j.finish(second)
@@ -62,15 +63,15 @@ func Test_jobs_giveRoomWhileAsking(t *testing.T) {
 	takes(lane{})
 	j.finish(second)
 	takes(lane{})
-	asking := j.giveRoomWhileAsking(first)
+	asking := j.giveRoomWhileAsking(first, true)
 	takes(third)
 	j.finish(third)
 	asking()
-	late := j.giveRoomWhileAsking(first)
+	late := j.giveRoomWhileAsking(first, true)
 	j.finish(first)
 	takes(first)
 	late()
 	j.add(job{lane: second})
 	takes(lane{})
-	j.giveRoomWhileAsking(lane{item: 9})()
+	j.giveRoomWhileAsking(lane{item: 9}, true)()
 }

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
+	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/config"
 )
 
@@ -45,10 +46,12 @@ type turnAsker struct {
 }
 
 func (r turnAsker) AskPermission(ctx context.Context, req permission.Request) (permission.Decision, error) {
+	var from lane
 	if t, ok := r.a.talks.turns.find(req.Turn); ok {
-		req.From = t.name
-		defer r.a.work.jobs.giveRoomWhileAsking(t.lane)()
+		req.From, from = t.name, t.lane
 	}
+	to, _ := r.a.PermissionPlace(req.Turn, req.ToolName, req.Input)
+	defer r.a.work.jobs.giveRoomWhileAsking(from, to == talk.OwnerDM)()
 	return r.asker.AskPermission(ctx, req)
 }
 

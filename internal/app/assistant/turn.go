@@ -75,6 +75,10 @@ func (t *turn) readByOthers() bool {
 	return talking == inChannel
 }
 
+func (t *turn) mayReachOthers(asked string) bool {
+	return t.key != asked || t.readByOthers()
+}
+
 func (t *turn) mayAsk() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -121,7 +125,7 @@ type turns struct {
 }
 
 func (ts *turns) begin(p kind, routine string) *turn {
-	return ts.start(&turn{kind: p, routine: routine, name: "ルーティン「" + routine + "」"})
+	return ts.start(&turn{lane: lane{routine: routine}, kind: p, routine: routine, name: "ルーティン「" + routine + "」"})
 }
 
 func (ts *turns) talk(where talk.Place) *turn {

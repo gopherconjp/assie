@@ -98,6 +98,8 @@ func Test_ask(t *testing.T) {
 			{[]string{"members", "find", "alice b"}, `{"turn":"k1","name":"find-people","person":"alice b"}`},
 			{[]string{"members", "add", "30"}, `{"turn":"k1","name":"add-member","user_id":"30"}`},
 			{[]string{"members", "remove", "30"}, `{"turn":"k1","name":"remove-member","user_id":"30"}`},
+			{[]string{"errors"}, `{"turn":"k1","name":"errors"}`},
+			{[]string{"errors", "mark", "fixing", "0a1b2c3d", "12345678"}, `{"turn":"k1","name":"mark-errors","status":"fixing","error_ids":["0a1b2c3d","12345678"]}`},
 			{[]string{"status"}, `{"turn":"k1","name":"status"}`},
 			{[]string{"board"}, `{"turn":"k1","name":"board"}`},
 			{[]string{"deploy"}, `{"turn":"k1","name":"deploy"}`},

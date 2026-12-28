@@ -41,9 +41,7 @@ func (a *Assistant) health() health.Health {
 		}
 	})
 	h.Unanswered = h.Permissions + h.Questions + h.Items
-	if a.process.sources.Failures != nil {
-		h.Errors = a.process.sources.Failures()
-	}
+	h.Errors = a.markedFailures()
 	return h
 }
 

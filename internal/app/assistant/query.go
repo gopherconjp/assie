@@ -40,6 +40,9 @@ var answerers = map[string]answerFunc{
 	query.AddMember:    withArgs((*Assistant).proposeAdding),
 	query.RemoveMember: withArgs((*Assistant).proposeRemoving),
 
+	query.Errors:     privately(errorsInChannel, withoutArgs((*Assistant).listErrors)),
+	query.MarkErrors: privately(errorsInChannel, withArgs((*Assistant).markErrors)),
+
 	query.Notes:         showFile((*Assistant).showNotes),
 	query.RoutineItems:  showFile((*Assistant).showRoutineItems),
 	query.EditNotes:     editFile((*Assistant).editNotes),

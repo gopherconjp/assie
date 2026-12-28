@@ -150,6 +150,12 @@ type Gap struct {
 	Until time.Time `json:"until"`
 }
 
+type ErrorMark struct {
+	At     time.Time `json:"at"`
+	Kind   string    `json:"kind"`
+	Status string    `json:"status"`
+}
+
 type State struct { //nolint:structsize // 保存する JSON の形と揃えている
 	Inbox       []Event              `json:"inbox"`
 	Skipped     []string             `json:"skipped,omitempty"`
@@ -175,6 +181,7 @@ type State struct { //nolint:structsize // 保存する JSON の形と揃えて�
 	PermissionMode string `json:"permission_mode,omitempty"`
 
 	MemberChanges map[string]bool `json:"member_changes,omitempty"`
+	ErrorMarks    []ErrorMark     `json:"error_marks,omitempty"`
 }
 
 func (s *State) Item(id int) *Item {
@@ -244,6 +251,7 @@ func (s *State) clone() State {
 	c.Lost = maps.Clone(c.Lost)
 	c.RoutineLast = maps.Clone(c.RoutineLast)
 	c.MemberChanges = maps.Clone(c.MemberChanges)
+	c.ErrorMarks = slices.Clone(c.ErrorMarks)
 	c.RoutineSkip = slices.Clone(c.RoutineSkip)
 	c.Gaps = slices.Clone(c.Gaps)
 	c.OwedGaps = maps.Clone(c.OwedGaps)

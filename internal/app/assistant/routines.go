@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"

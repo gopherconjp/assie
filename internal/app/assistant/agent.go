@@ -8,7 +8,7 @@ import (
 
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/permission"
-	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/setting"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"

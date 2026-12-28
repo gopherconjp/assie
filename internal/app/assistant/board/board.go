@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
 	"github.com/gopherconjp/assie/internal/app/store"

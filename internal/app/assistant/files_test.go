@@ -3,7 +3,7 @@ package assistant
 import (
 	"testing"
 
-	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
+	"github.com/gopherconjp/assie/internal/app/assistant/prompt"
 )
 
 func Test_files_principles(t *testing.T) {

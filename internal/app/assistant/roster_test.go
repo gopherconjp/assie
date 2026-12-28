@@ -159,6 +159,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			a, _, chat := newAgent(t, &RunnerMock{})
+			log := logOf(a)
 			add, remove := proposed(t, a, chat, query.AddMember, "30"), proposed(t, a, chat, query.RemoveMember, "21")
 			for want, p := range map[string]Proposal{"足しました": add, "外しました": remove} {
 				if got := decide(t, a, chat, p, true); !strings.Contains(got, want) {
@@ -168,6 +169,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 			if got := sent(chat); len(got) != 0 {
 				t.Errorf("the card tells the result: %q", got)
 			}
+			hasLog(t, log, `level=INFO msg="change members" user=30 remove=false`, `level=INFO msg="change members" user=21 remove=true`)
 			waiting := proposed(t, a, chat, query.RemoveMember, "22")
 			reopened, err := store.Open(a.cfg.StateDir)
 			if err != nil {
@@ -217,7 +219,7 @@ func TestAssistant_DecideMember(t *testing.T) {
 			if err := a.settings.roster.save("22", false); err != nil {
 				t.Fatal(err)
 			}
-			unblock := blockSaves(t, a)
+			log, unblock := logOf(a), blockSaves(t, a)
 			chat.UpdateProposalFunc = func(context.Context, string, Proposal) error { return errors.New("gone") }
 			for _, p := range []Proposal{add, remove} {
 				if got := decide(t, a, chat, p, true); !strings.Contains(got, "保存できませんでした") {
@@ -231,9 +233,10 @@ func TestAssistant_DecideMember(t *testing.T) {
 			if a.IsMember("30") || !a.IsMember("21") || a.IsMember("22") || len(savedState(t, a).MemberChanges) != 1 {
 				t.Errorf("changes=%v", savedState(t, a).MemberChanges)
 			}
-			if got := sent(chat); len(got) != 2 || !strings.Contains(got[0], "<@30>") {
-				t.Errorf("the result must reach the owner: %q", got)
+			if got := chat.SendCalls(); len(got) != 2 || got[0].ReplyTo != "" || !strings.Contains(got[0].Text, "<@30>") {
+				t.Errorf("the result must reach the owner: %+v", got)
 			}
+			hasLog(t, log, `level=ERROR msg="change members" user=30 remove=false err=`, `level=ERROR msg="update proposal" err=gone`)
 		})
 	})
 

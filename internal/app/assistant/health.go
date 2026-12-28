@@ -72,11 +72,3 @@ func (a *Assistant) workIn(l lane) health.Work {
 	}
 	return w
 }
-
-func (a *Assistant) healthFor(t *turn, asked string) health.Health {
-	h := a.health()
-	if asked != "" && (t.key != asked || t.readByOthers()) {
-		h.Works = nil
-	}
-	return h
-}

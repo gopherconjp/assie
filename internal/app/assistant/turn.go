@@ -75,6 +75,10 @@ func (t *turn) readByOthers() bool {
 	return talking == inChannel
 }
 
+func (t *turn) mayReachOthers(asked string) bool {
+	return t.key != asked || t.readByOthers()
+}
+
 func (t *turn) mayAsk() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()

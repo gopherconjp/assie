@@ -14,6 +14,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/query"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/handover"
 	"github.com/gopherconjp/assie/internal/app/health"
@@ -43,7 +44,7 @@ func TestAssistant_health(t *testing.T) {
 			s.Questions = []store.Question{{ID: 1, Text: "秘密の質問"}, {ID: 2, Expired: true}, {ID: 4, Text: "秘密の質問"}, {ID: 3, ChannelID: "c", RequestID: "r", Member: "21"}}
 		})
 		a.ShowHealth(HealthSources{Failures: func() []health.Failure { return []health.Failure{{Kind: "reflect"}} }})
-		defer a.work.jobs.giveRoomWhileAsking(lane{}, true)()
+		defer a.work.GiveRoomWhileAsking(workload.Lane{}, true)()
 		h, out := healthOf(t, a)
 		if h.Unanswered != 5 || h.Permissions != 1 || h.Questions != 2 || h.Items != 2 || h.Version == "" || h.StartedAt.IsZero() || len(h.Errors) != 1 {
 			t.Errorf("health=%+v", h)
@@ -59,11 +60,11 @@ func TestAssistant_health(t *testing.T) {
 			a, _, _ := newAgent(t, &RunnerMock{})
 			ctx, stop := context.WithCancel(t.Context())
 			finish := make(chan struct{})
-			for _, l := range []lane{{item: 1}, {item: 1}, {item: 2}, {place: talk.OwnerDM}} {
-				a.work.submit(ctx, l, func(context.Context) { <-finish })
+			for _, l := range []workload.Lane{{Item: 1}, {Item: 1}, {Item: 2}, {Place: talk.OwnerDM}} {
+				a.work.Submit(ctx, l, func(context.Context) { <-finish })
 			}
 			done := make(chan struct{})
-			go func() { a.work.run(ctx, ctx); close(done) }()
+			go func() { a.work.Run(ctx, ctx); close(done) }()
 			synctest.Wait()
 			if h := a.health(); h.Running != 3 || h.Waiting != 1 {
 				t.Errorf("running=%d waiting=%d", h.Running, h.Waiting)
@@ -85,12 +86,12 @@ func TestAssistant_health(t *testing.T) {
 			a.ShowHealth(HealthSources{ChannelName: func(id string) string { return "name of " + id }})
 			update(t, st, func(s *store.State) { s.AddItem(store.Item{Kind: store.KindTask, Title: "秘密の件"}, time.Now()) })
 			start := time.Now()
-			lanes := []lane{{routine: "a"}, {item: 1}, {place: talk.Member("c9", "4242")}, {place: talk.OwnerDM}}
+			lanes := []workload.Lane{{Routine: "a"}, {Item: 1}, {Place: talk.Member("c9", "4242")}, {Place: talk.OwnerDM}}
 			for _, l := range lanes {
-				a.work.jobs.start(l)
+				a.work.Begin(l)
 				time.Sleep(time.Minute)
 			}
-			first, second := a.work.jobs.giveRoomWhileAsking(lanes[1], true), a.work.jobs.giveRoomWhileAsking(lanes[1], true)
+			first, second := a.work.GiveRoomWhileAsking(lanes[1], true), a.work.GiveRoomWhileAsking(lanes[1], true)
 			h, out := healthOf(t, a)
 			want := []health.Work{{Kind: health.RoutineWork, Name: "a"}, {Kind: health.ItemWork, Item: 1, Asking: true}, {Kind: health.ChannelWork, Name: "name of c9"}, {Kind: health.DMWork}}
 			if len(h.Works) != len(want) || h.Running != len(want) || h.Permissions != 2 {
@@ -113,7 +114,7 @@ func TestAssistant_health(t *testing.T) {
 			if h = a.health(); !h.Works[1].Asking || h.Permissions != 1 {
 				t.Errorf("health=%+v", h)
 			}
-			member := a.work.jobs.giveRoomWhileAsking(lanes[2], false)
+			member := a.work.GiveRoomWhileAsking(lanes[2], false)
 			second()
 			if h = a.health(); h.Works[1].Asking || h.Works[2].Asking || h.Permissions != 0 {
 				t.Errorf("only what the owner answers counts: %+v", h)
@@ -125,7 +126,7 @@ func TestAssistant_health(t *testing.T) {
 	t.Run("does not show the works to members", func(t *testing.T) {
 		t.Parallel()
 		a, _, _ := newAgent(t, &RunnerMock{})
-		a.work.jobs.start(lane{place: talk.OwnerDM})
+		a.work.Begin(workload.Lane{Place: talk.OwnerDM})
 		member, owner := a.talks.turns.talk(talk.Member("c9", "21")), a.talks.turns.talk(talk.OwnerDM)
 		shows := func(turn string, works int) {
 			t.Helper()
@@ -151,9 +152,9 @@ func TestAssistant_health(t *testing.T) {
 		var wg sync.WaitGroup
 		for i := range 20 {
 			wg.Add(1)
-			a.work.submit(t.Context(), lane{item: i + 1}, func(context.Context) {
+			a.work.Submit(t.Context(), workload.Lane{Item: i + 1}, func(context.Context) {
 				defer wg.Done()
-				a.work.jobs.giveRoomWhileAsking(lane{item: i + 1}, true)()
+				a.work.GiveRoomWhileAsking(workload.Lane{Item: i + 1}, true)()
 			})
 		}
 		for range 200 {

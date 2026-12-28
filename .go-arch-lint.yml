@@ -16,6 +16,7 @@ components:
   app.assistant.question: { in: internal/app/assistant/question }
   app.assistant.sharedfile: { in: internal/app/assistant/sharedfile }
   app.assistant.talk: { in: internal/app/assistant/talk }
+  app.assistant.workload: { in: internal/app/assistant/workload }
   app.config: { in: internal/app/config }
   app.handover: { in: internal/app/handover }
   app.health: { in: internal/app/health }
@@ -49,13 +50,15 @@ deps:
   app.app:
     mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.discord, app.assistant.assistant, app.assistant.query, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.socket]
   app.assistant.assistant:
-    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.query, app.assistant.question, app.assistant.sharedfile, app.assistant.talk, app.config, app.handover, app.health, app.store, pkg.chars, pkg.mcp, pkg.schedule, pkg.socket]
+    mayDependOn: [adapter.claude.claude, adapter.claude.permission, adapter.claude.prompt, app.assistant.query, app.assistant.question, app.assistant.sharedfile, app.assistant.talk, app.assistant.workload, app.config, app.handover, app.health, app.store, pkg.chars, pkg.mcp, pkg.schedule, pkg.socket]
   app.assistant.query:
     mayDependOn: [app.config, app.store, pkg.socket]
   app.assistant.question:
     mayDependOn: [adapter.claude.prompt, app.assistant.talk, app.config, app.store, pkg.chars]
   app.assistant.sharedfile:
     mayDependOn: [pkg.chars]
+  app.assistant.workload:
+    mayDependOn: [app.assistant.talk]
   app.config:
     mayDependOn: [pkg.schedule]
     canUse: [yaml]

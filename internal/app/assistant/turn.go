@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/chars"
 )
@@ -32,7 +33,7 @@ func kindOf(where talk.Place) kind {
 
 type turn struct {
 	key     string
-	lane    lane
+	lane    workload.Lane
 	name    string
 	request Msg
 	midway  *exchange
@@ -125,7 +126,7 @@ type turns struct {
 }
 
 func (ts *turns) begin(p kind, routine string) *turn {
-	return ts.start(&turn{lane: lane{routine: routine}, kind: p, routine: routine, name: "ルーティン「" + routine + "」"})
+	return ts.start(&turn{lane: workload.Lane{Routine: routine}, kind: p, routine: routine, name: "ルーティン「" + routine + "」"})
 }
 
 func (ts *turns) talk(where talk.Place) *turn {
@@ -133,7 +134,7 @@ func (ts *turns) talk(where talk.Place) *turn {
 }
 
 func (ts *turns) hear(m Msg) *turn {
-	return ts.start(&turn{lane: lane{place: m.Place}, name: nameOf(m.Place), kind: kindOf(m.Place), request: m})
+	return ts.start(&turn{lane: workload.Lane{Place: m.Place}, name: nameOf(m.Place), kind: kindOf(m.Place), request: m})
 }
 
 func nameOf(where talk.Place) string {
@@ -147,12 +148,12 @@ func nameOf(where talk.Place) string {
 }
 
 func (ts *turns) beginItem(it store.Item) *turn {
-	return ts.start(&turn{lane: lane{item: it.ID}, name: fmt.Sprintf("承認した項目の実行（#%d `%s`）", it.ID, strings.ReplaceAll(chars.OneLine(it.Title), "`", "'"))})
+	return ts.start(&turn{lane: workload.Lane{Item: it.ID}, name: fmt.Sprintf("承認した項目の実行（#%d `%s`）", it.ID, strings.ReplaceAll(chars.OneLine(it.Title), "`", "'"))})
 }
 
 func (ts *turns) beginHandoff(where talk.Place) *turn {
 	if where == talk.OwnerDM {
-		return ts.start(&turn{lane: lane{place: where}, name: "DM の会話の引き継ぎ"})
+		return ts.start(&turn{lane: workload.Lane{Place: where}, name: "DM の会話の引き継ぎ"})
 	}
 	return ts.talk(where)
 }

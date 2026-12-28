@@ -10,6 +10,7 @@ import (
 	"github.com/gopherconjp/assie/internal/adapter/claude"
 	"github.com/gopherconjp/assie/internal/adapter/claude/prompt"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 )
@@ -31,7 +32,7 @@ func TestAssistant_LeaveWhenIdle(t *testing.T) {
 		if a.Accept() {
 			t.Error("nothing may be accepted after leaving")
 		}
-		if a.work.submit(t.Context(), lane{place: talk.OwnerDM}, func(context.Context) {}) || waitingJobs(a) != 0 {
+		if a.work.Submit(t.Context(), workload.Lane{Place: talk.OwnerDM}, func(context.Context) {}) || waitingJobs(a) != 0 {
 			t.Error("nothing may be queued after leaving")
 		}
 		a.Go(func() { t.Error("nothing may start after leaving") })

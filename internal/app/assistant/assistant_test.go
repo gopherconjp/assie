@@ -127,16 +127,16 @@ func writeFile(t *testing.T, path, body string) {
 
 func runJobs(a *Assistant) {
 	for {
-		next, ok := a.work.jobs.take()
+		run, ok := a.work.Take()
 		if !ok {
 			return
 		}
-		a.work.runJob(context.Background(), next)
+		run(context.Background())
 	}
 }
 
 func waitingJobs(a *Assistant) int {
-	return a.work.jobs.view().waiting
+	return a.work.View().Waiting
 }
 
 func runTurn(t *testing.T, a *Assistant, text, resume string) {

@@ -15,6 +15,7 @@ import (
 	"github.com/gopherconjp/assie/internal/app/assistant/question"
 	"github.com/gopherconjp/assie/internal/app/assistant/sharedfile"
 	"github.com/gopherconjp/assie/internal/app/assistant/talk"
+	"github.com/gopherconjp/assie/internal/app/assistant/workload"
 	"github.com/gopherconjp/assie/internal/app/config"
 	"github.com/gopherconjp/assie/internal/app/store"
 	"github.com/gopherconjp/assie/internal/pkg/schedule"
@@ -33,7 +34,7 @@ type routines struct {
 	log   *slog.Logger
 	now   func() time.Time
 
-	workload  *workload
+	workload  *workload.Workload
 	turns     *turns
 	questions *question.Book
 	runTurn   turnRunner
@@ -49,7 +50,7 @@ func (rt *routines) work(untilStop, ctx context.Context) {
 			return
 		case <-tick.C:
 			if !rt.changing() {
-				rt.workload.load.runWithin(func() { rt.runDue(untilStop, ctx) })
+				rt.workload.RunWithin(func() { rt.runDue(untilStop, ctx) })
 			}
 		}
 	}
@@ -78,10 +79,10 @@ func (rt *routines) runDue(untilStop, ctx context.Context) {
 			rt.log.Error("routine", "name", r.Name, "err", err)
 		}
 		ran[r.Key()] = true
-		l := lane{routine: r.Name}
-		rt.workload.jobs.start(l)
+		l := workload.Lane{Routine: r.Name}
+		rt.workload.Begin(l)
 		rt.run(ctx, r.Routine, gaps...)
-		rt.workload.jobs.finish(l)
+		rt.workload.Finish(l)
 		if rt.changing() {
 			return
 		}
